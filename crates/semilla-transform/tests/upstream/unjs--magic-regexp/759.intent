@@ -1,0 +1,268 @@
+step "A quantifier now applies to the whole expression before it. `maybe(exactly('a').or('b'), exactly('1').or('2'))` gave `(?:a|b)(?:1|2)?`, where only the second group was optional. It now gives `(?:(?:a|b)(?:1|2))?`. An input now records if it is atomic, which means that a quantifier can follow it with no group. Every input that is not atomic gets a `(?:…)` group first." {
+    step "`wrap` no longer reads the pattern text. The old `NO_WRAP_RE` accepted each text that starts with `(` and ends with `)`, so two adjacent groups looked like one. The caller now passes `atomic`, and `wrap` adds the group when it is false." {
+        file "src/core/wrap.ts" {
+            in fn wrap {
+                replace { s: string | Input<any> } => { value: string, atomic: boolean }
+                replace {
+                    const v = s.toString()
+                    return NO_WRAP_RE.test(v) ? v : `(?:${v})`
+                } => {
+                    return atomic ? value : `(?:${value})`
+                }
+            }
+            remove { import type { Input } from './internal' }
+        }
+    }
+    step "`isSingleChar` keeps the part of the old test that accepts one character with an optional backslash. It cannot tell `\\b` from `\\d`, so it only judges text that `exactly` joins. The new `s` flag also accepts a literal line break as one character." {
+        file "src/core/wrap.ts" {
+            replace { const NO_WRAP_RE = /^(?:\(.*\)|\\?.)$/ } => { const SINGLE_CHAR_RE = /^\\?.$/s }
+            add fn isSingleChar
+        }
+    }
+    step "The chained quantifiers `times`, `times.any`, `times.atLeast`, `times.atMost`, `times.between`, and `optionally` share the new helper `quantified`. It passes the flag of the current input to `wrap`. The result is not atomic, so a second quantifier adds a group." {
+        file "src/core/internal.ts" {
+            in fn createInput {
+                add { const quantified = (quantifier: string) => createInput(`${wrap(`${s}`, atomic)}${quantifier}`) } after { const groupedAsFn = … }
+                replace { createInput(`${wrap(s)}{${number}}`) } => { quantified(`{${number}}`) }
+                replace { createInput(`${wrap(s)}*`) } => { quantified('*') }
+                replace { createInput(`${wrap(s)}{${min},}`) } => { quantified(`{${min},}`) }
+                replace { createInput(`${wrap(s)}{0,${max}}`) } => { quantified(`{0,${max}}`) }
+                replace { createInput(`${wrap(s)}{${min},${max}}`) } => { quantified(`{${min},${max}}`) }
+                replace { createInput(`${wrap(s)}?`) } => { quantified('?') }
+            }
+        }
+    }
+    step "`maybe` and `oneOrMore` use the new helper `quantify`. It joins the arguments with `exactly` and groups the result unless that result is atomic." {
+        file "src/core/inputs.ts" {
+            add fn quantify
+            in fn maybe { replace { `${wrap(exactly(...inputs))}?` } => { quantify(inputs, '?') } }
+            in fn oneOrMore { replace { `${wrap(exactly(...inputs))}+` } => { quantify(inputs, '+') } }
+        }
+    }
+}
+
+step "Each input carries its atomicity from the call that creates it, at runtime and in its type. The default is not atomic, so a missing mark costs a redundant group and not a wrong match. The marks also change output that was correct: `charIn('ab').times.any()` gives `[ab]*` and no longer `(?:[ab])*`." {
+    step "The flag is a property under the unique symbol `ATOMIC`, and `isAtomic` reads it. The public `Input` type gets a fourth parameter `A` with the default `boolean`. The property is required, so a hand-written object no longer satisfies `Input`." {
+        file "src/core/internal.ts" {
+            add const ATOMIC
+            add fn isAtomic
+            in interface Input {
+                replace { C extends (string | undefined)[] = [] } => {
+                    C extends (string | undefined)[] = [],
+                    A extends boolean = boolean
+                }
+                replace {
+                    /**
+                     * this  takes a variable number of inputs and adds them as new pattern to the current input, or you can use `and.referenceTo(groupName)` to adds a new pattern referencing to a named group
+                     * @example
+                     * exactly('foo').and('bar', maybe('baz')) // => /foobar(?:baz)?/
+                     * @argument inputs - arbitrary number of `string` or `Input`, where `string` will be escaped
+                     */
+                    and: $and
+                } => {
+                    /** Whether a quantifier can be appended without grouping first. @internal */
+                    readonly [ATOMIC]: A
+                    /**
+                     * this  takes a variable number of inputs and adds them as new pattern to the current input, or you can use `and.referenceTo(groupName)` to adds a new pattern referencing to a named group
+                     * @example
+                     * exactly('foo').and('bar', maybe('baz')) // => /foobar(?:baz)?/
+                     * @argument inputs - arbitrary number of `string` or `Input`, where `string` will be escaped
+                     */
+                    and: $and
+                }
+            }
+        }
+    }
+    step "`createInput`, the internal constructor of all inputs, takes the flag as a second argument with the default `false`. Look twice at `createInput(input)`: the type takes the atomicity of `input`, but the runtime flag is `false` unless the caller passes it. Only a test calls it in this form." {
+        file "src/core/internal.ts" {
+            in fn createInput {
+                add { Atomic extends boolean = false } after { CaptureGroupsArr extends (string | undefined)[] = [] }
+                rewrite { Input<Value, Groups, CaptureGroupsArr> } => { Input<Value, Groups, CaptureGroupsArr, Atomic> }
+                add { atomic: Atomic = false as Atomic } after { s: … }
+                add { [ATOMIC]: atomic }
+            }
+        }
+    }
+    step "The constants that match exactly one character are atomic. For `letter` and the negated classes such as `not.tab`, this removes the group before a quantifier. `word`, `not.word`, `wordBoundary`, and `not.wordBoundary` stay unmarked. `maybe(wordBoundary)` therefore gives `(?:\\b)?` and no longer `\\b?`, which `RegExp` rejects." {
+        file "src/core/inputs.ts" {
+            rewrite { createInput($x) } => { createInput($x, true) } where $x not in { '\\b\\w+\\b', '\\b', '\\W+', '\\B' } except in fn createCharInput, in fn anyOf, in fn maybe, in fn exactly, in fn oneOrMore
+        }
+    }
+    step "Character classes from `charIn` and `charNotIn` are atomic, and so are the alternations from `anyOf` and `.or`. The types state `true` too. The alternations already took a quantifier with no extra group, but the classes did not." {
+        file "src/core/inputs.ts" {
+            in fn createCharInput { replace { createInput($x) } => { createInput($x, true) } }
+            in fn anyOf {
+                add { true } after { MapToCapturedGroupsArr<Inputs> }
+                replace { createInput($x) } => { createInput($x, true) }
+            }
+        }
+        file "src/core/internal.ts" {
+            replace { Input<`[${T}]`> } => { Input<`[${T}]`, never, [], true> }
+            in interface Input {
+                replace { Input<`(?:${V}|${Join<MapToValues<I>, '', ''>})`, G | MapToGroups<I>, [...C, ...CG]> } => { Input<`(?:${V}|${Join<MapToValues<I>, '', ''>})`, G | MapToGroups<I>, [...C, ...CG], true> }
+            }
+            in fn createInput {
+                replace { or: (...inputs) => createInput($x) } => { or: (...inputs) => createInput($x, true) }
+            }
+        }
+    }
+    step "`exactly` keeps the flag of a lone `Input` argument. For a string or for more arguments, the result is atomic only when the joined text is one character. One old failure stays: `maybe(wordBoundary, '')` joins to `\\b`, counts as one character, and gives the invalid `\\b?`." {
+        file "src/core/inputs.ts" {
+            add type JoinedAtomic
+            replace { import { createInput } from './internal' } => { import { createInput, isAtomic } from './internal' }
+            replace { import { wrap } from './wrap' } => { import { isSingleChar, wrap } from './wrap' }
+            in fn exactly {
+                add { Value extends string = Join<MapToValues<Inputs>, '', ''> } after { Inputs extends InputSource[] }
+                replace { Join<MapToValues<Inputs>, '', ''> } => { Value }
+                add { JoinedAtomic<Inputs, Value> } after { MapToCapturedGroupsArr<Inputs> }
+                replace { return createInput($joined) } => {
+                    const value = $joined
+                    const [only] = inputs
+                    const atomic = inputs.length === 1 && typeof only !== 'string' ? isAtomic(only) : isSingleChar(value)
+                    return createInput(value as Value, atomic as JoinedAtomic<Inputs, Value>)
+                }
+            }
+        }
+    }
+}
+
+step "`as` and `groupedAs` now name the whole input when it is a sequence of groups. `exactly(anyOf('a', 'b'), anyOf('1', '2')).as('x')` gave `(?<x>a|b)(?:1|2)`, so `x` captured only the first part. It now gives `(?<x>(?:a|b)(?:1|2))`. A lone group such as `anyOf('a', 'b')` still becomes `(?<x>a|b)`." {
+    step "At runtime, the outer `(?:…)` is replaced only when the input is atomic. The named group itself is atomic." {
+        file "src/core/internal.ts" {
+            in fn createInput {
+                replace { createInput(`(?<${key}>${`${s}`.replace(GROUPED_AS_REPLACE_RE, '$1$2')})`) } => { createInput(`(?<${key}>${atomic ? `${s}`.replace(GROUPED_AS_REPLACE_RE, '$1$2') : s})`, true) }
+            }
+        }
+    }
+    step "The type `NamedGroup` makes the same decision from `A`. It replaces the four equal conditional types in the signatures of `as` and `groupedAs`, which now return an atomic input." {
+        file "src/core/internal.ts" {
+            add type NamedGroup
+            in interface Input {
+                rewrite { V extends `(?:${infer S})` ? `(?<${K}>${S})` : `(?<${K}>${V})` } => { NamedGroup<V, A, K> }
+                rewrite {
+                    Input<
+                      $v,
+                      G | K,
+                      [$x, ...C]
+                    >
+                } => {
+                    Input<
+                      $v,
+                      G | K,
+                      [$x, ...C],
+                      true
+                    >
+                }
+            }
+        }
+    }
+}
+
+step "`grouped()` returns the same text as before and passes on the atomicity of its input. Look twice at a longer input: `(foo)` from `exactly('foo').grouped()` is not marked atomic. `maybe(exactly('foo').grouped())` therefore changes from `(foo)?` to `(?:(foo))?`. The match is the same, but the message does not name this extra group and no test covers it." {
+    step "The method keeps its text replacement and hands the flag of the current input to `createInput`. The type returns the same `A`. The cast to `any` means that the compiler does not compare the two." {
+        file "src/core/internal.ts" {
+            in interface Input {
+                replace {
+                    grouped: () => Input<
+                      $v,
+                      G,
+                      [$x, ...C]
+                    >
+                } => {
+                    grouped: () => Input<
+                      $v,
+                      G,
+                      [$x, ...C],
+                      A
+                    >
+                }
+            }
+            in fn createInput {
+                replace { grouped: () => createInput($text) } => {
+                    grouped: () => {
+                        const value = $text
+                        return createInput(value, atomic) as any
+                    }
+                }
+            }
+        }
+    }
+    step "A new TODO records a fault that stays. `exactly(anyOf('a', 'b'), anyOf('1', '2')).grouped()` still gives `(a|b)(?:1|2)`, so the group captures only the first part. The fix for `as` does not apply here." {
+        file "src/core/internal.ts" {
+            in fn createInput {
+                add comment "// TODO: still rewrites `(?:x)y` to `(x)y` for non-atomic values. Gating on\n// `atomic` needs a quantified atom to be distinguishable from a concatenation." before { grouped: … }
+            }
+        }
+    }
+}
+
+step "The types that predict the text of a quantified pattern now read the atomicity parameter and not the pattern text. When the atomicity is only known as `boolean`, as in a plain `Input<'[ab]'>` annotation, the type assumes a group. The runtime can then give a text with no group." {
+    step "`Quantified` appends a quantifier and adds the group unless the atomicity is `true`. `IsSingleChar` is the type form of `isSingleChar`. Together they replace `IfUnwrapped`, which had the same fault with adjacent groups. For a `string` that is not a literal, the old type gave `never` and the new one gives a grouped pattern." {
+        file "src/core/wrap.ts" {
+            remove type IfUnwrapped
+            add type IsSingleChar
+            add type Quantified
+        }
+    }
+    step "The return types of `maybe` and `oneOrMore` use `Quantified` with the atomicity of the joined arguments." {
+        file "src/core/inputs.ts" {
+            replace { import type { IfUnwrapped } from './wrap' } => { import type { IsSingleChar, Quantified } from './wrap' }
+            replace { IfUnwrapped<Value, `(?:${Value})?`, `${Value}?`> } => { Quantified<Value, JoinedAtomic<Inputs, Value>, '?'> }
+            replace { IfUnwrapped<Value, `(?:${Value})+`, `${Value}+`> } => { Quantified<Value, JoinedAtomic<Inputs, Value>, '+'> }
+        }
+    }
+    step "The return types of the `times` family and of `optionally` use `Quantified` with the atomicity `A` of the current input." {
+        file "src/core/internal.ts" {
+            replace { import type { IfUnwrapped } from './wrap' } => { import type { Quantified } from './wrap' }
+            in interface Input {
+                replace { IfUnwrapped<V, `(?:${V}){${N}}`, `${V}{${N}}`> } => { Quantified<V, A, `{${N}}`> }
+                replace { IfUnwrapped<V, `(?:${V})*`, `${V}*`> } => { Quantified<V, A, '*'> }
+                replace {
+                    atLeast: <
+                      N extends number,
+                      NV extends string = IfUnwrapped<V, `(?:${V}){${N},}`, `${V}{${N},}`>,
+                    >(
+                      number: N,
+                    ) => Input<NV, G, C>
+                } => {
+                    atLeast: <
+                      N extends number,
+                      NV extends string = Quantified<V, A, `{${N},}`>,
+                    >(
+                      number: N,
+                    ) => Input<NV, G, C>
+                }
+                replace { IfUnwrapped<V, `(?:${V}){0,${N}}`, `${V}{0,${N}}`> } => { Quantified<V, A, `{0,${N}}`> }
+                replace { IfUnwrapped<V, `(?:${V}){${Min},${Max}}`, `${V}{${Min},${Max}}`> } => { Quantified<V, A, `{${Min},${Max}}`> }
+                replace { IfUnwrapped<V, `(?:${V})?`, `${V}?`> } => { Quantified<V, A, '?'> }
+            }
+        }
+    }
+    step "The helper types that read the value, the group names, and the captures of an argument now name all four parameters of `Input`. The atomicity is `boolean` there, so one argument list can hold atomic and other inputs." {
+        file "src/core/types/escape.ts" {
+            replace { Input<infer R> } => { Input<infer R, any, any, boolean> }
+        }
+        file "src/core/types/sources.ts" {
+            replace { Input<any, T> } => { Input<any, T, any, boolean> }
+            replace { Input<any, infer K> } => { Input<any, infer K, any, boolean> }
+            replace { Input<any, any, infer CaptureGroups> } => { Input<any, any, infer CaptureGroups, boolean> }
+        }
+    }
+}
+
+step "Four new tests compare the runtime text and the inferred type of each pattern." {
+    file "test/inputs.test.ts" {
+        step "Adjacent groups get one group before `?`, and the first pattern then matches the empty string. For the optional class before a named group, the message shows an outer group in the old output. The old code added none. The cases with escaped or bracketed parentheses and with a lone `anyOf` guard results that were already correct." {
+            add { it('wraps sibling groups before quantifying them', …) }
+        }
+        step "A class, `digit`, and a captured single character take the quantifier directly, and `bc` still gets a group. Only the class result `[ab]*` is new." {
+            add { it('applies a quantifier directly to a single atom', …) }
+        }
+        step "`maybe(wordBoundary)` and `not.wordBoundary.times.any()` contain a group, and `RegExp` accepts both. Before, both threw a syntax error in `RegExp`." {
+            add { it('groups boundary assertions before quantifying them', …) }
+        }
+        step "`as('x')` keeps both adjacent groups inside the named group, and it still replaces the group of a lone `anyOf`." {
+            add { it('groups sibling groups before naming them', …) }
+        }
+    }
+}

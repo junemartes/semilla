@@ -1,0 +1,159 @@
+step "A server can now use `~`, `_` or `-` in place of `.` between the segments of a procedure path in HTTP URLs. With `initTRPC.create({ pathSeparator: '~' })`, `post.byId` is served at `/post~byId`. The option exists because some firewalls block a `.` in a URL. The default stays `.`, and code inside the server still sees `post.byId`." {
+    step "`pathSeparator` is a new option of `initTRPC.create()`. `create()` stores `.` when the option is absent, so later code always finds a value. The field is required in the `RootConfig` type, so code that builds a `RootConfig` by hand must now set it." {
+        file "packages/server/src/unstable-core-do-not-import/rootConfig.ts" {
+            add { import type { PathSeparator } from './http/pathSeparator'; }
+            in interface RootConfig { add { pathSeparator: PathSeparator; } }
+        }
+        file "packages/server/src/unstable-core-do-not-import/initTRPC.ts" {
+            add { import { resolvePathSeparator } from './http/pathSeparator'; }
+            in fn create { add { pathSeparator: resolvePathSeparator(opts?.pathSeparator) } }
+        }
+    }
+    step "The new module holds the type `PathSeparator` and the default `.`. Only the type limits the value to `.`, `_`, `~` or `-`. No code validates the value at runtime, so a JavaScript caller can pass a different string. The core entry file exports the module, so the client package can use it." {
+        add file "packages/server/src/unstable-core-do-not-import/http/pathSeparator.ts"
+        file "packages/server/src/unstable-core-do-not-import.ts" {
+            add { export * from './unstable-core-do-not-import/http/pathSeparator'; }
+        }
+    }
+    step "`urlPathToProcedurePath` replaces each separator in a URL path with `.`. It does not reject a `.` that is already there, so `/post.byId` still works on a `~` server. This lets the server change before its clients." {
+        file "packages/server/src/unstable-core-do-not-import/http/pathSeparator.ts" { add fn urlPathToProcedurePath }
+    }
+    step "`resolveResponse`, which every HTTP adapter calls, converts the path directly after it decodes it. The conversion covers a whole batch path, before the split at `,` and before the procedure lookup. Middlewares, `onError` and error shapes therefore get dotted paths." {
+        file "packages/server/src/unstable-core-do-not-import/http/resolveResponse.ts" {
+            add { import { urlPathToProcedurePath } from './pathSeparator'; }
+            in fn resolveResponse {
+                wrap { decodePath(opts.path) } => { urlPathToProcedurePath(…, config.pathSeparator) }
+            }
+        }
+    }
+}
+
+step "Each HTTP link of the client takes the same `pathSeparator` option, with the default `.`. The user must set it to the value of the server, because no type or runtime check compares the two. A `~` client gets `NOT_FOUND` for a nested procedure on a server with the default." {
+    step "`procedurePathToURLPath` replaces each `.` of a path with the separator. A router key that itself contains a `.`, such as `flat.key`, becomes `flat~key`." {
+        file "packages/server/src/unstable-core-do-not-import/http/pathSeparator.ts" { add fn procedurePathToURLPath }
+    }
+    step "`httpLink`, `httpBatchLink` and `httpBatchStreamLink` share these options and build their URLs with `getUrl`. `getUrl` now converts the path. A batch URL keeps `,` between its procedures, as in `/post~byId,post~list`." {
+        file "packages/client/src/links/internals/httpUtils.ts" {
+            in use "@trpc/server/unstable-core-do-not-import" { add { PathSeparator } after { Maybe } }
+            add { import { procedurePathToURLPath, resolvePathSeparator } from '@trpc/server/unstable-core-do-not-import'; }
+            in type HTTPLinkBaseOptions { add { pathSeparator?: PathSeparator; } }
+            in interface ResolvedHTTPLinkOptions { add { pathSeparator: PathSeparator; } }
+            in fn resolveHTTPLinkOptions { add { pathSeparator: resolvePathSeparator(opts.pathSeparator) } }
+            in const getUrl {
+                wrap { opts.path } => { procedurePathToURLPath(…, opts.pathSeparator) }
+            }
+        }
+    }
+    step "`httpSubscriptionLink`, which runs subscriptions over Server-Sent Events, has its own options type and its own call of `getUrl`. It gets the option separately, so a user of `splitLink` must also set it here." {
+        file "packages/client/src/links/httpSubscriptionLink.ts" {
+            add { resolvePathSeparator } before { retryableRpcCodes, }
+            in use "./internals/httpUtils" { add { type HTTPLinkBaseOptions } after { getUrl } }
+            in type HTTPSubscriptionLinkOptions {
+                replace { $own & TransformerOptions<TRoot> } => { $own & Pick<HTTPLinkBaseOptions<TRoot>, 'pathSeparator'> & TransformerOptions<TRoot> }
+            }
+            in fn httpSubscriptionLink {
+                add { const pathSeparator = resolvePathSeparator(opts.pathSeparator); }
+                add { pathSeparator, }
+            }
+        }
+    }
+}
+
+step "A router with a separator other than `.` now throws when one of its keys contains that separator. For example, `get_user` with `_` fails, because the server would read `/get_user` as `get.user`. The check also covers nested routers and routers from a different `initTRPC`. With the default `.`, no key is checked." {
+    step "`step` checks each key while it flattens the router, so `t.router()` throws at build time. A `lazy()` router is checked only when it loads, so its bad key fails at the first call. The loader keeps the failed promise, so later calls fail too, except calls to procedures that `step` stored before the bad key." {
+        file "packages/server/src/unstable-core-do-not-import/router.ts" {
+            in fn createRouterFactory {
+                add { const separator = config.pathSeparator; }
+                add { if (separator !== '.' && key.includes(separator)) { … } }
+            }
+        }
+    }
+}
+
+step "`mergeRouters` keeps the separator of its input routers. It throws `You seem to have several pathSeparators` when two inputs have different separators other than `.`. An input with `.` takes the separator of the others, and its keys get the key check. Nesting is different: a sub-router with its own separator uses the one of the root router, with no error and no test." {
+    file "packages/server/src/unstable-core-do-not-import/router.ts" {
+        add { import type { PathSeparator } from './http/pathSeparator'; }
+        in fn mergeRouters {
+            add { const pathSeparator = routerList.reduce<PathSeparator>(…); }
+            add { pathSeparator } after { transformer, }
+        }
+    }
+}
+
+step "`generateOpenAPIDocument` now writes paths with the separator, such as `/user~create`. It takes the new `pathSeparator` option first, then the value of the imported router, then `.`. When the option is absent and the import of the router fails, a `~` router gets dotted paths with no warning. The `trpc-openapi` command has no flag for the option." {
+    step "`generateOpenAPIDocument` chooses the separator once and passes it on with the other options. An explicit option wins over the router, even when the two differ. The import helper can return a different exported router when the requested name has no runtime value. The separator then comes from that router." {
+        file "packages/openapi/src/generate.ts" {
+            add { import type { TRPCPathSeparator } from '@trpc/server'; }
+            in interface GenerateOptions { add { pathSeparator?: TRPCPathSeparator; } }
+            in fn generateOpenAPIDocument {
+                add { const pathSeparator = options.pathSeparator ?? router?._def._config.pathSeparator ?? '.'; }
+                replace { buildOpenAPIDocument($procs, options, $meta) } => { buildOpenAPIDocument($procs, { ...options, pathSeparator }, $meta) }
+            }
+        }
+    }
+    step "`buildOpenAPIDocument` needs a resolved separator and joins the path segments with it. Only the keys of `paths` change." {
+        file "packages/openapi/src/generate.ts" {
+            in fn buildOpenAPIDocument {
+                replace { options: GenerateOptions } => { options: GenerateOptions & { pathSeparator: TRPCPathSeparator } }
+                replace { `/${proc.path}` } => { `/${proc.path.split('.').join(options.pathSeparator)}` }
+            }
+        }
+    }
+}
+
+step "`@trpc/server` exports the separator type under the public name `TRPCPathSeparator`." {
+    file "packages/server/src/@trpc/server/index.ts" {
+        add { type PathSeparator as TRPCPathSeparator } after { type RootConfig as TRPCRootConfig }
+    }
+}
+
+step "The tests prove the URLs, the dotted paths inside the process, the key check, the merge rules and the OpenAPI paths. No test sends a request to a server with `_`, and no test nests a router that has its own separator." {
+    step "The shared router of the server tests records the path that each middleware sees. It has nested procedures and a `flat.key` procedure. The recording `fetch` keeps the path of each requested URL." {
+        add file "packages/tests/server/pathSeparator.test.ts"
+    }
+    step "With `~` on both sides, all four HTTP links request the exact `~` URLs, such as `/post~byId,post~list` for a batch. Middlewares, `onError`, `data.path` and server-side callers still use dotted paths. `flat.key` is served at `/flat~key`. A dotted URL still returns 200." {
+        file "packages/tests/server/pathSeparator.test.ts" { add { describe('pathSeparator: "~"', …); } }
+    }
+    step "A server with `-` answers a raw batch request. A default server returns 404 for `/post~list` and 200 for `/post.list`. A `~` client gets `NOT_FOUND` from a default server." {
+        file "packages/tests/server/pathSeparator.test.ts" {
+            add { test('pathSeparator: "-"', …); }
+            add { test('default: "~" in the URL is not a separator', …); }
+            add { test('client with "~" against a server without it gets NOT_FOUND', …); }
+        }
+    }
+    step "With `_`, a key such as `get_user` throws at the top level, in a nested object and in a sub-router from a plain `initTRPC`. In a lazy router the first call rejects with the same message. With the default separator, `get_user` does not throw." {
+        file "packages/tests/server/pathSeparator.test.ts" { add { describe('keys containing the separator', …); } }
+    }
+    step "A merge of a default router and a `~` router has the separator `~`. A merge of `~` and `_` throws." {
+        file "packages/tests/server/pathSeparator.test.ts" { add { describe('mergeRouters', …); } }
+    }
+    step "`TRPCPathSeparator` is exactly `.`, `_`, `~` or `-`. The types reject `/` on the server and `,` on `httpLink`." {
+        file "packages/tests/server/pathSeparator.test.ts" { add { test('only URL-safe separators type-check', …); } }
+    }
+    step "The Express and Fastify adapters, which this change does not edit, answer calls from a `~` batch client." {
+        file "packages/tests/server/pathSeparator.test.ts" { add { describe('adapters need no changes', …); } }
+    }
+    step "In `@trpc/tanstack-react-query`, query and mutation keys keep their shape with `~`. The key of `flat.key` is still `['flat', 'key']`. `fetchQuery` requests `/post~byId` and `/flat~key`." {
+        add file "packages/tanstack-react-query/test/pathSeparator.test.ts"
+    }
+    step "The OpenAPI option `~` gives `/complexTypes~passthrough` and leaves no `.` in any path. Without the option, the generator reads `~` from the new test router and writes `/post~byId`. No test covers a router that cannot be imported." {
+        file "packages/openapi/test/generate.test.ts" { add { describe('pathSeparator', …); } before { describe('servers', …); } }
+        add file "packages/openapi/test/routers/pathSeparatorRouter.ts"
+    }
+}
+
+step "The v11 documentation describes the option." {
+    step "The RPC page has a new section `Path separator`. It tells the user to set the same value on the server and in every HTTP link, and to update the server first. It also explains the key check and recommends `~`, which is the least likely to occur in a key. It says that `wsLink` does not need the option." {
+        file "www/v11/docs/rpc.md" changed {
+            insert "### Path separator\n\nSome firewalls block URLs with a `.` in them. Set `pathSeparator` to use another character between path segments in URLs. Set it on the server and in every HTTP link:\n\n```ts\n// server\nconst t = initTRPC.create({ pathSeparator: '~' });\n\n// client\nhttpBatchLink({ url: '/api/trpc', pathSeparator: '~' });\n```\n\nNow `post.byId` is served at `/api/trpc/post~byId`, and a batch of `post.byId` and `post.list` at `/api/trpc/post~byId,post~list?batch=1`.\n\n- It can be `'.'` (the default), `'~'`, `'_'` or `'-'`. These never need encoding in URLs, so routes and proxies leave them alone.\n- Only URLs change. Middlewares, `onError`, error shapes, server-side callers and query keys still see `post.byId`.\n- The server still accepts dotted URLs, so update the server before the clients.\n- A router key that contains the separator, such as `get_user` with `'_'`, throws when the router is built, since its URL would be ambiguous. Keys inside a `lazy()` router throw when that router loads, on its first call. `'~'` is the least likely to clash with your keys.\n- WebSockets don't put the path in the URL, so `wsLink` doesn't need it.\n- Pass `pathSeparator` to [`generateOpenAPIDocument`](/docs/openapi) if it can't import your router at runtime.\n\n" before "## Batching\n"
+        }
+    }
+    step "The option lists of `httpBatchLink` and `httpLink` show `pathSeparator` with its four values and its default." {
+        file "www/v11/docs/client/links/httpBatchLink.md" changed {
+            insert "  /**\n   * The character between a procedure path's segments in URLs. Must match\n   * the server's `pathSeparator`.\n   * @default '.'\n   * @see https://trpc.io/docs/rpc#path-separator\n   */\n  pathSeparator?: '.' | '_' | '~' | '-';\n" after "  methodOverride?: 'POST';\n"
+        }
+        file "www/v11/docs/client/links/httpLink.md" changed {
+            insert "  /**\n   * The character between a procedure path's segments in URLs. Must match\n   * the server's `pathSeparator`.\n   * @default '.'\n   * @see https://trpc.io/docs/rpc#path-separator\n   */\n  pathSeparator?: '.' | '_' | '~' | '-';\n" after "  methodOverride?: 'POST';\n"
+        }
+    }
+}

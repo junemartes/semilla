@@ -1,0 +1,176 @@
+step "`MultiPerform`, the class that runs several sessions in parallel, now accepts interceptors through `AddInterceptor`. An interceptor can change the sessions before the transfer and the responses after it. Each interceptor runs for one request only, because the call removes it from the queue. Downloads need a second look: `proceed`, which continues the request, does not prepare them again." {
+    step "`InterceptorMulti` is the new public base class. A user overrides `intercept`, which receives the whole `MultiPerform` and returns one response vector for all sessions. The class also declares an enum `ProceedHttpMethod`, but no code uses it. To change a method, an interceptor writes a `MultiPerform::HttpMethod` into the session list instead." {
+        file "include/cpr/interceptor.h" {
+            add class InterceptorMulti
+            add { #include "cpr/multiperform.h" }
+            add { #include <vector> }
+        }
+    }
+    step "`AddInterceptor` puts an interceptor at the end of a queue, so interceptors run in the order of their registration. The queue holds shared pointers." {
+        file "include/cpr/multiperform.h" {
+            add { #include <queue> }
+            add { class InterceptorMulti; }
+            add { void AddInterceptor(const std::shared_ptr<InterceptorMulti>& pinterceptor); } unlike fn AddInterceptor: "the function of `Session` stays and takes an `Interceptor`"
+            add { std::queue<std::shared_ptr<InterceptorMulti>> interceptors_; }
+        }
+        file "cpr/multiperform.cpp" {
+            add fn MultiPerform::AddInterceptor unlike fn AddInterceptor: "the function of `Session` stays and fills the queue of one session"
+        }
+    }
+    step "When the queue is not empty, `MakeRequest` and `MakeDownloadRequest` call `intercept` and start no transfer themselves. `intercept` removes the first interceptor and returns its result. An interceptor that does not call `proceed` stops the request. The interceptors behind it then stay in the queue for the next request." {
+        file "cpr/multiperform.cpp" {
+            in fn MultiPerform::MakeRequest { add { if (!interceptors_.empty()) { return intercept(); } } }
+            in fn MultiPerform::MakeDownloadRequest { add { if (!interceptors_.empty()) { return intercept(); } } }
+            add fn MultiPerform::intercept unlike { return interceptor - > intercept ( … ) }: "`Session` keeps its own version; this one calls an `InterceptorMulti` and returns a vector"
+        }
+        file "include/cpr/multiperform.h" { add { std::vector<Response> intercept(); } }
+    }
+    step "`proceed` continues the chain from inside an interceptor. It throws `std::invalid_argument` when the sessions mix download and other methods. Otherwise it sets `is_download_multi_perform` from the first session, prepares the sessions again, and calls `MakeRequest`. For downloads, `PrepareSessions` only prints an error to `std::cerr` and returns. So a URL or header that an interceptor changes on a download has no effect without a new `PrepareDownloadSession`. An intercepted download also ends in `Session::Complete`, not in `Session::CompleteDownload`. `InterceptorMulti` is a friend of `MultiPerform`, because its protected `proceed` calls the private function of the same name." {
+        file "cpr/multiperform.cpp" { add fn MultiPerform::proceed }
+        file "include/cpr/multiperform.h" {
+            add { std::vector<Response> proceed(); }
+            add { friend InterceptorMulti; }
+        }
+        file "cpr/interceptor.cpp" { add fn InterceptorMulti::proceed }
+    }
+    step "`InterceptorMulti::PrepareDownloadSession` lets an interceptor turn a session into a download with a write callback. The interceptor must first set the method of that session to `DOWNLOAD_REQUEST`. Otherwise the call prints an error and prepares nothing. No code checks the session index, and there is no variant for a file stream." {
+        file "cpr/interceptor.cpp" { add fn InterceptorMulti::PrepareDownloadSession }
+    }
+    step "The public `GetSessions` returns the internal list of sessions with their methods. The non-const overload lets any caller edit the list, not only an interceptor. A session that a caller adds directly to this list bypasses `AddSession`, so libcurl never runs it. `ReadMultiInfo` then finds no response for it and dereferences the end iterator." {
+        file "include/cpr/multiperform.h" {
+            add { std::vector<std::pair<std::shared_ptr<Session>, HttpMethod>>& GetSessions(); }
+            add { [[nodiscard]] const std::vector<std::pair<std::shared_ptr<Session>, HttpMethod>>& GetSessions() const; }
+        }
+        file "cpr/multiperform.cpp" {
+            add { std::vector<std::pair<std::shared_ptr<Session>, MultiPerform::HttpMethod>>& MultiPerform::GetSessions() { … } }
+            add { const std::vector<std::pair<std::shared_ptr<Session>, MultiPerform::HttpMethod>>& MultiPerform::GetSessions() const { … } }
+        }
+    }
+    step "`multiperform.cpp` includes the complete `InterceptorMulti` type, because `MultiPerform::intercept` calls a member of it. The other includes name headers whose types the file uses." {
+        file "cpr/multiperform.cpp" {
+            add { #include "cpr/interceptor.h" }
+            add { #include "cpr/response.h" }
+            add { #include "cpr/session.h" }
+            add { #include <memory> }
+            add { #include <vector> }
+        }
+    }
+}
+
+step "A `MultiPerform` can now be moved. Before, its declared destructor suppressed the move operations. Look twice at the move assignment: it drops the old sessions of the target but does not clear their `isUsedInMultiPerform` flag. Such a session then refuses a normal request, and no test covers a move." {
+    file "include/cpr/multiperform.h" {
+        step "The copy constructor and the copy assignment are now explicitly deleted. Copies were already impossible, because the class holds a `std::unique_ptr`." {
+            add { MultiPerform(const MultiPerform& other) = delete; }
+            add { MultiPerform& operator=(const MultiPerform& other) = delete; } unlike { Session& operator=(…) }: "an operator of a different class; `Session` keeps its own"
+        }
+        step "The move constructor and the move assignment are the defaults of the compiler. They also move the interceptors that still wait in the queue." {
+            add { MultiPerform(MultiPerform&& old) = default; }
+            add { MultiPerform& operator=(MultiPerform&& old) noexcept = default; } unlike { Session& operator=(…) }: "an operator of a different class; `Session` keeps its own"
+        }
+    }
+}
+
+step "`Interceptor`, the base class for one session, now declares its default constructor and its copy and move operations as defaults. The class has no data members, so existing subclasses behave as before." {
+    file "include/cpr/interceptor.h" {
+        in class Interceptor {
+            step "The explicit default constructor is necessary, because the declared copy and move constructors suppress the implicit one." {
+                add { Interceptor() = default; }
+                add { Interceptor(const Interceptor& other) = default; }
+                add { Interceptor(Interceptor&& old) = default; }
+            }
+            step "The explicit copy assignment is necessary too, because the declared move operations would delete the implicit one." {
+                add { Interceptor& operator=(const Interceptor& other) = default; } unlike { Session& operator=(…) }: "an operator of a different class; `Session` keeps its own"
+                add { Interceptor& operator=(Interceptor&& old) = default; } unlike { Session& operator=(…) }: "an operator of a different class; `Session` keeps its own"
+            }
+        }
+    }
+}
+
+step "`Session` gets a private function `intercept` for the code that `makeRequest` and `makeDownloadRequest` both contained. It removes the first interceptor from the queue and returns the result of its `intercept`. The behavior of a single session does not change." {
+    step "The code leaves `makeRequest` and becomes the body of `Session::intercept`." {
+        file "cpr/session.cpp" {
+            in fn Session::makeRequest {
+                move {
+                    // At least one interceptor exists -> Execute its intercept function
+                    const std::shared_ptr<Interceptor> interceptor = interceptors_.front();
+                    interceptors_.pop();
+                    return interceptor->intercept(*this);
+                } => { return intercept(); } to fn Session::intercept
+            }
+        }
+        file "include/cpr/session.h" { add { Response intercept(); } }
+    }
+    step "`makeDownloadRequest` calls the new function in place of its own equal copy." {
+        file "cpr/session.cpp" {
+            in fn Session::makeDownloadRequest {
+                replace {
+                    const std::shared_ptr<Interceptor> interceptor = interceptors_.front();
+                    interceptors_.pop();
+                    return interceptor->intercept(*this);
+                } => { return intercept(); }
+            }
+        }
+    }
+}
+
+step "A new test program runs `InterceptorMulti` against the local HTTP server. No test sends a second request after an interceptor has left the queue. The only test with two sessions expects an exception. So no test covers a successful intercepted request with several sessions." {
+    step "CMake builds and registers the test program `interceptor_multi`." {
+        file "test/CMakeLists.txt" changed { insert "add_cpr_test(interceptor_multi)\n" before "add_cpr_test(multiperform)\n" }
+    }
+    step "The new file defines twelve small interceptor classes, and some tests share a class. Each class edits only the first session or the first response. The callback `write_data` accepts all data and drops it. This callback and `main` are the same as in the tests for `Interceptor`." {
+        add file "test/interceptor_multi_tests.cpp"
+        copy fn write_data in file "test/interceptor_tests.cpp" to write_data in file "test/interceptor_multi_tests.cpp"
+        copy fn main in file "test/interceptor_tests.cpp" to main in file "test/interceptor_multi_tests.cpp"
+    }
+    step "These tests keep the request method. One interceptor sends the request to a different URL and restores the old URL in the response. Others add basic authentication, replace the status code, or set an error in the response. The status code test also runs for a download with a write callback." {
+        file "test/interceptor_multi_tests.cpp" {
+            add { TEST(InterceptorMultiTest, HiddenUrlRewriteInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeStatusCodeInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, DownloadChangeStatusCodeInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, SetBasicAuthInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, SetUnsupportedProtocolErrorInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+        }
+    }
+    step "These tests change the method before the transfer, for example from HEAD to GET or POST. The responses show that the server received the new method. For POST, PUT, and PATCH they also show the payload that the interceptor added. For the change from PUT to a download, the test checks only the URL, the status, and the error code." {
+        file "test/interceptor_multi_tests.cpp" {
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToGetInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToPostInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToPutInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToPatchInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToOptionsInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToHeadInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToDownloadCallbackInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToDeleteInterceptorMultiTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+        }
+    }
+    step "The mix test has two sessions, and the interceptor changes only the first one to a download. `Put` must then throw `std::invalid_argument`." {
+        file "test/interceptor_multi_tests.cpp" {
+            add { TEST(InterceptorMultiTest, ChangeRequestMethodToDownloadCallbackInterceptorMultiMixTest) { … } }
+        }
+    }
+    step "The chain tests register two and three interceptors. The final response must show the effect of each one, so `proceed` reaches the next interceptor in the queue." {
+        file "test/interceptor_multi_tests.cpp" {
+            add { TEST(InterceptorMultiTest, TwoInterceptorMultisTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+            add { TEST(InterceptorMultiTest, ThreeInterceptorMultisTest) { … } } unlike fn TEST: "the older test stays; only this one runs an `InterceptorMulti`"
+        }
+    }
+}
+
+step "Spelling corrections. One of them changes an error message that a caller can see at run time." {
+    step "`Interceptor::proceed` throws `std::invalid_argument` for a method that it cannot run without a download target. Its message now says `proceed` and not `procceed`." {
+        file "cpr/interceptor.cpp" { text "procceed" => "proceed" }
+    }
+    step "The other corrections are in comments only." {
+        file "cpr/multiperform.cpp" { in fn MultiPerform::~MultiPerform { text "Unock" => "Unlock" } }
+        file "include/cpr/session.h" { text "procceed" => "proceed" }
+        file "test/interceptor_tests.cpp" { text "Procceed" => "Proceed" }
+    }
+}
+
+step "In `multiperform.h`, the includes of cpr headers now stand before the includes of the standard library. This order has no effect on behavior." {
+    file "include/cpr/multiperform.h" {
+        move { #include "cpr/curlmultiholder.h" } to before { #include <functional> }
+        move { #include "cpr/response.h" } to before { #include <functional> }
+        move { #include "cpr/session.h" } to before { #include <functional> }
+    }
+}

@@ -1,0 +1,147 @@
+step "A `no_proxy` entry in CIDR form, such as `10.0.0.0/8` or `[fd00::]/8`, now matches each request host whose address is in the range. Before, `10.0.0.0/8` was compared as a literal host name and never matched, so the request used the proxy. This changes live routing: a request to a listed range now goes out directly. The change applies to proxies from the environment, not to `config.proxy`." {
+    file "lib/helpers/shouldBypassProxy.js" {
+        step "`shouldBypassProxy` tries each entry as a range before the host rules, and a valid range alone decides that entry. The port rule and the loopback aliases do not apply to it, so `127.0.0.0/8` does not match `localhost`. Look twice at bracketed entries, because the old code ignored the text after `]`. `[::1]/128` matched every loopback host before and now matches only `::1`. No test covers this." {
+            add {
+                var cidr = parseCIDREntry(entry);
+
+                if (cidr) {
+                    return isInCIDR(hostname, cidr);
+                }
+            } before { var entryParts = parseNoProxyEntry(entry); }
+        }
+        step "`parseCIDREntry` returns the address bytes and the prefix length of an entry. It returns null for a bad address, a prefix that is not one to three digits, or a prefix longer than the address. The entry then goes through the old host rules. Without brackets it matches nothing there, but `[fd00::1]/129` still matches the single host `fd00::1`. A range cannot carry a port." {
+            add fn parseCIDREntry
+        }
+        step "`isInCIDR` compares the first `prefix` bits of the host with those of the range. It compares full bytes first, then masks the remaining bits. A named host never matches, and an IPv4 host never matches an IPv6 range. An IPv4-mapped IPv6 host is already in IPv4 form here, so a `::ffff:` range or `::/0` does not match it." {
+            add fn isInCIDR
+        }
+        step "These helpers turn an address into 4 or 16 bytes, or into null when it is malformed. `hostToBytes` selects IPv6 when the text contains a colon. `ipv6ToBytes` accepts one `::` and a dotted quad only at the end of the address. It rejects `1.2.3.4::`, which would otherwise read as the network `102:304::`. It also rejects a `::` that stands for no group, so `1:2:3:4:5:6:7:8::/0` cannot match every IPv6 host." {
+            add fn ipv4ToBytes
+            add fn pushIPv6Group
+            add fn ipv6ToBytes
+            add fn hostToBytes
+        }
+        step "`parseIPv4Octets` now returns null when an octet has a leading zero. The URL parser reads `010.0.0.1` as the octal form of `8.0.0.1`, so a decimal reading of the entry `010.0.0.0/8` would cover the wrong network. That entry matches no host, as before." {
+            in fn parseIPv4Octets {
+                add {
+                    if (octets[i].length > 1 && octets[i].charAt(0) === '0') {
+                        return null;
+                    }
+                }
+            }
+            add comment "// Parses a dotted-quad into its four octet strings, or null when the input is\n// not an unambiguous decimal IPv4 address.\n//\n// Octets with a leading zero are rejected. The Node URL parser reads them the\n// way inet_aton does, so `http://010.0.0.1/` arrives here as `8.0.0.1`, while a\n// decimal read of the same literal would be `10.0.0.1`. Accepting the ambiguous\n// form would let a no_proxy entry match a host the operator did not name.\n// Rejecting fails closed: the entry falls back to literal hostname comparison,\n// which will not match, so the request keeps using the proxy." before { function parseIPv4Octets(hostname) { … } }
+        }
+        step "The code of `isLoopbackIPv4` does not change. Its new comment says why it still accepts leading zeros after the first octet: the entry `127.000.000.001` stays a loopback entry." {
+            add comment "// Deliberately more permissive than parseIPv4Octets: this only asks whether the\n// first octet is exactly 127, and a leading zero in any later octet cannot\n// change that answer, so a hand-written no_proxy entry like 127.000.000.001\n// still resolves to loopback." before { function isLoopbackIPv4(hostname) { … } }
+        }
+    }
+}
+
+step "The removal of trailing dots from a host name now takes linear time. The old expression `/\\.+$/` took quadratic time on a long run of dots that is not at the end. A redirect `Location` header can supply such a name. The result is the same: `example.com...` still becomes `example.com`." {
+    file "lib/helpers/shouldBypassProxy.js" {
+        add fn stripTrailingDots
+        in fn normalizeNoProxyHost {
+            replace { hostname.replace(/\.+$/, '') } => { stripTrailingDots(hostname) }
+        }
+    }
+}
+
+step "`toFormData`, the form serializer, no longer takes options from a polluted `Object.prototype`. Before, an inherited `visitor`, `maxDepth` or `Blob` took effect when the caller did not set it. A truthy inherited value could also hide an option that the caller did set, such as `dots`. Inherited `dots`, `indexes` and `metaTokens` never replaced the defaults, although the message suggests that they did." {
+    file "lib/helpers/toFormData.js" {
+        step "`toFormDataOptions` copies the own, defined options of the caller to an object with no prototype. The defaults stay the same: `metaTokens` is true, `dots` and `indexes` are false. It skips the keys `__proto__`, `constructor` and `prototype`." {
+            add const UNSAFE_OPTION_KEYS
+            add fn toFormDataOptions
+        }
+        step "`toFormData` reads all its options from this object. One path stays open: without a `Blob` option, the code still reads the global `Blob`. The global object also inherits from `Object.prototype`, so a polluted `Blob` still counts on a runtime that has no `Blob` of its own." {
+            in fn toFormData {
+                replace {
+                    utils.toFlatObject(options, {
+                        metaTokens: true,
+                        dots: false,
+                        indexes: false
+                    }, false, function defined(option, source) {
+                        // eslint-disable-next-line no-eq-null,eqeqeq
+                        return !utils.isUndefined(source[option]);
+                    })
+                } => { toFormDataOptions(options) }
+            }
+        }
+    }
+}
+
+step "A request with no method now uses the default method of the instance only when `defaults` has it as an own property. Otherwise the method is `get`. Before, a polluted `Object.prototype.method` could turn `axios({ url })` into a `DELETE`. Defaults that inherit `method` from a custom prototype also stop working." {
+    file "lib/core/Axios.js" {
+        replace { if (this.defaults.method) $a else $b } => { if (utils.hasOwnProperty(this.defaults, 'method') && this.defaults.method) $a else $b }
+        comment "Set config.method" => "// Set config.method. The merged config is null-prototype, but instance\n// defaults may be an ordinary object, so the fallback is read as an own\n// property to keep an inherited value from choosing the request method."
+    }
+}
+
+step "`dispatchRequest`, which sends the final config to the adapter, now uses `config.headers` only when it is an own property. Otherwise it starts from an empty object. This matters when a request interceptor returns a plain object without `headers`: a polluted `Object.prototype.headers` was sent before. A returned object that inherits `headers` from its own class now loses them without an error." {
+    file "lib/core/dispatchRequest.js" {
+        replace { config.headers || {} } => { (utils.hasOwnProperty(config, 'headers') && config.headers) || {} }
+        comment "Ensure headers exist" => "// Ensure headers exist. A request interceptor may return a replacement config\n// that inherits from Object.prototype, so only an own headers value is used."
+    }
+}
+
+step "The HTTP adapter no longer calls a redirect hook that it finds on `Object.prototype`. `beforeRedirects` holds the hooks that run before each redirect, and it now has no prototype. Its `config` hook is set only when the caller gives `beforeRedirect`. Before, a polluted function named `config` ran in its place and could send the redirect to a different host." {
+    file "lib/adapters/http.js" {
+        replace { beforeRedirects: {} } => {
+            // Null-prototype. dispatchBeforeRedirect calls whatever it finds here, and
+            // the `config` hook is only populated when the caller supplies
+            // beforeRedirect, so a plain object left an inherited function reachable
+            // and able to rewrite the redirect target.
+            beforeRedirects: Object.create(null)
+        }
+    }
+}
+
+step "The proxy tests prove which hosts a range matches, and that malformed ranges without brackets match nothing. They also check the time of the dot removal." {
+    file "test/unit/helpers/shouldBypassProxy.js" {
+        step "The range tests cover IPv4 and IPv6 ranges, with prefixes of 0 bits, full bytes, partial bytes and a single address. A range works beside a plain host entry, and an IPv4-mapped host matches an IPv4 range. Named hosts and hosts of the other address family do not match. Bad prefixes, bad IPv6 groups, a misplaced dotted quad, an empty `::` and leading zeros all give no bypass. All malformed entries in these tests are without brackets." {
+            add { describe('CIDR entries', …) }
+        }
+        step "Two tests of single hosts pin results that the old code already gave. The entry `010.0.0.1` does not match `10.0.0.1`. The entry `127.000.000.001` still matches `127.0.0.1`." {
+            add { it('should not match a leading-zero host entry against the decimal address', …) }
+            add { it('should still treat a zero-padded loopback entry as loopback', …) }
+        }
+        step "A timing test compares host names with 10,000 and 100,000 dots before a final letter. The larger one must take less than 25 times as long. The test comment gives roughly 100 times for the old expression. The test depends on real time, but it keeps the best of three runs. A second test checks that `example.com...` still matches `example.com`." {
+            add { it('should normalise a long run of trailing dots in linear time', …) }
+            add { it('should ignore trailing dots when matching a no_proxy entry', …) }
+        }
+    }
+}
+
+step "The serializer tests pollute `Object.prototype` and check that `toFormData` follows only the options of the caller. An inherited `visitor` is not called, and an inherited `maxDepth` of 1 causes no error. An explicit `maxDepth` of 1 still causes the depth error. A polluted `dots` does not hide `dots: true` of the caller. Polluted `dots` and `indexes` do not change the default keys, which was already true in the old code. The `Blob` test first shadows the global `Blob` with an own undefined property, so it does not cover the path that stays open." {
+    file "test/unit/helpers/toFormData.js" {
+        add { describe("inherited option properties", …) }
+    }
+}
+
+step "The prototype pollution tests now cover the method, the headers and the redirect hooks of a request." {
+    file "test/unit/core/prototypePollution.js" {
+        step "The setup loads the modules under test. `stubAdapter` records the final config and answers with status 200, so the tests that use it need no server. The cleanup also deletes `method`, `headers` and `config` from `Object.prototype`." {
+            add { var http = require('http'); }
+            add { var dispatchRequest = require('../../../lib/core/dispatchRequest'); }
+            add { var axios = require('../../../index'); }
+            add { var AxiosError = require('../../../lib/core/AxiosError'); }
+            in fn clearPollution {
+                add { delete Object.prototype.method; }
+                add { delete Object.prototype.headers; }
+                add { delete Object.prototype.config; }
+            }
+            add fn stubAdapter
+        }
+        step "With a polluted `method` of `DELETE`, `axios.request({ url })` and `axios({ url })` still send `get`. An explicit `put` stays `put`. Without pollution, an instance default of `post` still applies." {
+            add { describe("request method fallback", …) }
+        }
+        step "`dispatchRequest` ignores polluted headers when the config has no `headers`. It sends the own headers of the config when they exist." {
+            add { describe("dispatchRequest headers", …) }
+        }
+        step "Two tests pin code that this change does not touch. `utils.toFlatObject` does not copy an own `__proto__` or `constructor`. `AxiosError.from` still returns a correct `AxiosError` for an error with an own `__proto__`." {
+            add { describe("utils.toFlatObject", …) }
+        }
+        step "The redirect test starts three local servers and pollutes `config` with a function that changes the target port. The redirect must still reach the server in the `Location` header, and the attacker server must get no request." {
+            add { describe("redirect hooks", …) }
+        }
+    }
+}

@@ -1,0 +1,553 @@
+step "The methods of `pyparsing/core.py` lose one or more levels of nesting, and their results, exceptions, and exception texts stay the same. Early exits and joined conditions replace `else` branches and nested `if` statements. Look twice at the places where a condition is inverted or a loop gets a `continue`. The next two steps hold the only changes of behavior." {
+    file "pyparsing/core.py" {
+        step "`scan_string`, `transform_string`, `search_string`, and `parse_file` re-raise a parse error without an `else`. With `verbose_stacktrace` on, the bare `raise` still leaves the handler first. Otherwise the error still loses its internal stack trace. `parse_string` has the same shape and keeps its `else`." {
+            in class ParserElement {
+                rewrite {
+                    if ParserElement.verbose_stacktrace:
+                        raise
+                    else:
+                        # catch and re-raise exception from here, clears out pyparsing internal stack trace
+                        raise exc.with_traceback(None)
+                } => {
+                    if ParserElement.verbose_stacktrace:
+                        raise
+                    # catch and re-raise exception from here, clears out pyparsing internal stack trace
+                    raise exc.with_traceback(None)
+                } except in fn parse_string
+            }
+        }
+        step "These methods return or raise in the first branch, so the code of the `else` branch moves out one level. The condition of each one stays as it is. `StringEnd.parseImpl` still ends with a `raise` that no value of `loc` can reach." {
+            in fn __call__ in class ParserElement {
+                replace {
+                    if $c:
+                        $..a
+                    else:
+                        return self.copy()
+                } => {
+                    if $c:
+                        $..a
+                    return self.copy()
+                }
+            }
+            in fn charsAsStr {
+                replace {
+                    if $c:
+                        $..a
+                    else:
+                        return s
+                } => {
+                    if $c:
+                        $..a
+                    return s
+                }
+            }
+            in fn re in class Regex {
+                replace {
+                    if self._re:
+                        return self._re
+                    else:
+                        $..b
+                } => {
+                    if self._re:
+                        return self._re
+                    $..b
+                }
+            }
+            in fn preParse in class LineStart {
+                replace {
+                    if loc == 0:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if loc == 0:
+                        $..a
+                    $..b
+                }
+            }
+            in fn parseImpl in class StringEnd {
+                replace {
+                    if loc < len(instring):
+                        $..a
+                    elif loc == len(instring):
+                        $..b
+                    elif loc > len(instring):
+                        $..c
+                    else:
+                        $..d
+                } => {
+                    if loc < len(instring):
+                        $..a
+                    if loc == len(instring):
+                        $..b
+                    if loc > len(instring):
+                        $..c
+                    $..d
+                }
+            }
+            rewrite {
+                if maxException is not None:
+                    $..a
+                else:
+                    $..b
+            } => {
+                if maxException is not None:
+                    $..a
+                $..b
+            }
+            in fn parseImpl in class Forward {
+                replace {
+                    if new_loc <= prev_loc:
+                        $..a
+                    # the match did get better: see if we can improve further
+                    else:
+                        $..b
+                } => {
+                    if new_loc <= prev_loc:
+                        $..a
+                    # the match did get better: see if we can improve further
+                    $..b
+                }
+            }
+            in fn postParse in class Group {
+                replace {
+                    if self._asPythonList:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if self._asPythonList:
+                        $..a
+                    $..b
+                }
+            }
+            in fn postParse in class Dict {
+                replace {
+                    if self._asPythonDict:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if self._asPythonDict:
+                        $..a
+                    $..b
+                }
+            }
+            in class Suppress {
+                rewrite {
+                    if isinstance(self.expr, _PendingSkip):
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if isinstance(self.expr, _PendingSkip):
+                        $..a
+                    $..b
+                }
+            }
+        }
+        step "These methods handle the short case first and then return or raise, so the main path is no longer inside a branch. `set_parse_action(None)` still clears the actions and leaves `callDuringTry` as it was. A second call of `enable_packrat` without `force` still keeps the existing cache and its size. `create_diagram` still writes to a file-like object directly and opens a `str` or `Path` itself." {
+            in fn set_parse_action in class ParserElement {
+                replace {
+                    if list(fns) == [None]:
+                        self.parseAction = []
+                    else:
+                        $..b
+                } => {
+                    if list(fns) == [None]:
+                        self.parseAction = []
+                        return self
+                    $..b
+                }
+            }
+            in fn enable_packrat in class ParserElement {
+                replace {
+                    if not ParserElement._packratEnabled:
+                        $..b
+                } => {
+                    if ParserElement._packratEnabled:
+                        return
+                    $..b
+                }
+            }
+            in fn create_diagram in class ParserElement {
+                replace {
+                    if isinstance(output_html, (str, Path)):
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if not isinstance(output_html, (str, Path)):
+                        $..b
+                        return
+                    $..a
+                }
+            }
+            in fn preParse in class GoToColumn {
+                replace {
+                    if col(loc, instring) != self.col:
+                        $..b
+                } => {
+                    if col(loc, instring) == self.col:
+                        return loc
+                    $..b
+                }
+            }
+            in fn parseImpl in class ParseElementEnhance {
+                replace {
+                    if self.expr is not None:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if self.expr is None:
+                        $..b
+                    $..a
+                }
+            }
+            in fn parseImpl in class PrecededBy {
+                replace {
+                    if self.exact:
+                        $..a
+                    else:
+                        $..b
+                } => {
+                    if self.exact:
+                        $..a
+                        return loc, ret
+                    $..b
+                }
+            }
+        }
+        step "`ParserElement.__mul__` still turns a multiplier `...` into a tuple first, and now tests the type directly after that. Any other multiplier that is not an `int` or a `tuple` still gives `NotImplemented`. After this test, the second branch needs no condition, because only a `tuple` can reach it." {
+            in fn __mul__ in class ParserElement {
+                replace {
+                    if isinstance(other, int):
+                        $..a
+                    elif isinstance(other, tuple):
+                        $..b
+                    else:
+                        return NotImplemented
+                } => {
+                    if not isinstance(other, (int, tuple)):
+                        return NotImplemented
+                    if isinstance(other, int):
+                        $..a
+                    else:
+                        $..b
+                }
+            }
+        }
+        step "Two loops use `continue` for the simple case. `transform_string` now sets `lastE` before it looks at the tokens, because the new `continue` for empty tokens would skip it. The `And` constructor still replaces each `...` with a `SkipTo` of the next expression. It still raises the same exception when `...` is the last item." {
+            in fn transform_string in class ParserElement {
+                replace {
+                    if t:
+                        $..b
+                    lastE = e
+                } => {
+                    lastE = e
+                    if not t:
+                        continue
+                    $..b
+                }
+            }
+            in fn __init__ in class And {
+                replace {
+                    if expr is Ellipsis:
+                        if i < len(exprs) - 1:
+                            $..a
+                        else:
+                            $..b
+                    else:
+                        tmp.append(expr)
+                } => {
+                    if expr is not Ellipsis:
+                        tmp.append(expr)
+                        continue
+                    if i < len(exprs) - 1:
+                        $..a
+                        continue
+                    $..b
+                }
+            }
+        }
+        step "`Keyword.parseImpl` puts the case-sensitive match in an `elif`, and each match returns with no `else` after it. The error position and the error text stay the same for a keyword character before or after the match. The two paths still use different texts for a following character: only the case-sensitive one contains the word \"keyword\" before \"was\"." {
+            in fn parseImpl in class Keyword {
+                replace {
+                    if self.caseless:
+                        $..a
+                    else:
+                        if (
+                            instring[loc] == self.firstMatchChar
+                            and self.matchLen == 1
+                            or instring.startswith(self.match, loc)
+                        ):
+                            $..b
+                        # else no match just raise plain exception
+                } => {
+                    if self.caseless:
+                        $..a
+                    elif (
+                        instring[loc] == self.firstMatchChar
+                        and self.matchLen == 1
+                        or instring.startswith(self.match, loc)
+                    ):
+                        $..b
+                    # else no match just raise plain exception
+                }
+                rewrite {
+                    if $c:
+                        return $r
+                    else:
+                        $..e
+                } => {
+                    if $c:
+                        return $r
+                    $..e
+                }
+                replace {
+                    errmsg += (", keyword was immediately followed by keyword character")
+                } => {
+                    errmsg += ", keyword was immediately followed by keyword character"
+                }
+            }
+        }
+        step "Nested `if` statements become one condition. The operands keep their order, so each test still guards the next one. In `set_break`, an `if` inside an `else` becomes an `elif`. `Regex.parseImpl` drops a test for an empty group dictionary, because a loop over an empty dictionary does nothing." {
+            in fn set_break in class ParserElement {
+                replace {
+                    if $c:
+                        $..a
+                    else:
+                        if hasattr(self._parse, "_originalParseMethod"):
+                            $..b
+                } => {
+                    if $c:
+                        $..a
+                    elif hasattr(self._parse, "_originalParseMethod"):
+                        $..b
+                }
+            }
+            in fn parseImpl in class Word {
+                replace {
+                    if loc - start < self.minLen:
+                        $..a
+                    elif $m:
+                        $..b
+                    elif self.asKeyword:
+                        if ($k):
+                            $..d
+                } => {
+                    if loc - start < self.minLen:
+                        $..a
+                    elif $m:
+                        $..b
+                    elif self.asKeyword and ($k):
+                        $..d
+                }
+            }
+            in fn parseImpl in class Regex {
+                replace {
+                    if d:
+                        $..b
+                } => {
+                    $..b
+                }
+            }
+            in fn parseImpl in class StringStart {
+                replace {
+                    if loc != 0:
+                        # see if entire string up to here is just whitespace and ignoreables
+                        if loc != self.preParse(instring, 0):
+                            $..b
+                } => {
+                    # see if entire string up to here is just whitespace and ignoreables
+                    if loc != 0 and loc != self.preParse(instring, 0):
+                        $..b
+                }
+            }
+            in fn streamline in class And {
+                replace {
+                    if self.exprs:
+                        if any($..g):
+                            $..b
+                } => {
+                    if self.exprs and any($..g):
+                        $..b
+                }
+            }
+            in fn __init__ in class DelimitedList {
+                replace {
+                    if min is not None:
+                        if min < 1:
+                            $..a
+                } => {
+                    if min is not None and min < 1:
+                        $..a
+                }
+                replace {
+                    if max is not None:
+                        if min is not None and max < min:
+                            $..a
+                } => {
+                    if max is not None and min is not None and max < min:
+                        $..a
+                }
+            }
+        }
+        step "`ParseElementEnhance.ignore` had the same three lines in two branches and now has them once. It still skips only a `Suppress` that is already in `ignoreExprs`. Any other argument still goes to the base method each time." {
+            in fn ignore in class ParseElementEnhance {
+                replace {
+                    if isinstance(other, Suppress):
+                        if other not in self.ignoreExprs:
+                            super().ignore(other)
+                            if self.expr is not None:
+                                self.expr.ignore(self.ignoreExprs[-1])
+                    else:
+                        $..b
+                } => {
+                    if not isinstance(other, Suppress) or other not in self.ignoreExprs:
+                        $..b
+                }
+            }
+        }
+    }
+}
+
+step "`run_tests` now marks a fatal parse error in its report: a `ParseFatalException` prints `FAIL(FATAL): …` and not `FAIL: …`. The old code computed the `(FATAL)` marker and never used it. Other parse errors still print `FAIL: …`. The message calls the change a refactoring and does not name this new output, and no test covers it. A tool that searches the report for `FAIL:` misses fatal errors now." {
+    file "pyparsing/core.py" {
+        in fn run_tests in class ParserElement {
+            replace { "FAIL: " + str(pe) } => { f"FAIL{fatal}: {pe}" }
+        }
+    }
+}
+
+step "`set_name` builds the text `Expected <name>` with an f-string. The text is the same for a `str` name. A name of a different type, such as an `int`, raised a `TypeError` at this line before and is now accepted here. The `TypeError` then comes later, when `str()` reads the expression." {
+    file "pyparsing/core.py" {
+        in fn set_name in class ParserElement {
+            replace { "Expected " + self.name } => { f"Expected {self.name}" }
+        }
+    }
+}
+
+step "The warnings about results names are built with f-strings in a local variable `warning`. Their texts, their conditions, and their `stacklevel` of 3 stay the same." {
+    file "pyparsing/core.py" {
+        step "`ParseExpression` and `_MultipleMatch` warn when a results name collides with a name on a contained expression. The diagnostic name now stands directly in the text and is no longer a format argument." {
+            rewrite {
+                warnings.warn(
+                    "{}: setting results name {!r} on {} expression "
+                    "collides with {!r} on contained expression".format(
+                        "warn_ungrouped_named_tokens_in_collection",
+                        name,
+                        type(self).__name__,
+                        e.resultsName,
+                    ),
+                    stacklevel=3,
+                )
+            } => {
+                warning = (
+                    "warn_ungrouped_named_tokens_in_collection:"
+                    f" setting results name {name!r} on {type(self).__name__} expression"
+                    f" collides with {e.resultsName!r} on contained expression"
+                )
+                warnings.warn(warning, stacklevel=3)
+            }
+        }
+        step "`ParseExpression._setResultsName` returns at once when this diagnostic is off or suppressed. The check of the contained expressions then needs no outer `if`. Both paths still end in the same call of the base method." {
+            in fn _setResultsName in class ParseExpression {
+                replace {
+                    if (__diag__.warn_ungrouped_named_tokens_in_collection and $c):
+                        $..b
+                } => {
+                    if not (__diag__.warn_ungrouped_named_tokens_in_collection and $c):
+                        return super()._setResultsName(name, listAllMatches)
+                    $..b
+                }
+            }
+        }
+        step "`Or` and `MatchFirst` warn that a named alternative with an `And` returns a list of all its tokens." {
+            rewrite {
+                warnings.warn(
+                    "{}: setting results name {!r} on {} expression "
+                    "will return a list of all parsed tokens in an And alternative, "
+                    "in prior versions only the first token was returned; enclose "
+                    "contained argument in Group".format(
+                        "warn_multiple_tokens_in_named_alternation",
+                        name,
+                        type(self).__name__,
+                    ),
+                    stacklevel=3,
+                )
+            } => {
+                warning = (
+                    "warn_multiple_tokens_in_named_alternation:"
+                    f" setting results name {name!r} on {type(self).__name__} expression"
+                    " will return a list of all parsed tokens in an And alternative,"
+                    " in prior versions only the first token was returned; enclose"
+                    " contained argument in Group"
+                )
+                warnings.warn(warning, stacklevel=3)
+            }
+        }
+        step "`Forward` warns when it gets a results name before it has an expression. The test for the missing expression joins the outer condition. The `fmt` comments keep the formatter away from this block." {
+            in fn _setResultsName in class Forward {
+                replace {
+                    if (
+                        $a
+                        and $b
+                    ):
+                        if self.expr is None:
+                            $..w
+                } => {
+                    if (
+                        $a
+                        and $b
+                        and self.expr is None
+                    ):
+                        $..w
+                }
+                replace {
+                    warnings.warn(
+                        "{}: setting results name {!r} on {} expression "
+                        "that has no contained expression".format(
+                            "warn_name_set_on_empty_Forward", name, type(self).__name__
+                        ),
+                        stacklevel=3,
+                    )
+                } => {
+                    warning = (
+                        "warn_name_set_on_empty_Forward:"
+                        f" setting results name {name!r} on {type(self).__name__} expression"
+                        " that has no contained expression"
+                    )
+                    warnings.warn(warning, stacklevel=3)
+                }
+                add comment "# fmt: off" before { if (…): … }
+                add comment "# fmt: on" after { if (…): … }
+            }
+        }
+    }
+}
+
+step "`ParserElement.ignore` no longer imports `typing` inside the function. The module already imports `typing` at its top, so the name stays available." {
+    file "pyparsing/core.py" {
+        in fn ignore in class ParserElement { remove { import typing } }
+    }
+}
+
+step "The error for a `CharsNotIn` minimum below 1 keeps its text. Only the space between its two string parts moves from the end of the first part to the start of the second." {
+    file "pyparsing/core.py" {
+        in fn __init__ in class CharsNotIn {
+            replace {
+                ValueError(
+                    "cannot specify a minimum length < 1; use "
+                    "Opt(CharsNotIn()) if zero-length char group is permitted"
+                )
+            } => {
+                ValueError(
+                    "cannot specify a minimum length < 1; use"
+                    " Opt(CharsNotIn()) if zero-length char group is permitted"
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,209 @@
+step "`findOneAndUpdate()`, `updateOne()`, `updateMany()`, and `replaceOne()` now keep the update object of the caller and do not deep clone it at the call. The old clones dropped each own `__proto__` key, because `clone()` and `mergeClone()` skip that name. A later clone still drops the key. The risk is that Mongoose now holds an object that the caller also holds." {
+    step "`Query.findOneAndUpdate()` stores `update` itself when the query has no update or an empty one. It sets `_updateIsShared`, the flag for an object that the caller still owns. An existing update still merges through `_mergeUpdate()`, which clones the new values. A `Query` passed as `update` is also stored as it is, so Mongoose no longer applies the update inside it." {
+        file "lib/query.js" {
+            in const findOneAndUpdate {
+                wrap { this._mergeUpdate(update); } => {
+                    if (this[queryUpdateSymbol] == null || utils.isEmptyObject(this[queryUpdateSymbol])) {
+                        this[queryUpdateSymbol] = update;
+                        this._updateIsShared = true;
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "`_update()`, the common helper of `updateOne()`, `updateMany()`, and `replaceOne()`, follows the same rule. It stores `doc` and marks it as shared when the query has no update yet, and merges otherwise." {
+        file "lib/query.js" {
+            in fn _update {
+                wrap { query._mergeUpdate(doc); } => {
+                    if (query[queryUpdateSymbol] == null || utils.isEmptyObject(query[queryUpdateSymbol])) {
+                        query[queryUpdateSymbol] = doc;
+                        query._updateIsShared = true;
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "`Model.findOneAndUpdate()` no longer deep clones the update before it builds the query." {
+        file "lib/model.js" {
+            in const findOneAndUpdate {
+                remove { update = clone(update, …); }
+            }
+        }
+    }
+    step "The default version key for an upsert now goes into the cast update at execution, not into the update at the model call. So `pre('findOneAndUpdate')` hooks no longer see `$setOnInsert.__v`. An upsert through `Query.findOneAndUpdate()` without the model function now gets the version key too." {
+        file "lib/query.js" {
+            add { const decorateUpdateWithVersionKey = require('./helpers/update/decorateUpdateWithVersionKey'); }
+        }
+        file "lib/model.js", "lib/query.js" {
+            move { decorateUpdateWithVersionKey(update, options, this.schema.options.versionKey); } to before { this._update = setDefaultsOnInsert(…); if (!this._update || …) { … } else if (…) { … } else { … } } {
+                replace { update } => { this[queryUpdateSymbol] }
+            }
+        }
+    }
+    step "Look twice: `_findOneAndUpdate()` casts the stored object with no clone before it, and then clears the flag. `castUpdate()` copies only the top level, so it writes cast values into the caller's own `$set` or `$inc` object. In strict mode it also deletes unknown keys there. This occurs with the default options when nothing cloned the update earlier, for example with no timestamps and no hook that reads it. No new test covers this case." {
+        file "lib/query.js" {
+            in const _findOneAndUpdate {
+                add { this._updateIsShared = false; } after { this._update = this._castUpdate(this._update); }
+            }
+        }
+    }
+    step "`castUpdate()` can now receive a Mongoose document, because no clone turned it into a plain object before. It calls `toObject()` on the document, so the cast reads the fields and not the internal properties. For an upsert, `moveImmutableProperties()` runs before this conversion and does not see the fields of the document." {
+        file "lib/helpers/query/castUpdate.js" {
+            add { if (obj?.$$__ && typeof obj.toObject === 'function') { … } }
+        }
+    }
+}
+
+step "A query now clones a shared update only when code reads `_update` or changes the update through the query. `updateOne()` and `updateMany()` also clone it before the cast. The late clone keeps the caller's object unchanged when a hook, a plugin, or a chained call edits the update." {
+    step "The update now lives under the private symbol `queryUpdateSymbol`. `_update` stays as an accessor on `Query.prototype` for existing code. Its getter clones a shared update first, so by default `query._update` and `getUpdate()` still do not return the caller's object. Its setter stores the value and does not reset `_updateIsShared`." {
+        file "lib/query.js" {
+            add const queryUpdateSymbol
+            add { Object.defineProperty(Query.prototype, '_update', …); }
+        }
+    }
+    step "`_cloneUpdateIfShared()` makes the clone once and clears the flag. It does nothing when the update is not shared or when the `cloneUpdate` option is `false`. The clone uses `clone()`, so an own `__proto__` key is still lost on this path." {
+        file "lib/query.js" {
+            add fn _cloneUpdateIfShared
+        }
+    }
+    step "The functions that edit the stored update in place now clone it first: `merge()`, `_mergeUpdate()`, and the translation of schema aliases." {
+        file "lib/query.js" {
+            in const merge { add { _cloneUpdateIfShared(this); } before { this._update || (this._update = {}); } }
+            in const _mergeUpdate { add { _cloneUpdateIfShared(this); } }
+            in const _applyTranslateAliases { add { _cloneUpdateIfShared(this); } }
+        }
+    }
+    step "`_updateMany()` and `_updateOne()` always clone a shared update before the cast, unless `cloneUpdate` is `false`. So by default these two operations still lose an own `__proto__` key. `_findOneAndUpdate()` has no such call." {
+        file "lib/query.js" {
+            in const _updateMany { add { _cloneUpdateIfShared(this); } }
+            in const _updateOne { add { _cloneUpdateIfShared(this); } }
+        }
+    }
+    step "`set()` also clones a shared update first. It then works on a local variable, so it does not call the `_update` getter for each access. The result for a path is the same as before." {
+        file "lib/query.js" {
+            in const set {
+                add { _cloneUpdateIfShared(this); }
+                replace { this._update = this._update || {}; } => {
+                    let update = this[queryUpdateSymbol];
+                    if (update == null) {
+                        update = {};
+                        this[queryUpdateSymbol] = update;
+                    }
+                }
+                replace { path in this._update } => { path in update }
+                replace { delete this._update[path]; } => { delete update[path]; }
+                rewrite { this._update.$$set } => { update.$$set }
+            }
+        }
+    }
+}
+
+step "The new public option `cloneUpdate` lets a caller turn the clone off with `false`. The default is still to clone when it is necessary. With `false`, Mongoose can write cast values, timestamps, and later `set()` calls into the caller's object." {
+    step "`setOptions()` moves `cloneUpdate` to the internal Mongoose options, so the MongoDB driver does not receive it." {
+        file "lib/query.js" {
+            in const setOptions {
+                add { if ('cloneUpdate' in options) { … } }
+            }
+        }
+    }
+    step "`setUpdate()` takes a second parameter `cloneUpdate`. With `false` it stores `val` itself; otherwise it clones `val` as before. When the parameter is given, it also becomes the `cloneUpdate` option of the query and stays active for later updates. The stored update always counts as not shared." {
+        file "lib/query.js" {
+            in const setUpdate {
+                add { cloneUpdate }
+                replace { this._update = clone(val); } => { this[queryUpdateSymbol] = cloneUpdate === false ? val : clone(val); }
+                add { if (cloneUpdate != null) { … } } after { this._update = clone(val); }
+                add { this._updateIsShared = false; } after { this._update = clone(val); }
+            }
+        }
+    }
+    step "The TypeScript types accept `cloneUpdate` in the query options and as the optional second parameter of `setUpdate()`. The key is also in `MongooseBaseQueryOptionKeys`, the list from which the option types of the single operations are built." {
+        file "types/query.d.ts" {
+            in type MongooseBaseQueryOptionKeys { replace { | 'context' } => { | 'cloneUpdate' | 'context' } }
+            in interface QueryOptions { add field cloneUpdate }
+            replace { setUpdate($u): void; } => { setUpdate($u, cloneUpdate?: boolean): void; }
+        }
+    }
+    step "The API documents describe the option for each update and replace function of `Query`, for `setOptions()`, `mongooseOptions()`, and `setUpdate()`. The text for `findOneAndReplace()` is not true: that function always calls `_mergeUpdate()`, which clones the replacement also with `cloneUpdate: false`." {
+        file "lib/query.js" {
+            text "\n * - overwriteDiscriminatorKey: allow setting" => "\n * - cloneUpdate: set to `false` to skip cloning the update before executing the query.\n * - overwriteDiscriminatorKey: allow setting"
+            text "new update operation\n" => "new update operation\n * @param {boolean} [cloneUpdate=true] if `false`, Mongoose will not clone the update\n"
+            text "or `select: true` for this query\n" => "or `select: true` for this query\n * - `cloneUpdate`: if `false`, Mongoose will not clone updates before executing the query\n"
+            text "[update]\n * @param {object} [options]\n" => "[update]\n * @param {object} [options]\n * @param {boolean} [options.cloneUpdate=true] if `false`, Mongoose will not clone the update before executing the query\n"
+            text "[replacement]\n * @param {object} [options]\n" => "[replacement]\n * @param {object} [options]\n * @param {boolean} [options.cloneUpdate=true] if `false`, Mongoose will not clone the update before executing the query\n"
+            text "[doc]\n * @param {object} [options]\n * @param {boolean}" => "[doc]\n * @param {object} [options]\n * @param {boolean} [options.cloneUpdate=true] if `false`, Mongoose will not clone the update before executing the query\n * @param {boolean}"
+            text "pipeline and not casted.\n * @param {object} [options]\n" => "pipeline and not casted.\n * @param {object} [options]\n * @param {boolean} [options.cloneUpdate=true] if `false`, Mongoose will not clone the update before executing the query\n"
+            text "[doc] the update command\n * @param {object} [options]\n" => "[doc] the update command\n * @param {object} [options]\n * @param {boolean} [options.cloneUpdate=true] if `false`, Mongoose will not clone the update before executing the query\n"
+        }
+    }
+}
+
+step "An array update without the `updatePipeline` option still throws the same error, but the check now also stands in `Query.findOneAndUpdate()` and `_update()`. They need it because they can store the array without `_mergeUpdate()`. The new check reads only the options of this call and the global option. So an array now fails when `updatePipeline: true` came from an earlier `setOptions()` on the query, which worked before." {
+    file "lib/query.js" {
+        in const findOneAndUpdate { add { if (!options.updatePipeline && Array.isArray(update)) { … } } }
+        in fn _update { add { if (!options?.updatePipeline && Array.isArray(doc)) { … } } }
+    }
+}
+
+step "The internal code of `Query` now reads and writes the update through the symbol, so it does not trigger the clone of the `_update` getter. `getUpdate()` still uses the getter, so a hook that calls it gets a clone that it can edit." {
+    step "Each `this._update` in the query functions becomes `this[queryUpdateSymbol]`, for example in `toString()`, `get()`, the validators, and the calls to the driver." {
+        file "lib/query.js" {
+            rewrite { this._update } => { this[queryUpdateSymbol] } except in const getUpdate, in const set, in const setUpdate
+        }
+    }
+    step "`merge()` and `_mergeUpdate()` read the update of the other query through the symbol too, so they do not clone it only to copy from it. `merge()` now tests the source update for null and not for a falsy value." {
+        file "lib/query.js" {
+            in const merge {
+                replace { if (source._update) { $..b } } => { if (source[queryUpdateSymbol] != null) { $..b } }
+                replace { utils.mergeClone($t, source._update) } => { utils.mergeClone($t, source[queryUpdateSymbol]) }
+            }
+            rewrite { update._update } => { update[queryUpdateSymbol] }
+        }
+    }
+    step "`toConstructor()` and `clone()` store their copy of the update directly under the symbol. They always make a deep clone, also with `cloneUpdate: false`." {
+        file "lib/query.js" {
+            replace { p._update = $v; } => { p[queryUpdateSymbol] = $v; }
+            replace { q._update = $v; } => { q[queryUpdateSymbol] = $v; }
+        }
+    }
+}
+
+step "The tests prove when the caller's update stays unchanged and that an existing update on the query is kept." {
+    step "With `cloneUpdate: false`, `findOneAndUpdate()` stores an own `__proto__` key of a Mixed path in the database, and the key stays in the caller's object. No new test checks `__proto__` with the default options." {
+        file "test/model.findOneAndUpdate.test.js" {
+            add { it('preserves own __proto__ keys in update payloads without mutating the caller update (gh-16202)', …); }
+        }
+    }
+    step "By default, a chained `set()` and the built-in timestamp hook leave the caller's update as it was. The chained `set()` value still reaches the database." {
+        file "test/model.findOneAndUpdate.test.js" {
+            add { it('does not mutate the caller update when chaining set() after findOneAndUpdate()', …); }
+            add { it('does not mutate the caller update when built-in timestamp middleware runs', …); }
+        }
+    }
+    step "A `set()` before `updateOne()` or `updateMany()` is not lost: the document gets both the `slug` from `set()` and the new `title`." {
+        file "test/model.updateOne.test.js" {
+            add { it('updateOne() preserves existing update state on the query', …); }
+            add { it('updateMany() preserves existing update state on the query', …); }
+        }
+    }
+    step "`setUpdate(update, false)` stores the option, and `getUpdate()` returns the same object. By default, a direct edit of `q._update` after `updateOne()` changes the query and not the caller's object." {
+        file "test/query.test.js" {
+            add { it('stores cloneUpdate option when setting update', …); }
+            add { it('clones shared update when mutating `_update` directly', …); }
+        }
+    }
+    step "The type tests compile `cloneUpdate: false` in the options of two update calls and `false` as the second argument of `setUpdate()`." {
+        file "test/types/queries.test.ts" {
+            add { Test.findOneAndUpdate({ name: 'test' }, { name: 'test3' }, { cloneUpdate: false }); }
+            add { Test.findOneAndUpdate().setUpdate({ $$set: { name: 'test' } }, false); }
+            in fn gh12142 { add { { cloneUpdate: false } } }
+        }
+    }
+}
+
+step "A new benchmark compares `findOneAndUpdate()` of Mongoose with the same call of the MongoDB driver. Each side sets ten string fields of one document by `_id`, 5,000 times after a warm-up of 15,000 calls. The printed averages divide the total time by 500, so each number is the time of ten calls. It needs a local MongoDB server and deletes the documents of its own collection first, unless `MONGOOSE_BENCHMARK_SKIP_SETUP` is set." {
+    add file "benchmarks/findOneAndUpdateSimple.js"
+}

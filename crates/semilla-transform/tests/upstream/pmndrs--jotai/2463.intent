@@ -1,0 +1,80 @@
+step "Add a second store implementation, `store2.ts`, which keeps one mutable state object for each atom. The current `store.ts` replaces an immutable state at each change. The message plans to replace `store.ts` with it later. It has the same `get`, `set`, and `sub`, but notifications, pending promises, and the devtools methods behave differently in some cases." {
+    step "`AtomState` holds the dependencies `d`, the dependents `t`, the mounted state `m`, and the value or error `s`. An atom is mounted when it has a listener or when a mounted atom depends on it. The dependents now include unmounted atoms, and `store.ts` recorded only mounted ones in `Mounted`. The small type and guard helpers at the top of the file are the same as in `store.ts`. `OldAtomState` and `OldMounted` describe the older shapes that the devtools methods still return. Look twice: an atom leaves the dependents `t` only when it recomputes, so a long-lived atom keeps unused derived atoms in memory." {
+        add file "src/vanilla/store2.ts"
+    }
+    step "A `PendingPair` collects the listeners and the mount callbacks of one operation. The first set serves the synchronous part, and the second set serves `set` calls after the operation returned. `flushPending` runs callbacks until the set is empty, but it notifies each atom only once. Look twice: if an `onMount` callback changes an atom that this flush already notified, its listeners miss the last value." {
+        file "src/vanilla/store2.ts" {
+            add type PendingPair
+            add const createPendingPair
+            add const addPending
+            add const flushPending
+        }
+    }
+    step "A continuable promise wraps the promise of an atom and can switch to a newer promise while it is pending. Callers that hold the wrapper then receive the result of the newer promise. Look twice: `continuablePromiseMap` is global and has the original promise as its key. Two atoms or two stores with the same pending promise share one wrapper. A new value in one store can then resolve the promise that the other store returned." {
+        file "src/vanilla/store2.ts" {
+            add const CONTINUE_PROMISE
+            add const PENDING
+            add const FULFILLED
+            add const REJECTED
+            add type ContinuePromise
+            add type ContinuablePromise
+            add const isContinuablePromise
+            add const continuablePromiseMap
+            add const createContinuablePromise
+            add const getPendingContinuablePromise
+        }
+    }
+    step "`setAtomStateValueOrPromise` stores a new value. If the old and the new value are promises and the old one is pending, the state keeps the old wrapper. The value then counts as unchanged, so listeners get no call, while `store.ts` did notify them. A plain value resolves the pending wrapper and also replaces it in the state." {
+        file "src/vanilla/store2.ts" { add const setAtomStateValueOrPromise }
+    }
+    step "`createStore` returns the cached value of a mounted atom, and it checks the dependencies of an unmounted atom first. If a dependency has an error, the unmounted atom recomputes at each read. A write recomputes only dependents that are mounted or have a pending promise. If a recomputation throws, the earlier pending promise still settles with its own result, while `store.ts` rejected it and called its abort. When a write function calls `set` after an `await`, listeners run after each nested `set`, not once after the outer one. `onUnmount` now runs after the atom and its dependencies are unmounted. Look twice at `dev_restore_atoms`: it does not notify the direct listeners of a restored atom, only those of its dependents. It also no longer skips atoms without an initial value." {
+        file "src/vanilla/store2.ts" { add const createStore }
+    }
+    step "`getDefaultStore` creates one default store for this module at the first call. In development it warns when `globalThis.__JOTAI_DEFAULT_STORE__` already holds a different store. An application that calls this function and the one of `store.ts` gets two separate stores and this warning." {
+        file "src/vanilla/store2.ts" { add const getDefaultStore }
+    }
+}
+
+step "Publish the new store as the entry point `jotai/experimental`. It exports `atom`, `createStore`, `getDefaultStore`, and the public types. The React hooks still take their default store from `jotai/vanilla`. To use the new store in React, pass it to a `Provider` or to the `store` option of a hook." {
+    add file "src/experimental.ts"
+    file "package.json" changed {
+        insert "    \"build:experimental\": \"rollup -c --config-experimental\",\n" before "    \"postbuild\""
+    }
+}
+
+step "Let `jotai/vanilla` select the store with the variable `USE_STORE2`, so that the same tests can run on both stores. The published `jotai/vanilla` always uses `store.ts`." {
+    step "`createStore` and `getDefaultStore` become constants that select an implementation when the module loads. Each nonempty value of `USE_STORE2` selects `store2.ts`, also the text `false`. Their public types stay those of `store.ts`." {
+        file "src/vanilla.ts" {
+            replace { export { createStore, getDefaultStore } from './vanilla/store.ts' } => {
+                // export { createStore, getDefaultStore } from './vanilla/store.ts'
+                import * as store from './vanilla/store.ts'
+                import * as store2 from './vanilla/store2.ts'
+                type CreateStore = typeof store.createStore
+                type GetDefaultStore = typeof store.getDefaultStore
+                export const createStore: CreateStore = import.meta.env?.USE_STORE2
+                  ? store2.createStore
+                  : store.createStore
+                export const getDefaultStore: GetDefaultStore = import.meta.env?.USE_STORE2
+                  ? store2.getDefaultStore
+                  : store.getDefaultStore
+            }
+        }
+        file "src/types.d.ts" { add { USE_STORE2?: string } }
+    }
+    step "The ESM, CommonJS, UMD, and SystemJS builds replace the variable with `false`. A user of the package cannot select the new store with it." {
+        file "rollup.config.js" { add { 'import.meta.env?.USE_STORE2': 'false' } }
+    }
+}
+
+step "Run the full test suite on both stores in `test:ci`. The second run sets `USE_STORE2=true` and starts only when the first run passes. The differences that the first step names have no new test." {
+    file "package.json" changed "\"test:ci\": \"vitest\"" => "\"test:ci\": \"vitest && USE_STORE2=true vitest\""
+    step "The test of `dev_get_mounted_atoms` no longer checks the order of the mounted atoms. `store2.ts` mounts a dependency before the atom that needs it, and `store.ts` gave the opposite order here. The test sorts the atoms by their number of keys, so the derived atom comes first." {
+        file "tests/vanilla/store.test.tsx" {
+            replace { Array.from(result) } => {
+                Array.from(result).sort(
+                    (a, b) => Object.keys(a).length - Object.keys(b).length,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,37 @@
+step "Findbugs can now warn about an assertion that checks nothing, such as `assertThat(x);` with no call after it. The static entry points carry a new annotation, `@CheckReturnValue`, which says that the caller must use the result. Runtime behavior does not change. The pull request adds no test and no Findbugs run to the build." {
+    step "`CheckReturnValue` is AssertJ's own public annotation, so the library needs no `jsr305` dependency. Its Javadoc states that Findbugs accepts any annotation with this simple name. The annotation is legal on constructors, methods, packages, and types. `CLASS` retention keeps it in the bytecode for analyzers but hides it from reflection." {
+        add file "src/main/java/org/assertj/core/util/CheckReturnValue.java"
+    }
+    step "The annotation marks the `assertThat` and `then` overloads in the six static entry classes, and also `assertThatExceptionOfType`. One overload has no mark of its own: the one that takes an `AssertProvider`, an object that creates its own assertion. A discarded `assertThat(provider)` therefore has no method-level mark in any of these classes. The interface `WithAssertions` offers the same `assertThat` methods to classes that implement it, but its methods get no mark." {
+        file "src/main/java/org/assertj/core/api/Assertions.java", "src/main/java/org/assertj/core/api/AssertionsForClassTypes.java", "src/main/java/org/assertj/core/api/AssertionsForInterfaceTypes.java", "src/main/java/org/assertj/core/api/BDDAssertions.java", "src/main/java/org/assertj/core/api/Java6Assertions.java", "src/main/java/org/assertj/core/api/Java6BDDAssertions.java" {
+            add { import org.assertj.core.util.CheckReturnValue; }
+            in fn assertThat { add { @CheckReturnValue } }
+            in fn then { add { @CheckReturnValue } }
+            in fn assertThatExceptionOfType { add { @CheckReturnValue } }
+        }
+    }
+}
+
+step "`assertThatThrownBy` and `thenThrownBy` get the annotation too, in the static classes and in the soft assertions. Look twice here: these methods already verify something, because they call `hasBeenThrown()` before they return. A bare `assertThatThrownBy(code);` is a real check that `code` throws, but Findbugs can now report it. `ThrowableAssert_built_from_lambda_Test` contains such a bare call." {
+    in fn assertThatThrownBy { add { @CheckReturnValue } }
+    in fn thenThrownBy { add { @CheckReturnValue } }
+}
+
+step "`Assertions` is the only entry class that also has the annotation on the class itself. This class also holds helpers that return a value, such as `catchThrowable` and `extractProperty`, and only the class mark covers them. The annotation has no `@Inherited`, so the subclass `BDDAssertions` does not get the class mark. The message does not explain why the other nine classes differ." {
+    file "src/main/java/org/assertj/core/api/Assertions.java" {
+        replace { public class Assertions { $..body } } => { @CheckReturnValue public class Assertions { $..body } }
+    }
+}
+
+step "Soft assertions, which collect failures and report them together, get the same mark on every `assertThat` and `then` overload. Four base classes hold these methods, so `SoftAssertions`, `BDDSoftAssertions`, and the JUnit rule variants inherit the marked methods. A discarded `softly.assertThat(x);` checks nothing and can now be reported." {
+    file "src/main/java/org/assertj/core/api/AbstractStandardSoftAssertions.java", "src/main/java/org/assertj/core/api/Java6AbstractStandardSoftAssertions.java", "src/main/java/org/assertj/core/api/AbstractBDDSoftAssertions.java", "src/main/java/org/assertj/core/api/Java6AbstractBDDSoftAssertions.java" {
+        step "Each base class imports the annotation and marks its overloads that had no annotation before." {
+            add { import org.assertj.core.util.CheckReturnValue; }
+            rewrite { public $type assertThat($..actual) { $..body } } => { @CheckReturnValue public $type assertThat($..actual) { $..body } }
+            rewrite { public $type then($..actual) { $..body } } => { @CheckReturnValue public $type then($..actual) { $..body } }
+        }
+        step "The 22 generic overloads that suppress unchecked warnings keep `@SuppressWarnings` and get the new mark below it." {
+            rewrite { @SuppressWarnings("unchecked") } => { @SuppressWarnings("unchecked") @CheckReturnValue }
+        }
+    }
+}

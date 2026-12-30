@@ -1,0 +1,963 @@
+step "`view::chunk(n)` now accepts input ranges, which a caller can read only once. Before, it required a `ForwardRange`, so a joined range or a stream did not compile. The new code keeps the read position in the view, so all iterators of one view share it. Look twice at `end - begin` on this path, because it gives wrong results in two cases." {
+    file "include/range/v3/view/chunk.hpp" {
+        step "The call operator of `view::chunk` requires `InputRange` in place of `ForwardRange`. The overload for error messages rejects by the same new condition. Its two messages now say `must satisfy`. The first message still names the ForwardRange concept, so it is now wrong." {
+            rewrite { ForwardRange<Rng>() } => { InputRange<Rng>() } except in struct chunk_view
+            replace { "The first argument to view::chunk must be a model of the ForwardRange concept" } => { "The first argument to view::chunk must satisfy the ForwardRange concept" }
+            replace { "The second argument to view::chunk must be a model of the Integral concept" } => { "The second argument to view::chunk must satisfy the Integral concept" }
+        }
+        step "`chunk_view` gets a second template parameter that is true for a forward range. It selects the old implementation or the new one for input ranges. The assertion that refused all other ranges goes away." {
+            in struct chunk_view { add { bool = (bool) ForwardRange<Rng>() } }
+            remove { CONCEPT_ASSERT(ForwardRange<Rng>()); }
+        }
+        step "The view for input ranges stores the base range, the chunk size `n`, the current base iterator, and `remainder`, the number of elements left in the current chunk. The outer and the inner iterators hold only a pointer to the view, so a step of one is visible in all. An inner step that reaches the end of the base sets `remainder` to 0, and an outer step skips the unread elements of its chunk. `begin()` takes a new base iterator but does not reset `remainder`, so a second `begin()` after a partial read starts with a short chunk. It is `noexcept`, so an exception from the `begin()` of the base ends the program. The outer distance returns 1 at the end of the view, also for an empty base, where 0 is correct. It is also one too small when the current chunk is fully read. No test covers these cases." {
+            replace { namespace view { $..v } } => {
+                template<typename Rng>
+                struct chunk_view<Rng, false>
+                  : view_facade<
+                        chunk_view<Rng, false>,
+                        is_finite<Rng>::value ? finite : range_cardinality<Rng>::value>
+                {
+                private:
+                    friend range_access;
+
+                    using iter_cache_t = detail::non_propagating_cache<iterator_t<Rng>>;
+
+                    mutable compressed_tuple<
+                        Rng,                          // base
+                        range_difference_type_t<Rng>, // n
+                        range_difference_type_t<Rng>, // remainder
+                        iter_cache_t                  // it
+                    > data_{};
+
+                    RANGES_CXX14_CONSTEXPR Rng &base() noexcept { return ranges::get<0>(data_); }
+                    constexpr Rng const &base() const noexcept { return ranges::get<0>(data_); }
+                    RANGES_CXX14_CONSTEXPR range_difference_type_t<Rng> &n() noexcept
+                    {
+                        return ranges::get<1>(data_);
+                    }
+                    constexpr range_difference_type_t<Rng> const &n() const noexcept
+                    {
+                        return ranges::get<1>(data_);
+                    }
+
+                    RANGES_CXX14_CONSTEXPR range_difference_type_t<Rng> &remainder() noexcept
+                    {
+                        return ranges::get<2>(data_);
+                    }
+                    constexpr range_difference_type_t<Rng> const &remainder() const noexcept
+                    {
+                        return ranges::get<2>(data_);
+                    }
+
+                    constexpr iter_cache_t &it_cache() const noexcept { return ranges::get<3>(data_); }
+                    RANGES_CXX14_CONSTEXPR iterator_t<Rng> &it() noexcept { return *it_cache(); }
+                    constexpr iterator_t<Rng> const &it() const noexcept { return *it_cache(); }
+
+                    struct outer_cursor
+                    {
+                    private:
+                        struct inner_view
+                          : view_facade<inner_view, finite>
+                        {
+                        private:
+                            friend range_access;
+
+                            using value_type = range_value_type_t<Rng>;
+
+                            chunk_view *rng_ = nullptr;
+
+                            RANGES_CXX14_CONSTEXPR
+                            bool done() const noexcept
+                            {
+                                RANGES_EXPECT(rng_);
+                                return rng_->remainder() == 0;
+                            }
+                            RANGES_CXX14_CONSTEXPR
+                            bool equal(default_sentinel) const noexcept
+                            {
+                                return done();
+                            }
+                            RANGES_CXX14_CONSTEXPR
+                            reference_t<iterator_t<Rng>> read() const
+                            {
+                                RANGES_EXPECT(!done());
+                                return *rng_->it();
+                            }
+                            RANGES_CXX14_CONSTEXPR
+                            rvalue_reference_t<iterator_t<Rng>> move() const
+                            {
+                                RANGES_EXPECT(!done());
+                                return ranges::iter_move(rng_->it());
+                            }
+                            RANGES_CXX14_CONSTEXPR
+                            void next()
+                            {
+                                RANGES_EXPECT(!done());
+                                ++rng_->it();
+                                --rng_->remainder();
+                                if(rng_->remainder() != 0 && rng_->it() == ranges::end(rng_->base()))
+                                    rng_->remainder() = 0;
+                            }
+                            CONCEPT_REQUIRES(detail::CanSizedSentinel<Rng>())
+                            RANGES_CXX14_CONSTEXPR
+                            range_difference_type_t<Rng> distance_to(default_sentinel) const
+                            {
+                                return static_cast<range_difference_type_t<Rng>>(size_());
+                            }
+                            CONCEPT_REQUIRES(detail::CanSizedSentinel<Rng>())
+                            RANGES_CXX14_CONSTEXPR
+                            range_size_type_t<Rng> size_() const
+                            {
+                                RANGES_EXPECT(rng_);
+                                return ranges::min(
+                                    ranges::iter_size(rng_->it(), ranges::end(rng_->base())),
+                                    static_cast<range_size_type_t<Rng>>(rng_->remainder())
+                                );
+                            }
+                        public:
+                            inner_view() = default;
+                            constexpr explicit inner_view(chunk_view &view) noexcept
+                              : rng_{&view}
+                            {}
+                            CONCEPT_REQUIRES(detail::CanSizedSentinel<Rng>())
+                            RANGES_CXX14_CONSTEXPR
+                            range_size_type_t<Rng> size()
+                            {
+                                return size_();
+                            }
+                        };
+
+                        chunk_view *rng_ = nullptr;
+
+                    public:
+                        using value_type = inner_view;
+
+                        outer_cursor() = default;
+                        constexpr explicit outer_cursor(chunk_view &view) noexcept
+                          : rng_{&view}
+                        {}
+                        RANGES_CXX14_CONSTEXPR
+                        inner_view read() const
+                        {
+                            RANGES_EXPECT(!done());
+                            return inner_view{*rng_};
+                        }
+                        RANGES_CXX14_CONSTEXPR
+                        bool done() const
+                        {
+                            RANGES_EXPECT(rng_);
+                            return rng_->it() == ranges::end(rng_->base()) && rng_->remainder() != 0;
+                        }
+                        RANGES_CXX14_CONSTEXPR
+                        bool equal(default_sentinel) const
+                        {
+                            return done();
+                        }
+                        RANGES_CXX14_CONSTEXPR
+                        void next()
+                        {
+                            RANGES_EXPECT(!done());
+                            ranges::advance(rng_->it(), rng_->remainder(), ranges::end(rng_->base()));
+                            rng_->remainder() = rng_->n();
+                        }
+                        CONCEPT_REQUIRES(detail::CanSizedSentinel<Rng>())
+                        RANGES_CXX14_CONSTEXPR
+                        range_difference_type_t<Rng> distance_to(default_sentinel) const
+                        {
+                            RANGES_EXPECT(rng_);
+                            auto const sz = ranges::iter_size(rng_->it(), ranges::end(rng_->base()));
+                            auto d = static_cast<range_difference_type_t<Rng>>(sz);
+                            if(d < rng_->remainder())
+                                return 1;
+
+                            d -= rng_->remainder();
+                            d = (d + rng_->n() - 1) / rng_->n();
+                            d += (rng_->remainder() != 0);
+                            return d;
+                        }
+                    };
+
+                    RANGES_CXX14_CONSTEXPR
+                    outer_cursor begin_cursor() noexcept
+                    {
+                        it_cache() = ranges::begin(base());
+                        return outer_cursor{*this};
+                    }
+                    CONCEPT_REQUIRES(SizedRange<Rng>())
+                    RANGES_CXX14_CONSTEXPR
+                    range_size_type_t<Rng> size_()
+                        noexcept(noexcept(ranges::size(std::declval<Rng &>())))
+                    {
+                        auto const sz = ranges::size(base());
+                        auto const n = static_cast<range_size_type_t<Rng>>(this->n());
+                        return sz / n + (0 != sz % n);
+                    }
+                public:
+                    chunk_view() = default;
+                    RANGES_CXX14_CONSTEXPR
+                    chunk_view(Rng &&rng, range_difference_type_t<Rng> n)
+                      : data_{detail::move(rng), (RANGES_EXPECT(0 < n), n), n, nullopt}
+                    {}
+                    CONCEPT_REQUIRES(SizedRange<Rng const>())
+                    RANGES_CXX14_CONSTEXPR
+                    range_size_type_t<Rng> size() const
+                        noexcept(noexcept(ranges::size(std::declval<Rng &>())))
+                    {
+                        return const_cast<chunk_view*>(this)->size_();
+                    }
+                    CONCEPT_REQUIRES(SizedRange<Rng>() && !SizedRange<Rng const>())
+                    RANGES_CXX14_CONSTEXPR
+                    range_size_type_t<Rng> size()
+                        noexcept(noexcept(ranges::size(std::declval<Rng &>())))
+                    {
+                        return size_();
+                    }
+                };
+
+                namespace view
+                {
+                    $..v
+                }
+            }
+        }
+    }
+    step "`ranges::get<I>` now finds the accessor of `compressed_tuple`, a tuple that takes no space for empty members. The new specialization reads its four members with it." {
+        file "include/range/v3/utility/compressed_pair.hpp" changed {
+            insert "        using compressed_tuple_detail::get;\n" after "        using compressed_tuple_detail::compressed_tuple;\n"
+        }
+    }
+}
+step "For forward ranges, `chunk_view` now checks its arithmetic and refuses distances that are not a whole number of chunks. The subtraction of two such iterators of a cyclic range stops the program, where it returned a truncated number before. Its `size()` also works for a base that has only a non-const `size()`." {
+    file "include/range/v3/view/chunk.hpp" {
+        step "The `adaptor`, which moves the base iterator by whole chunks, goes from an out-of-class definition into the class. Its functions `read`, `next`, and `prev` keep their logic." {
+            replace { struct adaptor; adaptor begin_adaptor() const { $..b } } => {
+                $adaptor
+
+                RANGES_CXX14_CONSTEXPR
+                adaptor begin_adaptor() const
+                {
+                    $..b
+                }
+            } { file "include/range/v3/view/chunk.hpp" { move { template<typename Rng> struct chunk_view<Rng>::adaptor … } to $adaptor {
+                replace { template<typename Rng> struct chunk_view<Rng>::adaptor } => { struct adaptor }
+                step "`offset()` is the number of elements that the last chunk lacks. The accessor now expects a value from 0 to less than the chunk size, and the non-const form calls the const form. The constructor expects a positive chunk size." {
+                    replace {
+                        offset_t & offset() { return this->box<offset_t>::get(); }
+                        offset_t const & offset() const { return $g; }
+                    } => {
+                        RANGES_CXX14_CONSTEXPR
+                        offset_t const &offset() const
+                        {
+                            offset_t const &result = $g;
+                            RANGES_EXPECT(0 <= result && result < n_);
+                            return result;
+                        }
+                        RANGES_CXX14_CONSTEXPR
+                        offset_t &offset()
+                        {
+                            return const_cast<offset_t &>(const_cast<adaptor const &>(*this).offset());
+                        }
+                    }
+                    replace { adaptor(range_difference_type_t<Rng> n, sentinel_t<Rng> end) : $a, n_(n), $c {} } => {
+                        constexpr adaptor(range_difference_type_t<Rng> n, sentinel_t<Rng> end)
+                          : $a, n_((RANGES_EXPECT(0 < n), n)), $c
+                        {}
+                    }
+                }
+                step "`read` returns the current chunk, `next` goes forward by one chunk, and `prev` goes back by one. A constant expression can now use them from C++14 on." {
+                    replace { auto read($p) const -> $t { $..b } } => {
+                        RANGES_CXX14_CONSTEXPR
+                        auto read($p) const ->
+                            $t
+                        {
+                            $..b
+                        }
+                    }
+                    replace { void next($p) { $..b } } => {
+                        RANGES_CXX14_CONSTEXPR
+                        void next($p)
+                        {
+                            $..b
+                        }
+                    }
+                    replace { void prev($p) { $..b } } => {
+                        RANGES_CXX14_CONSTEXPR
+                        void prev($p)
+                        {
+                            $..b
+                        }
+                    }
+                }
+                step "`distance_to` now stops the program, also in a release build, when the distance is not a multiple of the chunk size. A cyclic base gives such distances when the chunk size does not divide the cycle length. Before, the code divided and dropped the rest." {
+                    replace { CONCEPT_REQUIRES(SizedSentinel<iterator_t<Rng>, iterator_t<Rng>>()) range_difference_type_t<Rng> distance_to($..p) const {
+                        // This assertion is true for all range types except cyclic ranges:
+                        //RANGES_EXPECT(0 == ((there - here) + that.offset() - offset()) % n_);
+                        return ((there - here) + that.offset() - offset()) / n_;
+                    } } => {
+                        CONCEPT_REQUIRES(detail::CanSizedSentinel<Rng>())
+                        RANGES_CXX14_CONSTEXPR
+                        range_difference_type_t<Rng> distance_to($..p) const
+                        {
+                            auto const delta = (there - here) + (that.offset() - offset());
+                            // This can fail for cyclic base ranges when the chunk size does not divide the
+                            // cycle length. Such iterator pairs are NOT in the domain of -.
+                            RANGES_ENSURE(0 == delta % n_);
+                            return delta / n_;
+                        }
+                    }
+                }
+                step "`advance` expects that `n` times the chunk size does not overflow. A forward jump now expects an offset of 0 and stores the rest modulo the chunk size. A backward jump still clears the offset." {
+                    replace { void advance($..p) {
+                        if(0 < n)
+                            offset() = ranges::advance(it, n * n_ + offset(), end_);
+                        else if(0 > n)
+                            offset() = (ranges::advance(it, n * n_ + offset()), 0);
+                    } } => {
+                        RANGES_CXX14_CONSTEXPR
+                        void advance($..p)
+                        {
+                            using Limits = std::numeric_limits<range_difference_type_t<Rng>>;
+                            if(0 < n)
+                            {
+                                RANGES_EXPECT(0 == offset());
+                                RANGES_EXPECT(n <= Limits::max() / n_);
+                                auto const remainder = ranges::advance(it, n * n_, end_) % n_;
+                                RANGES_EXPECT(0 <= remainder && remainder < n_);
+                                offset() = remainder;
+                            }
+                            else if(0 > n)
+                            {
+                                RANGES_EXPECT(n >= Limits::min() / n_);
+                                ranges::advance(it, n * n_ + offset());
+                                offset() = 0;
+                            }
+                        }
+                    }
+                }
+            } } }
+        }
+        step "The offset is now also stored for a base that is not bidirectional but can subtract its iterators. Before, it was the constant 0 there, so a distance to the end ignored a short last chunk. `CanSizedSentinel` names the condition that two iterators can be subtracted. A default-constructed view now has a chunk size of 0, where the member had no initial value before." {
+            replace { inline namespace v3 { $..all } } => {
+                inline namespace v3
+                {
+                    namespace detail
+                    {
+                        template<typename Rng>
+                        using CanSizedSentinel = SizedSentinel<iterator_t<Rng>, iterator_t<Rng>>;
+                    }
+
+                    $..all
+                }
+            }
+            replace { using offset_t = meta::if_<BidirectionalRange<Rng>, $t, $c>; range_difference_type_t<Rng> n_; $access } => {
+                $access
+
+                using offset_t =
+                    meta::if_c<
+                        BidirectionalRange<Rng>() || detail::CanSizedSentinel<Rng>(),
+                        $t,
+                        $c>;
+
+                range_difference_type_t<Rng> n_ = 0;
+            }
+        }
+        step "The computation of the size moves into the private `size_()`. A const `size()` exists when the const base is sized. Otherwise a non-const `size()` serves a base that is sized only when it is not const. The constructor is now `constexpr` and checks for a positive chunk size before it stores it." {
+            replace { public: $dflt chunk_view(Rng rng, range_difference_type_t<Rng> n) : chunk_view::view_adaptor(std::move(rng)), n_(n) { RANGES_EXPECT(0 < n_); } } => {
+                $sized
+                public:
+                $dflt
+                constexpr chunk_view(Rng rng, range_difference_type_t<Rng> n)
+                  : chunk_view::view_adaptor(detail::move(rng))
+                  , n_((RANGES_EXPECT(0 < n), n))
+                {}
+                CONCEPT_REQUIRES(SizedRange<const Rng>())
+                RANGES_CXX14_CONSTEXPR
+                range_size_type_t<Rng> size() const
+                {
+                    return const_cast<chunk_view*>(this)->size_();
+                }
+                CONCEPT_REQUIRES(SizedRange<Rng>() && !SizedRange<const Rng>())
+                RANGES_CXX14_CONSTEXPR
+                range_size_type_t<Rng> size()
+                {
+                    return size_();
+                }
+            } { file "include/range/v3/view/chunk.hpp" { move { CONCEPT_REQUIRES(SizedRange<Rng>()) range_size_type_t<Rng> size() const { … } } to $sized {
+                replace { range_size_type_t<Rng> size() const { auto sz = $d; return $r; } } => {
+                    RANGES_CXX14_CONSTEXPR
+                    range_size_type_t<Rng> size_()
+                    {
+                        auto const sz = $d;
+                        return $r;
+                    }
+                }
+            } } }
+        }
+    }
+}
+step "`ranges::size` now passes a non-const argument on as non-const, so a type with only a non-const `size()` is a `SizedRange`. Before, it always took a const reference. The views `concat` and `join` get a non-const `size()` that uses this. The `size()` of `reverse` accepts more base ranges." {
+    file "include/range/v3/size.hpp" {
+        step "Each way to get a size now takes `R &`: an array, a member `size()`, a free `size()`, and the distance from begin to end. A const argument still selects only const functions. The new comment says that this departs from the draft N4651 on purpose." {
+            replace { R const (&)[N] } => { R (&)[N] }
+            rewrite { std::declval<R const &>() } => { std::declval<R &>() }
+            replace { R const &r, int } => { R &r, int }
+            replace { R const &r, long } => { R &r, long }
+            replace { R const &r, ... } => { R &r, ... }
+            replace { (R const &r) } => { (R &&r) }
+            text "call to `size`" => "call to `size`\n/// Not to spec per N4651: allow non-const size functions (See\n/// https://github.com/ericniebler/range-v3/issues/385)"
+        }
+    }
+    file "include/range/v3/view/reverse.hpp" {
+        step "For a base that is not sized, `reverse_view::size()` now needs iterators that can be subtracted. Before, it needed a `RandomAccessRange`. The first call can walk the full base to find its end when the end has a different type. The view caches that end, so later calls do not walk." {
+            replace { SizedRange<Rng>() || RandomAccessRange<Rng>() } => { SizedRange<Rng>() || SizedSentinel<iterator_t<Rng>, iterator_t<Rng>>() }
+            comment "// SizedRange == false, RandomAccessRange == true" => "// SizedRange == false, SizedSentinel == true"
+            add comment "// NB: This may trigger the O(N) walk over the sequence to find\n// last iterator. That cost is amortized over all calls to size()\n// and end, so we'll squint and call it \"amortized O(1).\"" before { return ranges::iter_size(this->begin(), this->end()); }
+        }
+    }
+    file "include/range/v3/view/concat.hpp" {
+        step "`concat_view::size()` becomes three functions. A concat with a length known at compile time returns that constant and no longer needs sized parts. Otherwise, a const view needs parts that are sized when const, and a non-const view needs parts that are sized when non-const." {
+            replace { CONCEPT_REQUIRES(meta::and_c<(bool)SizedRange<Rngs>()...>::value) constexpr size_type_ size() const { return range_cardinality<concat_view>::value >= 0 ? (size_type_)range_cardinality<concat_view>::value : $sum; } } => {
+                CONCEPT_REQUIRES(detail::concat_cardinality<Rngs...>::value >= 0)
+                constexpr size_type_ size() const
+                {
+                    return static_cast<size_type_>(detail::concat_cardinality<Rngs...>::value);
+                }
+                CONCEPT_REQUIRES(detail::concat_cardinality<Rngs...>::value < 0 &&
+                    meta::and_c<(bool)SizedRange<Rngs const>()...>::value)
+                RANGES_CXX14_CONSTEXPR size_type_ size() const
+                {
+                    return const_cast<concat_view *>(this)->size();
+                }
+                CONCEPT_REQUIRES(detail::concat_cardinality<Rngs...>::value < 0 &&
+                    meta::and_c<(bool)SizedRange<Rngs>()...>::value)
+                RANGES_CXX14_CONSTEXPR size_type_ size()
+                {
+                    return $sum;
+                }
+            }
+        }
+        step "`detail::concat_cardinality` now computes the length class of the full list of ranges. The rule for two ranges keeps its body under the name `concat_cardinality_`. The base class and the `size()` functions share the new alias." {
+            rename concat_cardinality => concat_cardinality_
+            add { template<typename... Rngs> using concat_cardinality = meta::fold<$list, $zero, meta::quote<concat_cardinality_>>; } after { template<typename State, typename Value> using concat_cardinality = … } {
+                move { meta::list<range_cardinality<Rngs>...> } to $list
+                move { std::integral_constant<cardinality, static_cast<cardinality>(0)> } to $zero
+            }
+            replace {
+                meta::fold<
+                    meta::list<range_cardinality<Rngs>...>,
+                    std::integral_constant<cardinality, static_cast<cardinality>(0)>,
+                    meta::quote<detail::concat_cardinality>>::value
+            } => { detail::concat_cardinality<Rngs...>::value }
+        }
+    }
+    file "include/range/v3/view/join.hpp" {
+        step "For a `join_view` without a separator, the `size()` that sums the inner sizes at run time is no longer const. A const `join_view` of this kind has no `size()` any more. The constant `size()` for a length known at compile time stays const. The `join_view` with a separator does not change." {
+            replace {
+                size_type size() const
+                {
+                    return accumulate(view::transform(outer_, ranges::size), size_type{0});
+                }
+            } => {
+                RANGES_CXX14_CONSTEXPR size_type size()
+                {
+                    return accumulate(view::transform(outer_, ranges::size), size_type{0});
+                }
+            }
+        }
+    }
+}
+step "The internal `optional` can be made empty with `nullopt`, and `optional` and `variant` declare which functions do not throw. The input-range `chunk_view` starts with an empty iterator cache through `nullopt`. An exception that leaves one of the functions marked `noexcept` now ends the program." {
+    file "include/range/v3/detail/optional.hpp" {
+        step "`nullopt` constructs an empty `optional` or clears an existing one. The default constructor is now `constexpr` and written out, because GCC 4.9 does not accept `= default` there." {
+            replace { RANGES_INLINE_VARIABLE(in_place_t, in_place) } => {
+                RANGES_INLINE_VARIABLE(in_place_t, in_place)
+
+                struct nullopt_t {};
+                RANGES_INLINE_VARIABLE(nullopt_t, nullopt)
+            }
+            replace { optional() = default; } => {
+                constexpr optional() noexcept {} // GCC 4.9 doesn't like =default here.
+                constexpr optional(nullopt_t) noexcept
+                  : optional()
+                {}
+            }
+            add { optional &operator=(nullopt_t) noexcept { … } }
+        }
+        step "The constructors and the assignments from a value are `noexcept` when the matching constructor of `T` is. The test for a value, the two dereference operators, and `reset` are always `noexcept`." {
+            replace { optional(T t) : $i {} } => { optional(T t) noexcept(std::is_nothrow_move_constructible<T>::value) : $i {} }
+            replace { explicit optional(in_place_t, Args &&...args) : $i {} } => { explicit optional(in_place_t, Args &&...args) noexcept(std::is_nothrow_constructible<T, Args...>::value) : $i {} }
+            replace { explicit operator bool() const { $..b } } => { explicit operator bool() const noexcept { $..b } }
+            replace { T & operator*() { $..b } } => { T &operator*() noexcept { $..b } }
+            replace { T const & operator*() const { $..b } } => { T const &operator*() const noexcept { $..b } }
+            replace { optional &operator=(T const &t) { $..b } } => { optional &operator=(T const &t) noexcept(std::is_nothrow_copy_constructible<T>::value) { $..b } }
+            replace { optional &operator=(T &&t) { $..b } } => { optional &operator=(T &&t) noexcept(std::is_nothrow_move_constructible<T>::value) { $..b } }
+            in fn reset { add { noexcept } }
+        }
+    }
+    file "include/range/v3/detail/variant.hpp" {
+        step "The constructor from an index and an initializer list now takes more arguments after the list. It passes the list on as an lvalue and requires a constructor that takes `std::initializer_list<T> &`. Before, it moved the list." {
+            replace {
+                template<std::size_t N, typename T, CONCEPT_REQUIRES_(Constructible<datum_t<N>, std::initializer_list<T>>())>
+                constexpr variant(RANGES_EMPLACED_INDEX_T(N), std::initializer_list<T> il)
+                  : detail::variant_data<Ts...>{meta::size_t<N>{}, detail::move(il)}, index_(N) {}
+            } => {
+                template<std::size_t N, typename T, typename...Args,
+                    CONCEPT_REQUIRES_(Constructible<datum_t<N>, std::initializer_list<T> &, Args...>())>
+                constexpr variant(RANGES_EMPLACED_INDEX_T(N), std::initializer_list<T> il, Args &&...args)
+                    noexcept(std::is_nothrow_constructible<datum_t<N>, std::initializer_list<T> &, Args...>::value)
+                  : detail::variant_data<Ts...>{meta::size_t<N>{}, il, static_cast<Args &&>(args)...}
+                  , index_(N)
+                {}
+            }
+        }
+        step "The other public constructors of `variant` are `noexcept` when the selected element can be built without an exception. `size`, `valid`, and `index` are always `noexcept`. The copy and move operations and `emplace` get no `noexcept`." {
+            replace { : variant{emplaced_index<0>} } => {
+                noexcept(std::is_nothrow_default_constructible<datum_t<0>>::value)
+                  : variant{emplaced_index<0>}
+            }
+            replace { (RANGES_EMPLACED_INDEX_T(N), Args &&...args) } => {
+                (RANGES_EMPLACED_INDEX_T(N), Args &&...args)
+                    noexcept(std::is_nothrow_constructible<datum_t<N>, Args...>::value)
+            }
+            replace { constexpr variant(RANGES_EMPLACED_INDEX_T(N), meta::nil_) : $i, $j {} } => {
+                constexpr variant(RANGES_EMPLACED_INDEX_T(N), meta::nil_)
+                    noexcept(std::is_nothrow_constructible<datum_t<N>, meta::nil_>::value)
+                  : $i, $j
+                {}
+            }
+            in fn size { add { noexcept } }
+            in fn valid { add { noexcept } }
+            in fn index { add { noexcept } }
+        }
+        step "The internal accessors of the stored data and the creation of an empty `variant` are always `noexcept`. `clear_`, which destroys the current element, is too, so a destructor that throws ends the program." {
+            rewrite { void get() const {} } => {
+                void get() const noexcept
+                {}
+            }
+            replace { indexed_element<T, Index::value> ref() { $..b } } => {
+                indexed_element<T, Index::value> ref() noexcept
+                {
+                    $..b
+                }
+            }
+            rewrite { indexed_element<$t, Index::value> ref() const { $..b } } => {
+                indexed_element<$t, Index::value> ref() const noexcept
+                {
+                    $..b
+                }
+            }
+            replace { template<typename T> auto operator ( ) (T &&t) const RANGES_DECLTYPE_AUTO_RETURN ( t.get() ) } => {
+                template<typename T>
+                auto operator()(T &&t) const noexcept
+                RANGES_DECLTYPE_AUTO_RETURN
+                (
+                    t.get()
+                )
+            }
+            replace { template<typename T> auto operator ( ) (T &&t) const RANGES_DECLTYPE_AUTO_RETURN ( t.ref() ) } => {
+                template<typename T>
+                auto operator()(T &&t) const noexcept
+                RANGES_DECLTYPE_AUTO_RETURN
+                (
+                    t.ref()
+                )
+            }
+            replace { static constexpr variant_data<Ts...> &data(variant<Ts...> &var) { $..b } } => {
+                static constexpr variant_data<Ts...> &data(variant<Ts...> &var) noexcept
+                {
+                    $..b
+                }
+            }
+            replace { static constexpr variant_data<Ts...> const &data(variant<Ts...> const &var) { $..b } } => {
+                static constexpr variant_data<Ts...> const &data(variant<Ts...> const &var) noexcept
+                {
+                    $..b
+                }
+            }
+            replace { static constexpr variant_data<Ts...> &&data(variant<Ts...> &&var) { $..b } } => {
+                static constexpr variant_data<Ts...> &&data(variant<Ts...> &&var) noexcept
+                {
+                    $..b
+                }
+            }
+            replace { detail::variant_data<Ts...> &data_() & { $..b } } => {
+                detail::variant_data<Ts...> &data_() & noexcept
+                {
+                    $..b
+                }
+            }
+            replace { detail::variant_data<Ts...> const &data_() const & { $..b } } => {
+                detail::variant_data<Ts...> const &data_() const & noexcept
+                {
+                    $..b
+                }
+            }
+            replace { detail::variant_data<Ts...> &&data_() && { $..b } } => {
+                detail::variant_data<Ts...> &&data_() && noexcept
+                {
+                    $..b
+                }
+            }
+            replace { template<typename...Ts> static variant<Ts...> make_empty(meta::id<variant<Ts...>> = {}) { $..b } } => {
+                template<typename...Ts>
+                static variant<Ts...> make_empty(meta::id<variant<Ts...>> = {}) noexcept
+                {
+                    $..b
+                }
+            }
+            in fn clear_ { add { noexcept } }
+            in struct delete_fn {
+                replace { void operator()(T const &t) const { $..b } } => {
+                    void operator()(T const &t) const noexcept
+                    {
+                        $..b
+                    }
+                }
+            }
+            replace { constexpr variant(detail::empty_variant_tag) : $i, $j {} } => {
+                constexpr variant(detail::empty_variant_tag) noexcept
+                  : $i, $j
+                {}
+            }
+            in struct get_fn {
+                replace { void operator()(indexed_element<U, N> t) const { $..b } } => {
+                    void operator()(indexed_element<U, N> t) const noexcept
+                    {
+                        $..b
+                    }
+                }
+                replace { void operator()(indexed_element<void, N>) const {} } => {
+                    void operator()(indexed_element<void, N>) const noexcept
+                    {}
+                }
+            }
+            replace { T &variant_deref_(T *t) { $..b } } => {
+                constexpr T &variant_deref_(T *t) noexcept
+                {
+                    $..b
+                }
+            }
+            replace { inline void variant_deref_(void const volatile *) {} } => {
+                inline void variant_deref_(void const volatile *) noexcept
+                {}
+            }
+        }
+        step "The internal storage and construction helpers are `noexcept` when the construction or the move of their content is. Storage without an element, and the call for an index that does not match, are always `noexcept`. The calls through `emplace_fn` and `variant_visitor` take the `noexcept` of the expression that they return." {
+            replace { constexpr indexed_datum() : datum_{} {} } => {
+                constexpr indexed_datum()
+                    noexcept(std::is_nothrow_default_constructible<T>::value)
+                  : datum_{}
+                {}
+            }
+            replace { constexpr indexed_datum(Ts &&... ts) : $i {} } => {
+                constexpr indexed_datum(Ts &&... ts)
+                    noexcept(std::is_nothrow_constructible<T, Ts...>::value)
+                  : $i
+                {}
+            }
+            rewrite { type() {} } => {
+                type() noexcept
+                {}
+            }
+            rewrite { constexpr type(meta::size_t<0>, Args &&... args) : $i {} } => {
+                constexpr type(meta::size_t<0>, Args &&... args)
+                    noexcept(std::is_nothrow_constructible<head_t, Args...>::value)
+                  : $i
+                {}
+            }
+            rewrite { constexpr type(meta::size_t<N>, Args &&... args) : $i {} } => {
+                constexpr type(meta::size_t<N>, Args &&... args)
+                    noexcept(std::is_nothrow_constructible<tail_t, meta::size_t<N - 1>, Args...>::value)
+                  : $i
+                {}
+            }
+            replace { (U &u, meta::index_sequence<Is...>) } => {
+                (U &u, meta::index_sequence<Is...>)
+                    noexcept(std::is_nothrow_constructible<U, Ts...>::value)
+            }
+            replace { construct_fn(Ts &&...ts) : $i {} } => {
+                construct_fn(Ts &&...ts)
+                    noexcept(std::is_nothrow_constructible<std::tuple<Ts...>, Ts...>::value)
+                  : $i
+                {}
+            }
+            replace { (indexed_datum<U, meta::size_t<M>> &) } => { (indexed_datum<U, meta::size_t<M>> &) noexcept }
+            replace { $ret operator()($p) { this->construct_(u.get(), $seq); } } => {
+                $ret
+                    operator()($p)
+                    noexcept(std::is_nothrow_constructible<U, Ts...>::value)
+                {
+                    this->construct_(u.get(), $seq);
+                }
+            }
+            replace { $ret operator()($p) { this->construct_(u, $seq); } } => {
+                $ret
+                    operator()($p)
+                    noexcept(std::is_nothrow_constructible<detail::decay_t<U>, Ts...>::value)
+                {
+                    this->construct_(u, $seq);
+                }
+            }
+            replace {
+                template<typename...Ts>
+                auto operator()(Ts &&...ts) const
+                RANGES_DECLTYPE_AUTO_RETURN
+                (
+                    ranges::emplace<N>(*var_, static_cast<Ts&&>(ts)...)
+                )
+            } => {
+                template<typename...Ts>
+                auto operator()(Ts &&...ts) const
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    ranges::emplace<N>(*var_, static_cast<Ts&&>(ts)...)
+                )
+            }
+            replace {
+                template<typename U, std::size_t N>
+                auto operator()(indexed_element<U, N> u)
+                RANGES_DECLTYPE_AUTO_RETURN
+                (
+                    compose(emplace_fn<Variant, N>{var_}, fun_)(u)
+                )
+            } => {
+                template<typename U, std::size_t N>
+                auto operator()(indexed_element<U, N> u)
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    compose(emplace_fn<Variant, N>{var_}, fun_)(u)
+                )
+            }
+            replace { (Variant &var, Fun fun) } => {
+                (Variant &var, Fun fun)
+                    noexcept(std::is_nothrow_move_constructible<Fun>::value)
+            }
+        }
+        step "`bad_variant_access` passes its message on without a move. The message is a const reference, so the move had no effect." {
+            replace { std::logic_error(detail::move(what_arg)) } => { std::logic_error(what_arg) }
+        }
+    }
+}
+step "Before C++17, `RANGES_INLINE_VARIABLE`, the macro that defines the global function objects, now puts each object into the inline namespace `function_objects`. The C++17 form of the macro already does this. The object stays in an unnamed namespace inside it, and unqualified use does not change." {
+    file "include/range/v3/detail/config.hpp" {
+        replace {
+            #define RANGES_INLINE_VARIABLE(type, name)                            \
+                inline namespace                                                  \
+                {                                                                 \
+                    constexpr auto& name = ::ranges::static_const<type>::value;   \
+                }
+        } => {
+            #define RANGES_INLINE_VARIABLE(type, name)                              \
+                inline namespace function_objects                                   \
+                {                                                                   \
+                    inline namespace                                                \
+                    {                                                               \
+                        constexpr auto &name = ::ranges::static_const<type>::value; \
+                    }                                                               \
+                }
+        }
+    }
+}
+step "The tests cover chunks of an input range and the narrower domain of the iterator distance. They also expect a reversed C string to be a `SizedRange`." {
+    file "test/view/chunk.cpp" {
+        step "A sized input range of five elements in chunks of two gives `0,1`, `2,3`, and `4`. The test checks the view size, the first `end - begin`, and the size and distance inside the first chunk. It reads each chunk fully and does not check the outer distance after the start." {
+            add { namespace { void test_input_ranges() { … } } } after { #include "../test_utils.hpp" }
+            add { test_input_ranges(); } before { return ::test_result(); }
+            move { using namespace ranges; } to after { #include "../test_utils.hpp" }
+        }
+        step "This regression test for issue 567 chunks a joined vector of vectors by two. The chunks go across the border of the inner vectors." {
+            add {
+                {
+                    // Regression test for #567
+                    …
+                }
+            } before { return ::test_result(); }
+        }
+        step "The cyclic tests drop the distances that are not a multiple of the chunk size, because these now stop the program. Comments keep them as `not in the domain of -`. For the cycle of ten, new checks cover the steps 10 to 13, where the chunks start to repeat." {
+            replace { CHECK((next(it) - it) == 1); CHECK((next(it,2) - it) == 0); } => {
+                CHECK((next(it,1) - it) == 1);
+                // static_cast<void>(next(it,2) - it); // not in the domain of -
+            }
+            replace { CHECK((next(it,4) - it) == 1); CHECK((next(it,5) - it) == 0); } => {
+                CHECK((next(it,4) - it) == 1);
+                // static_cast<void>(next(it,5) - it); // not in the domain of -
+            }
+            replace { CHECK((next(it) - it) == 0); CHECK((next(it,2) - it) == 0); CHECK((next(it,3) - it) == 0); CHECK((next(it,4) - it) == 0); CHECK((next(it,5) - it) == 0); CHECK((next(it,6) - it) == 0); CHECK((next(it,7) - it) == 0); } => {
+                // static_cast<void>(next(it,1) - it); // not in the domain of -
+                // static_cast<void>(next(it,2) - it); // not in the domain of -
+                CHECK((next(it,3) - it) == 0);
+                // static_cast<void>(next(it,4) - it); // not in the domain of -
+                // static_cast<void>(next(it,5) - it); // not in the domain of -
+                CHECK((next(it,6) - it) == 0);
+                // static_cast<void>(next(it,7) - it); // not in the domain of -
+            }
+            replace { CHECK((next(it) - it) == 1); CHECK((next(it,2) - it) == 2); CHECK((next(it,3) - it) == 3); CHECK((next(it,4) - it) == 0); CHECK((next(it,5) - it) == 1); CHECK((next(it,6) - it) == 2); CHECK((next(it,7) - it) == 0); } => {
+                CHECK((next(it,1) - it) == 1);
+                CHECK((next(it,2) - it) == 2);
+                CHECK((next(it,3) - it) == 3);
+                // static_cast<void>(next(it,4) - it); // not in the domain of -
+                // static_cast<void>(next(it,5) - it); // not in the domain of -
+                // ...
+                // static_cast<void>(next(it,8) - it); // not in the domain of -
+                // static_cast<void>(next(it,9) - it); // not in the domain of -
+                CHECK((next(it,10) - it) == 0);
+                CHECK((next(it,11) - it) == 1);
+                CHECK((next(it,12) - it) == 2);
+                CHECK((next(it,13) - it) == 3);
+            }
+        }
+        step "The chunk views of repeated and cyclic ranges must be a `RandomAccessRange` as a whole, where the tests checked only the iterator before. The cyclic tests now use arrays as their source, not initializer lists." {
+            rewrite { using It = decltype(it); static_assert(RandomAccessIterator<It>(), ""); } => { }
+            add { ::models<concepts::RandomAccessRange>(rng); }
+            rewrite { std::initializer_list<int> ints = $v; } => { int const ints[] = $v; }
+        }
+    }
+    file "test/view/reverse.cpp" {
+        step "A C string behind a pointer is not a `SizedRange`, but its reversed view now is one. The test expected the opposite before, because `ranges::size` did not see the non-const `size()` of the view." {
+            replace { models_not<concepts::SizedRange>(rng2) } => { models<concepts::SizedRange>(rng2) }
+        }
+    }
+}
+step "The test helpers support the new cases: `check_equal` compares nested ranges, and the input test iterator can support subtraction." {
+    file "test/test_utils.hpp" {
+        step "`check_equal` becomes a function object that calls itself for each pair of elements. Two input ranges compare element by element at each depth, and all other values compare with `==`. A call can no longer name the element type as `check_equal<T>(…)`." {
+            replace {
+                template<typename Rng, typename Rng2>
+                void check_equal(Rng && actual, Rng2 && expected)
+                {
+                    $b0 $e0 $b1 $e1
+                    for(; begin0 != end0 && begin1 != end1; ++begin0, ++begin1)
+                        CHECK(*begin0 == *begin1);
+                    $c0
+                    $c1
+                }
+                template<typename Val, typename Rng>
+                void check_equal(Rng && actual, std::initializer_list<Val> && expected)
+                {
+                    check_equal(std::forward<Rng>(actual), expected);
+                }
+            } => {
+                struct check_equal_fn
+                {
+                    template<typename T, typename U>
+                    using BothRanges = meta::strict_and<ranges::InputRange<T>, ranges::InputRange<U>>;
+
+                    template<typename T, typename U,
+                        CONCEPT_REQUIRES_(!BothRanges<T, U>())>
+                    void operator()(T && actual, U && expected) const
+                    {
+                        CHECK((T &&) actual == (U &&) expected);
+                    }
+
+                    template<typename Rng1, typename Rng2,
+                        CONCEPT_REQUIRES_(BothRanges<Rng1, Rng2>())>
+                    void operator()(Rng1 && actual, Rng2 && expected) const
+                    {
+                        $b0 $e0 $b1 $e1
+                        for(; begin0 != end0 && begin1 != end1; ++begin0, ++begin1)
+                            (*this)(*begin0, *begin1);
+                        $c0
+                        $c1
+                    }
+
+                    template<typename Rng, typename Val,
+                        CONCEPT_REQUIRES_(ranges::InputRange<Rng>())>
+                    void operator()(Rng && actual, std::initializer_list<Val> && expected) const
+                    {
+                        (*this)(actual, expected);
+                    }
+                };
+
+                RANGES_INLINE_VARIABLE(check_equal_fn, check_equal)
+            }
+        }
+    }
+    file "test/algorithm/next_permutation.cpp", "test/algorithm/prev_permutation.cpp" {
+        step "The permutation tests named the element type in the call, so they now pass a typed initializer list `I`. The expected values do not change." {
+            rewrite { ::check_equal<std::pair<int, c_str>>(ia, { $..x }) } => { ::check_equal(ia, I{ $..x }) }
+            in fn main { rewrite { typedef std::$f<int> C; } => { using C = std::$f<int>; } }
+            add { using I = std::initializer_list<std::pair<int, c_str>>; }
+        }
+    }
+    file "test/test_iterators.hpp" {
+        step "`input_iterator<It, true>` can subtract two iterators, which the new chunk test needs. The parameter `Sized` is false by default, so other tests keep an iterator without subtraction." {
+            replace { template<class It> class input_iterator; } => { template<class It, bool Sized = false> class input_iterator; }
+            replace { template<class It> class input_iterator { $..b }; } => { template<class It, bool Sized> class input_iterator { $..b }; }
+            add { template<bool B = Sized, meta::if_c<B, int> = 42> … } after {
+                RANGES_CXX14_CONSTEXPR
+                friend bool operator!=(const input_iterator& x, const input_iterator& y)
+                    {return !(x == y);}
+            }
+        }
+        step "`forward_iterator` and `bidirectional_iterator` get the same parameter. They get no subtraction, so the value true has no effect there." {
+            replace { template<class It> class forward_iterator; } => { template<class It, bool Sized = false> class forward_iterator; }
+            replace { template<class It> class bidirectional_iterator; } => { template<class It, bool Sized = false> class bidirectional_iterator; }
+            replace { template<class It> class forward_iterator { $..b }; } => { template<class It, bool Sized> class forward_iterator { $..b }; }
+            replace { template<class It> class bidirectional_iterator { $..b }; } => { template<class It, bool Sized> class bidirectional_iterator { $..b }; }
+        }
+        step "`base`, the conversions, and the comparisons of the three iterators accept each value of `Sized`. Two iterators with different values can still be converted and compared." {
+            rewrite { template<class Iter> RANGES_CXX14_CONSTEXPR Iter base($n<Iter> i) { $..b } } => { template<class Iter, bool Sized> RANGES_CXX14_CONSTEXPR Iter base($n<Iter, Sized> i) { $..b } } where $n in { input_iterator, forward_iterator, bidirectional_iterator }
+            rewrite { template<class U> friend class $n; } => { template<class, bool> friend class $n; } where $n in { input_iterator, forward_iterator, bidirectional_iterator }
+            rewrite { template<class U, class = $e> RANGES_CXX14_CONSTEXPR $n(const $n<U>& u) : $i {} } => { template<class U, bool USized, class = $e> RANGES_CXX14_CONSTEXPR $n(const $n<U, USized>& u) : $i {} } where $n in { input_iterator, forward_iterator, bidirectional_iterator }
+            rewrite { template<class T, class U> RANGES_CXX14_CONSTEXPR bool operator==(const $n<T>& x, const $n<U>& y) { $..b } } => { template<class T, bool TSized, class U, bool USized> RANGES_CXX14_CONSTEXPR bool operator==(const $n<T, TSized>& x, const $n<U, USized>& y) { $..b } } where $n in { input_iterator, forward_iterator, bidirectional_iterator }
+            rewrite { template<class T, class U> RANGES_CXX14_CONSTEXPR bool operator!=(const $n<T>& x, const $n<U>& y) { $..b } } => { template<class T, bool TSized, class U, bool USized> RANGES_CXX14_CONSTEXPR bool operator!=(const $n<T, TSized>& x, const $n<U, USized>& y) { $..b } } where $n in { input_iterator, forward_iterator, bidirectional_iterator }
+        }
+    }
+    file "test/view/transform.cpp" {
+        step "In the test of `iter_transform` with two ranges, the function for moved elements returns a `common_tuple` of rvalue references, not a `std::tuple`. The expected rvalue reference type of the view changes with it." {
+            replace { return std::tuple<std::string&&, std::string&&>{ $..x }; } => { return common_tuple<std::string&&, std::string&&>{ $..x }; }
+            replace { Same<range_rvalue_reference_t<R>, std::tuple<std::string&&, std::string&&>>() } => { Same<range_rvalue_reference_t<R>, common_tuple<std::string&&, std::string&&>>() }
+        }
+    }
+    file "test/view/join.cpp" {
+        step "The helper `twice`, which joins a value with itself, becomes `constexpr`. It takes its `noexcept` from the expression and returns the same view." {
+            replace {
+                auto twice(T t) -> decltype(ranges::view::concat(ranges::view::single(t), ranges::view::single(t)))
+                {
+                    return $r;
+                }
+            } => {
+                constexpr auto twice(T t)
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    $r
+                )
+            }
+        }
+    }
+}
+step "The includes of the chunk header and its test are sorted, and Git ignores one more folder. This changes no behavior." {
+    file "include/range/v3/view/chunk.hpp" {
+        step "The header adds the includes that the new code uses: `<limits>`, `view_facade`, `optional`, and `compressed_pair`. It drops the second include of `begin_end.hpp` and sorts the others." {
+            add { #include <limits> } after { #include <functional> }
+            move { #include <utility> } to before { #include <meta/meta.hpp> }
+            replace { #include <range/v3/iterator_range.hpp>
+                #include <range/v3/begin_end.hpp> } => { #include <range/v3/iterator_range.hpp> }
+            move { #include <range/v3/range_concepts.hpp> } to before { #include <range/v3/range_traits.hpp> }
+            move { #include <range/v3/range_fwd.hpp> } to before { #include <range/v3/range_traits.hpp> }
+            add { #include <range/v3/view_facade.hpp> } after { #include <range/v3/view_adaptor.hpp> }
+            add { #include <range/v3/detail/optional.hpp> }
+            move { #include <range/v3/detail/satisfy_boost_range.hpp> } to before { #include <range/v3/view/all.hpp> }
+            move { #include <range/v3/utility/box.hpp> } to before { #include <range/v3/view/all.hpp> }
+            add { #include <range/v3/utility/compressed_pair.hpp> }
+            move { #include <range/v3/utility/static_const.hpp> } to before { #include <range/v3/view/all.hpp> }
+        }
+    }
+    file "test/view/chunk.cpp" {
+        step "The test adds the includes for `<iostream>`, `join`, `move`, and the test iterators, and sorts the others. Nothing in the test uses `<iostream>` or `view::move`." {
+            add { #include <iostream> } before { #include <list> }
+            move { #include <forward_list> } to before { #include <list> }
+            move { #include <range/v3/view/cycle.hpp> } to after { #include <range/v3/view/chunk.hpp> }
+            move { #include <range/v3/view/iota.hpp> } to before { #include <range/v3/view/repeat.hpp> }
+            add { #include <range/v3/view/join.hpp>
+                #include <range/v3/view/move.hpp> } after { #include <range/v3/view/iota.hpp> }
+            move { #include <range/v3/view/reverse.hpp> } to after { #include <range/v3/view/repeat.hpp> }
+            add { #include "../test_iterators.hpp" } before { #include "../test_utils.hpp" }
+        }
+    }
+    step "Git now ignores the folder `.vs/`." {
+        file ".gitignore" changed {
+            insert ".vs/\n" after ".vscode/\n"
+        }
+    }
+}

@@ -1,0 +1,403 @@
+step "A live `propertyTest()` run can now follow events that the system under test (SUT) chooses. A SUT session can define `receive({ signal })`, and each event that it returns advances the model before the next generated input. An event that the model does not allow fails the run with `ModelTestFailureError`. A session without `receive` keeps the old run loop." {
+    step "`receive` is a new optional member of `TestSutSession`. It returns the next SUT output as a model event, directly or as a promise. The signal lets the SUT cancel a pending read." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in interface TestSutSession { add field receive }
+        }
+    }
+    step "`SutReceiver` keeps at most one `receive` call open, so outputs stay in the order in which the SUT returns them. `listen()` starts a call only when none is open, and it stores a throw or a rejection as an error result. `take(false)` returns a result only if it is ready after one microtask. `take(true)` waits up to a fixed 1,000 ms, then returns a timeout error and aborts the signal. No option changes this limit. `stop()` aborts the open call. The file also exports the symbol `implicitInputTypes`, which carries the schema-derived event types between modules." {
+        add file "packages/xstate-test/src/engine/receive.ts"
+    }
+    step "`start()` takes a new optional mode. Only `'live'` and `'replay'` open the receiver, right after the SUT session exists and before the first check. A model that is not an XState machine then throws. An adapter that still calls `start()` with no argument ignores `receive` without an error." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner {
+                add field receiver
+                in fn start {
+                    add { receive?: 'live' | 'replay' | 'paths' }
+                    add { const session = this.sutSession; }
+                    add { if (receive && session?.receive) { … } else if (receive === 'replay') { … } }
+                }
+            }
+            in use xstate { add { isMachineSnapshot } after { createActor } }
+            add { import { implicitInputTypes, SutReceiver } from './receive.ts'; }
+        }
+    }
+    step "`receiveOutput` takes one output and applies it to the model without sending it back to the SUT. It first checks that the event is an object with a string `type`, then that `snapshot.can(event)` is true. An illegal event goes into the trace and fails with `Unexpected SUT output`. A legal event that differs from an expected one throws `ReplayNotReproducedError`. The next `receive` call opens before the event runs, so the checks of that step can see a further ready output." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner {
+                add fn receiveOutput
+                in fn executeEvent { replace { 'frontier' | 'generator' | 'clock' } => { 'frontier' | 'generator' | 'clock' | 'receive' } }
+            }
+        }
+    }
+    step "A timeout, a throw, a rejection, or a malformed event fails the run with `SUT receive failed`. The trace then ends with a `receive` command, so a replay can try the same read again." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner { add fn failReceive }
+        }
+    }
+    step "`receiveBeforeInput` applies all ready outputs before an input. It waits for an output only when the active states handle events but no configured input type. This check compares event types, including wildcards, but it ignores guards. A state whose only input is blocked by its guard does not wait." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner {
+                add fn expectsSutOutput
+                add fn receiveBeforeInput
+            }
+            in use "./utils.ts" { add { getAllOwnEvents } after { fnv1a } }
+        }
+    }
+    step "The run fails after 100 outputs in a row if one more is ready. In a waiting call it also fails after exactly 100 outputs when the state still expects an output, even if none is ready." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner { add fn checkReceiveLimit }
+        }
+    }
+    step "With a receiver, the fast-check adapter runs the commands in its own loop instead of `fc.asyncModelRun`. It takes outputs before each command and once more at the end. When the test configures runtime commands such as `advance`, the loop waits for an output only at the end, because a command can release that output." {
+        file "packages/xstate-test/src/adapter.ts" {
+            replace { runner.start() } => { runner.start('live') }
+            wrap { await fc.asyncModelRun(() => ({ model: runner, real: undefined }), generated); } => {
+                if (runner.hasSutReceiver()) {
+                    // A runtime command may release the pending output. Defer blocking
+                    // receives until the generated commands have had a chance to run.
+                    const waitBeforeCommands = request.commands.length === 0;
+                    for (const command of generated) {
+                        await runner.receiveBeforeInput(waitBeforeCommands);
+                        if (command.check(runner)) {
+                            await command.run(runner, undefined);
+                        }
+                    }
+                    await runner.receiveBeforeInput();
+                } else {
+                    …
+                }
+            }
+        }
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner { add fn hasSutReceiver }
+        }
+    }
+    step "`dispose()` stops the receiver first, so a read that is still open gets an aborted signal before the session is disposed. If the run ends in a state that also accepts inputs, an output that is still in flight is never checked." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn dispose in class PropertyScenarioRunner { add { this.receiver?.stop(); } }
+        }
+    }
+}
+
+step "With a receiver, only the event types that the test lists in `events` are inputs. The `propertyTest()` wrapper of `@xstate/test` normally also generates events from the runtime schemas of the machine. Such derived events are no longer sent in these runs, because they can be outputs. If a test has only derived events, its runs send no input. Such a run can fail with a receive timeout that does not name this cause." {
+    step "The wrapper marks the derived types under a symbol key of the options. `propertyTest` removes them from the input types and gives both sets to each runner." {
+        file "packages/xstate-test/src/propertyTest.ts" {
+            add { import { implicitInputTypes } from './engine/receive.ts'; }
+            in fn resolveOptions {
+                add { ...(derived ? { [implicitInputTypes]: new Set(Object.keys(derived)) } : {}), } before { adapter: adapter ?? fastCheckAdapter(adapterOptions) }
+            }
+        }
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner {
+                add field receiveInputs
+                add field derivedInputs
+                add fn setReceiveInputs
+            }
+            in fn propertyTest {
+                add { const derivedInputs = …; }
+                add { const receiveInputs = …; }
+                add { runner.setReceiveInputs(receiveInputs, derivedInputs); }
+            }
+        }
+    }
+    step "`canRunGenerated` refuses a derived event. It also refuses every generated event while the model waits for an output. These refusals return before the statistics, so `coverage.skipped` does not count them." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn canRunGenerated {
+                add { if (this.receiver && (this.derivedInputs.has(type) || this.expectsSutOutput())) { … } }
+            }
+        }
+    }
+}
+
+step "The runner skips the snapshot comparison while an output is outstanding, because the SUT can be ahead of the model. It skips when the model expects an output, or when an output is ready before or after the reads. This also skips the comparison with a `reference`. `settle()` still runs once per comparison, now before the check, so an output that it releases counts as ready." {
+    file "packages/xstate-test/src/engine/propertyTest.ts" {
+        in fn compareObservations {
+            replace {
+                if ($nothingToCompare) {
+                    await this.sutSession?.settle?.();
+                    return undefined;
+                }
+                await this.sutSession?.settle?.();
+            } => {
+                await this.sutSession?.settle?.();
+                if (
+                    ($nothingToCompare) ||
+                    (this.receiver &&
+                        (this.expectsSutOutput() || (await this.receiver.isReady())))
+                ) {
+                    return undefined;
+                }
+            }
+            add { if (this.receiver && (await this.receiver.isReady())) return undefined; }
+        }
+    }
+}
+
+step "Replay now checks recorded outputs against the live SUT. The same output continues the replay, a different legal output throws `ReplayNotReproducedError`, and an illegal output throws `ModelTestFailureError`. A fixture from a run with `receive` needs a SUT with that hook, or the replay throws." {
+    step "Commands, traces, and fixtures record the direction of each event. A received event has the origin `receive`, and a failed read or an exceeded limit is a `receive` command. `receiveInputTypes` stores the input types, so a replay knows in which states to expect an output. Suites from `generateTestSuite()` keep this field." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in type TestCommand {
+                replace { 'frontier' | 'generator' | 'clock' } => { 'frontier' | 'generator' | 'clock' | 'receive' }
+                replace { { readonly type: 'stop' } } => {
+                    { readonly type: 'receive' }
+                    | { readonly type: 'receive'; readonly reason: 'limit'; readonly wait?: false; }
+                    | { readonly type: 'stop' }
+                }
+            }
+            in interface TestFixture { add field receiveInputTypes }
+            in interface TestTrace { add field receiveInputTypes }
+            in fn getTrace { add { ...(this.receiver ? { receiveInputTypes: [...this.receiveInputs] } : {}), } after { swarm: this.swarmCaseIds } }
+            in fn getReplayFixture { add { ...(this.receiver ? { receiveInputTypes: [...this.receiveInputs] } : {}), } before { ...(this.swarmCaseIds ? { … } : {}) } }
+        }
+        file "packages/xstate-test/src/engine/suite.ts" {
+            in fn toSuiteFixture {
+                add { ...(trace.receiveInputTypes ? { receiveInputTypes: trace.receiveInputTypes } : {}), } before { ...(trace.mode ? { … } : {}) }
+            }
+        }
+    }
+    step "`replayTest` opens the receiver only for a fixture that has `receiveInputTypes` or a `receive` entry. Older fixtures never call the hook. Without the stored types, it uses the types of the recorded events that were not received." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn replayTest {
+                add { const timeline = normalizeFixtureTimeline(fixture); }
+                add { const receivedInputs = …; }
+                add { const hasReceivedOutputs = …; }
+                add { if (hasReceivedOutputs) { … } }
+                replace { runner.start() } => { runner.start(hasReceivedOutputs ? 'replay' : undefined) }
+                replace { for (const entry of normalizeFixtureTimeline(fixture)) { $..body } } => { for (const entry of timeline) { $..body } }
+            }
+        }
+    }
+    step "A recorded output waits for the SUT and compares the whole event. Before a recorded input, the replay looks for a ready output. Any ready output, legal or illegal, stops the replay before the input is sent." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn replay in class PropertyScenarioRunner {
+                add { if (command.origin === 'receive') { … } }
+                add { if (this.receiver && command.origin !== 'clock') { … } }
+            }
+        }
+    }
+    step "A recorded `receive` command repeats the failed read or the limit check. A read that now succeeds with a legal event continues the replay." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn replay in class PropertyScenarioRunner {
+                wrap { if (command.type === 'checkpoint') { … } else { … } } => {
+                    if (command.type === 'receive') {
+                        if ('reason' in command) {
+                            await this.checkReceiveLimit(command.wait !== false);
+                        } else {
+                            await this.receiveOutput(true);
+                        }
+                    } else …
+                }
+            }
+        }
+    }
+    step "In pure mode with a receiver, a replayed `advance` now calls the SUT's `advance()`, so the SUT can release its next output. The replay ignores the events that this call returns and uses the recorded clock events. Without a receiver, a pure replay still does not move the SUT clock." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn replay in class PropertyScenarioRunner {
+                add { if (this.receiver) { await this.sutSession?.advance?.(command.milliseconds); } }
+            }
+        }
+    }
+    step "After the last replayed step, one more ready output also stops the replay. A legal one throws `ReplayNotReproducedError` even with `expect: 'pass'`. An illegal one throws `ModelTestFailureError`. An output that arrives later is not seen." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in class PropertyScenarioRunner { add fn checkReplayOutputs }
+            in fn replayTest { add { await runner.checkReplayOutputs(); } }
+        }
+    }
+    step "`ReplayNotReproducedError` has a new optional `output` with the observed event and, if the fixture has one, the expected event. `beforeInput` is true when an input was due. The message then names the observed event and the expected event or the end of the fixture. Without `output`, the error still means that the recorded failure did not recur." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            doc class ReplayNotReproducedError
+            in class ReplayNotReproducedError {
+                add {
+                    public readonly output?: {
+                        readonly expected?: EventObject;
+                        readonly observed: EventObject;
+                        readonly beforeInput?: true;
+                    }
+                }
+                add { const expected = …; } before { super(…); }
+                wrap { `Property replay did not reproduce the recorded failure at step ${step}` } => {
+                    output
+                        ? `Property replay diverged at step ${step}: expected ${expected}, observed legal output ${formatEventForTrace(output.observed)}`
+                        : …
+                }
+            }
+        }
+    }
+    step "The failure store no longer deletes a saved fixture when the SUT took a different legal output. That replay did not test the saved failure. The campaign continues without a message, and the fixture stays for the next campaign." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn propertyTest {
+                comment "The failure is fixed, or the model changed: forget it." => "// A different legal output leaves the original failure untested."
+                wrap { await failureStore.remove?.(stored, failureKey!); } => { if (!error.output) { … } }
+            }
+        }
+    }
+}
+
+step "With a receiver, a frontier also depends on the SUT outputs. A frontier is a fixed event prefix that starts a run. Look twice at an output event inside a prefix: a different legal output there fails the whole campaign." {
+    step "A prefix event that is not an input type must come from the SUT. The runner waits for it, and another legal output throws `ReplayNotReproducedError` out of `propertyTest()`. If a legal output is ready before a prefix input, the runner drops the rest of the prefix. The frontier then gets no coverage, but generated commands still run from the new state." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in fn start in class PropertyScenarioRunner {
+                wrap { await this.executeEvent(event, 'prefix', 'frontier', true); } => {
+                    if (this.receiver && !this.receiveInputs.has(event.type)) {
+                        await this.receiveOutput(true, { event }, 'prefix');
+                    } else {
+                        if (this.receiver && (await this.receiveOutput(false, undefined, 'prefix'))) {
+                            return;
+                        }
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Targeted search (`frontiers: { strategy: 'target' }`) builds prefixes from good earlier runs. It now skips a run prefix that contains a received output. Prefixes without outputs give the same candidates as before." {
+        file "packages/xstate-test/src/engine/propertyTest.ts" {
+            in let recordRun {
+                replace { entry.command.event } => { entry.command }
+                replace { if (!prefixEvents.length) { … } } => { if (!prefixEvents.length || prefixEvents.some((entry) => entry.origin === 'receive')) { … } }
+                add { const prefixInputs = prefixEvents.map((entry) => entry.event); } before { const key = …; }
+                replace { JSON.stringify(prefixEvents) } => { JSON.stringify(prefixInputs) }
+                replace { events: prefixEvents } => { events: prefixInputs }
+            }
+        }
+    }
+}
+
+step "`testPaths()` does not support `receive`. It now throws `SUT receive is supported by propertyTest() and replayTest()` when the SUT session defines the hook. A SUT that both functions share must leave `receive` out for `testPaths()`. No test covers this error." {
+    file "packages/xstate-test/src/engine/testPaths.ts" {
+        replace { runner.start() } => { runner.start('paths') }
+    }
+    file "packages/xstate-test/src/engine/propertyTest.ts" {
+        in fn start in class PropertyScenarioRunner {
+            add { if (receive === 'paths' && session?.receive) { … } }
+        }
+    }
+}
+
+step "Readable output names the new command. A formatted trace prints `SUT receive failed` with the snapshot, and a suite fixture title prints `@receive`. Without the new case, the title would print `@stop`." {
+    file "packages/xstate-test/src/engine/propertyTest.ts" {
+        in fn formatTestTrace { add { case 'receive': … } }
+    }
+    file "packages/xstate-test/src/engine/suite.ts" {
+        in fn formatTestSuiteFixtureTitle { add { case 'receive': … } }
+    }
+}
+
+step "New tests run a coin machine and a job machine against small SUTs that publish outputs. They cover the live loop, the three replay outcomes, timeouts, the output limit, and frontiers. They do not cover the kept fixture of the failure store, wildcard events, or an output event inside a frontier." {
+    step "The coin SUT answers `FLIP` with `HEADS`, `TAILS`, or the illegal `BANANA`. The job SUT publishes `COMPLETED` after `START` or after `CANCEL`, directly or in `settle()`." {
+        add file "packages/xstate-test/test/receivedOutputs.test.ts"
+    }
+    step "The first test proves that `HEADS` enables `CLAIM_PRIZE` and that `HEADS` is never sent as an input, although it has a runtime schema. A replay with `HEADS` reproduces the failure. `TAILS` gives `ReplayNotReproducedError` and `BANANA` gives `ModelTestFailureError`, both before `CLAIM_PRIZE` is sent." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it('follows a received output and replays only the recorded branch', …); }
+        }
+    }
+    step "In a state that accepts both an input and an output, a ready `COMPLETED` goes before `CANCEL`. A live run then never sends `CANCEL`. A replay stops before `CANCEL`, and a frontier drops it." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it.each(['START', 'CANCEL'] as const)(…); }
+            add { it('stops replay before sending an input overtaken by a legal output', …); }
+            add { it('abandons a frontier overtaken by a legal output', …); }
+        }
+    }
+    step "A replay that waits for an output that never comes fails with the timeout error. The signal is aborted, and the new fixture ends with a `receive` command." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it('aborts a timed-out receive and records a retryable receive step', …); }
+        }
+    }
+    step "An unrecorded output at the end of a replay is an error even with `expect: 'pass'`. The legal `HEADS` and the illegal `BANANA` give different error types." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it.each(['HEADS', 'BANANA'] as const)(…); }
+        }
+    }
+    step "An `advance` command releases a pending `HEADS`, both in a live run and in a replay. This proves that the live loop does not block on the output before the command runs." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it('runs generated clock commands before waiting for outputs they release', …); }
+        }
+    }
+    step "A recorded output limit fails again when the SUT has output number 101 ready. It gives `ReplayNotReproducedError` when the SUT stops at 100." {
+        file "packages/xstate-test/test/receivedOutputs.test.ts" {
+            add { it('does not reproduce an output limit after the SUT removes the excess output', …); }
+        }
+    }
+}
+
+step "The documents describe the hook for test authors and for adapter authors. The `TestFixture` type in the README still does not list `receiveInputTypes`." {
+    step "The guide and the README explain how to model outputs as ordinary events and list only inputs in `events`. Both state the three replay results. Only the README states the one-second wait." {
+        file "docs/model-based-testing.md" changed {
+            insert "## Follow an observed outcome
+
+A test can let the system under test choose between legal outcomes. Define
+each outcome as an ordinary model event. Configure inputs in `events` and
+return the next outcome from the SUT session’s `receive({ signal })` hook.
+The runner applies the observed event to the model before selecting another
+input. For example, `HEADS` after `FLIP` can enable `CLAIM_PRIZE`.
+
+A saved fixture expects the same output at that step. A different legal
+output stops replay with `ReplayNotReproducedError`. An illegal output fails
+the conformance check with `ModelTestFailureError`. See
+[Follow outcomes from the system under test](https://github.com/statelyai/xstate/tree/next/packages/xstate-test#follow-outcomes-from-the-system-under-test).
+
+" before "## Gate CI on coverage\n"
+        }
+        file "packages/xstate-test/README.md" changed {
+            insert "### Follow outcomes from the system under test
+
+Use `sut.create().receive({ signal })` with `propertyTest()` when an
+observation needs to advance the model. For example, model `FLIP` entering
+`flipping`. Define ordinary transitions for `HEADS` and `TAILS` out of that
+state. Only the `HEADS` branch handles `CLAIM_PRIZE`.
+
+```ts
+await propertyTest(coinMachine, {
+  events: {
+    FLIP: { generate: fc.constant({}), when: ({ snapshot, event }) => snapshot.can(event) },
+    CLAIM_PRIZE: { generate: fc.constant({}), when: ({ snapshot, event }) => snapshot.can(event) }
+  },
+  sut: {
+    create: () => ({
+      send: (event) => driver.send(event),
+      receive: ({ signal }) => driver.nextOutput(signal)
+    })
+  }
+});
+```
+
+With `receive()`, the explicit `events` entries are the generated inputs.
+The runner applies a ready output before the next input. When the model has
+output transitions and no configured input transition, it waits up to one
+second for an output. In a mixed state, the runner can send the next input
+while the receive is pending. The SUT session should deliver outputs in order
+and honor the signal so pending reads can be cancelled. Keep `read()` for
+snapshot comparison. The runner defers comparison while it awaits a model
+output.
+
+For live runs, any output the current model allows can advance it. Replays
+check the recorded output before proceeding. A different legal output raises
+`ReplayNotReproducedError` with both events. An output the model disallows
+raises `ModelTestFailureError`. Control the SUT's outcome or schedule in the
+adapter when you need to reproduce an exact path. Observable outputs count
+toward model transition coverage.
+
+" before "### Test delayed transitions\n"
+        }
+    }
+    step "The README reference lists `receive({ signal })` in the session table and explains the `receive` origin and command. Its text for adapter authors names `runner.start('live')` and `runner.receiveBeforeInput()`, which an adapter must call to support the hook." {
+        file "packages/xstate-test/README.md" changed {
+            insert "| `receive({ signal })` | Returns the next SUT output as a model event for `propertyTest()` and `replayTest()`. |\n" after "| `settle()` | Waits for quiescence before each comparison. |\n"
+            replace "Events delivered by a SUT clock appear twice: in the\n" => "Received output events have `origin: 'receive'`. A
+failed receive is recorded as a `receive` command. Events delivered by a SUT
+clock appear twice: in the
+"
+            insert "To support `receive()`, call `runner.start('live')`. Call
+`runner.receiveBeforeInput()` before checking a generated input and before
+finishing the run. If runtime commands can release a pending output, pass
+`false` to receive only ready outputs before processing those commands.
+Use the default at the end of the sequence to wait for a required response.
+
+" before "`run()` resolves with `{ runs, exploration, error?, replay? }`."
+        }
+    }
+    step "The changeset announces a minor release of `@xstate/test` with the `receive({ signal })` hook." {
+        add file ".changeset/large-tips-share.md"
+    }
+}

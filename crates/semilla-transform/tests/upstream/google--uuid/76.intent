@@ -1,0 +1,62 @@
+step "The package gets the public type `NullUUID`, so a caller can read and write a UUID column that can be NULL. Before, `UUID.Scan(nil)` returned no error and left the value unchanged, so it gave the caller no signal for NULL. The type works like the nullable types of `database/sql`, as the message asks. No existing file changes." {
+    step "`NullUUID` holds a `UUID` and the flag `Valid`. `Valid` is false for NULL, so the zero value of the struct is null. The new file `null.go` holds the type and all its methods." {
+        add file "null.go"
+    }
+    step "`Scan` reads a database value. NULL sets `UUID` to `Nil` and `Valid` to false. Any other value goes to `UUID.Scan`: an error sets `Valid` to false but keeps the old `UUID`. Look twice: `UUID.Scan` accepts an empty string or an empty byte slice without a change, so `Valid` becomes true with the previous `UUID`." {
+        file "null.go" { add fn NullUUID.Scan }
+    }
+    step "`Value` writes NULL when `Valid` is false, whatever `UUID` holds. Otherwise it writes the same string as `UUID.Value`." {
+        file "null.go" { add fn NullUUID.Value }
+    }
+}
+
+step "`NullUUID` also reads and writes JSON, which the message does not mention. A null value becomes JSON `null`, and a valid one becomes the usual UUID string. The risk is in the read: it reports no error for a value that is not a UUID." {
+    step "`MarshalJSON` writes `null` when `Valid` is false. Otherwise it encodes the inner `UUID`." {
+        file "null.go" { add fn NullUUID.MarshalJSON }
+    }
+    step "`UnmarshalJSON` drops the error of the inner decode; its comment claims that the value is known to be valid. JSON such as `\"abc\"` or `5` therefore gives `Valid` true, the all-zero UUID, and a nil error. JSON `null` does not change the receiver, so a reused valid `NullUUID` stays valid with its old `UUID`. No test covers these cases." {
+        file "null.go" { add fn NullUUID.UnmarshalJSON }
+    }
+}
+
+step "`NullUUID` also implements the text and binary interfaces of the `encoding` package. A valid value has the same encoding as a `UUID`. A null value can be written but not read back: `UnmarshalText` and `UnmarshalBinary` return an error for the null output." {
+    step "`MarshalText` writes the four bytes `null` when `Valid` is false. Otherwise it writes the 36-character form of the UUID." {
+        file "null.go" { add fn NullUUID.MarshalText }
+    }
+    step "`UnmarshalText` accepts each form that `ParseBytes` accepts and sets `Valid` to true. It has no case for the text `null`, which fails with an invalid length error. An error sets `Valid` to false and keeps the old `UUID`." {
+        file "null.go" { add fn NullUUID.UnmarshalText }
+    }
+    step "`MarshalBinary` returns a nil slice and no error when `Valid` is false. Otherwise it returns the 16 bytes of the UUID." {
+        file "null.go" { add fn NullUUID.MarshalBinary }
+    }
+    step "`UnmarshalBinary` needs exactly 16 bytes, so the empty output of a null value is an error. Unlike `Scan` and `UnmarshalText`, it leaves `Valid` unchanged on an error." {
+        file "null.go" { add fn NullUUID.UnmarshalBinary }
+    }
+}
+
+step "The new tests prove the output of `Value` and of the three marshal methods, and the basic JSON read. They do not prove the results of `Scan`. No test calls `NullUUID.UnmarshalText` or `NullUUID.UnmarshalBinary`." {
+    step "The SQL tests are in the new file `null_test.go`. For `Value`, the null value gives nil, and a valid value gives the same result as `UUID.Value`." {
+        add file "null_test.go"
+    }
+    step "The `Scan` test compares only the errors of `NullUUID.Scan` and `UUID.Scan`, for nil, `\"test\"`, and a valid string. For the first two inputs it passes when either error is nil. It never reads `Valid` or `UUID`." {
+        file "null_test.go" { add fn TestNullUUIDScan }
+    }
+    step "The text test expects `null` for the zero value and the text of the inner `UUID` for a valid value. The binary test expects empty data and the bytes of the inner `UUID`." {
+        file "null_test.go" {
+            add fn TestNullUUIDMarshalText
+            add fn TestNullUUIDMarshalBinary
+        }
+    }
+    step "`TestNullUUIDUnmarshalText` does not test what its name says. Its body repeats the `MarshalText` test and never calls `UnmarshalText`." {
+        file "null_test.go" { add fn TestNullUUIDUnmarshalText }
+    }
+    step "The JSON tests expect `null` for the zero value and the quoted string for a valid value. The read test expects `Valid` false after `null` into a new variable, then `Valid` true after a UUID string. It does not compare the decoded `UUID`." {
+        file "null_test.go" {
+            add fn TestNullUUIDMarshalJSON
+            add fn TestNullUUIDUnmarshalJSON
+        }
+    }
+    step "`TestConformance` only prints the JSON results of `NullUUID` and `UUID`. It has no assertion, so a wrong result does not fail it." {
+        file "null_test.go" { add fn TestConformance }
+    }
+}

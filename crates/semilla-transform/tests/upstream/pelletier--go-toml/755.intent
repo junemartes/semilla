@@ -1,0 +1,261 @@
+step "`Marshal` now writes `LocalDate`, `LocalTime`, `LocalDateTime`, and a zero `time.Time` as bare TOML dates and times. Before, it wrote them as quoted strings, so `Unmarshal` into an `interface{}` gave strings back. A `time.Time` with a fraction of a second now keeps it; the old RFC 3339 format dropped it. Look twice: a pointer to one of these types still takes the `TextMarshaler` path and stays a quoted string." {
+    file "marshaler.go" {
+        in fn encode {
+            step "The type switch runs before the `TextMarshaler` check, which also rejects such types at the document root. So `Marshal(LocalDate{…})` now returns a bare date, which is not a TOML document, where it returned an error before." {
+                replace {
+                    if !v.IsZero() {
+                        i, ok := v.Interface().(time.Time)
+                        if ok {
+                            return i.AppendFormat(b, time.RFC3339), nil
+                        }
+                    }
+                } => {
+                    i := v.Interface()
+
+                    switch x := i.(type) {
+                    case time.Time:
+                        if x.Nanosecond() > 0 {
+                            return x.AppendFormat(b, time.RFC3339Nano), nil
+                        }
+                        return x.AppendFormat(b, time.RFC3339), nil
+                    case LocalTime:
+                        return append(b, x.String()...), nil
+                    case LocalDate:
+                        return append(b, x.String()...), nil
+                    case LocalDateTime:
+                        return append(b, x.String()...), nil
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`Marshal` now writes the special floats as `nan`, `inf`, and `-inf`. Before, Go's formatting gave `NaN`, `+Inf`, and `-Inf`, which are not valid TOML. The output of finite numbers does not change." {
+    file "marshaler.go" {
+        in fn encode {
+            step "For `float32`, only an infinity can be outside the range of `math.MaxFloat32`, so the two comparisons find exactly the infinities." {
+                in arm { reflect.Float32 } {
+                    replace {
+                        if math.Trunc(v.Float()) == v.Float() { $..whole } else { $..part }
+                    } => {
+                        f := v.Float()
+
+                        if math.IsNaN(f) {
+                            b = append(b, "nan"...)
+                        } else if f > math.MaxFloat32 {
+                            b = append(b, "inf"...)
+                        } else if f < -math.MaxFloat32 {
+                            b = append(b, "-inf"...)
+                        } else if math.Trunc(f) == f { $..whole } else { $..part }
+                    }
+                    rewrite { strconv.AppendFloat(b, v.Float(), $..rest) } => { strconv.AppendFloat(b, f, $..rest) }
+                }
+            }
+            step "`float64` gets the same branches with the limit `math.MaxFloat64`." {
+                in arm { reflect.Float64 } {
+                    replace {
+                        if math.Trunc(v.Float()) == v.Float() { $..whole } else { $..part }
+                    } => {
+                        f := v.Float()
+                        if math.IsNaN(f) {
+                            b = append(b, "nan"...)
+                        } else if f > math.MaxFloat64 {
+                            b = append(b, "inf"...)
+                        } else if f < -math.MaxFloat64 {
+                            b = append(b, "-inf"...)
+                        } else if math.Trunc(f) == f { $..whole } else { $..part }
+                    }
+                    rewrite { strconv.AppendFloat(b, v.Float(), $..rest) } => { strconv.AppendFloat(b, f, $..rest) }
+                }
+            }
+        }
+    }
+}
+
+step "`Marshal` now accepts each string as a map key. A key with a newline becomes a quoted key such as `\"a\\n\"`; before, `Marshal` returned an error. An empty key becomes `''`; before, nothing stood before the `=`, which is not valid TOML." {
+    file "marshaler.go" {
+        step "`encodeKey` returns early for the empty key and no longer rejects a newline. It asks `needsQuoting`, the check for string values, if a literal key in single quotes is possible. A key with a control character such as NUL now gets double quotes and escapes; before, the raw character went into a literal key." {
+            in fn encodeKey {
+                add {
+                    if len(k) == 0 {
+                        return append(b, "''"...)
+                    }
+                } after { cannotUseLiteral := false }
+                remove { if c == '\n' { … } }
+                add {
+                    if needsQuotation && needsQuoting(k) {
+                        cannotUseLiteral = true
+                    }
+                } before { switch { … } }
+            }
+        }
+        step "The newline was the only error of `encodeKey`, so the function now returns only the bytes." {
+            in fn encodeKey {
+                replace { ([]byte, error) } => { []byte }
+                rewrite { return $key, nil } => { return $key }
+            }
+        }
+        step "The callers for a key-value, a `[table]` header, and a `[[array table]]` header drop their error checks. `encodeTableHeader` keeps its `error` result, which is now always `nil`." {
+            rewrite {
+                $out, err = enc.encodeKey($out, $key)
+                if err != nil {
+                    return nil, err
+                }
+            } => {
+                $out = enc.encodeKey($out, $key)
+            }
+            in fn encodeTableHeader { remove { var err error } }
+            in fn encodeSliceAsArrayTable {
+                move { var err error } to before { b, err = enc.encode(b, ctx, v.Index(i)) }
+            }
+        }
+    }
+}
+
+step "`Marshal` now escapes each control character that TOML forbids in a literal string, for example NUL. Before, a string with NUL became a literal string with the raw character, which is not valid TOML. Look twice: a tab alone no longer causes double quotes, so the output has a raw tab in a literal string, also with the `multiline` option. No unit test covers the tab alone." {
+    file "marshaler.go" {
+        in fn needsQuoting {
+            step "`invalidAscii` is the lookup that the UTF-8 validation of the parser uses for forbidden bytes. It does not report newline and carriage return, so the loop tests these two and the single quote itself." {
+                replace { return strings.ContainsAny(v, "'\b\f\n\r\t") } => {
+                    // TODO: vectorize
+                    for _, b := range []byte(v) {
+                        if b == '\'' || b == '\r' || b == '\n' || invalidAscii(b) {
+                            return true
+                        }
+                    }
+                    return false
+                }
+            }
+        }
+    }
+}
+
+step "`Marshal` now writes every table inside a key-value as an inline table. Before, `[[{}]]` as a value put a `[[…]]` table header in the middle of the array. A table inside an inline table could reach the panic in `encodeTableInline`. `insideKv` marks that the encoder is inside a key-value, where no table header can stand." {
+    file "marshaler.go" {
+        in fn willConvertToTableOrArrayTable {
+            add {
+                if ctx.insideKv {
+                    return false
+                }
+            }
+        }
+    }
+}
+
+step "`Unmarshal` now stores an empty map for an empty `[[table]]` in a slice of interfaces. Before, the element was a nil `map[string]interface{}`. A caller that compares with nil or uses `reflect.DeepEqual` sees the difference. Slices with a concrete element type still start from the zero value." {
+    file "unmarshaler.go" {
+        in fn handleArrayTableCollectionLast {
+            step "The interface case takes a new map from `makeMapStringInterface`. The other case keeps the `reflect.New` element." {
+                replace {
+                    if elemType.Kind() == reflect.Interface {
+                        elemType = mapStringInterfaceType
+                    }
+                    elem := reflect.New(elemType).Elem()
+                } => {
+                    var elem reflect.Value
+                    if elemType.Kind() == reflect.Interface {
+                        elem = makeMapStringInterface()
+                    } else {
+                        elem = reflect.New(elemType).Elem()
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A date-time with the offset `+00:00` or `-00:00` now decodes to a `time.Time` in `time.UTC`, the same as with `Z`. Before, it had an unnamed fixed zone. `Marshal` writes both as `Z`, so the value was not deeply equal after a round trip." {
+    file "decode.go" {
+        in fn parseDateTime {
+            wrap { zone = time.FixedZone("", seconds) } => {
+                if seconds == 0 {
+                    zone = time.UTC
+                } else {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "`encodeKv` no longer panics when the context has no key. Both callers set the key directly before the call, so the output does not change." {
+    file "marshaler.go" {
+        in fn encodeKv { remove { if !ctx.hasKey { … } } }
+    }
+}
+
+step "A new fuzz test checks that a document that `Unmarshal` accepts survives `Marshal` and a second `Unmarshal` with an equal value. Plain `go test` also runs it on its seeds, but only with Go 1.18 or later." {
+    step "`FuzzUnmarshal` starts from the benchmark document and ignores input that does not decode. It fails when the value cannot be encoded, when the output does not decode, or when the two values differ. It skips each input that contains the text `nan`, because testify cannot compare NaN values." {
+        add file "fuzz_test.go"
+    }
+    step "Eleven saved inputs run as regression cases. They cover local dates, a zero offset, NUL in a string, `inf`, `nan`, nested empty tables, and keys that are empty or have a newline or backspace. The `0=nan` input proves nothing here, because the test skips it." {
+        add file "testdata/fuzz/FuzzUnmarshal/0c08b924aa26af23d16b77029b4f5567a96af93402e0472fef7b837b37580d7c"
+        add file "testdata/fuzz/FuzzUnmarshal/249a017d8ffa0d88d41c594ada5399f764833f64050180cb39f106d12666853f"
+        add file "testdata/fuzz/FuzzUnmarshal/391ce67b866d58464d067c5981e99951fd499896453a2fe2779a6bfe7df11bf5"
+        add file "testdata/fuzz/FuzzUnmarshal/49ae83283c5cfbed874bcacbfb342de107b69c2a3d3c35c2d99f67345fe89946"
+        add file "testdata/fuzz/FuzzUnmarshal/69ea82e85bb4ad966ae86bb05eea3af69ed1a826c846f1bf2282f329b4d8fb36"
+        add file "testdata/fuzz/FuzzUnmarshal/746910fac6deb42e7e62dce60b333c81c39d844a122c9075894c023400e8fdbf"
+        add file "testdata/fuzz/FuzzUnmarshal/844d1171a3adc95e51627f0e9378bbaa193fe2d0284f4ba8ed19a5226a8cbc74"
+        add file "testdata/fuzz/FuzzUnmarshal/900c54b5071113ae2a5365b3156377ddd775b9d38add61629544903cb9c94b00"
+        add file "testdata/fuzz/FuzzUnmarshal/c87e8eb4e8fa40fd3c89d8ed16a049ce81592ded710965ee29a4e506eb5427b3"
+        add file "testdata/fuzz/FuzzUnmarshal/d0e5d6fc3b865cfae5480c01f301b87c932722ae0c1d692deea413349ea028be"
+        add file "testdata/fuzz/FuzzUnmarshal/d2cecea5b8ee5f148419671cef0644178cdba1ee91d3f295be38da576e89ef40"
+    }
+    step "Git checks out the files under the top-level `testdata` with LF line ends on every platform." {
+        file ".gitattributes" changed { insert "testdata/** text eol=lf\n" at end }
+    }
+}
+
+step "The unit tests now expect the new output for newline keys, times, special floats, and empty array tables. Only fuzz seeds cover the empty key and the value `[[{}]]`. No test covers a lone tab, or a table inside an inline table that caused the panic before." {
+    file "marshaler_test.go" {
+        step "Five cases with a newline in a key expected an error. They now expect a quoted key in a key-value, in a `[table]` header, and in a `[[table]]` header." {
+            replace { { desc: "map with new line in key", v: $v, err: true, } } => { { desc: "map with new line in key", v: $v, expected: `"hel\nlo" = 'world'`, } }
+            replace { { desc: "newline in map in slice", v: map[string][]map[string]string{ $..v }, err: true, } } => { { desc: "newline in map in slice", v: map[string][]map[string]string{ $..v }, expected: `[["a\n"]]
+hello = 'world'`, } }
+            replace { { desc: "new line in table key", v: $v, err: true, } } => { { desc: "new line in table key", v: $v, expected: `"hello\nworld" = 42`, } }
+            replace { { desc: "new line in parent of nested table key", v: $v, err: true, } } => { { desc: "new line in parent of nested table key", v: $v, expected: `["hello\nworld"]
+inner = 42`, } }
+            replace { { desc: "new line in nested table key", v: $v, err: true, } } => { { desc: "new line in nested table key", v: $v, expected: `[parent]
+[parent."in\ner"]
+foo = 42`, } }
+        }
+        step "The zero `time.Time` is now expected without quotes. A new case proves that microseconds stay in the output. `TestLocalTime` proves that a `LocalTime` with 4 nanoseconds is written bare with nine digits." {
+            replace { `T = '0001-01-01T00:00:00Z'` } => { `T = 0001-01-01T00:00:00Z` }
+            add { { desc: "time nano", … } }
+            add fn TestLocalTime
+        }
+        step "`TestMarshalFloats` proves the output `nan`, `inf`, and `-inf` for `float32` and `float64`." {
+            add { "math" } before { "math/big" }
+            add fn TestMarshalFloats
+        }
+    }
+    file "unmarshaler_test.go" {
+        step "Two cases with an empty `[[table]]` now expect an empty map where they expected a nil map." {
+            rewrite { map[string]interface{}(nil) } => { map[string]interface{}{} }
+        }
+    }
+}
+
+step "`ci.sh coverage` now counts the code that the tests of other packages run, and it explains a regression. The percentages are not comparable with the ones of the old script." {
+    step "`-coverpkg=./...` measures each package in each test run. The `grep` filters drop the lines of `testsuite`, `tomltestgen`, and `gotoml-test-decoder` before the total is computed." {
+        file "ci.sh" changed {
+            replace "    go test -covermode=atomic -coverprofile=coverage.out ./...\n" => "    go test -covermode=atomic  -coverpkg=./... -coverprofile=coverage.out.tmp ./...\n    cat coverage.out.tmp | grep -v testsuite | grep -v tomltestgen | grep -v gotoml-test-decoder > coverage.out\n"
+        }
+    }
+    step "The script now reads the total from the second-last line of each report, because `popd` prints the last line. Before, it searched all lines for `total`." {
+        file "ci.sh" changed {
+            replace "cat ${target_out} |sed -E 's/.*total.*\\t([0-9.]+)%/\\1/;t;d'" => "tail -n2 ${target_out} | head -n1 | sed -E 's/.*total.*\\t([0-9.]+)%.*/\\1/'"
+            replace "cat ${head_out} |sed -E 's/.*total.*\\t([0-9.]+)%/\\1/;t;d'" => "tail -n2 ${head_out} | head -n1 | sed -E 's/.*total.*\\t([0-9.]+)%/\\1/'"
+        }
+    }
+    step "When the percentage of `HEAD` is lower, the script now prints a side-by-side diff of the coverage of each function. It still returns 1. The compared lines hold only the function name and the percentage, so functions with one name in two files look the same." {
+        file "ci.sh" changed {
+            replace "\t\techo \"Regression!\";\n\t\treturn 1\n" => "\t\t    echo \"Regression!\";\n\n            target_diff=\"${output_dir}/target.diff.txt\"\n            head_diff=\"${output_dir}/head.diff.txt\"\n            cat \"${target_out}\" | grep -E '^github.com/pelletier/go-toml' | tr -s \"\\t \" | cut -f 2,3 | sort > \"${target_diff}\"\n            cat \"${head_out}\" | grep -E '^github.com/pelletier/go-toml' | tr -s \"\\t \" | cut -f 2,3 | sort > \"${head_diff}\"\n\n            diff --side-by-side --suppress-common-lines \"${target_diff}\" \"${head_diff}\"\n\t\t    return 1\n"
+        }
+    }
+}
+
+step "A comment above `encodeUnquotedKey` is corrected from \"called\" to \"caller\"." {
+    file "marshaler.go" { text "called should have" => "caller should have" }
+}

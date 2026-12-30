@@ -1,0 +1,122 @@
+step "Applications can call the new hook `unstable_useRouterState()` to read the current location and the in-flight navigation in one place. It returns `{ active, pending }`, and `pending` is `null` when no navigation is in flight. The hook needs a data router, and it throws under a plain `<MemoryRouter>` or `<BrowserRouter>`." {
+    step "`active` holds the committed location, its search params, the matches, the params of the leaf match, and the navigation type. `pending` holds the same fields for the destination, plus `state` and the submission fields. Each half has its own `useMemo`, so a change of `navigation` alone keeps the identity of `active`. `pending.matches` and `pending.params` are only as complete as `navigation.matches`, which can be partial during lazy route discovery." {
+        file "packages/react-router/lib/hooks.tsx" {
+            add fn useRouterState
+        }
+    }
+    step "Each match in the result has only `id`, `pathname`, `params`, and `handle`. It leaves out `data` and `loaderData`, which `useMatches()` returns." {
+        file "packages/react-router/lib/hooks.tsx" {
+            add type unstable_RouterStateMatch
+            add fn toRouterStateMatch
+        }
+    }
+    step "The result types make `pending` a union of a `Loading` and a `Submitting` shape. A check of `pending.state` therefore narrows the submission fields. The types omit the router names `matches` and `historyAction`, because the hook gives its own `matches` and calls the action `type`." {
+        file "packages/react-router/lib/hooks.tsx" {
+            add type unstable_RouterStateActiveVariant
+            add type unstable_RouterStatePendingVariant
+            add type unstable_RouterStatePendingVariants
+            add type unstable_RouterState
+            in use "./router/router" { add { NavigationStates } }
+        }
+    }
+    step "Without a data router, the error names the hook by its public name, `unstable_useRouterState`." {
+        file "packages/react-router/lib/hooks.tsx" {
+            in enum DataRouterStateHook { add { UseRouterState = "unstable_useRouterState" } }
+        }
+    }
+    step "The package exports the hook with the `unstable_` prefix, and it exports three of the result types. The type of one match, `unstable_RouterStateMatch`, is not exported." {
+        file "packages/react-router/index.ts" {
+            add { unstable_RouterState }
+            add { unstable_RouterStateActiveVariant }
+            add { unstable_RouterStatePendingVariant }
+            add { useRouterState as unstable_useRouterState }
+        }
+    }
+}
+
+step "`useNavigation()` hides the two fields that the router now adds to `state.navigation`, so callers see the same fields as before. It now returns a memoized copy for each call site, not the router's own object. Two components no longer receive the same object, and the idle result is no longer the constant `IDLE_NAVIGATION`. The new return type is `Omit` over a union, which merges the union: a check of `navigation.state` no longer narrows `location` or the form fields." {
+    file "packages/react-router/lib/hooks.tsx" {
+        in fn useNavigation {
+            replace { : Navigation } => { : Omit<Navigation, "matches" | "historyAction"> }
+            replace { return state.navigation; } => {
+                return React.useMemo<Omit<Navigation, "matches" | "historyAction">>(() => {
+                    let { matches, historyAction, ...rest } = state.navigation;
+                    return rest;
+                }, [state.navigation]);
+            }
+        }
+    }
+}
+
+step "The router now records the destination `matches` and the `historyAction` in `state.navigation` while a navigation loads or submits. The new hook reads its `pending` half from them. Code that reads `router.state.navigation` directly also sees these fields. During lazy route discovery (`patchRoutesOnNavigation`), a plain navigation keeps the partial matches known at its start, even after discovery finds the full ones." {
+    step "In the public `NavigationStates` type, both fields are required for `Loading` and `Submitting`. They are `undefined` for `Idle` and in the `IDLE_NAVIGATION` constant. TypeScript code that builds such an object by hand must now set them." {
+        file "packages/react-router/lib/router/router.ts" {
+            in type NavigationStates {
+                replace { location: undefined; } => { location: undefined; matches: undefined; historyAction: undefined; }
+                rewrite { location: Location; } => { location: Location; matches: DataRouteMatch[]; historyAction: NavigationType; }
+            }
+            in const IDLE_NAVIGATION {
+                add { matches: undefined }
+                add { historyAction: undefined }
+            }
+        }
+    }
+    step "The two functions that build a navigation state take `matches` and `historyAction` as required parameters, before `submission`. They copy both into the result." {
+        file "packages/react-router/lib/router/router.ts" {
+            in fn getLoadingNavigation {
+                add { matches: DataRouteMatch[] }
+                add { historyAction: NavigationType }
+                rewrite { location, formMethod: $m } => { location, matches, historyAction, formMethod: $m }
+            }
+            in fn getSubmittingNavigation {
+                add { matches: DataRouteMatch[] }
+                add { historyAction: NavigationType }
+                replace { location, formMethod: $m } => { location, matches, historyAction, formMethod: $m }
+            }
+        }
+    }
+    step "`startNavigation` passes its `historyAction` to `handleAction` and `handleLoaders`, which put it in the submitting and loading states. After an action, `startNavigation` builds the loading state itself, with the matches that `handleAction` returned. When an action fails without `replace: true`, the router commits a `PUSH`. The loading state still reports the original history action, so `pending.type` can be `REPLACE` for a navigation that ends as `PUSH`." {
+        file "packages/react-router/lib/router/router.ts" {
+            in fn startNavigation {
+                rewrite { matches, scopedContext } => { matches, historyAction, scopedContext }
+                replace { getLoadingNavigation(location, opts.submission) } => { getLoadingNavigation(location, matches, historyAction, opts.submission) }
+            }
+            in fn handleAction {
+                add { historyAction: NavigationType }
+                replace { getSubmittingNavigation(location, submission) } => { getSubmittingNavigation(location, matches, historyAction, submission) }
+            }
+            in fn handleLoaders {
+                add { historyAction: NavigationType }
+                replace { getLoadingNavigation(location, submission) } => { getLoadingNavigation(location, matches, historyAction, submission) }
+            }
+        }
+    }
+    step "A redirect that does not resubmit a form, or a revalidation during loading, hands `startNavigation` a ready navigation state in `overrideNavigation`. `startNavigation` now builds the loading state after route matching and sets both fields itself, so the option type omits them. A redirect has no matches yet, so it passes `[]` as a placeholder. The new comment there says that `handleLoaders` overwrites the placeholder, but `startNavigation` does it." {
+        file "packages/react-router/lib/router/router.ts" {
+            in fn startNavigation {
+                replace { overrideNavigation?: Navigation } => { overrideNavigation?: Omit<NavigationStates["Loading"], "matches" | "historyAction"> }
+                move { let loadingNavigation = opts && opts.overrideNavigation; } to before { pendingNavigationController = new AbortController(); } {
+                    replace { loadingNavigation = $given } => { loadingNavigation: Navigation | undefined = $given ? { ...opts.overrideNavigation, matches, historyAction } : undefined }
+                }
+            }
+            in fn startRedirectNavigation {
+                replace { getLoadingNavigation(redirectLocation, submission) } => { getLoadingNavigation(redirectLocation, [], redirectNavigationType, submission) }
+                text "// redirect navigation" => "// redirect navigation.  `matches` for the redirect destination haven't\n// been computed yet — handleLoaders will overwrite this with the real\n// matches (and historyAction) before the state update lands."
+            }
+        }
+    }
+}
+
+step "New tests render the hook in a memory data router and check both halves of its result. They cover the active state, a plain navigation, a POST submission, object identity, and the error without a data router. No new test covers `pending.matches`, `pending.searchParams`, redirects, lazy route discovery, or the changed `useNavigation()`." {
+    step "The active tests expect the pathname, search params, params, and type `POP`, with `pending` equal to `null`. They also expect matches with no `data` or `loaderData`. During a slow loader, `active` stays on `/foo` while `pending` shows `/bar/9`, its params, and `PUSH`. A POST fills the form fields, and a plain navigation leaves them `undefined`. `active` keeps its identity when only `pending` changes. Under `<MemoryRouter>`, the hook throws." {
+        add file "packages/react-router/__tests__/unstable-useRouterState-test.tsx"
+    }
+}
+
+step "The change file announces the hook as an `unstable` addition and maps each older hook to its new field. It says that hooks such as `useLocation` and `useNavigation` will likely be deprecated later; this change deprecates none. Its sample reads `pending.location` with no `null` check, which fails when no navigation is in flight. The sample for `pending.searchParams` also lacks a `)` and reads `useNavigation().search`, a field that does not exist." {
+    add file "packages/react-router/.changes/unstable.use-router-state.md"
+}
+
+step "A new agent skill, `implement-rfc`, tells a coding agent how to turn an RFC discussion into a pull request. It is not part of the published package, and the pull request text does not mention it. The agent must stop for the user's answers to open questions, for approval of the plan, and for approval before it opens the pull request. It puts breaking changes behind an `unstable_` future flag, and it requires tests, lint, type checks, and a change file. The header setting `disable-model-invocation: true` means that only a user can start the skill." {
+    add file ".agents/skills/implement-rfc/SKILL.md"
+}

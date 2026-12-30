@@ -1,0 +1,94 @@
+step "Applications can now show a text tooltip after the mouse rests on a widget, not at the first frame of hover. Two new functions do this: `nk_do_tooltip_delay` and `nk_do_tooltip_delay_clicked`. The caller owns the timer that they use, and the existing tooltip functions keep their immediate behavior. The time comes from `ctx->delta_time_seconds`, so a backend that leaves this field at 0 never shows a delayed tooltip." {
+    step "`nk_do_tooltip_delay` shows `text` when the mouse stays motionless in `bounds` for `style.window.tooltip_delay` seconds. After that, motion inside `bounds` does not hide the tooltip, and the tooltip follows the mouse. The function checks `ctx` only with `NK_ASSERT`, and it does not check `timer`. As for each library change here, the single-header file `nuklear.h` gets the same code as `src/`." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API void nk_do_tooltip_delay(struct nk_context*, const char*, struct nk_rect, float*); }
+        }
+        file "src/nuklear_tooltip.c", "nuklear.h" {
+            add fn nk_do_tooltip_delay
+        }
+    }
+    step "`nk_do_tooltip_delay_clicked` also hides the tooltip after a click. The caller sets `*clicked` to true, and the tooltip stays hidden until the mouse moves. That motion clears `*clicked` and restarts the timer. The message does not mention this function." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API void nk_do_tooltip_delay_clicked(struct nk_context*, const char*, struct nk_rect, float* timer, nk_bool*); }
+        }
+        file "src/nuklear_tooltip.c", "nuklear.h" {
+            add fn nk_do_tooltip_delay_clicked
+        }
+    }
+}
+
+step "The new style value `tooltip_delay` sets one delay for all tooltips that use the two functions above. The default is 0.5 seconds. `nk_style_from_table` writes this default, so a later call to it replaces a delay that the application set." {
+    file "src/nuklear.h", "nuklear.h" {
+        in struct nk_style_window { add field tooltip_delay }
+    }
+    file "src/nuklear_style.c", "nuklear.h" {
+        in fn nk_style_from_table {
+            add { win->tooltip_delay = 0.5f; }
+            text "so it doesn't cover the text" => "so it doesn't cover the text and a default delay of 0.5 seconds"
+        }
+    }
+}
+
+step "Four new public input functions test whether the mouse is in a rectangle without motion, for a minimum time, or both. An application can use them to build its own delayed hover effects. The three functions with a delay keep their state in a `float` of the caller. They set it to 0 on exit only if they run in the frame in which the mouse leaves the rectangle." {
+    step "`nk_input_is_mouse_hovering_still_rect` returns true when the mouse is in `rect` and did not move in this frame. It has no timer. Nothing in this change calls it." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API nk_bool nk_input_is_mouse_hovering_still_rect(const struct nk_input*, struct nk_rect); }
+        }
+        file "src/nuklear_input.c", "nuklear.h" {
+            add fn nk_input_is_mouse_hovering_still_rect
+        }
+    }
+    step "`nk_input_is_mouse_hovering_delay_rect` returns true when the mouse has been in `rect` for `delay` seconds. Motion inside `rect` does not restart the time. Nothing in this change calls it." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API nk_bool nk_input_is_mouse_hovering_delay_rect(const struct nk_context*, struct nk_rect, float*, float); }
+        }
+        file "src/nuklear_input.c", "nuklear.h" {
+            add fn nk_input_is_mouse_hovering_delay_rect
+        }
+    }
+    step "`nk_input_is_mouse_hovering_still_delay_rect` counts only frames without motion, and motion before `delay` sets the timer to 0. Once the timer reaches `delay`, the result stays true until the mouse leaves `rect`. Look twice at the order: the function tests `*timer >= delay` before it tests for motion. A timer that already holds enough time from another rectangle therefore gives true at once." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API nk_bool nk_input_is_mouse_hovering_still_delay_rect(const struct nk_context*, struct nk_rect, float*, float); }
+        }
+        file "src/nuklear_input.c", "nuklear.h" {
+            add fn nk_input_is_mouse_hovering_still_delay_rect
+        }
+    }
+    step "`nk_input_is_mouse_hovering_still_delay_clicked_rect` returns false while `*clicked` is true and the mouse is motionless. The first motion sets `*clicked` to false and the timer to 0, also when the mouse is outside `rect`. The rest is a second copy of the code of `nk_input_is_mouse_hovering_still_delay_rect`, not a call to it." {
+        file "src/nuklear.h", "nuklear.h" {
+            add { NK_API nk_bool nk_input_is_mouse_hovering_still_delay_clicked_rect(const struct nk_context*, struct nk_rect, float*, float, nk_bool*); }
+        }
+        file "src/nuklear_input.c", "nuklear.h" {
+            add fn nk_input_is_mouse_hovering_still_delay_clicked_rect
+        }
+    }
+}
+
+step "`nk_do_tooltip` is a shortcut for a tooltip with no delay. It shows `text` in each frame in which the mouse is in `bounds`, at the origin and offset of the style. Before, the caller wrote the hover test and the call to `nk_tooltip`. Nothing in this change calls it." {
+    file "src/nuklear.h", "nuklear.h" {
+        add { NK_API void nk_do_tooltip(struct nk_context*, const char*, struct nk_rect); }
+    }
+    file "src/nuklear_tooltip.c", "nuklear.h" {
+        add fn nk_do_tooltip
+    }
+}
+
+step "The Popup section of the overview demo shows three delayed tooltips. This demo is the only check of the new behavior, because the change adds no automated test. The demos for Direct3D, GDI, GDI+, rawfb, and xcb_cairo include this file but never set `delta_time_seconds`. In those demos the three tooltips never appear." {
+    file "demo/common/overview.c" {
+        in fn overview {
+            step "All three examples share `delay_timer`. A fast move from the 1.5 second example up to the 0.5 second example can therefore show the upper tooltip for one frame. The upper example runs first and reads the old time before the lower one sets it to 0." {
+                add { static float delay_timer = 0.0; } after { const struct nk_input *in = &ctx->input; struct nk_rect bounds; }
+            }
+            step "The first label uses the default delay of the style through `nk_do_tooltip_delay`." {
+                add { bounds = nk_widget_bounds(ctx); nk_label(ctx, "Hover motionless for a default delayed tooltip", NK_TEXT_LEFT); nk_do_tooltip_delay(ctx, "This is a delayed tooltip", bounds, &delay_timer); }
+            }
+            step "The second label passes its own delay of 1.5 seconds to the input function and then calls `nk_tooltip`." {
+                add { bounds = nk_widget_bounds(ctx); nk_label(ctx, "Hover motionless longer a custom delayed tooltip", NK_TEXT_LEFT); if (nk_input_is_mouse_hovering_still_delay_rect(ctx, bounds, &delay_timer, 1.5)) { … } }
+            }
+            step "The third example is a button. A click sets `clicked`, which hides the tooltip until the mouse moves and rests again." {
+                add { static nk_bool clicked = nk_false; } after { const struct nk_input *in = &ctx->input; struct nk_rect bounds; }
+                add { bounds = nk_widget_bounds(ctx); if (nk_button_label(ctx, "Delayed tooltip with click sensitivity")) { … } nk_do_tooltip_delay_clicked(…); }
+            }
+        }
+    }
+}

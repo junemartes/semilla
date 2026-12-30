@@ -1,0 +1,62 @@
+step "New integration tests prove that `reverse_proxy` sends the client address to a cleartext upstream in a PROXY protocol header. The tests cover header versions v1 and v2 over HTTP/1.1 and over h2c, which is HTTP/2 without TLS. The h2c cases guard issue #7529, where the proxy opened connections until file descriptors ran out. No production code changes." {
+    step "Each test passes one header version, one transport version, and a request count to the shared check. `TestProxyProtocolV2WithH2CMultipleRequests` sends five requests and the other four tests send one. Its comment says that it confirms connection reuse, but no assertion counts connections. If Caddy opens a new connection for each request but every request succeeds, the test still passes." {
+        file "caddytest/integration/proxyprotocol_test.go" {
+            add fn TestProxyProtocolV1WithH1
+            add fn TestProxyProtocolV2WithH1
+            add fn TestProxyProtocolV1WithH2C
+            add fn TestProxyProtocolV2WithH2C
+            add fn TestProxyProtocolV2WithH2CMultipleRequests
+        }
+    }
+    step "`testProxyProtocolMatrix` starts the backend, loads the Caddy configuration, and sends sequential GET requests. It requires status 200 each time and at least one recorded address, always with the host 127.0.0.1. The port and the header version are not checked. For h2c, the test client also speaks cleartext HTTP/2 to Caddy." {
+        file "caddytest/integration/proxyprotocol_test.go" { add fn testProxyProtocolMatrix }
+    }
+    step "`proxyProtoBackend` is the upstream: an HTTP/1.1 and h2c server behind a go-proxyproto listener. The `REQUIRE` policy rejects a connection without a PROXY header. This policy proves that the header arrived, because a direct loopback connection also has the host 127.0.0.1. The handler records `r.RemoteAddr` once for each request, not once for each header as the field comment says." {
+        file "caddytest/integration/proxyprotocol_test.go" {
+            add struct proxyProtoBackend
+            add fn newProxyProtoBackend
+            add fn proxyProtoBackend.addr
+            add fn proxyProtoBackend.recordedAddrs
+        }
+    }
+    step "`proxyProtoConfig` builds the JSON configuration with the `proxy_protocol` and `versions` values of the test. `freePort` picks the port for Caddy by a short bind on port 0. Another process can take the port before Caddy binds it, so a rare false failure is possible." {
+        file "caddytest/integration/proxyprotocol_test.go" {
+            add fn proxyProtoConfig
+            add fn freePort
+        }
+    }
+}
+
+step "Two more tests send PROXY headers v1 and v2 to a TLS upstream with the transport version `2`. They prove that the header precedes the TLS handshake. Their names and comments claim HTTP/2, but the backend does not enable it. The upstream requests therefore use HTTP/1.1, and no assertion checks the protocol." {
+    step "`TestProxyProtocolV1WithH2` and `TestProxyProtocolV2WithH2` each send one request through the shared TLS check. That check asserts status 200 and a recorded host of 127.0.0.1, as the cleartext check does." {
+        file "caddytest/integration/proxyprotocol_test.go" {
+            add fn TestProxyProtocolV1WithH2
+            add fn TestProxyProtocolV2WithH2
+            add fn testTLSProxyProtocolMatrix
+        }
+    }
+    step "`tlsProxyProtoBackend` puts an `httptest` TLS server behind a go-proxyproto listener with the `REQUIRE` policy. The comment says that `StartTLS` enables HTTP/2 automatically, but `httptest` needs `EnableHTTP2`, which the code never sets. The server therefore accepts only `http/1.1` in the TLS handshake. No test calls the `tlsConfig` method." {
+        file "caddytest/integration/proxyprotocol_test.go" {
+            add struct tlsProxyProtoBackend
+            add fn newTLSProxyProtoBackend
+            add fn tlsProxyProtoBackend.addr
+            add fn tlsProxyProtoBackend.tlsConfig
+            add fn tlsProxyProtoBackend.recordedAddrs
+        }
+    }
+    step "`proxyProtoTLSConfig` builds the same proxy configuration with a `tls` block. It sets `insecure_skip_verify` so that Caddy accepts the self-signed certificate of the test server." {
+        file "caddytest/integration/proxyprotocol_test.go" { add fn proxyProtoTLSConfig }
+    }
+}
+
+step "`TestProxyProtocolServerAndProxy` repeats all six pairs of header version and transport version as subtests with three requests each. It covers only the sending side, although its name also says server. Its two `h2` subtests use the TLS backend, so they also run over HTTP/1.1." {
+    file "caddytest/integration/proxyprotocol_test.go" { add fn TestProxyProtocolServerAndProxy }
+}
+
+step "`TestProxyProtocolListenerWrapper` proves that the `proxy_protocol` listener wrapper of a Caddy server accepts a v2 header from an allowed address. A raw TCP client claims the source 10.0.0.1, and Caddy must return this address from `{http.request.remote.host}`. The test does not cover v1 headers or addresses outside the `allow` range. It reads the response once, without a deadline, and searches the raw text for the address." {
+    file "caddytest/integration/proxyprotocol_test.go" { add fn TestProxyProtocolListenerWrapper }
+}
+
+step "The new file starts with the license, the imports, and a comment that describes the sender and receiver roles. The comment lists transport `2` as HTTP/2 over TLS, which the tests do not reach. It excludes HTTP/3 because QUIC bypasses the TCP dial function that writes the header." {
+    add file "caddytest/integration/proxyprotocol_test.go"
+}

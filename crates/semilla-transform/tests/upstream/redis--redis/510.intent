@@ -1,0 +1,68 @@
+step "On Solaris and illumos, the Redis event loop in `ae.c` now waits for sockets with event ports instead of `select`. The message says that this improves performance at high concurrency, but the change has no benchmark and no test. The choice happens at compile time and has no option to go back to `select`. Linux, macOS, and BSD builds keep their present layer." {
+    step "`HAVE_EVPORT` is set when the compiler defines `__sun` and `<sys/feature_tests.h>` defines `_DTRACE_VERSION`. Look twice: this tests a DTrace macro as a sign of event ports, not the port API itself. A `__sun` build without that macro still uses `select`." {
+        file "src/config.h" {
+            add {
+                #ifdef __sun
+                #include <sys/feature_tests.h>
+                #ifdef _DTRACE_VERSION
+                #define HAVE_EVPORT 1
+                #endif
+                #endif
+            } before {
+                #ifdef __linux__
+                #define aof_fsync fdatasync
+            }
+        }
+    }
+    step "`ae.c` includes one polling module, and it now tests `HAVE_EVPORT` first. The order of the others stays epoll, kqueue, then select." {
+        file "src/ae.c" {
+            wrap {
+                #ifdef HAVE_EPOLL
+                #include "ae_epoll.c"
+                #else
+                #ifdef HAVE_KQUEUE
+                #include "ae_kqueue.c"
+                #else
+                #include "ae_select.c"
+                #endif
+                #endif
+            } => {
+                #ifdef HAVE_EVPORT
+                #include "ae_evport.c"
+                #else
+                …
+                #endif
+            }
+        }
+    }
+}
+
+step "The new module `ae_evport.c` implements the polling functions of `ae.c` with event ports. A port drops its association with a file descriptor (fd) when it reports an event for it. The module therefore remembers the reported fds and associates them again at the next poll. Look twice at the error paths: a failed association during a poll or a delete aborts the process." {
+    step "The state holds the port and the pending list: the fds of the last poll, each with the mask to restore. A monitored fd is either associated with the port or on this list. `evport_debug` is 0 and no code sets it, so the trace output to stderr is off. `aeApiName` returns `evport`, which `INFO` shows as `multiplexing_api`." {
+        add file "src/ae_evport.c"
+    }
+    step "One poll returns at most 512 events, which is also the size of the pending list. The comment above the limit explains why the fds must wait for the next poll: poll events are level-triggered. An immediate association would report the same event again before the caller reads the data." {
+        file "src/ae_evport.c" { add macro MAX_EVENT_BATCHSZ }
+    }
+    step "`aeApiCreate` opens the port and starts with an empty pending list. If `port_create` fails, it frees the state and returns -1, so `aeCreateEventLoop` returns NULL. `aeApiFree` closes the port and frees the state." {
+        file "src/ae_evport.c" {
+            add fn aeApiCreate
+            add fn aeApiFree
+        }
+    }
+    step "`aeApiLookupPending` returns the index of an fd in the pending list, or -1. It scans the list linearly, so each add or delete of an event can compare up to 512 entries." {
+        file "src/ae_evport.c" { add fn aeApiLookupPending }
+    }
+    step "`aeApiAssociate` maps the readable and writable flags to `POLLIN` and `POLLOUT` and calls `port_associate`. It stores the mask as the user value of the event, so a later poll gets it back. On failure it always prints the error to stderr and returns -1. The caller decides whether that is fatal." {
+        file "src/ae_evport.c" { add fn aeApiAssociate }
+    }
+    step "`aeApiAddEvent` merges the new mask with the mask that the event loop already has, because `port_associate` replaces the old events. For a pending fd it only updates the pending mask, and the next poll associates the fd. For any other fd it associates at once. A failure there returns -1, so `aeCreateFileEvent` returns `AE_ERR`." {
+        file "src/ae_evport.c" { add fn aeApiAddEvent }
+    }
+    step "`aeApiDelEvent` clears the flags of a pending fd in the list, and removes the fd from the list when no flag remains. For an associated fd it relies on `aeDeleteFileEvent`, which updates the loop mask before this call. It then dissociates the fd if the mask is empty, or associates it with the remaining events. Any failure of these two calls aborts the process, while the epoll module ignores such errors." {
+        file "src/ae_evport.c" { add fn aeApiDelEvent }
+    }
+    step "`aeApiPoll` first associates each pending fd again, with one system call per fd, and then waits in `port_getn` for at least one event or the timeout. `EINTR`, or `ETIME` with no events, returns 0, and any other failure aborts. `ETIME` can also come with events, and the code then delivers them. Look twice: an event with only `POLLERR` or `POLLHUP` gets an empty mask, so no handler runs for it." {
+        file "src/ae_evport.c" { add fn aeApiPoll }
+    }
+}

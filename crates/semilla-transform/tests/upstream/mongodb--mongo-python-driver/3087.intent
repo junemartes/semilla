@@ -1,0 +1,143 @@
+step "The bulk write classes of one collection, `_AsyncBulk` and `_Bulk`, now inherit their non-IO code from one new class, `_AgnosticBulkBase`. Before, the async file and the sync file each held a full copy. The validation, the retry flags, and the batch order stay the same, and the methods that send commands stay in the subclasses. The pull request adds no test for the new base classes." {
+    step "`_AgnosticBulkBase` in `bulk_shared.py` takes the non-IO members of `_AsyncBulk`. It collects the operations and groups them into runs, which are batches of one operation type. An update or a delete of many documents still makes the bulk not retryable. The class does no network IO." {
+        file "pymongo/bulk_shared.py" { add class _AgnosticBulkBase }
+        file "pymongo/asynchronous/bulk.py" {
+            move fn bulk_ctx_class in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn add_insert in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn add_update in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn add_replace in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn add_delete in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn gen_ordered in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+            move fn gen_unordered in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py"
+        }
+    }
+    step "The constructor moves too. Its `collection` parameter now has the type `_AgnosticCollection`, the union of the async and the sync collection. It calls the same `validate_is_document_type` by its direct name, not through `common`." {
+        file "pymongo/asynchronous/bulk.py" {
+            move fn __init__ in class _AsyncBulk to class _AgnosticBulkBase in file "pymongo/bulk_shared.py" {
+                replace { AsyncCollection[_DocumentType] } => { _AgnosticCollection[_DocumentType] }
+                replace { common.validate_is_document_type } => { validate_is_document_type }
+                text "Initialize a _AsyncBulk" => "Initialize an _AgnosticBulkBase"
+            }
+        }
+    }
+    step "`_AsyncBulk` and `_Bulk` name the new base. Each one declares `collection` with its own collection type, so a type checker sees that type and not the union. The declaration has no value, so it changes nothing at run time." {
+        file "pymongo/asynchronous/bulk.py" {
+            replace { class _AsyncBulk: $..body } => { class _AsyncBulk(_AgnosticBulkBase): $..body }
+            add { collection: AsyncCollection[Any] }
+        }
+        file "pymongo/synchronous/bulk.py" {
+            replace { class _Bulk: $..body } => { class _Bulk(_AgnosticBulkBase): $..body }
+            add { collection: Collection[Any] }
+        }
+    }
+    step "`_Bulk` loses its own copies of the eight members. They matched the async members except for the class names and the parameter type, so the sync class behaves as before through the base." {
+        file "pymongo/synchronous/bulk.py" {
+            in class _Bulk {
+                remove fn __init__ unlike fn __init__: "a second copy; the base takes the async one"
+                remove fn bulk_ctx_class unlike fn bulk_ctx_class: "a second copy; the base takes the async one"
+                remove fn add_insert unlike fn add_insert: "a second copy; the base takes the async one"
+                remove fn add_update unlike fn add_update: "a second copy; the base takes the async one"
+                remove fn add_replace unlike fn add_replace: "a second copy; the base takes the async one"
+                remove fn add_delete unlike fn add_delete: "a second copy; the base takes the async one"
+                remove fn gen_ordered unlike fn gen_ordered: "a second copy; the base takes the async one"
+                remove fn gen_unordered unlike fn gen_unordered: "a second copy; the base takes the async one"
+            }
+        }
+    }
+}
+step "The classes for a bulk write over many namespaces, `_AsyncClientBulk` and `_ClientBulk`, get the same treatment. Their non-IO code now lives once, in the new class `_AgnosticClientBulkBase`. Defaults, validation, and the built commands stay the same." {
+    step "`_AgnosticClientBulkBase` in `_client_bulk_shared.py` takes the non-IO members of `_AsyncClientBulk`. Each `add_*` method appends one operation and its namespace, and it adds 1 to `total_ops`." {
+        file "pymongo/_client_bulk_shared.py" { add class _AgnosticClientBulkBase }
+        file "pymongo/asynchronous/client_bulk.py" {
+            move fn bulk_ctx_class in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py"
+            move fn add_insert in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py"
+            move fn add_update in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py"
+            move fn add_replace in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py"
+        }
+    }
+    step "The constructor moves too. Its `client` parameter now has the type `_AgnosticMongoClient`, the union of the async and the sync client. The retry flag still starts from the `retry_writes` option of the client." {
+        file "pymongo/asynchronous/client_bulk.py" {
+            move fn __init__ in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py" {
+                replace { AsyncMongoClient[Any] } => { _AgnosticMongoClient }
+                replace { common.validate_is_document_type } => { validate_is_document_type }
+                text "_AsyncClientBulk" => "_AgnosticClientBulkBase"
+            }
+        }
+    }
+    step "`add_delete` moves with a corrected comment. The comment now says that a `delete_many` makes the bulk not retryable. Before, it named `update_many` by mistake." {
+        file "pymongo/asynchronous/client_bulk.py" {
+            move fn add_delete in class _AsyncClientBulk to class _AgnosticClientBulkBase in file "pymongo/_client_bulk_shared.py" {
+                text "an update_many" => "a delete_many"
+            }
+        }
+    }
+    step "`_AsyncClientBulk` and `_ClientBulk` name the new base. Each one declares `client` with its own client type, so a type checker sees that type and not the union. The declaration has no value, so it changes nothing at run time." {
+        file "pymongo/asynchronous/client_bulk.py" {
+            replace { class _AsyncClientBulk: $..body } => { class _AsyncClientBulk(_AgnosticClientBulkBase): $..body }
+            add { client: AsyncMongoClient[Any] }
+        }
+        file "pymongo/synchronous/client_bulk.py" {
+            replace { class _ClientBulk: $..body } => { class _ClientBulk(_AgnosticClientBulkBase): $..body }
+            add { client: MongoClient[Any] }
+        }
+    }
+    step "`_ClientBulk` loses its own copies of the six members. They matched the async members except for the class names and the parameter type, so the sync class behaves as before through the base." {
+        file "pymongo/synchronous/client_bulk.py" {
+            in class _ClientBulk {
+                remove fn __init__ unlike fn __init__: "a second copy; the base takes the async one"
+                remove fn bulk_ctx_class unlike fn bulk_ctx_class: "a second copy; the base takes the async one"
+                remove fn add_insert unlike fn add_insert: "a second copy; the base takes the async one"
+                remove fn add_update unlike fn add_update: "a second copy; the base takes the async one"
+                remove fn add_replace unlike fn add_replace: "a second copy; the base takes the async one"
+                remove fn add_delete unlike fn add_delete: "a second copy; the base takes the async one"
+            }
+        }
+    }
+}
+step "`from pymongo.typings import *` no longer exports `_AgnosticMongoClient`, because the name leaves `__all__`. The alias itself stays, so an import by name still works. The pull request text does not mention this change." {
+    file "pymongo/typings.py" { remove { "_AgnosticMongoClient" } }
+}
+step "The imports follow the moved code. The two shared modules now import the BSON types, the validators, and the message contexts that the bases use. The four subclass modules drop the names that they no longer use." {
+    step "`bulk_shared.py` and `_client_bulk_shared.py` import the names that the base classes use. `_client_bulk_shared.py` now depends on `pymongo.message`, which it did not import before. The new type aliases, such as `_Pipeline`, are imported only under `TYPE_CHECKING`." {
+        file "pymongo/bulk_shared.py" {
+            in use collections.abc { add { Iterator } }
+            add { from bson.objectid import ObjectId } before { from pymongo.errors import … }
+            add { from bson.raw_bson import RawBSONDocument } before { from pymongo.errors import … }
+            add { from pymongo.common import … } before { from pymongo.errors import … }
+            in use pymongo.message { add { _BulkWriteContext }; add { _EncryptedBulkWriteContext } }
+            in use pymongo.typings { add { _AgnosticCollection }; add { _DocumentType }; add { _Pipeline } }
+        }
+        file "pymongo/bulk_shared.py", "pymongo/_client_bulk_shared.py" {
+            in use typing { add { Optional }; add { Union } }
+        }
+        file "pymongo/_client_bulk_shared.py" {
+            add { from bson.objectid import ObjectId } before { from pymongo.errors import … }
+            add { from bson.raw_bson import RawBSONDocument } before { from pymongo.errors import … }
+            add { from pymongo.common import … } before { from pymongo.errors import … }
+            add { from pymongo.message import _ClientBulkWriteContext }
+            add { from pymongo.write_concern import WriteConcern }
+            in use pymongo.typings { add { _AgnosticMongoClient }; add { _Pipeline } }
+        }
+    }
+    step "The async and sync `bulk.py` import `_AgnosticBulkBase`. They drop `_Run`, `_DELETE_ALL`, `_INSERT`, the validators, the BSON types, and the type aliases." {
+        file "pymongo/asynchronous/bulk.py", "pymongo/synchronous/bulk.py" {
+            rewrite { from bson.objectid import ObjectId } => { }
+            rewrite { from bson.raw_bson import RawBSONDocument } => { }
+            in use pymongo { rewrite { common } => { } }
+            in use pymongo.bulk_shared { rewrite { _DELETE_ALL } => { _AgnosticBulkBase }; rewrite { _Run } => { } }
+            rewrite { from pymongo.common import … } => { }
+            in use pymongo.message { rewrite { _INSERT } => { } }
+            rewrite { from pymongo.typings import … } => { }
+        }
+    }
+    step "The async and sync `client_bulk.py` import `_AgnosticClientBulkBase`. They drop the validators, the BSON types, and the type aliases." {
+        file "pymongo/asynchronous/client_bulk.py", "pymongo/synchronous/client_bulk.py" {
+            rewrite { from bson.objectid import ObjectId } => { }
+            rewrite { from bson.raw_bson import RawBSONDocument } => { }
+            in use pymongo { rewrite { common } => { } }
+            in use pymongo._client_bulk_shared { add { _AgnosticClientBulkBase } }
+            rewrite { from pymongo.common import … } => { }
+            rewrite { from pymongo.typings import … } => { }
+        }
+    }
+}

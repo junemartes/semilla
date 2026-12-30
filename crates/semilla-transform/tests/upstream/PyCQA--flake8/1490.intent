@@ -1,0 +1,172 @@
+step "`OptionManager`, the class that owns the argparse parser, now receives the plugin versions as a finished string when it is created. Before, plugins were registered on it one by one, and each parse rebuilt the version text. `Application` therefore creates it only after the plugins are loaded. The text of `--version` and the plugin list at the end of `--help` stay the same." {
+    step "`register_plugin_options` now creates the `OptionManager` and registers the default options, which `__init__` did before. It joins the sorted `name: version` pairs of the check plugins with commas. Formatter plugins are still not in this list." {
+        file "src/flake8/main/application.py" {
+            in fn register_plugin_options {
+                add { versions = sorted(set(self.check_plugins.manager.versions())) } before { self.check_plugins.register_options(self.option_manager) }
+                remove { self.check_plugins.register_plugin_versions(self.option_manager) }
+                move { assert self.formatting_plugins is not None } to after { assert self.check_plugins is not None }
+            }
+            add { self.option_manager = $m } before { self.check_plugins.register_options(self.option_manager) } {
+                move { manager.OptionManager(prog="flake8", version=flake8.__version__, parents=[self.prelim_arg_parser]) } to $m {
+                    replace { prog="flake8", version=flake8.__version__ } => { version=flake8.__version__, plugin_versions=", ".join(f"{name}: {version}" for name, version in versions) }
+                }
+            }
+            move { options.register_default_options(self.option_manager) } to before { self.check_plugins.register_options(self.option_manager) }
+        }
+    }
+    step "`Application.option_manager` is `None` until `register_plugin_options` runs. A caller that reads it directly after `Application()` now gets `None`. `parse_configuration_and_cli` fails with an `AssertionError` when it runs too early." {
+        file "src/flake8/main/application.py" {
+            in fn __init__ {
+                replace { self.option_manager = $m } => { self.option_manager: Optional[manager.OptionManager] = None }
+            }
+            in fn parse_configuration_and_cli {
+                add { assert self.option_manager is not None }
+            }
+        }
+    }
+    step "The constructor of `OptionManager` accepts only keyword arguments, and `version`, `plugin_versions`, and `parents` are all required. `prog` and `usage` are gone: their values are now fixed in the code. The constructor sets the final help epilog and `--version` text at once. Its docstring still describes `prog` and `usage`, and it does not describe `plugin_versions`." {
+        file "src/flake8/options/manager.py" {
+            in fn __init__ in class OptionManager {
+                replace { prog: str } => { * }
+                replace { usage: str = "%(prog)s [options] file file ..." } => { plugin_versions: str }
+                replace { parents: Optional[$t] = None } => { parents: $t }
+                remove { if parents is None: … }
+                replace { self.parser: argparse.ArgumentParser = argparse.ArgumentParser(prog=prog, usage=usage, parents=parents) } => { self.parser = argparse.ArgumentParser(prog="flake8", usage="%(prog)s [options] file file ...", parents=parents, epilog=f"Installed plugins: {plugin_versions}") }
+                replace { self.version_action = cast("argparse._VersionAction", self.parser.add_argument("--version", action="version", version=version)) } => { self.parser.add_argument("--version", action="version", version=(f"{version} ({plugin_versions}) " f"{utils.get_python_version()}")) }
+                move { self._current_group: Optional[argparse._ArgumentGroup] = None } to after { self.extended_default_select: Set[str] = set() }
+            }
+            remove { from typing import cast }
+        }
+    }
+    step "The code that collected the versions is removed: `PluginTypeManager.register_plugin_versions`, the `PluginVersion` tuple, and the `OptionManager` methods `register_plugin`, `generate_versions`, `update_version_string`, and `generate_epilog`. `OptionManager` also loses the attributes `program_name`, `version`, `version_action`, and `registered_plugins` and the method `parse_known_args`. Flake8 passes the `OptionManager` to the `add_options` hook of each plugin. A plugin that reads one of these attributes or calls one of these methods now gets an `AttributeError`." {
+        file "src/flake8/options/manager.py" {
+            remove { import collections }
+            remove const PluginVersion
+            in class OptionManager {
+                in fn __init__ {
+                    remove { self.program_name = prog }
+                    remove { self.version = version }
+                    remove { self.registered_plugins: Set[PluginVersion] = set() }
+                }
+                remove fn generate_versions
+                remove fn update_version_string
+                remove fn generate_epilog
+                in fn parse_args {
+                    remove { self.generate_epilog() }
+                    remove { self.update_version_string() }
+                }
+                remove fn parse_known_args
+                remove fn register_plugin
+            }
+        }
+        file "src/flake8/plugins/manager.py" {
+            remove fn register_plugin_versions
+        }
+    }
+}
+
+step "Each plugin entry in the JSON of `flake8 --bug-report` loses its `is_local` key. A script that reads this key breaks. The old value was always `false`, also for local plugins, because the registration never passed the `local` flag." {
+    step "`plugins_from` reads the names and versions directly from the plugin manager, without duplicates and sorted by name. `information` now takes the Flake8 version and the plugins instead of an `OptionManager`. Both functions get type annotations." {
+        file "src/flake8/main/debug.py" {
+            add { from typing import Any }
+            add { from typing import Dict }
+            add { from typing import List }
+            add { from flake8.plugins.manager import PluginTypeManager }
+            replace { def information(option_manager): $..b } => { def information(version: str, plugins: PluginTypeManager) -> Dict[str, Any]: $..b }
+            in fn information {
+                replace { option_manager.version } => { version }
+                replace { plugins_from(option_manager) } => { plugins_from(plugins) }
+            }
+            replace { def plugins_from(option_manager): $..b } => { def plugins_from(plugins: PluginTypeManager) -> List[Dict[str, str]]: $..b }
+            in fn plugins_from {
+                replace { {"plugin": plugin.name, "version": plugin.version, "is_local": plugin.local} for plugin in sorted(option_manager.registered_plugins) } => { {"plugin": name, "version": version} for name, version in sorted(set(plugins.manager.versions())) }
+            }
+        }
+    }
+    step "`parse_configuration_and_cli` passes `flake8.__version__` and the loaded check plugins to `debug.information`. It first asserts that the check plugins exist." {
+        file "src/flake8/main/application.py" {
+            in fn parse_configuration_and_cli {
+                add { assert self.check_plugins is not None } before { info = debug.information(self.option_manager) }
+                replace { debug.information(self.option_manager) } => { debug.information(flake8.__version__, self.check_plugins) }
+            }
+        }
+    }
+}
+
+step "`Application()` no longer accepts `program` and `version`, and a call that passes them fails with a `TypeError`. The attributes `program` and `version` are gone too. They never changed the output, because the parser always used `flake8` and `flake8.__version__`. The docstring still describes the two parameters." {
+    file "src/flake8/main/application.py" {
+        replace { def __init__(self, program="flake8", version=flake8.__version__): $..b } => { def __init__(self) -> None: $..b }
+        in fn __init__ {
+            remove { self.program = program }
+            remove { self.version = version }
+        }
+    }
+}
+
+step "The tests follow the new constructor and the new bug report. No remaining test checks the text of `--version` or of the help epilog." {
+    step "The debug tests now expect plugin entries without `is_local`. `test_plugins_from` proves that a repeated plugin appears only once, and its case with a local plugin is gone. `test_information` passes the version and a mock of the plugins, and it still expects the plugins sorted by name." {
+        file "tests/unit/test_debug.py" {
+            remove { from flake8.options import manager }
+            replace { "plugins, expected" } => { ("versions", "expected") }
+            replace {
+                [
+                    ([], []),
+                    $case,
+                    (
+                        [manager.PluginVersion("pycodestyle", "2.0.0", False), manager.PluginVersion("mccabe", "0.5.9", False)],
+                        [{"plugin": "mccabe", "version": "0.5.9", "is_local": False}, {"plugin": "pycodestyle", "version": "2.0.0", "is_local": False}],
+                    ),
+                    (
+                        [manager.PluginVersion("pycodestyle", "2.0.0", False), manager.PluginVersion("my-local", "0.0.1", True), manager.PluginVersion("mccabe", "0.5.9", False)],
+                        [{"plugin": "mccabe", "version": "0.5.9", "is_local": False}, {"plugin": "my-local", "version": "0.0.1", "is_local": True}, {"plugin": "pycodestyle", "version": "2.0.0", "is_local": False}],
+                    ),
+                ]
+            } => { (([], []), $case) }
+            replace { ([manager.PluginVersion("pycodestyle", "2.0.0", False)], [{"plugin": "pycodestyle", "version": "2.0.0", "is_local": False}]) } => { ([("p1", "1"), ("p2", "2"), ("p1", "1")], [{"plugin": "p1", "version": "1"}, {"plugin": "p2", "version": "2"}]) }
+            replace { def test_plugins_from(plugins, expected): $..b } => { def test_plugins_from(versions, expected): $..b }
+            in fn test_plugins_from {
+                replace { registered_plugins=set(plugins) } => { **{"manager.versions.return_value": versions} }
+            }
+            in fn test_information {
+                rewrite { "is_local": False } => { }
+                replace { option_manager = mock.Mock(registered_plugins={manager.PluginVersion("pycodestyle", "2.0.0", False), manager.PluginVersion("mccabe", "0.5.9", False)}, version="3.1.0") } => { plugins = mock.Mock(**{"manager.versions.return_value": [("pycodestyle", "2.0.0"), ("mccabe", "0.5.9")]}) }
+                replace { debug.information(option_manager) } => { debug.information("3.1.0", plugins) }
+            }
+        }
+    }
+    step "The tests of the removed `OptionManager` methods go. They covered the join and the sort of the versions, the `--version` text, the epilog, and `parse_known_args`." {
+        file "tests/unit/test_option_manager.py" {
+            remove { from flake8 import utils }
+            remove fn test_generate_versions
+            remove fn test_plugins_are_sorted_in_generate_versions
+            remove fn test_generate_versions_with_format_string
+            remove fn test_update_version_string
+            remove fn test_generate_epilog
+            remove fn test_parse_known_args
+        }
+    }
+    step "Each test that builds an `OptionManager` drops `prog` and passes an empty `plugin_versions` string. It also passes `parents`, which is an empty list except in the test of parent options." {
+        file "tests/integration/test_aggregator.py" {
+            replace { prog="flake8", version="3.0.0" } => { version="3.0.0", plugin_versions="", parents=[] }
+        }
+        file "tests/unit/test_option_manager.py" {
+            replace { manager.OptionManager(prog="flake8", $v) } => { manager.OptionManager($v, plugin_versions="", parents=[]) }
+            replace { prog="flake8", $v, parents=$p } => { $v, plugin_versions="", parents=$p }
+        }
+        file "tests/unit/test_options_config.py" {
+            replace { prog="flake8", version="123" } => { version="123", plugin_versions="", parents=[] }
+        }
+    }
+}
+
+step "mypy now rejects functions without type annotations in `flake8.main.debug`, because the exception for this module is removed." {
+    file "setup.cfg" changed {
+        delete "[mypy-flake8.main.debug]\ndisallow_untyped_defs = false\n"
+    }
+}
+
+step "The assertion in `OptionManager.add_option` loses its `# nosec (for mypy)` comment. The bandit configuration already ignores assertions (B101)." {
+    file "src/flake8/options/manager.py" {
+        comment "nosec (for mypy)" => ""
+    }
+}

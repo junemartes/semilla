@@ -1,0 +1,185 @@
+step "When the analysis of one file throws an `Error` in multi-threaded mode, PMD now waits for the running files and then throws that `Error`. Before, it rethrew the `Error` while other threads still ran. The listeners closed too early, and their `AssertionError` replaced the real cause. The wait has no time limit, so a running file that never ends now also blocks the `Error`." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/lang/impl/MultiThreadProcessor.java" {
+        step "When the first failed file in list order threw an `Error`, `close` keeps it and cancels the files that wait in the queue. `cancel(false)` does not interrupt running files, so they can finish and deliver their reports. The message says that `shutdownNow` stops the queue, but `cancel` does this here. `shutdownNow` now runs only after the wait, or when the wait is interrupted." {
+            in fn close {
+                add { Error firstError = null; } before { try { try { … } … } … }
+                replace { throw $cause; } => {
+                    firstError = $cause;
+                    // Fail fast: don't start the files that are still queued.
+                    // But the files that are already running must finish before
+                    // the error is rethrown, otherwise their reports arrive after
+                    // the listeners have been closed (see #6869).
+                    // They are not interrupted (unlike with shutdownNow), so that
+                    // they can complete normally and their results are reported.
+                    for (Future<?> future : futureList) {
+                        future.cancel(false);
+                    }
+                }
+            }
+        }
+        step "After the wait, `close` throws the first `Error`. `addOtherErrorsAsSuppressed` first attaches each different `Error` from files that ended before the cancel as suppressed. `cancel` also marks running files as cancelled, so a later `Error` from them is skipped and lost. The message wrongly says that such an `Error` is added as suppressed." {
+            in fn close {
+                add { if (firstError != null) { … } } after { try { try { … } … } … }
+            }
+            add fn addOtherErrorsAsSuppressed
+        }
+    }
+}
+
+step "A failure while the listeners close no longer hides a failure of the analysis. `performAnalysis` throws the original failure and attaches the close failure as suppressed. When only the close fails, the result is the same as before." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/PmdAnalysis.java" {
+        step "`performAnalysisImpl` remembers the `RuntimeException` or `Error` that it rethrows. Its `finally` block gives this failure to `closeListener`." {
+            in fn performAnalysisImpl {
+                add { Throwable analysisFailure = null; }
+                replace { try (TimedOperation $t = $u) { $..b } finally $f } => {
+                    try (TimedOperation $t = $u) { $..b } catch (RuntimeException | Error e) {
+                        analysisFailure = e;
+                        throw e;
+                    } finally $f
+                }
+            }
+        }
+        step "`closeListener` takes over the old close code. After a failed analysis, it logs each close failure and adds it to the original one. Without an earlier failure, an `Exception` is still logged and wrapped in a `RuntimeException`, and an `Error` still passes through without a log entry. `addSuppressed` skips the case where both failures are the same object, because Java refuses that call." {
+            move { try { listener.close(); } catch (Exception e) { … } } => { closeListener(listener, analysisFailure); } to fn closeListener after { void performAnalysisImpl(List<? extends GlobalReportBuilderListener> extraListeners, List<TextFile> textFiles) { … } } {
+                add comment "// If analysisFailure is set, the caller rethrows it after this method returns." before { try { listener.close(); } … }
+                wrap { throw new RuntimeException("Exception while closing analysis listeners", e); } => { if (analysisFailure == null) { … } }
+                replace { try { listener.close(); } catch (Exception e) { $..c } } => {
+                    try { listener.close(); } catch (Exception e) { $..c addSuppressed(analysisFailure, e); } catch (Error e) {
+                        if (analysisFailure == null) {
+                            throw e;
+                        }
+                        reporter.errorEx("Exception while closing analysis listeners", e);
+                        addSuppressed(analysisFailure, e);
+                    }
+                }
+            }
+            add fn addSuppressed after { void performAnalysisImpl(List<? extends GlobalReportBuilderListener> extraListeners, List<TextFile> textFiles) { … } }
+        }
+    }
+}
+
+step "One `Error` in a `close` call no longer leaves the other resources open. This applies to all callers of `IOUtil.closeAll`, such as the language analyses and the group of listeners. The cache listener closes last, so it now also saves the incremental cache after an `AssertionError` from an earlier listener. That cache can hold an entry for the file that failed, and no test covers this." {
+    step "`closeAll` catches each `Error`, closes the rest, and then throws the first `Error`. Later errors and the collected exception become suppressed, so a caller gets no return value in this case. If two resources throw the same `Error` object, `addSuppressed` fails and the loop stops early." {
+        file "pmd-core/src/main/java/net/sourceforge/pmd/internal/util/IOUtil.java" {
+            in fn closeAll {
+                add { Error error = null; }
+                replace { try { it.close(); } catch (Exception e) { $..c } } => {
+                    try { it.close(); } catch (Exception e) { $..c } catch (Error e) {
+                        if (error == null) {
+                            error = e;
+                        } else {
+                            error.addSuppressed(e);
+                        }
+                    }
+                }
+                add { if (error != null) { … } } before { return composed; }
+            }
+            doc fn closeAll
+        }
+    }
+    step "In `performAnalysisImpl`, PMD now waits for the analysis of every language, even when the analysis of one language throws an `Error`. Before, the remaining analyses kept running. The code there gets only a comment, because `closeAll` makes the difference." {
+        file "pmd-core/src/main/java/net/sourceforge/pmd/PmdAnalysis.java" {
+            add comment "// closes every analysis, even if one of them throws an Error" before { Exception e = IOUtil.closeAll(analyses); }
+        }
+    }
+    step "`ensureClosed` attaches the pending exception to an `Error` from `closeAll` and rethrows the `Error`. Before, the pending exception was lost in this case." {
+        file "pmd-core/src/main/java/net/sourceforge/pmd/internal/util/IOUtil.java" {
+            in fn ensureClosed {
+                replace { Exception closeException = closeAll(toClose); } => {
+                    Exception closeException;
+                    try {
+                        closeException = closeAll(toClose);
+                    } catch (Error e) {
+                        if (pendingException != null) {
+                            e.addSuppressed(pendingException);
+                        }
+                        throw e;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`DeterministicOutputListenerWrapper`, which puts the reports in file order, now always closes the listener that it wraps. Before, its `AssertionError` for missing files skipped this close, so a renderer did not flush its output. If both fail, the close failure is suppressed in the `AssertionError`. Look twice: files that one language cancels can still hold back reports of another language, which then stay out of the output." {
+    file "pmd-core/src/main/java/net/sourceforge/pmd/reporting/DeterministicOutputListenerWrapper.java" {
+        in fn close {
+            replace { synchronized (lock) { $..b } listener.close(); } => {
+                // Always close the wrapped listener, even if the check below fails.
+                // Otherwise, e.g. a renderer would not flush its output.
+                try (GlobalAnalysisListener ignored = listener) {
+                    synchronized (lock) { $..b }
+                }
+            }
+        }
+    }
+}
+
+step "The new tests prove that the original `Error` reaches the caller and that later failures are suppressed in it. They also prove that all resources close." {
+    file "pmd-core/src/test/java/net/sourceforge/pmd/lang/impl/MultiThreadProcessorTest.java" {
+        step "The first test is the reproducer: `a-error` fails while `b-slow` runs and the `c` files wait in the buffer. It expects the original `Error` with nothing suppressed, and a report for each of the other four files. So files after the failed one are in the output too, if they already started. `ErrorOrSlowRule` controls the order with waits of 200 ms and 1000 ms, so the test depends on timing." {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import java.io.StringWriter; }
+            add { import net.sourceforge.pmd.PMDConfiguration; }
+            add { import net.sourceforge.pmd.lang.DummyLanguageModule; }
+            add { import net.sourceforge.pmd.lang.Language; }
+            add { import net.sourceforge.pmd.lang.LanguageVersion; }
+            add { import net.sourceforge.pmd.lang.document.FileId; }
+            add { import net.sourceforge.pmd.lang.document.TextFile; }
+            add { import net.sourceforge.pmd.renderers.TextRenderer; }
+            add { import net.sourceforge.pmd.util.log.PmdReporter; }
+            add fn errorShouldNotBeHiddenWhenOtherFilesAreStillRunning
+            add fn createConfiguration
+            add class ErrorOrSlowRule
+        }
+        step "The second test fails one file in each of two languages. It expects one `Error` with the other as suppressed, and no live thread with a name that starts with `PmdThread`. The helper gives each such thread up to 5 seconds to end." {
+            add { import static org.junit.jupiter.api.Assertions.assertFalse; }
+            add { import java.util.ArrayList; }
+            add { import java.util.List; }
+            add { import net.sourceforge.pmd.lang.Dummy2LanguageModule; }
+            add fn allLanguageAnalysesShouldBeJoinedAfterAnError
+            add fn assertNoPmdThreadAlive
+            add class ErrorOrSlowDummy2Rule after { void errorsShouldBeThrown() { … } }
+        }
+    }
+    step "In single-threaded mode, a listener fails in `close` after the rule threw an `Error`. One test uses an `IOException` and one uses an `AssertionError`. Both expect the `Error` of the rule, with the close failure as its only suppressed failure." {
+        file "pmd-core/src/test/java/net/sourceforge/pmd/PmdAnalysisTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+            add { import net.sourceforge.pmd.lang.document.TextFile; }
+            add { import net.sourceforge.pmd.reporting.FileAnalysisListener; }
+            add { import net.sourceforge.pmd.reporting.GlobalAnalysisListener; }
+            add fn failureWhileClosingListenersShouldNotHideAnalysisError
+            add fn errorWhileClosingListenersShouldNotHideAnalysisError
+            add fn assertCloseFailureIsSuppressed
+        }
+    }
+    step "The wrapper gets a report for the second of two files only, and its wrapped listener throws in `close`. The test expects the `AssertionError`, a closed wrapped listener, and the close exception as suppressed." {
+        file "pmd-core/src/test/java/net/sourceforge/pmd/reporting/DeterministicOutputListenerWrapperTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import static org.junit.jupiter.api.Assertions.assertTrue; }
+            add { import java.io.IOException; }
+            add { import java.util.concurrent.atomic.AtomicBoolean; }
+            add fn wrappedListenerShouldBeClosedWhenNotAllFilesHaveBeenProcessed
+        }
+    }
+    step "For `closeAll`, four resources all close although three of them throw. The first `Error` arrives with the second `Error` and then the exception as suppressed. For `ensureClosed`, the `Error` arrives with the pending exception as suppressed." {
+        file "pmd-core/src/test/java/net/sourceforge/pmd/util/IOUtilTest.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import static org.junit.jupiter.api.Assertions.assertSame; }
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+            add { import java.util.ArrayList; }
+            add { import java.util.Arrays; }
+            add { import java.util.Collections; }
+            add { import java.util.List; }
+            add fn closeAllClosesEverythingAndThrowsFirstError
+            add fn ensureClosedKeepsPendingExceptionWhenClosingThrowsError
+        }
+    }
+}
+
+step "The release notes list #6869 as a fixed issue of the core module." {
+    file "docs/pages/release_notes.md" changed {
+        insert "    * [#6869](https://github.com/pmd/pmd/issues/6869): \\[core] AssertionError in DeterministicOutputListenerWrapper.close() under high file/violation count with multithreading\n" before "    * [#7306]"
+    }
+}

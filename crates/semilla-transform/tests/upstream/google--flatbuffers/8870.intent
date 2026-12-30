@@ -1,0 +1,252 @@
+step "`flatc --cpp` now accepts a default for a vector (`= []`) or a string (`= \"some\"`) in a table field. If the buffer omits such a field, its C++ accessor returns a static default instead of `nullptr`. The message names only vectors, but string defaults change in the same way. Look twice at strings: the generator does not escape them, so a quote, a backslash, or a line break gives wrong or invalid C++." {
+    step "The parser no longer refuses such a schema when the output is C++, binary, or JSON. Before, each of these outputs stopped with \"Default values for strings and vectors are not supported\". The other languages outside the list, such as Java or Go, still give this error." {
+        file "src/idl_parser.cpp" {
+            in fn SupportsDefaultVectorsAndStrings {
+                replace { IDLOptions::kRust | IDLOptions::kSwift | IDLOptions::kNim } => { IDLOptions::kRust | IDLOptions::kSwift | IDLOptions::kNim |
+                    IDLOptions::kCpp | IDLOptions::kBinary | IDLOptions::kJson }
+            }
+        }
+    }
+    step "The generated getter of a vector with `[]` calls `GetVectorPointerOrEmpty`, or the 64-bit form for an `offset64` field. The getter of a string with a default returns the stored string, or else a static struct with a length and the characters. That length is in host byte order, but `String::size()` reads little-endian, so a big-endian host gets a wrong size. The default `\"0\"` equals the parser's mark for no default, so that field still returns `nullptr`." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GenTableFieldGetter {
+                wrap { code_ += "    return {{FIELD_VALUE}};"; } => {
+                    if (IsVector(type) && field.value.constant == "[]") {
+                        const auto& vec_type = type.VectorType();
+                        const std::string vtype_wire = GenTypeWire(
+                            vec_type, "", VectorElementUserFacing(vec_type), field.offset64);
+                        std::string get_call;
+                        if (field.offset64) {
+                            get_call = "    return GetVectorPointer64OrEmpty<" + vtype_wire;
+                        } else {
+                            get_call = "    return GetVectorPointerOrEmpty<" + vtype_wire;
+                        }
+                        if (type.base_type == BASE_TYPE_VECTOR64) {
+                            get_call += ", ::flatbuffers::uoffset64_t";
+                        }
+                        get_call += ">(" + offset_str + ");";
+                        code_ += get_call;
+                    } else if (IsString(type) && field.value.constant != "0") {
+                        // TODO: Add logic to always convert the string to a valid C++ string
+                        // literal by handling string escapes.
+                        code_ += "    auto* ptr = {{FIELD_VALUE}};";
+                        code_ += "    if (ptr) return ptr;";
+                        code_ += "    static const struct { uint32_t len; const char s[" +
+                                 NumToString(field.value.constant.length() + 1) +
+                                 "]; } bfbs_string = { " +
+                                 NumToString(field.value.constant.length()) + ", \"" +
+                                 field.value.constant + "\" };";
+                        code_ +=
+                            "    return reinterpret_cast<const ::flatbuffers::String "
+                            " *>(&bfbs_string);";
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "`Table` is the base class of all generated tables. Its new `GetVectorPointerOrEmpty` returns the stored vector, or `EmptyVector` when the field is absent. `EmptyVector` is a static zero length that is read as a vector of size 0. `GetVectorPointer64OrEmpty` does the same for a field with a 64-bit offset." {
+        file "include/flatbuffers/table.h" {
+            add { #include "flatbuffers/vector.h" }
+            add fn GetVectorPointerOrEmpty
+            add fn GetVectorPointer64OrEmpty
+            add { protected: }
+            add fn EmptyVector
+        }
+    }
+}
+
+step "With `--gen-mutable`, `mutable_x()` also returns an empty vector when a field with the default `[]` is absent. A string with a default gets no such change. For an absent string, `mutable_x()` still returns `nullptr`, while the const getter returns the default." {
+    step "The generator emits a call of the new `Table` helper for a vector with the default `[]`. For all other fields the emitted accessor stays the same." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GenTableFieldSetter {
+                replace {
+                    const std::string accessor = $accessor;
+                    auto underlying = $underlying;
+                    code_.SetValue("FIELD_TYPE", wire_type);
+                    code_.SetValue("FIELD_VALUE", $value);
+                    code_ += "  {{FIELD_TYPE}}mutable_{{FIELD_NAME}}() {";
+                    $keep1
+                    code_ += "  }";
+                } => {
+                    code_.SetValue("FIELD_TYPE", wire_type);
+                    if (IsVector(type) && field.value.constant == "[]") {
+                        const auto& vec_type = type.VectorType();
+                        const std::string vtype_wire = GenTypeWire(
+                            vec_type, "", VectorElementUserFacing(vec_type), field.offset64);
+                        code_ += "  {{FIELD_TYPE}}mutable_{{FIELD_NAME}}() {";
+                        std::string get_call;
+                        if (field.offset64) {
+                            get_call =
+                                "    return GetMutableVectorPointer64OrEmpty<" + vtype_wire;
+                        } else {
+                            get_call = "    return GetMutableVectorPointerOrEmpty<" + vtype_wire;
+                        }
+                        if (type.base_type == BASE_TYPE_VECTOR64) {
+                            get_call += ", ::flatbuffers::uoffset64_t";
+                        }
+                        get_call += ">(" + offset_str + ");";
+                        code_ += get_call;
+                        code_ += "  }";
+                    } else {
+                        const std::string accessor = $accessor;
+                        auto underlying = $underlying;
+                        code_.SetValue("FIELD_VALUE", $value);
+                        code_ += "  {{FIELD_TYPE}}mutable_{{FIELD_NAME}}() {";
+                        $keep1
+                        code_ += "  }";
+                    }
+                }
+            }
+        }
+    }
+    step "The helpers remove `const` from the shared static empty vector. The code comment calls every mutation of an empty vector a no-op, which is not exact. `Vector::Mutate` only asserts that the index is in range. With assertions off, a call on the empty vector writes outside the static." {
+        file "include/flatbuffers/table.h" {
+            add fn GetMutableVectorPointerOrEmpty
+            add fn GetMutableVectorPointer64OrEmpty
+        }
+    }
+}
+
+step "The generated `Verify` checks a field with a default against the stored data and accepts it when it is absent. It cannot use the getter for this check, because the static default lies outside the buffer. An absent vector of unions or nested buffer with the default `[]` makes `Verify` fail on a valid buffer. For a table with any such default, `Verify` does not compile with `SizeVerifier`, the verifier that computes the buffer size. No test covers these cases." {
+    step "A string with a default calls `VerifyStringWithDefault`, with a 64-bit offset type for an `offset64` field. A string with no default still verifies the result of its getter." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GenVerifyCall {
+                wrap { code_ += "{{PRE}}verifier.VerifyString({{NAME}}())\\"; } => {
+                    if (field.value.constant != "0") {
+                        if (field.offset64) {
+                            code_ +=
+                                "{{PRE}}VerifyStringWithDefault<::flatbuffers::uoffset64_t>("
+                                "verifier, "
+                                "{{OFFSET}})\\";
+                        } else {
+                            code_ += "{{PRE}}VerifyStringWithDefault(verifier, {{OFFSET}})\\";
+                        }
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "A vector with the default `[]` calls `VerifyVectorWithDefault` or its 64-bit form. The checks after it still use the getter, which now returns an empty vector for an absent field. An absent `nested_flatbuffer` or `flexbuffer` field therefore fails, because its size 0 is below the minimum. An absent vector of unions also fails: its values are now non-null, but its hidden type vector is still null." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GenVerifyCall {
+                wrap { code_ += "{{PRE}}verifier.VerifyVector({{NAME}}())\\"; } => {
+                    if (field.value.constant == "[]") {
+                        const auto& vec_type = field.value.type.VectorType();
+                        const std::string vtype_wire = GenTypeWire(
+                            vec_type, "", VectorElementUserFacing(vec_type), field.offset64);
+                        std::string verify_call;
+                        if (field.offset64) {
+                            verify_call = "{{PRE}}VerifyVector64WithDefault<" + vtype_wire;
+                        } else {
+                            verify_call = "{{PRE}}VerifyVectorWithDefault<" + vtype_wire;
+                        }
+                        if (field.value.type.base_type == BASE_TYPE_VECTOR64) {
+                            verify_call += ", ::flatbuffers::uoffset64_t";
+                        }
+                        verify_call += ">(verifier, {{OFFSET}})\\";
+                        code_ += verify_call;
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "The new `Table` functions return true for an absent field and verify the stored string or vector otherwise. They take a `Verifier`, while the other verify functions of `Table` are templates over `VerifierTemplate<B>`. In the default configuration, a generated `Verify` that calls them does not compile with a `SizeVerifier`." {
+        file "include/flatbuffers/table.h" {
+            add fn VerifyStringWithDefault
+            add fn VerifyVectorWithDefault
+            add fn VerifyVector64WithDefault
+        }
+    }
+}
+
+step "For a missing argument, the generated `CreateX` leaves the field out of the buffer, and the getter supplies the default. `CreateXDirect` writes a string default into the buffer, but leaves out a missing vector. The object API still packs an empty native string as an absent field, unless an option changes this. An empty string in a field with the default `\"some\"` therefore reads back as `\"some\"`." {
+    step "The default argument of `CreateX` is `0`, a null offset, for a vector with `[]` and for a string with a default. Without these branches, the generator would use the default text of the schema as the argument." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GetDefaultScalarValue {
+                wrap { if (IsStruct(type) && (field.value.constant == "0")) { … } else { … } } => {
+                    if (IsVector(type) && field.value.constant == "[]") {
+                        return "0";
+                    } else if (IsString(type) && field.value.constant != "0") {
+                        return "0";
+                    } else …
+                }
+            }
+        }
+    }
+    step "When the caller passes a null string to `CreateXDirect`, the emitted code creates the default string and stores it. The field is then present and uses space in the buffer. The default is again pasted without escapes. A string with no default still becomes a null offset." {
+        file "src/idl_gen_cpp.cpp" {
+            in fn GenBuilders {
+                wrap { code_ += "  auto {{FIELD_NAME}}__ = {{FIELD_NAME}} ? " "_fbb.{{CREATE_STRING}}({{FIELD_NAME}}) : 0;"; } => {
+                    if (field->value.constant != "0") {
+                        code_ +=
+                            "  auto {{FIELD_NAME}}__ = {{FIELD_NAME}} ? "
+                            "_fbb.{{CREATE_STRING}}({{FIELD_NAME}}) : "
+                            "_fbb.{{CREATE_STRING}}(\"" +
+                            field->value.constant + "\");";
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The Bazel macro `flatbuffer_cc_library` has a new argument `filename_suffix`, with the default `_generated`. It sets only the header names that Bazel expects. For a different suffix, the caller must also pass `--filename-suffix` in `flatc_args`. If not, `flatc` writes a different file name and the build fails." {
+    file "build_defs.bzl" changed {
+        insert "        filename_suffix = \"_generated\",\n" before "        target_compatible_with = None,\n        srcs_filegroup_visibility = None,"
+        replace "    output_headers = [\n        (out_prefix + \"%s_generated.h\") % (s.replace(\".fbs\", \"\").split(\"/\")[-1].split(\":\")[-1])\n        for s in srcs\n    ]\n" => "\n    output_headers = []\n    for s in srcs:\n        base_name = s.split(\"/\")[-1].split(\":\")[-1].replace(\".fbs\", \"\")\n        header = out_prefix + base_name + filename_suffix + \".h\"\n        output_headers.append(header)\n\n"
+    }
+}
+
+step "New tests prove that absent fields read as their defaults, that stored values win over defaults, and that a buffer with only defaults stays small. They do not cover `CreateXDirect`, the object API, string escapes, mutable strings, or `SizeVerifier`." {
+    step "The schema gives `[]` to vectors of scalars, strings, structs, tables, and enums, and to one `offset64` and one `vector64` field. Two strings have the defaults `\"\"` and `\"some\"`. `regular_int_vec` has no default and is the control case." {
+        add file "tests/default_vectors_strings_test.fbs"
+    }
+    step "Each of the four tests builds a buffer and verifies it. `EmptyOnDefault_Const` writes only `regular_int`. Each vector with a default must then be non-null with size 0, and the strings must read `\"\"` and `\"some\"`. `regular_int_vec` must still be null. `EmptyOnDefault_Mutable` repeats the vector checks through `mutable_x()`, but leaves out `string_vec` and the two strings. `WithValues` stores some of the vectors, with both 64-bit fields, and both strings, then reads the stored data back. `BufferSize` writes no field and requires a buffer of at most 12 bytes, so the builder does not store defaults." {
+        add file "tests/default_vectors_strings_test.cpp"
+    }
+    step "`FlatBufferTests` in `test.cpp` now calls `DefaultVectorsStringsTest` last, which runs the four tests. The new header also declares `DefaultVectorsStringsTest_EmptyOnDefault`, which has no definition." {
+        add file "tests/default_vectors_strings_test.h"
+        file "tests/test.cpp" {
+            add { #include "default_vectors_strings_test.h" }
+            in fn FlatBufferTests { add { DefaultVectorsStringsTest(); } }
+        }
+    }
+}
+
+step "The builds generate the header of the new test as `default_vectors_strings_test.fbs.h`, not with the usual `_generated.h`. All other schemas in CMake keep their `_generated.h` names." {
+    step "The CMake function `compile_schema` takes a new `SUFFIX` argument and passes it to `flatc --filename-suffix`. The existing test and sample functions pass `_generated`. The new `compile_schema_for_test_fbsh` passes `.fbs` and handles the new schema. The new test files join the `flattests` sources." {
+        file "CMakeLists.txt" changed {
+            insert "  tests/default_vectors_strings_test.cpp\n  tests/default_vectors_strings_test.h\n" before "  tests/evolution_test.cpp\n"
+            replace "SRC_FBS OPT OUT_GEN_FILE" => "SRC_FBS OPT SUFFIX OUT_GEN_FILE"
+            replace "_generated.h" => "${SUFFIX}.h" after "string(REGEX REPLACE \"\\\\.fbs$\" \""
+            insert "      --filename-suffix ${SUFFIX}\n" before "      -o \"${SRC_FBS_DIR}\"\n"
+            replace "    )\n" => "  )\n" before "  set(${OUT_GEN_FILE} ${GEN_HEADER} PARENT_SCOPE)"
+            replace "GEN_FILE)\n  target_sources(flattests PRIVATE ${GEN_FILE})\nendfunction()\n" => "\"_generated\" GEN_FILE)\n  target_sources(flattests PRIVATE ${GEN_FILE})\nendfunction()\n\nfunction(compile_schema_for_test_fbsh SRC_FBS OPT)\n  compile_schema(\"${SRC_FBS}\" \"${OPT}\" \".fbs\" GEN_FILE)\n  target_sources(flattests PRIVATE ${GEN_FILE})\nendfunction()\n"
+            insert "\"_generated\" " before "GEN_FILE)\n  target_sources(flatsample "
+            insert "  compile_schema_for_test_fbsh(tests/default_vectors_strings_test.fbs \"${FLATC_OPT_COMP}\")\n" before "  compile_schema_for_test(tests/arrays_test.fbs"
+        }
+    }
+    step "The Bazel test target gets the new files and a library for the new schema. That library names the suffix `.fbs` two times: in `flatc_args` for `flatc`, and in `filename_suffix` for Bazel." {
+        file "tests/BUILD.bazel" changed {
+            insert "        \"default_vectors_strings_test.cpp\",\n        \"default_vectors_strings_test.h\",\n" before "        \"evolution_test.cpp\",\n"
+            insert "        \":default_vectors_strings_test_cc_fbs\",\n" before "        \":monster_extra_cc_fbs\",\n"
+            insert "\nflatbuffer_cc_library(\n    name = \"default_vectors_strings_test_cc_fbs\",\n    srcs = [\"default_vectors_strings_test.fbs\"],\n    flatc_args = [\n        \"--gen-compare\",\n        \"--gen-mutable\",\n        \"--gen-object-api\",\n        \"--reflect-names\",\n        \"--filename-suffix .fbs\",\n    ],\n    filename_suffix = \".fbs\"\n)\n" at end
+        }
+    }
+    step "`generate_code.py` also generates C++ code for the new schema, but with no suffix option. It writes `default_vectors_strings_test_generated.h`, which no file includes." {
+        file "scripts/generate_code.py" {
+            add { flatc(NO_INCL_OPTS + CPP_OPTS, schema="default_vectors_strings_test.fbs") }
+        }
+    }
+    step "Git ignores all files that end in `.fbs.h`. The unused `_generated.h` file from the script does not match this pattern." {
+        file ".gitignore" changed { insert "\n\n# Ignore generated files\n*.fbs.h\n" at end }
+    }
+}

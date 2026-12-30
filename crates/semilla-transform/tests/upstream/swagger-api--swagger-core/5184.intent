@@ -1,0 +1,184 @@
+step "By default, a Java property of type `OffsetTime`, `Duration`, or `LocalTime` now becomes a string schema with a format. The formats are `time`, `duration`, and `time-local` from the OpenAPI Formats Registry. Before, the resolver expanded these types into object schemas with their internal fields. The message calls `LocalTime` an opt-in, but the code changes its default." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/PrimitiveType.java" {
+        step "The table of external classes, the default mapping by class name, now holds the three types. `customClasses`, the map for mappings that a caller sets, still wins over this table. A caller can switch an entry off with `customExcludedExternalClasses`. The Joda `LocalTime` gets no entry." {
+            add { addKeys(externalClasses, TIME, "java.time.OffsetTime"); }
+            add { addKeys(externalClasses, DURATION, "java.time.Duration"); }
+            add { addKeys(externalClasses, TIME_LOCAL, "java.time.LocalTime"); }
+        }
+        step "Each new constant of `PrimitiveType`, the enum of simple types, builds the schema for one format. For OpenAPI 3.0 it returns the new typed schema class. For OpenAPI 3.1 it returns a `JsonSchema` with type `string` and the same format." {
+            add variant TIME
+            add variant TIME_LOCAL
+            add variant DURATION
+            add { import io.swagger.v3.oas.models.media.DurationSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeLocalSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeSchema; }
+        }
+    }
+}
+
+step "`LocalDateTime` keeps the format `date-time` by default. A caller gets `date-time-local` only after a call to the new `PrimitiveType.enableJava8Formats()`." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/PrimitiveType.java" {
+        step "The method writes one entry to the static `customClasses` map, so it affects the whole process. The message says that it also maps `LocalTime`, but it does not. After an earlier `enablePartialTime()`, `LocalTime` therefore stays `partial-time`. The Javadoc says `@since 2.3.0`, but the message names version 2.2.51." {
+            add fn enableJava8Formats
+        }
+        step "`DATE_TIME_LOCAL` builds a `DateTimeLocalSchema` for OpenAPI 3.0. For OpenAPI 3.1 it builds a `JsonSchema` with type `string` and format `date-time-local`." {
+            add variant DATE_TIME_LOCAL
+            add { import io.swagger.v3.oas.models.media.DateTimeLocalSchema; }
+        }
+    }
+}
+
+step "When swagger-core reads an OpenAPI 3.0 document, a string schema with one of the four formats becomes the matching typed class. Before, it became a `StringSchema`. Look twice here: a `default` or `example` that does not parse as the Java type is now lost without an error." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/ModelDeserializer.java" {
+        step "The new branches stand between the `date-time` and the `email` branch. Each one converts the full node, so Jackson also reads each `enum` entry as the Java type. An entry that does not parse now makes the conversion fail. The OpenAPI 3.1 path returns earlier and still gives a `JsonSchema`." {
+            in fn deserializeSchemaWithType {
+                wrap { if (EMAIL_FORMAT.equals(format)) { … } else … } => {
+                    if (TIME_FORMAT.equals(format)) {
+                        schema = Json.mapper().convertValue(node, TimeSchema.class);
+                    } else if (DURATION_FORMAT.equals(format)) {
+                        schema = Json.mapper().convertValue(node, DurationSchema.class);
+                    } else if (DATE_TIME_LOCAL_FORMAT.equals(format)) {
+                        schema = Json.mapper().convertValue(node, DateTimeLocalSchema.class);
+                    } else if (TIME_LOCAL_FORMAT.equals(format)) {
+                        schema = Json.mapper().convertValue(node, TimeLocalSchema.class);
+                    } else …
+                }
+            }
+        }
+        step "The four constants hold the exact format texts that the branches compare. The imports name the four schema classes." {
+            add field TIME_FORMAT
+            add field DURATION_FORMAT
+            add field DATE_TIME_LOCAL_FORMAT
+            add field TIME_LOCAL_FORMAT
+            add { import io.swagger.v3.oas.models.media.DateTimeLocalSchema; }
+            add { import io.swagger.v3.oas.models.media.DurationSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeLocalSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeSchema; }
+        }
+    }
+}
+
+step "An annotation such as `@Schema(type = \"string\", format = \"time\")` now selects the new type for each of the four formats. For OpenAPI 3.0, a `String` field with this annotation gets a `TimeSchema`, where it got a `StringSchema` before. `date-time-local` needs no opt-in on this path. No test covers this path." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/PrimitiveType.java" {
+        step "`datatypeMappings` translates the pair of type and format into the name of a `PrimitiveType`. A pair that is not in the map falls back to the Java type of the field." {
+            add { dms.put("string_date-time-local", "date-time-local"); }
+            add { dms.put("string_time", "time"); }
+            add { dms.put("string_time-local", "time-local"); }
+            add { dms.put("string_duration", "duration"); }
+        }
+    }
+}
+
+step "`enablePartialTime()` is now deprecated, but it works as before. It still maps the Java and the Joda `LocalTime` to `partial-time`, and for the Java type it overrides the new default. The Javadoc points to the default `time-local` mapping, not to `enableJava8Formats()` as the message says." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/PrimitiveType.java" {
+        doc fn enablePartialTime
+        in fn enablePartialTime { add { @Deprecated } }
+    }
+}
+
+step "swagger-models gets four public schema classes, one for each format. Each constructor sets type `string` and its format. `cast` accepts the Java type or a text that this type can parse, and returns null for all other values. It swallows the parse error, so `setDefault` and `setExample` store null for a bad text." {
+    step "`TimeSchema` holds an `OffsetTime`, so a text without an offset, such as `10:00`, gives null." {
+        add file "modules/swagger-models/src/main/java/io/swagger/v3/oas/models/media/TimeSchema.java"
+    }
+    step "`TimeLocalSchema` holds a `LocalTime`, so a text with an offset, such as `10:00Z`, gives null." {
+        add file "modules/swagger-models/src/main/java/io/swagger/v3/oas/models/media/TimeLocalSchema.java"
+    }
+    step "`DateTimeLocalSchema` holds a `LocalDateTime`, so a text with an offset gives null." {
+        add file "modules/swagger-models/src/main/java/io/swagger/v3/oas/models/media/DateTimeLocalSchema.java"
+    }
+    step "`DurationSchema` holds a `Duration`, which it parses from a text such as `PT1H`. A text with years, months, or weeks, such as `P1M`, is a valid ISO duration but gives null. Look twice at the output: the JSON mapper leaves Jackson's `WRITE_DURATIONS_AS_TIMESTAMPS` on. A default of `PT1H` is then written as a number of seconds, not as the text." {
+        add file "modules/swagger-models/src/main/java/io/swagger/v3/oas/models/media/DurationSchema.java"
+    }
+}
+
+step "The tests prove the default formats, the opt-in, and the round trip of each new schema class. They do not cover default values, examples, or annotations with an explicit format." {
+    step "`Java8DateFormatsTest` checks that a model resolves `OffsetTime` to `time` and `Duration` to `duration`, while `LocalDateTime` stays `date-time`. After `enableJava8Formats()`, `LocalDateTime` becomes `date-time-local`. It also checks the schema classes for OpenAPI 3.0 and the formats for OpenAPI 3.1. Tests that change `customClasses` restore it in a `finally` block." {
+        add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/Java8DateFormatsTest.java"
+    }
+    step "`TestObjectJava8Dates` is the model with one property for each `java.time` type in the default test. It has no `LocalTime`, because other tests can change that mapping in the shared static map." {
+        add file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/resources/TestObjectJava8Dates.java"
+    }
+    step "`Ticket2992Test` now expects `time-local` for `LocalTime` by default, not a reference to an expanded `LocalTime` object. The expected YAML after `enablePartialTime()` stays the same. That part now restores the previous `java.time.LocalTime` mapping for later tests." {
+        file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/Ticket2992Test.java" {
+            step "The default expectation loses the `LocalTime` component. The properties `a`, `b`, and `c` become strings with format `time-local`." {
+                replace {
+                    "LocalTime:\n" +
+                    "  type: object\n" +
+                    "  properties:\n" +
+                    "    hour:\n" +
+                    "      type: integer\n" +
+                    "      format: int32\n" +
+                    "    minute:\n" +
+                    "      type: integer\n" +
+                    "      format: int32\n" +
+                    "    second:\n" +
+                    "      type: integer\n" +
+                    "      format: int32\n" +
+                    "    nano:\n" +
+                    "      type: integer\n" +
+                    "      format: int32\n" +
+                    "TestObject2992:\n" +
+                    "  type: object\n" +
+                    "  properties:\n" +
+                    "    name:\n" +
+                    "      type: string\n" +
+                    "    a:\n" +
+                    "      $ref: \"#/components/schemas/LocalTime\"\n" +
+                    "    b:\n" +
+                    "      $ref: \"#/components/schemas/LocalTime\"\n" +
+                    "    c:\n" +
+                    "      $ref: \"#/components/schemas/LocalTime\"\n"
+                } => {
+                    "TestObject2992:\n" +
+                    "  type: object\n" +
+                    "  properties:\n" +
+                    "    name:\n" +
+                    "      type: string\n" +
+                    "    a:\n" +
+                    "      type: string\n" +
+                    "      format: time-local\n" +
+                    "    b:\n" +
+                    "      type: string\n" +
+                    "      format: time-local\n" +
+                    "    c:\n" +
+                    "      type: string\n" +
+                    "      format: time-local\n"
+                }
+            }
+            step "The test saves the mapping of `java.time.LocalTime` before it calls `enablePartialTime()`. The `finally` block restores it, or removes the entry when there was none. The Joda entry stays in the map." {
+                add { final Map<String, PrimitiveType> custom = PrimitiveType.customClasses(); } before { PrimitiveType.enablePartialTime(); }
+                add { final PrimitiveType previous = custom.get("java.time.LocalTime"); } before { PrimitiveType.enablePartialTime(); }
+                wrap {
+                    context = new ModelConverterContextImpl(modelResolver);
+                    …
+                    SerializationMatchers.assertEqualsToYaml(context.getDefinedModels(), "TestObject2992:\n" + …);
+                } => {
+                    try {
+                        …
+                    } finally {
+                        // Restore previous state so subsequent tests are not affected
+                        if (previous == null) custom.remove("java.time.LocalTime");
+                        else custom.put("java.time.LocalTime", previous);
+                    }
+                }
+                add { import java.util.Map; }
+            }
+        }
+    }
+    step "`PropertySerializationTest` writes each new schema class to JSON with its type and format. It also reads that JSON back and expects the typed class, not `StringSchema`." {
+        file "modules/swagger-core/src/test/java/io/swagger/v3/core/serialization/properties/PropertySerializationTest.java" {
+            add fn serializeTimeSchema
+            add fn deserializeTimeSchema
+            add fn serializeDurationSchema
+            add fn deserializeDurationSchema
+            add fn serializeDateTimeLocalSchema
+            add fn deserializeDateTimeLocalSchema
+            add fn serializeTimeLocalSchema
+            add fn deserializeTimeLocalSchema
+            add { import io.swagger.v3.oas.models.media.DateTimeLocalSchema; }
+            add { import io.swagger.v3.oas.models.media.DurationSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeLocalSchema; }
+            add { import io.swagger.v3.oas.models.media.TimeSchema; }
+        }
+    }
+}

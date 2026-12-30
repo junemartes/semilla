@@ -1,0 +1,110 @@
+step "`fromJSONSchema`, the converter from JSON Schema to Zod, now enforces six keywords that it silently ignored: `minProperties`, `maxProperties`, `uniqueItems`, `contains`, `minContains`, and `maxContains`. A converted schema can now reject data that it accepted before: `{}` fails under `minProperties: 1`. Without the matching `type`, `object` or `array`, the keywords stay ignored, and no new test covers that limit. `z.encode` now throws for a converted schema that enforces one of these keywords, because the new guard is a transform, which cannot run backward." {
+    file "packages/zod/src/v4/classic/from-json-schema.ts" {
+        step "Objects: the guard that checked `propertyNames` now also counts the properties. A guard is an identity transform with a check, piped into the converted schema, so it sees the raw input. A property that a `default` adds does not count, but an own `__proto__` key does. A guard issue stops the pipe, so the errors of the properties do not appear in the same parse." {
+            step "`checkPropertyNames` becomes `checkObjectGuards` and takes its constraints in one `guards` object. Each constraint is optional." {
+                rename fn checkPropertyNames => checkObjectGuards
+                in fn checkPropertyNames {
+                    replace { keySchema: ZodType } => { guards: { keySchema?: ZodType | undefined; minProperties?: number | undefined; maxProperties?: number | undefined } }
+                }
+                doc fn checkPropertyNames
+            }
+            step "Too few own keys give a `too_small` issue, and too many give `too_big`, both with `origin: \"object\"`. The message is fixed English text, so error maps and locales do not change it. A size issue comes before the `invalid_key` issues of the same input." {
+                in fn checkPropertyNames {
+                    add { const keys = Object.getOwnPropertyNames(value); } after { if (typeof value !== "object" || …) return; }
+                    add { if (guards.minProperties !== undefined && …) { … } }
+                    add { if (guards.maxProperties !== undefined && …) { … } }
+                }
+            }
+            step "The key loop runs only when `propertyNames` gave a key schema. The test of each key and its `invalid_key` issue stay the same." {
+                in fn checkPropertyNames {
+                    wrap { for (const key of Object.getOwnPropertyNames(value)) { … } } => { if (guards.keySchema) { … } }
+                    replace { Object.getOwnPropertyNames(value) } => { keys }
+                    replace { keySchema.safeParse(key) } => { guards.keySchema.safeParse(key) }
+                }
+            }
+            step "`convertBaseSchema`, which converts one schema by its `type`, adds the guard when at least one of the three keywords applies. It ignores a size bound that is not a number. The conversion of `propertyNames` to a key schema stays the same." {
+                in fn convertBaseSchema {
+                    replace {
+                        if ($applies) {
+                            $decl:stmt zodSchema = checkPropertyNames(zodSchema, $convert);
+                        }
+                    } => {
+                        const hasKeyGuard = $applies;
+                        const minProperties = typeof schema.minProperties === "number" ? schema.minProperties : undefined;
+                        const maxProperties = typeof schema.maxProperties === "number" ? schema.maxProperties : undefined;
+                        if (hasKeyGuard || minProperties !== undefined || maxProperties !== undefined) {
+                            let keySchema: ZodType | undefined;
+                            if (hasKeyGuard) {
+                                $decl keySchema = $convert;
+                            }
+                            zodSchema = checkObjectGuards(zodSchema, { keySchema, minProperties, maxProperties });
+                        }
+                    }
+                }
+            }
+        }
+        step "Arrays: `uniqueItems` and the `contains` family get a guard of the same kind. The message says that they run on the converted array schema, but the code checks the raw input before that schema. A guard issue stops the pipe, so `minItems`, `maxItems`, and item errors do not appear in the same parse." {
+            step "`checkArrayGuards` reports each failure as a `custom` issue with a fixed English message. Under `uniqueItems`, each repeated element gives one issue at its own index, which names the first equal element. For `contains`, `minContains` defaults to 1, and the count stops one match above `maxContains`. If `minContains` is more than `maxContains + 1`, that stop can make the reported `found` count too low, although a comment calls it exact." {
+                add fn checkArrayGuards
+                add fn plural
+            }
+            step "`canonicalKey` turns a value into a string, and two elements are duplicates when their strings are equal. The order of object keys does not matter, and `1` differs from `\"1\"`. A value that holds a `NaN` or a cycle is never a duplicate. Look twice at input that is not JSON: only own enumerable keys count, so two different `Date` objects are duplicates." {
+                add fn canonicalKey
+            }
+            step "`convertBaseSchema` adds the array guard only for `uniqueItems: true` or a present `contains`. `minContains` and `maxContains` alone have no effect. The `contains` subschema is now converted too, so `fromJSONSchema` throws when it holds an unsupported keyword such as `if`. Before, the converter ignored that subschema." {
+                in fn convertBaseSchema {
+                    add { if (schema.uniqueItems === true || schema.contains !== undefined) { … } }
+                    comment "TODO: uniqueItems and contains" => ""
+                }
+            }
+        }
+        step "Round trip: `convertSchema` stores the six keywords as metadata, as it did for `propertyNames`, so `toJSONSchema` writes them again. It does this only for a single `type` and no `$ref`. For a union such as `[\"array\", \"null\"]` the keywords are enforced but not written, and no new test covers that case. A schema with one of the new guards also loses its `default` and `examples` in the `io: \"input\"` output, because `toJSONSchema` removes them from a schema that transforms." {
+            step "A `propertyNames` or `contains` subschema that holds a `$ref` is not stored, because the output does not carry the root `$defs` it points to. For `propertyNames` this is a change: the reference was written before, and no new test covers it. `minContains` and `maxContains` are still written when `contains` is dropped, so they then have no effect in the output." {
+                in fn convertSchema {
+                    replace {
+                        if ($present && schema.type === "object" && $noRef) { $..store }
+                    } => {
+                        if (schema.type === "object" && $noRef) {
+                            if ($present && !containsRef(schema.propertyNames)) { $..store }
+                            for (const key of ["minProperties", "maxProperties"] as const) {
+                                if (schema[key] !== undefined) extraMeta[key] = schema[key];
+                            }
+                        }
+                    }
+                    add { if (schema.type === "array" && schema.$$ref === undefined) { … } }
+                    text "`propertyNames` is enforced by a key guard" => "`propertyNames` and `contains` are enforced by a guard"
+                    text "the target every reference shares." => "the target every reference shares. A carried subschema is copied verbatim while the root `$defs` stay behind, so one holding a `$ref` is dropped rather than emitted as a dangling reference."
+                }
+            }
+            step "`containsRef` looks for a string `$ref` only where a schema can stand. The two sets list those keywords: one for schemas or arrays of schemas, one for maps from names to schemas. A `$ref` key inside `default` or an unknown annotation is data, so the subschema is still stored." {
+                add fn containsRef
+                add const SCHEMA_KEYWORDS
+                add const SCHEMA_MAP_KEYWORDS
+            }
+        }
+    }
+}
+
+step "The new tests prove the enforcement, the use of the raw input, and the round trip. They also assert two side effects of the guard as expected behavior." {
+    file "packages/zod/src/v4/classic/tests/from-json-schema.test.ts" {
+        step "Objects: the size bounds give `too_small` and `too_big`. A `default` does not satisfy `minProperties`, and an own `__proto__` key counts for `maxProperties`. With `propertyNames` beside `minProperties`, `{}` gives `too_small` and a bad key gives `invalid_key`." {
+            add { test("minProperties and maxProperties count the raw input", …); }
+            add { test("minProperties composes with propertyNames in one guard", …); }
+        }
+        step "Arrays: objects that differ only in key order are duplicates, and a third equal element is also reported against the first one. `1` and `\"1\"` are different, and two references to one cyclic object pass. `contains` needs one match by default, and `minContains: 0` accepts an empty array." {
+            add { test("uniqueItems rejects structural duplicates", …); }
+            add { test("contains with minContains and maxContains", …); }
+            add { test("uniqueItems equality follows JSON semantics", …); }
+        }
+        step "An item `default` cannot create a `contains` match, and it cannot make two different items equal." {
+            add { test("uniqueItems and contains see the raw instance, not the parsed output", …); }
+        }
+        step "The first side effect: `[1, 1]` under `minItems: 3` and `uniqueItems` reports only the `custom` issue. The second: `toJSONSchema` with `io: \"input\"` omits `default` for a guarded schema. The output mode keeps `default` and `examples`." {
+            add { test("a guard keyword takes precedence over the length keywords", …); }
+            add { test("a guard keyword drops default and examples from the input-mode document", …); }
+        }
+        step "A `contains` that is a `$ref` is enforced, but `toJSONSchema` does not write it. It also omits a `contains` with a reference under `items` or `dependencies`. A `$ref` key in `default` or in an `x-note` annotation does not stop the round trip." {
+            add { test("a carried subschema that references $defs is dropped rather than emitted dangling", …); }
+        }
+    }
+}

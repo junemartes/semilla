@@ -1,0 +1,236 @@
+step "The sublist example now builds, and it prints a themed cosmetics list in place of numbered placeholder items. The old code called `Item` on `tree.New()`, but the type `Tree` has no `Item` method, so the program did not compile. The new code calls `Child`, the method that `Tree` has. No test covers the examples." {
+    file "examples/list/sublist/main.go" {
+        in fn main {
+            step "The outer list shows five cosmetics with purple bullets. The two short sublists under \"Item 2\" and \"Item 3\" are gone. The last item is now a sign-off from Charm." {
+                replace {
+                    list.New().
+                        Item("Item 1").
+                        Item("Item 2").
+                        Item(list.New("Item 2.1", "Item 2.2")).
+                        Item("Item 3").
+                        Item(
+                            list.New("Item 3.1", "Item 3.2").
+                                EnumeratorStyle(style1).
+                                Enumerator(list.Roman),
+                        ).
+                        Item("Item 4")
+                } => {
+                    list.New().
+                        EnumeratorStyle(purple).
+                        Item("Lip Gloss").
+                        Item("Blush").
+                        Item("Eye Shadow").
+                        Item("Mascara").
+                        Item("Foundation")
+                }
+                replace { "item 5" } => { "xoxo, Charm_™" }
+            }
+            step "The list under \"Foundation\" uses the default bullets in place of `list.Alphabet`. Its first entry holds a new checklist of five citrus fruits. The checklist marks Yuzu, Citron, and Pomelo as done." {
+                replace {
+                    list.New().
+                        EnumeratorStyle(style2).
+                        Enumerator(list.Alphabet).
+                        Item("Item 4.1").
+                        Item("Item 4.2")
+                } => {
+                    list.New().
+                        EnumeratorStyle(pink).
+                        Item("Citrus Fruits to Try").
+                        Item(
+                            list.New().
+                                ItemStyleFunc(checklistStyle).
+                                EnumeratorStyleFunc(checklistEnumStyle).
+                                Enumerator(checklistEnum).
+                                Item("Grapefruit").
+                                Item("Yuzu").
+                                Item("Citron").
+                                Item("Kumquat").
+                                Item("Pomelo"),
+                        ).
+                        Item("Actual Lip Gloss Vendors")
+                }
+                replace { "Item 4.3" } => { "List" }
+            }
+            step "The numbered `list.Arabic` level becomes a checklist of five vendors. It marks Claire‘s Boutique, Nyx, and Milk as done. The deeper levels hang under \"Milk\", because a list with no root takes the item before it as its parent." {
+                replace {
+                    list.New().
+                        EnumeratorStyle(style1).
+                        Enumerator(list.Arabic).
+                        Item("Item 4.2.1").
+                        Item("Item 4.2.2").
+                        Item("Item 4.2.3")
+                } => {
+                    list.New().
+                        ItemStyleFunc(checklistStyle).
+                        EnumeratorStyleFunc(checklistEnumStyle).
+                        Enumerator(checklistEnum).
+                        Item("Glossier").
+                        Item("Claire‘s Boutique").
+                        Item("Nyx").
+                        Item("Mac").
+                        Item("Milk")
+                }
+            }
+            step "One dash list replaces two nested levels, an asterisk list and a dash list. It has five \"Lip Gloss\" items on a color gradient, and the tree hangs under the fourth. `lipglossStyleFunc` reads one of exactly five colors for each item, so a sixth item would panic." {
+                replace {
+                    list.New().
+                        Enumerator(list.Asterisk).
+                        EnumeratorStyle(style2).
+                        Item("Item 4.2.3.1").
+                        Item("Item 4.2.3.3").
+                        Item("Item 4.2.3.4").
+                        Item("Item 4.2.3.5").
+                        Item(
+                            list.New().
+                                EnumeratorStyle(style1).
+                                Enumerator(list.Dash).
+                                Item("Item 4.2.3.3.1\nis a multiline string").
+                                Item("Item 4.2.3.3.2").
+                                Item("Item 4.2.3.3.3").
+                                Item("Item 4.2.3.3.4").
+                                Item($tree).
+                                Item("Item 4.2.3.3.5"),
+                        )
+                } => {
+                    list.New().
+                        EnumeratorStyle(purple).
+                        Enumerator(list.Dash).
+                        ItemStyleFunc(lipglossStyleFunc).
+                        Item("Lip Gloss").
+                        Item("Lip Gloss").
+                        Item("Lip Gloss").
+                        Item("Lip Gloss").
+                        Item($tree).
+                        Item("Lip Gloss")
+                }
+            }
+            step "The outer tree adds each entry with `Child`, not with the missing method `Item`. It now describes the library and gives its URL and a `go get` command. Its branches take the last gradient color." {
+                replace {
+                    tree.New().
+                        EnumeratorStyle(style2).
+                        Item("Item 4.2.3.3.4.1\nThis is a tree within a list.\nLists are actually syntactic sugar for trees!").
+                        Item("Item 4.2.3.3.4.2").
+                        Item("Item 4.2.3.3.4.3").
+                        Item($inner).
+                        Item("Item 4.2.3.3.4.4").
+                        Item("Item 4.2.3.3.4.5")
+                } => {
+                    tree.New().
+                        EnumeratorStyle(lipgloss.NewStyle().Foreground(lipgloss.Color(colors[4][0])).MarginRight(1)).
+                        Child("\nStyle Definitions for Nice Terminal Layouts\n─────").
+                        Child("From Charm").
+                        Child("https://github.com/charmbracelet/lipgloss").
+                        Child($inner).
+                        Child("go get github.com/charmbracelet/lipgloss/list\n")
+                }
+            }
+            step "The inner tree also calls `Child`, and it keeps the text panel, the table, and the document list. A Roman-numbered list of five emperors now comes before the panel. The code renders that list to a string first, because it puts padding around it." {
+                replace {
+                    tree.New().
+                        EnumeratorStyle(style2).
+                        Item("Item 4.2.3.3.4.3.1\nanother tree").
+                        Item("Item 4.2.3.3.4.3.2").
+                        Item($panel).
+                        Item(
+                            list.New("A list within a tree", "a", "b", "c").
+                                Enumerator(list.Roman),
+                        ).
+                        Item($table).
+                        Item("Item 4.2.3.3.4.3.3").
+                        Item($documents).
+                        Item("Item 4.2.3.3.4.3.4")
+                } => {
+                    tree.New().
+                        EnumeratorStyle(lipgloss.NewStyle().Foreground(lipgloss.Color(colors[3][0])).MarginRight(1)).
+                        Child("Emperors: Julio-Claudian dynasty").
+                        Child(
+                            lipgloss.NewStyle().Padding(1).Render(
+                                list.New(
+                                    "Augustus",
+                                    "Tiberius",
+                                    "Caligula",
+                                    "Claudius",
+                                    "Nero",
+                                ).Enumerator(list.Roman).String(),
+                            ),
+                        ).
+                        Child($panel).
+                        Child($table).
+                        Child("Documents").
+                        Child($documents).
+                        Child("EOF")
+                }
+            }
+            step "The purple panel shows a paragraph about quince preserves, which wraps at the width of 40. It gets a margin of one cell on each side except the top." {
+                replace { $style.Width(40).Render("Item 4.2.3.3.4.3.3\n\nItems can be any string, including tables!") } => { $style.Margin(0, 1, 1, 1).Width(40).Render(history) }
+                add { history := … } after { hightlightColor := … }
+            }
+            step "The table is 30 cells wide, not 40, and lists its rows in alphabetical order. The item column is centered and the quantity column is aligned to the right with a padding of 2. The header row is centered with no right padding." {
+                replace { $t.Width(40).BorderStyle($b) } => { $t.Width(30).BorderStyle($b) }
+                replace {
+                    if col == 1 {
+                        $..center
+                    }
+                } => {
+                    if col == 0 {
+                        $..center
+                    } else {
+                        style = style.Align(lipgloss.Right).PaddingRight(2)
+                    }
+                }
+                replace { style.Bold(true) } => { style.Bold(true).Align(lipgloss.Center).PaddingRight(0) }
+                replace { $t.Headers("ITEM", "QTY").Row("Banana", "10").Row("Orange", "2").Row("Apple", "6") } => { $t.Headers("ITEM", "QUANTITY").Row("Apple", "6").Row("Banana", "10").Row("Orange", "2") }
+            }
+            step "The items of the document list are now named as documents, such as \"Foo Document\". The age on the second line of each item is faint. The item style function uses `base` directly, without the local copy `st`. The second item stays the highlighted one." {
+                remove { st := baseStyle }
+                rewrite { st.Foreground($color) } => { base.Foreground($color) }
+                replace { "Item a\n1 day ago" } => { "Foo Document\n" + faint.Render("1 day ago") }
+                replace { "Item b\n2 days ago" } => { "Bar Document\n" + faint.Render("2 days ago") }
+                replace { "Item c\n10 minutes ago" } => { "Baz Document\n" + faint.Render("10 minutes ago") }
+                replace { "Item d\n1 month ago" } => { "Qux Document\n" + faint.Render("1 month ago") }
+                add { faint := lipgloss.NewStyle().Faint(true) } after { baseStyle := … }
+            }
+        }
+    }
+}
+step "The sublist example defines the styles and callbacks that the new content needs. Both checklists share the same callbacks, and those choose the done items by fixed index, not by text." {
+    file "examples/list/sublist/main.go" {
+        in fn main {
+            step "Three callbacks draw a checklist. Items 1, 2, and 4, counted from 0, get a green check mark and gray struck-through text. Each other item gets a plain bullet." {
+                add { special := … } after { hightlightColor := … }
+                add { checklistEnumStyle := … } after { hightlightColor := … }
+                add { checklistEnum := … } after { hightlightColor := … }
+                add { checklistStyle := … } after { hightlightColor := … }
+            }
+            step "`lipglossStyleFunc` gives each \"Lip Gloss\" item its own background color from the gradient. The horizontal padding grows by one cell with each index." {
+                add { colors := colorGrid(1, 5) } after { hightlightColor := … }
+                add { titleStyle := … } after { hightlightColor := … }
+                add { lipglossStyleFunc := … } after { hightlightColor := … }
+            }
+            step "The existing styles and colors get names that say what they are. Their values do not change." {
+                rename local style1 => purple
+                rename local style2 => pink
+                rename local baseStyle => base
+                rename local dimColor => dim
+                rename local hightlightColor => highlight
+            }
+        }
+        step "`colorGrid` is an exact copy of the function in the layout example, and it needs the import of `go-colorful`. With the arguments `(1, 5)` it returns five rows of one color, from pink toward violet." {
+            copy fn colorGrid in file "examples/layout/main.go" to colorGrid in file "examples/list/sublist/main.go"
+            add { "github.com/lucasb-eyer/go-colorful" }
+        }
+        step "The comment that introduced the example as an abuse of lists and trees is gone. No other comment in the file describes the example." {
+            comment "This example abuses both lists and trees." => ""
+        }
+    }
+}
+step "The examples module gets `replace` lines that point the paths `lipgloss/tree` and `lipgloss/list` to the local directories. Look twice: neither directory has a `go.mod`, and no `require` line names these paths. The existing `replace` of `lipgloss` with `../` already supplies both packages." {
+    file "examples/go.mod" changed {
+        insert "replace github.com/charmbracelet/lipgloss/tree => ../tree\n\nreplace github.com/charmbracelet/lipgloss/list => ../list\n\n" before "require (\n\tgithub.com/charmbracelet/lipgloss v0.4.0"
+    }
+}
+step "The glow list example renames its constant `selectedIndex` to `selected`. The value stays 1, so the output does not change." {
+    file "examples/list/glow/main.go" {
+        rename selectedIndex => selected
+    }
+}

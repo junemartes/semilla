@@ -1,0 +1,244 @@
+step "A partial tag can compute its name: `{{> (helper) }}` runs the helper and renders the partial that the helper names. Before, the parser accepted only a fixed name after `{{>`. A name with no partial throws `The partial NAME could not be found` when the template renders. The compiler revision stays 6, so an older runtime with revision 6 accepts a precompiled dynamic partial but cannot look up its name." {
+    step "`partialName` is the new grammar rule for the name after `{{>`. It accepts a fixed name or a subexpression in parentheses. The parser passes the name, the parameters, and the hash (the `key=value` arguments) to `PartialStatement` as separate values." {
+        file "src/handlebars.yy" changed {
+            replace "sexpr CLOSE -> new yy.PartialStatement($2, yy.stripFlags($1, $3), yy.locInfo(@$))" => "partialName param* hash? CLOSE -> new yy.PartialStatement($2, $3, $4, yy.stripFlags($1, $5), yy.locInfo(@$))"
+            insert "partialName\n  : helperName -> $1\n  | sexpr -> $1\n  ;\n\n" before "dataName\n  : DATA"
+        }
+    }
+    step "The `PartialStatement` node stores `name`, `params`, and `hash` in place of `sexpr`. The constructor takes them as its first three arguments, so a direct caller with the old arguments breaks. `name` is a `SubExpression` node for a dynamic partial." {
+        file "lib/handlebars/compiler/ast.js" {
+            in fn PartialStatement {
+                replace { (sexpr, strip, locInfo) } => { (name, params, hash, strip, locInfo) }
+                replace { this.sexpr = sexpr; } => {
+                    this.name = name;
+                    this.params = params || [];
+                    this.hash = hash;
+                }
+            }
+        }
+    }
+    step "The compiler treats a partial as dynamic when its name is a `SubExpression`. It then emits the code of the helper call before the code of the partial's arguments, so the name lies below them on the stack. The `invokePartial` opcode gets `isDynamic` as a new first argument. A partial with more than one parameter still throws." {
+        file "lib/handlebars/compiler/compiler.js" {
+            in fn PartialStatement {
+                move { var partialName = partial.sexpr.path.original; } to before { this.setupFullMustacheParams(partial.sexpr, undefined, undefined, true); } {
+                    replace { partialName = partial.sexpr.path.original } => { partialName = partial.name.original, isDynamic = partial.name.type === 'SubExpression' }
+                }
+                replace { var params = partial.sexpr.params; } => { var params = partial.params; }
+                add { if (isDynamic) { this.accept(partial.name); } } before { this.setupFullMustacheParams(partial.sexpr, undefined, undefined, true); }
+                replace { this.setupFullMustacheParams(partial.sexpr, undefined, undefined, true) } => { this.setupFullMustacheParams(partial, undefined, undefined, true) }
+                replace { this.opcode('invokePartial', partialName, indent) } => { this.opcode('invokePartial', isDynamic, partialName, indent) }
+            }
+        }
+    }
+    step "For a dynamic partial, the generated code passes the result of the helper as the partial and leaves `options.name` out. For a fixed name, it still passes the lookup in `partials` and the name. A subclass that overrides `invokePartial` must accept the new first parameter. `nameLookup` with the type `partial` does not run for a dynamic name." {
+        file "lib/handlebars/compiler/javascript-compiler.js" {
+            in fn invokePartial {
+                replace { (name, indent) } => { (isDynamic, name, indent) }
+                add { if (isDynamic) { name = this.popStack(); delete options.name; } }
+                wrap { params.unshift(this.nameLookup('partials', name, 'partial')); } => {
+                    if (!isDynamic) {
+                        …
+                    } else {
+                        params.unshift(name);
+                    }
+                }
+            }
+        }
+    }
+    step "`resolvePartial` is a new exported runtime function that takes over the lookup by `options.name`. A value with no `call` property and no `options.name` is a computed name: it becomes `options.name` and the key into `options.partials`. A function from the helper is used as the partial itself. An empty result, such as `undefined`, looks up the name `undefined`. The runtime calls it through `env.VM`, so an integrator can override it." {
+        file "lib/handlebars/runtime.js" {
+            replace { if (!partial) { partial = options.partials[options.name]; } } => { partial = env.VM.resolvePartial.call(this, partial, context, options); }
+            replace { export function invokePartial(partial, context, options) { $..body } } => {
+                export function resolvePartial(partial, context, options) {
+                    if (!partial) {
+                        partial = $lookup;
+                    } else if (!partial.call && !options.name) {
+                        // This is a dynamic partial that returned a string
+                        options.name = partial;
+                        partial = options.partials[partial];
+                    }
+                    return partial;
+                }
+
+                export function invokePartial(partial, context, options) {
+                    $..body
+                }
+            } {
+                file "lib/handlebars/runtime.js" { in stmt { if (!partial) } { move { options.partials[options.name] } to $lookup } }
+            }
+        }
+    }
+}
+
+step "Mustache and block nodes of the AST hold `path`, `params`, and `hash` directly, and the `sexpr` node between them is gone. This breaks each tool that reads `sexpr`, builds these nodes, or passes a hand-made AST with the old shape. Compiled output stays the same for existing templates, but some source positions move to the start of the tag." {
+    step "The constructors of `MustacheStatement` and `BlockStatement` take `path`, `params`, and `hash` as the first three arguments in place of `sexpr`. Each later argument moves by two places. Missing `params` become an empty array." {
+        file "lib/handlebars/compiler/ast.js" {
+            in fn MustacheStatement {
+                replace { (sexpr, escaped, strip, locInfo) } => { (path, params, hash, escaped, strip, locInfo) }
+                replace { this.sexpr = sexpr; } => {
+                    this.path = path;
+                    this.params = params || [];
+                    this.hash = hash;
+                }
+            }
+            in fn BlockStatement {
+                replace { (sexpr, program, inverse, openStrip, inverseStrip, closeStrip, locInfo) } => { (path, params, hash, program, inverse, openStrip, inverseStrip, closeStrip, locInfo) }
+                replace { this.sexpr = sexpr; } => {
+                    this.path = path;
+                    this.params = params || [];
+                    this.hash = hash;
+                }
+            }
+        }
+    }
+    step "The grammar rules for mustaches, blocks, inverse blocks, and raw blocks list the name, the parameters, and the hash themselves. `sexpr` now means only a call in parentheses. Its location therefore includes the parentheses, which it did not before." {
+        file "src/handlebars.yy" changed {
+            replace "sexpr CLOSE_RAW_BLOCK -> { sexpr: $2 }" => "helperName param* hash? CLOSE_RAW_BLOCK -> { path: $2, params: $3, hash: $4 }"
+            replace "sexpr blockParams? CLOSE -> { sexpr: $2, blockParams: $3, strip: yy.stripFlags($1, $4) }" => "helperName param* hash? blockParams? CLOSE -> { path: $2, params: $3, hash: $4, blockParams: $5, strip: yy.stripFlags($1, $6) }" after "OPEN_BLOCK "
+            replace "sexpr blockParams? CLOSE -> { sexpr: $2, blockParams: $3, strip: yy.stripFlags($1, $4) }" => "helperName param* hash? blockParams? CLOSE -> { path: $2, params: $3, hash: $4, blockParams: $5, strip: yy.stripFlags($1, $6) }" after "OPEN_INVERSE "
+            replace "sexpr blockParams? CLOSE -> { sexpr: $2, blockParams: $3, strip: yy.stripFlags($1, $4) }" => "helperName param* hash? blockParams? CLOSE -> { path: $2, params: $3, hash: $4, blockParams: $5, strip: yy.stripFlags($1, $6) }" after "OPEN_INVERSE_CHAIN "
+            replace "sexpr CLOSE -> yy.prepareMustache($2, $1, yy.stripFlags($1, $3), @$)" => "helperName param* hash? CLOSE -> yy.prepareMustache($2, $3, $4, $1, yy.stripFlags($1, $5), @$)"
+            replace "sexpr CLOSE_UNESCAPED -> yy.prepareMustache($2, $1, yy.stripFlags($1, $3), @$)" => "helperName param* hash? CLOSE_UNESCAPED -> yy.prepareMustache($2, $3, $4, $1, yy.stripFlags($1, $5), @$)"
+            delete "sexpr\n  : helperName param* hash? -> new yy.SubExpression($1, $2, $3, yy.locInfo(@$))\n  | dataName -> new yy.SubExpression($1, null, null, yy.locInfo(@$))\n  ;\n\n"
+            replace "OPEN_SEXPR sexpr CLOSE_SEXPR -> $2\n  ;\n" => "sexpr -> $1\n  ;\n\nsexpr\n  : OPEN_SEXPR helperName param* hash? CLOSE_SEXPR -> new yy.SubExpression($2, $3, $4, yy.locInfo(@$))\n  ;\n"
+        }
+    }
+    step "The parser helpers pass the three values on to the node constructors. The error for a wrong closing tag, such as `foo doesn't match bar`, now takes its location from the path. The reported line and column stay the same, because the old `sexpr` started at the path." {
+        file "lib/handlebars/compiler/helpers.js" {
+            in fn prepareMustache {
+                replace { (sexpr, open, strip, locInfo) } => { (path, params, hash, open, strip, locInfo) }
+                replace { new this.MustacheStatement(sexpr, escaped, strip, this.locInfo(locInfo)) } => { new this.MustacheStatement(path, params, hash, escaped, strip, this.locInfo(locInfo)) }
+            }
+            rewrite { $b.sexpr.path.original } => { $b.path.original }
+            rewrite { $b.sexpr.loc } => { $b.path.loc }
+            in fn prepareRawBlock {
+                replace { new this.BlockStatement(openRawBlock.sexpr, …) } => { new this.BlockStatement(openRawBlock.path, openRawBlock.params, openRawBlock.hash, …) }
+            }
+            in fn prepareBlock {
+                replace { new this.BlockStatement(openBlock.sexpr, …) } => { new this.BlockStatement(openBlock.path, openBlock.params, openBlock.hash, …) }
+            }
+        }
+    }
+    step "The compiler gives the statement node itself to the functions that compile a call. It no longer visits a `sexpr` node inside a mustache, so the source map places the call in `{{foo}}` at the braces and not at `foo`. The `knownHelpersOnly` error for an unknown helper also reports the start of the tag." {
+        file "lib/handlebars/compiler/compiler.js" {
+            in fn BlockStatement {
+                replace { var sexpr = block.sexpr, program = block.program, inverse = block.inverse; } => { var program = block.program, inverse = block.inverse; }
+                replace { this.classifySexpr(sexpr) } => { this.classifySexpr(block) }
+                replace { this.helperSexpr(sexpr, program, inverse) } => { this.helperSexpr(block, program, inverse) }
+                replace { this.simpleSexpr(sexpr) } => { this.simpleSexpr(block) }
+                replace { sexpr.path.original } => { block.path.original }
+                replace { this.ambiguousSexpr(sexpr, program, inverse) } => { this.ambiguousSexpr(block, program, inverse) }
+            }
+            in fn MustacheStatement {
+                replace { this.accept(mustache.sexpr) } => { this.SubExpression(mustache) }
+            }
+        }
+    }
+    step "`Visitor`, the base class for AST tools, visits the path or the partial name, then the parameters, then the hash of each statement. A `SubExpression` handler no longer runs for a mustache, a block, or a partial with a fixed name. For the nodes inside a statement, `parents` has one entry less. The change also adds a `PartialExpression` handler, but no AST node has this type, so nothing calls it." {
+        file "lib/handlebars/compiler/visitor.js" {
+            replace { this.acceptRequired(mustache, 'sexpr'); } => {
+                this.acceptRequired(mustache, 'path');
+                this.acceptArray(mustache.params);
+                this.acceptKey(mustache, 'hash');
+            }
+            replace { this.acceptRequired(block, 'sexpr'); } => {
+                this.acceptRequired(block, 'path');
+                this.acceptArray(block.params);
+                this.acceptKey(block, 'hash');
+            }
+            replace { this.acceptRequired(partial, 'sexpr'); } => {
+                this.acceptRequired(partial, 'name');
+                this.acceptArray(partial.params);
+                this.acceptKey(partial, 'hash');
+            }
+            add fn PartialExpression
+        }
+    }
+    step "The AST printer reads the new fields, and its output for existing templates stays the same. For a dynamic partial it prints `PARTIAL:undefined`, because a `SubExpression` has no `original` value. No test covers this case." {
+        file "lib/handlebars/compiler/printer.js" {
+            replace { this.accept(mustache.sexpr) } => { this.SubExpression(mustache) }
+            replace { this.accept(block.sexpr) } => { this.SubExpression(block) }
+            replace { var sexpr = partial.sexpr, content = 'PARTIAL:' + sexpr.path.original; } => { var content = 'PARTIAL:' + partial.name.original; }
+            rewrite { sexpr.params[0] } => { partial.params[0] }
+            in stmt { if (sexpr.hash) } { rewrite { sexpr.hash } => { partial.hash } }
+        }
+    }
+}
+
+step "A data variable, a name with `@`, now accepts parameters and a hash: `{{@hello \"x\"}}` calls the function `hello` from the data. Before, the grammar accepted `@hello` only with no arguments. The same rule applies to blocks and to calls in parentheses. A registered helper with the name `hello` still wins over the data function." {
+    file "src/handlebars.yy" changed {
+        insert "  | dataName -> $1\n" after "helperName\n  : path -> $1\n"
+    }
+}
+
+step "A call in parentheses is a helper call because of its node type, and the `isHelper` flag is gone. Before, the compiler set the flag on a subexpression when it compiled it as a parameter. The name of a dynamic partial does not take that path, so `(foo)` with no arguments needs the type check there." {
+    file "lib/handlebars/compiler/ast.js" {
+        in fn helperExpression {
+            replace { (sexpr) } => { (node) }
+            replace { sexpr.isHelper || sexpr.params.length || sexpr.hash } => { node.type === 'SubExpression' || node.params.length || node.hash }
+        }
+    }
+    file "lib/handlebars/compiler/compiler.js" {
+        in fn pushParam { remove { if (val.type === 'SubExpression') { val.isHelper = true; } } }
+    }
+}
+
+step "The tests prove dynamic partials and data functions, and they follow the new AST shape. No test covers a helper that returns a function or an empty value as the partial." {
+    step "A helper that returns `dude` renders the partial `dude` for each item, with data enabled and disabled. A helper that returns `missing` makes the render throw `The partial missing could not be found`." {
+        file "spec/partials.js" {
+            add { it('dynamic partials', …); }
+            add { it('failing dynamic partials', …); }
+        }
+    }
+    step "`{{@hello}}` renders the result of a data function, which the old grammar also accepted. `{{@hello \"hello\"}}` proves the new case: the function gets the parameter." {
+        file "spec/data.js" {
+            add { it('data can be functions', …); }
+            add { it('data can be functions with params', …); }
+        }
+    }
+    step "The AST tests call the constructors with the new argument lists. They read the path of a nested mustache as `path.original`, with no `sexpr`." {
+        file "spec/ast.js" {
+            replace { new handlebarsEnv.AST.MustacheStatement({}, true, {}, LOCATION_INFO) } => { new handlebarsEnv.AST.MustacheStatement({}, null, null, true, {}, LOCATION_INFO) }
+            remove { var sexprNode = …; }
+            replace { new handlebarsEnv.AST.MustacheStatement(sexprNode, false, {}) } => { new handlebarsEnv.AST.MustacheStatement($path, null, null, false, {}) } {
+                file "spec/ast.js" { in let sexprNode { move { [{ original: 'foo'}] } to $path } }
+            }
+            replace { new handlebarsEnv.AST.BlockStatement(mustacheNode, …) } => { new handlebarsEnv.AST.BlockStatement(mustacheNode, null, null, …) }
+            replace { new handlebarsEnv.AST.PartialStatement('so_partial', {}, LOCATION_INFO) } => { new handlebarsEnv.AST.PartialStatement('so_partial', [], {}, {}, LOCATION_INFO) }
+            replace { block.program.body[1].sexpr.path.original } => { block.program.body[1].path.original }
+        }
+    }
+    step "The visitor tests expect three parents, not four, for a literal in a subexpression of a block. In mutation mode, a handler that removes or breaks the path now causes the errors, which name `path` and not `sexpr`." {
+        file "spec/visitor.js" {
+            replace { equal(this.parents.length, 4) } => { equal(this.parents.length, 3) }
+            remove { equal(this.parents[1].type, 'SubExpression'); }
+            replace { this.parents[2] } => { this.parents[1] }
+            replace { this.parents[3] } => { this.parents[2] }
+            rewrite { visitor.SubExpression } => { visitor.PathExpression }
+            replace { 'MustacheStatement requires sexpr' } => { 'MustacheStatement requires path' }
+            replace { 'Unexpected node type "undefined" found when accepting sexpr on MustacheStatement' } => { 'Unexpected node type "undefined" found when accepting path on MustacheStatement' }
+        }
+    }
+}
+
+step "The compiler API document describes the new AST shape and the limits of dynamic partials." {
+    step "The interfaces of the three statements list the new fields in place of `sexpr`, and `isHelper` is gone. A new paragraph says when the `name` of a partial is a `SubExpression`." {
+        file "docs/compiler-api.md" changed {
+            replace "    sexpr: SubExpression;\n    escaped: boolean;\n\n" => "\n    path: PathExpression;\n    params: [ Expression ];\n    hash: Hash;\n\n    escaped: boolean;\n"
+            replace "    sexpr: SubExpression;\n" => "    path: PathExpression;\n    params: [ Expression ];\n    hash: Hash;\n\n" before "    program: Program | null;"
+            replace "    sexpr: SubExpression;\n" => "    name: PathExpression | SubExpression;\n    params: [ Expression ];\n    hash: Hash;\n" before "    \n    indent: string;"
+            insert "```\n\n`name` will be a `SubExpression` when tied to a dynamic partial, i.e. `{{> (foo) }}`, otherwise this is a path or literal whose `original` value is used to lookup the desired partial.\n\n" after "    indent: string;\n    strip: StripFlags | null;\n}\n"
+            insert "```java\n" before "interface ContentStatement"
+            delete "    \n    isHelper: true | null;\n"
+            delete "`isHelper` is not required and is used to disambiguate between cases such as `{{foo}}` and `(foo)`, which have slightly different call behaviors.\n\n"
+        }
+    }
+    step "The `ImportScanner` example records `partial.name.original`. This gives the name of a fixed partial, but `undefined` for a dynamic one, and the example does not say so." {
+        file "docs/compiler-api.md" changed "partial.sexpr.original" => "partial.name.original"
+    }
+    step "A note under `nameLookup` warns that an override of it does not affect dynamic partials. Such a compiler may also need an override of `VM.resolvePartial`." {
+        file "docs/compiler-api.md" changed {
+            insert "  Note that this does not impact dynamic partials, which implementors need to be aware of. Overriding `VM.resolvePartial` may be required to support dynamic cases.\n\n" before "- `depthedLookup(name)`"
+        }
+    }
+}

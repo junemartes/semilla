@@ -1,0 +1,426 @@
+step "The Python extension now collects output in a list of `bytes` blocks instead of a `std::vector<uint8_t>`. When a block is full, a new block follows it, so growth never copies earlier output. The blocks are joined once at the end. A complete stream still gives the same data in total." {
+    file "python/_brotli.cc" {
+        step "`BlocksOutputBuffer` holds the list of blocks and `allocated`, the sum of their sizes. The first block has 32 KB and later blocks grow up to 256 MB. Every call that runs the codec allocates at least the 32 KB block, also when its result is empty." {
+            add { typedef struct { … } BlocksOutputBuffer; }
+            add var unable_allocate_msg
+            add macro KB
+            add macro MB
+            add var BUFFER_BLOCK_SIZE
+            add { #undef KB }
+        }
+        step "`BlocksOutputBuffer_InitAndGrow` creates the list with the first block. It points `next_out` and `avail_out` at that block. It returns -1 when an allocation fails, and `list` is then NULL. The comment above it lists the total size after each block." {
+            add {
+                #undef MB
+                …
+                static inline int BlocksOutputBuffer_InitAndGrow(…) { … }
+            }
+        }
+        step "`BlocksOutputBuffer_Grow` appends the next block of the size table, or another 256 MB block after the table ends. The current block must be full, but only an `assert` checks this. It returns -1 when an allocation fails or when `allocated` would exceed `PY_SSIZE_T_MAX`." {
+            add fn BlocksOutputBuffer_Grow
+        }
+        step "`BlocksOutputBuffer_Finish` returns the output as one `bytes` object and releases the list. It returns the first block without a copy when that block is exactly full and any second block is unused. All other output is copied once into a new object, so a result below 32 KB is copied too. On failure it returns NULL and keeps the list for `BlocksOutputBuffer_OnError`." {
+            add fn BlocksOutputBuffer_Finish
+        }
+        step "`BlocksOutputBuffer_OnError` releases the list and its blocks. It does nothing when the list is still NULL." {
+            add fn BlocksOutputBuffer_OnError
+        }
+        step "`compress_stream` returns the compressed `bytes` object, or NULL on failure, instead of a flag and a filled vector. It adds a block only when the current one is full and the encoder has more input or output. The GIL (the global lock of Python) is now released around each encoder call, not around the full loop, because the block functions need it." {
+            replace { static BROTLI_BOOL compress_stream(BrotliEncoderState* enc, BrotliEncoderOperation op, std::vector<uint8_t>* output, $..p) { $..b } } => {
+                static PyObject* compress_stream(BrotliEncoderState* enc, BrotliEncoderOperation op,
+                                                 $..p) {
+                    $..b
+                }
+            }
+            in fn compress_stream {
+                replace { BROTLI_BOOL ok = BROTLI_TRUE; } => { BROTLI_BOOL ok; }
+                remove { Py_BEGIN_ALLOW_THREADS }
+                replace { size_t available_out = 0; } => { size_t available_out; }
+                replace { uint8_t* next_out = NULL; } => {
+                    uint8_t* next_out;
+                    BlocksOutputBuffer buffer = {.list=NULL};
+                    PyObject *ret;
+                    if (BlocksOutputBuffer_InitAndGrow(&buffer, &available_out, &next_out) < 0) {
+                        goto error;
+                    }
+                }
+                replace { while (ok) $b } => { while (1) $b }
+                wrap { ok = BrotliEncoderCompressStream(…); } => {
+                    Py_BEGIN_ALLOW_THREADS
+                    …
+                    Py_END_ALLOW_THREADS
+                }
+                replace { if (!ok) break; } => {
+                    if (!ok) {
+                        goto error;
+                    }
+                }
+                remove { size_t buffer_length = 0; }
+                remove { const uint8_t* buffer = BrotliEncoderTakeOutput(enc, &buffer_length); }
+                remove { if (buffer_length) { … } }
+                wrap { continue; } => {
+                    if (available_out == 0) {
+                        if (BlocksOutputBuffer_Grow(&buffer, &available_out, &next_out) < 0) {
+                            goto error;
+                        }
+                    }
+                    …
+                }
+                replace { Py_END_ALLOW_THREADS return ok; } => {
+                    ret = BlocksOutputBuffer_Finish(&buffer, available_out);
+                    if (ret != NULL) {
+                        return ret;
+                    }
+                    error:
+                    BlocksOutputBuffer_OnError(&buffer);
+                    return NULL;
+                }
+            }
+        }
+        step "`decompress_stream`, the loop behind `Decompressor.process`, gets the same block buffer, return value, and GIL handling. It still fails when the decoder reports an error or when input remains after the end of the stream. When the decoder needs more input, a call now returns only the output that fits the current block. The rest, which the old loop returned at once, waits in the decoder for the next call." {
+            replace { static BROTLI_BOOL decompress_stream(BrotliDecoderState* dec, std::vector<uint8_t>* output, $..p) { $..b } } => {
+                static PyObject* decompress_stream(BrotliDecoderState* dec,
+                                                   $..p) {
+                    $..b
+                }
+            }
+            in fn decompress_stream {
+                replace { BROTLI_BOOL ok = BROTLI_TRUE; } => { BrotliDecoderResult result; }
+                remove { Py_BEGIN_ALLOW_THREADS }
+                replace { size_t available_out = 0; } => { size_t available_out; }
+                replace { uint8_t* next_out = NULL; } => {
+                    uint8_t* next_out;
+                    BlocksOutputBuffer buffer = {.list=NULL};
+                    PyObject *ret;
+                    if (BlocksOutputBuffer_InitAndGrow(&buffer, &available_out, &next_out) < 0) {
+                        goto error;
+                    }
+                }
+                remove { BrotliDecoderResult result = BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT; }
+                replace { while (result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) $b } => { while (1) $b }
+                wrap { result = BrotliDecoderDecompressStream(…); } => {
+                    Py_BEGIN_ALLOW_THREADS
+                    …
+                    Py_END_ALLOW_THREADS
+                }
+                remove { size_t buffer_length = 0; }
+                remove { const uint8_t* buffer = BrotliDecoderTakeOutput(dec, &buffer_length); }
+                replace {
+                    if (buffer_length) {
+                        (*output).insert((*output).end(), buffer, buffer + buffer_length);
+                    }
+                } => {
+                    if (result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
+                        if (available_out == 0) {
+                            if (BlocksOutputBuffer_Grow(&buffer, &available_out, &next_out) < 0) {
+                                goto error;
+                            }
+                        }
+                        continue;
+                    }
+                    break;
+                }
+                replace { ok = result != BROTLI_DECODER_RESULT_ERROR && !available_in; } => {
+                    if (result == BROTLI_DECODER_RESULT_ERROR || available_in != 0) {
+                        goto error;
+                    }
+                }
+                replace { Py_END_ALLOW_THREADS return ok; } => {
+                    ret = BlocksOutputBuffer_Finish(&buffer, available_out);
+                    if (ret != NULL) {
+                        goto finally;
+                    }
+                    error:
+                    BlocksOutputBuffer_OnError(&buffer);
+                    ret = NULL;
+                    finally:
+                    return ret;
+                }
+            }
+        }
+        step "The module function `decompress` has its own copy of this loop with the same block buffer. It still requires `BROTLI_DECODER_RESULT_SUCCESS` and no remaining input. A failed allocation now also raises `brotli.error` with the text `BrotliDecompress failed`. The decoder is now created and destroyed while the GIL is held." {
+            in fn brotli_decompress {
+                replace {
+                    PyObject *ret = NULL;
+                    $input:stmt
+                    $next_in:stmt
+                    $available_in:stmt
+                    $ok:stmt
+                    static const char *kwlist[] = $names;
+                } => {
+                    BrotliDecoderState* state;
+                    BrotliDecoderResult result;
+                    $next_in
+                    $available_in
+                    uint8_t* next_out;
+                    size_t available_out;
+                    BlocksOutputBuffer buffer = {.list=NULL};
+                    PyObject *ret;
+                    static const char *kwlist[] = $names;
+                    $input
+                    $ok
+                }
+                replace { if (!ok) return NULL; } => {
+                    if (!ok) {
+                        return NULL;
+                    }
+                }
+                remove { std::vector<uint8_t> output; }
+                comment ">>> Pure C block" => ""
+                remove { Py_BEGIN_ALLOW_THREADS }
+                remove { BrotliDecoderState }
+                replace { *state = $c; } => { state = $c; }
+                remove { BrotliDecoderResult result = BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT; }
+                replace { static_cast<uint8_t*>(input.buf) } => { (uint8_t*) input.buf }
+                replace { available_in = input.len; } => {
+                    available_in = input.len;
+                    if (BlocksOutputBuffer_InitAndGrow(&buffer, &available_out, &next_out) < 0) {
+                        goto error;
+                    }
+                }
+                replace { while (result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) $b } => { while (1) $b }
+                remove { size_t available_out = 0; }
+                replace { &available_out, 0, 0 } => { &available_out, &next_out, 0 }
+                wrap { result = BrotliDecoderDecompressStream(…); } => {
+                    Py_BEGIN_ALLOW_THREADS
+                    …
+                    Py_END_ALLOW_THREADS
+                }
+                remove { const uint8_t* next_out = BrotliDecoderTakeOutput(state, &available_out); }
+                replace {
+                    if (available_out != 0)
+                        output.insert(output.end(), next_out, next_out + available_out);
+                } => {
+                    if (result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
+                        if (available_out == 0) {
+                            if (BlocksOutputBuffer_Grow(&buffer, &available_out, &next_out) < 0) {
+                                goto error;
+                            }
+                        }
+                        continue;
+                    }
+                    break;
+                }
+                replace { ok = result == BROTLI_DECODER_RESULT_SUCCESS && !available_in; } => {
+                    if (result != BROTLI_DECODER_RESULT_SUCCESS || available_in != 0) {
+                        goto error;
+                    }
+                }
+                replace {
+                    $destroy:stmt
+                    Py_END_ALLOW_THREADS
+                    PyBuffer_Release(&input);
+                    if (ok) {
+                        ret = PyBytes_FromStringAndSize((char*)(output.size() ? &output[0] : NULL), output.size());
+                    } else {
+                        $err;
+                    }
+                } => {
+                    ret = BlocksOutputBuffer_Finish(&buffer, available_out);
+                    if (ret != NULL) {
+                        goto finally;
+                    }
+                    error:
+                    BlocksOutputBuffer_OnError(&buffer);
+                    $err;
+                    ret = NULL;
+                    finally:
+                    $destroy
+                    PyBuffer_Release(&input);
+                }
+            }
+        }
+    }
+}
+step "The methods of `Compressor` and `Decompressor` now pass on the `bytes` object of the stream functions. Each failure of these functions becomes `brotli.error`, also a failed allocation. Before, a failed allocation of the result object raised `MemoryError`. The message claims exactly the same behavior, but this case differs and no test covers it." {
+    file "python/_brotli.cc" {
+        step "`Compressor.process` returns the result of `compress_stream`. On NULL, or when the encoder is missing, it replaces any pending Python error with `brotli.error`. It releases the input buffer on both paths." {
+            in fn brotli_Compressor_process {
+                replace { PyObject* ret = NULL; } => { PyObject* ret; }
+                remove { std::vector<uint8_t> output; }
+                replace { BROTLI_BOOL ok = BROTLI_TRUE; } => { int ok; }
+                rewrite { (BROTLI_BOOL)PyArg_ParseTuple($..a) } => { PyArg_ParseTuple($..a) }
+                replace { if (!ok) return NULL; } => {
+                    if (!ok) {
+                        return NULL;
+                    }
+                }
+                replace { ok = BROTLI_FALSE; goto end; } => { goto error; }
+                replace {
+                    ok = compress_stream(self->enc, BROTLI_OPERATION_PROCESS, &output, static_cast<uint8_t*>(input.buf), input.len);
+                    end:
+                    $release:stmt
+                    if (ok) {
+                        ret = PyBytes_FromStringAndSize((char*)(output.size() ? &output[0] : NULL), output.size());
+                    } else {
+                        $err;
+                    }
+                } => {
+                    ret = compress_stream(self->enc, BROTLI_OPERATION_PROCESS, (uint8_t*) input.buf, input.len);
+                    if (ret != NULL) {
+                        goto finally;
+                    }
+                    error:
+                    $err;
+                    ret = NULL;
+                    finally:
+                    $release
+                }
+            }
+        }
+        step "`Compressor.flush` returns the result of `compress_stream`. On NULL, or when the encoder is missing, it raises `brotli.error` with the same text as before." {
+            in fn brotli_Compressor_flush {
+                replace { PyObject *ret = NULL; } => { PyObject *ret; }
+                remove { std::vector<uint8_t> output; }
+                remove { BROTLI_BOOL ok = BROTLI_TRUE; }
+                replace { ok = BROTLI_FALSE; goto end; } => { goto error; }
+                replace {
+                    ok = compress_stream(self->enc, BROTLI_OPERATION_FLUSH, &output, NULL, 0);
+                    end:
+                    if (ok) {
+                        ret = PyBytes_FromStringAndSize((char*)(output.size() ? &output[0] : NULL), output.size());
+                    } else {
+                        $err;
+                    }
+                    return ret;
+                } => {
+                    ret = compress_stream(self->enc, BROTLI_OPERATION_FLUSH, NULL, 0);
+                    if (ret != NULL) {
+                        goto finally;
+                    }
+                    error:
+                    $err;
+                    ret = NULL;
+                    finally:
+                    return ret;
+                }
+            }
+        }
+        step "`Compressor.finish` also fails when the encoder is not finished after the call, as before. In that case it sets `ret` to NULL without a `Py_DECREF`, so the `bytes` object leaks." {
+            in fn brotli_Compressor_finish {
+                replace { PyObject *ret = NULL; } => { PyObject *ret; }
+                remove { std::vector<uint8_t> output; }
+                remove { BROTLI_BOOL ok = BROTLI_TRUE; }
+                replace { ok = BROTLI_FALSE; goto end; } => { goto error; }
+                replace {
+                    ok = compress_stream(self->enc, BROTLI_OPERATION_FINISH, &output, NULL, 0);
+                    if (ok) {
+                        ok = $finished;
+                    }
+                    end:
+                    if (ok) {
+                        ret = PyBytes_FromStringAndSize((char*)(output.empty() ? NULL : &output[0]), output.size());
+                    } else {
+                        $err;
+                    }
+                    return ret;
+                } => {
+                    ret = compress_stream(self->enc, BROTLI_OPERATION_FINISH, NULL, 0);
+                    if (ret == NULL || !$finished) {
+                        goto error;
+                    }
+                    goto finally;
+                    error:
+                    $err;
+                    ret = NULL;
+                    finally:
+                    return ret;
+                }
+            }
+        }
+        step "`Decompressor.process` handles the result of `decompress_stream` in the same way as `Compressor.process`." {
+            in fn brotli_Decompressor_process {
+                replace { PyObject* ret = NULL; } => { PyObject* ret; }
+                remove { std::vector<uint8_t> output; }
+                replace { BROTLI_BOOL ok = BROTLI_TRUE; } => { int ok; }
+                rewrite { (BROTLI_BOOL)PyArg_ParseTuple($..a) } => { PyArg_ParseTuple($..a) }
+                replace { if (!ok) return NULL; } => {
+                    if (!ok) {
+                        return NULL;
+                    }
+                }
+                replace { ok = BROTLI_FALSE; goto end; } => { goto error; }
+                replace {
+                    ok = decompress_stream(self->dec, &output, static_cast<uint8_t*>(input.buf), input.len);
+                    end:
+                    $release:stmt
+                    if (ok) {
+                        ret = PyBytes_FromStringAndSize((char*)(output.empty() ? NULL : &output[0]), output.size());
+                    } else {
+                        $err;
+                    }
+                } => {
+                    ret = decompress_stream(self->dec, (uint8_t*) input.buf, input.len);
+                    if (ret != NULL) {
+                        goto finally;
+                    }
+                    error:
+                    $err;
+                    ret = NULL;
+                    finally:
+                    $release
+                }
+            }
+        }
+    }
+}
+step "`Decompressor.is_finished` now keeps its own error text when the decoder is missing: `BrotliDecoderState is NULL while checking is_finished`. Before, the shared exit replaced it with a text about `BrotliDecoderDecompressStream`. The normal results `True` and `False` stay the same." {
+    file "python/_brotli.cc" {
+        in fn brotli_Decompressor_is_finished {
+            step "The missing decoder returns NULL directly. The vector, the flag, and the shared exit had no other use and go away." {
+                remove { PyObject *ret = NULL; }
+                remove { std::vector<uint8_t> output; }
+                remove { BROTLI_BOOL ok = BROTLI_TRUE; }
+                remove { ok = BROTLI_FALSE; }
+                replace { goto end; } => { return NULL; }
+                remove { end: if (ok) { … } else { … } }
+                remove { return ret; }
+            }
+        }
+    }
+}
+step "The extension source is now C, so its build needs no C++ compiler. `python/Makefile` and `MANIFEST.in` still name the old `.cc` source. `make build` in `python/` therefore finds no source and builds nothing, and `make test` no longer builds the extension first." {
+    step "`python/_brotli.cc` becomes `python/_brotli.c`, so the build tools choose the C compiler for it." {
+        file "python/_brotli.cc" => "python/_brotli.c"
+    }
+    step "The C++ parts of the file go away: the `<vector>` include and the `const_cast` of the keyword lists. Python 2 gets its own `Py_ARRAY_LENGTH`, which the block size table needs." {
+        file "python/_brotli.cc" {
+            remove { #include <vector> }
+            rewrite { const_cast<char **>(kwlist) } => { (char **) kwlist }
+            add { #else } after { #define PyInt_AsLong PyLong_AsLong }
+            add macro Py_ARRAY_LENGTH after { #define PyInt_AsLong PyLong_AsLong }
+        }
+    }
+}
+step "`setup.py` compiles the extension as C only. `BuildExt`, its build command, now silently ignores each source that does not end in `.c`. Before, it compiled such a source as C++." {
+    file "setup.py" {
+        step "`build_extension` compiles `c_sources` once, with the same macros and options. The `/EHsc` flag for C++ exceptions under MSVC goes away." {
+            in fn build_extension in class BuildExt {
+                remove { cxx_sources = [] }
+                replace {
+                    if $c:
+                        $a
+                    else:
+                        cxx_sources.append(source)
+                } => {
+                    if $c:
+                        $a
+                }
+                replace {
+                    for lang, sources in (('c', c_sources), ('c++', cxx_sources)):
+                        if lang == 'c++':
+                            if self.compiler.compiler_type == 'msvc':
+                                extra_args.append('/EHsc')
+                        $..body
+                } => {
+                    $..body
+                }
+                replace { self.compiler.compile(sources, $..r) } => { self.compiler.compile(c_sources, $..r) }
+            }
+        }
+        step "The linker language now comes from `c_sources`, because the `_brotli` extension no longer sets `language='c++'`. Its source list names `python/_brotli.c`." {
+            replace { detect_language(sources) } => { detect_language(c_sources) }
+            replace { 'python/_brotli.cc' } => { 'python/_brotli.c' }
+            remove { language='c++' }
+        }
+    }
+}

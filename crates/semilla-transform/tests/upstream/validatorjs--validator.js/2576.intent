@@ -1,0 +1,75 @@
+step "`isAlpha` and `isAlphanumeric` accept seven more Indic locales: `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `gu-IN`, `pa-IN`, and `or-IN`. Before, these locales threw `Invalid locale`. The exported lists `isAlphaLocales` and `isAlphanumericLocales` contain them too, because they are the keys of the pattern tables `alpha` and `alphanumeric`." {
+    file "src/lib/alpha.js" {
+        step "For `isAlpha`, each locale accepts one or more characters from the full Unicode block of its script. A block also holds the digits and signs of the script, so `isAlpha` accepts native digits such as `௧` for `ta-IN`. No test covers native digits. ASCII letters, ASCII digits, spaces, and the empty string fail." {
+            in const alpha {
+                add { 'ta-IN': /^[\u0B80-\u0BFF]+$/i, … 'or-IN': /^[\u0B00-\u0B7F]+$/i }
+            }
+        }
+        step "For `isAlphanumeric`, each locale accepts the same block, the digits `0-9`, and the period. Thus `123.45` passes, and so does a string of periods only. No other locale in this table accepts an ASCII period. The message does not name this difference." {
+            in const alphanumeric {
+                add { 'ta-IN': /^[0-9\u0B80-\u0BFF.]+$/i, … 'or-IN': /^[0-9\u0B00-\u0B7F.]+$/i }
+            }
+        }
+    }
+}
+
+step "The seven locales also get a comma as decimal separator in `isDecimal`, `isFloat`, and `isNumeric`. The exported list `isFloatLocales` now contains them. The message and the README do not name this change, and no test covers it. The comma disagrees with `isAlphanumeric`, which accepts `123.45` but not `123,45` for these locales." {
+    file "src/lib/alpha.js" {
+        in const commaDecimal {
+            step "`commaDecimal` lists the locales whose separator is `,`. For the seven locales, `isDecimal` threw `Invalid locale` before. `isFloat` and `isNumeric` did not throw, but they rejected both `1,5` and `1.5`. Now all three functions accept `1,5` and reject `1.5`." {
+                add { 'gu-IN' }
+                add { 'kn-IN' } before { 'ku-IQ' }
+                add { 'ml-IN' }
+                add { 'or-IN', 'pa-IN' }
+                add { 'ta-IN', 'te-IN' }
+            }
+            step "The locales that were in the list stay, now in alphabetical order. Their separator does not change. The order of the exported `isFloatLocales` changes with the list." {
+                move { 'hi-IN' } to before { 'id-ID' }
+                move { 'hu-HU' } to before { 'id-ID' }
+                move { 'kk-KZ' } to after { 'it-IT' }
+                move { 'nl-NL' } to before { 'nn-NO' }
+                move { 'sr-RS' } to before { 'sr-RS@latin' }
+            }
+        }
+    }
+}
+
+step "The tests prove the accepted and the rejected strings of the seven locales in both validators. They also cover `bn-IN`, a locale that the library already accepted. They do not test the new decimal separator." {
+    file "test/validators.test.js" {
+        step "For each of the seven locales, `isAlpha` accepts a run of letters and the name of the language. It rejects the name with `123` or a period after it, `abc`, and the empty string. Only the Tamil test also rejects a space at the end." {
+            add { it('should validate Tamil alpha strings', …); … it('should validate Odia alpha strings', …); } after { it('should validate Hindi alpha strings', …); }
+        }
+        step "For `bn-IN`, `isAlpha` accepts Bengali letters and rejects ASCII digits, a period, `abc`, and the empty string. The older Bengali test with the same title uses `bn-BD`." {
+            add { it('should validate Bengali alpha strings', …); } before { it('should validate persian alpha strings', …); }
+        }
+        step "For each of the seven locales, `isAlphanumeric` accepts letters, ASCII digits, `123.45`, and a word with a period at its end. It rejects `abc` and the empty string. Only the Tamil test also rejects a space." {
+            add { it('should validate Tamil alphanumeric strings', …); … it('should validate Odia alphanumeric strings', …); } after { it('should validate Esperanto alphanumeric strings', …); }
+        }
+        step "For `bn-IN`, `isAlphanumeric` accepts Bengali letters and Bengali digits. It rejects ASCII digits, unlike the seven new locales. It also rejects a space, a comma, the Arabic decimal mark `٫`, `abc`, and the empty string." {
+            add { it('should validate Bengali alphanumeric strings', …); } after { it('should validate Esperanto alphanumeric strings', …); }
+        }
+    }
+}
+
+step "The README lists the seven new locales for `isAlpha` and `isAlphanumeric`. It also lists `bn-IN`, which both functions already accepted. The locale lists of `isDecimal`, `isFloat`, and `isNumeric` do not get the new locales." {
+    step "The `isAlpha` list gets the eight names. `ja-JP` and `sk-SK` move to their alphabetical places." {
+        file "README.md" changed {
+            insert "'bn-IN', " after "'bg-BG', 'bn', "
+            insert "'gu-IN', " before "'he', 'hi-IN', 'hu-HU', 'it-IT', 'kk-KZ', 'ko-KR', 'ja-JP', 'ku-IQ'"
+            replace "'kk-KZ', 'ko-KR', 'ja-JP', 'ku-IQ', " => "'ja-JP', 'kk-KZ', 'kn-IN', 'ko-KR', 'ku-IQ', 'ml-IN', "
+            insert "'or-IN', 'pa-IN', " after "'ja-JP', 'ku-IQ', 'nb-NO', 'nl-NL', 'nn-NO', "
+            replace "'sl-SI', 'sk-SK'" => "'sk-SK', 'sl-SI'" before ", 'sr-RS', 'sr-RS@latin', 'sv-SE', 'th-TH', 'tr-TR', 'uk-UA']` and"
+            insert "'ta-IN', 'te-IN', " before "'th-TH', 'tr-TR', 'uk-UA']` and"
+        }
+    }
+    step "The `isAlphanumeric` list gets the same eight names. `bg-BG`, `ja-JP`, and `sk-SK` move to their alphabetical places." {
+        file "README.md" changed {
+            replace "'bn', 'bg-BG', " => "'bg-BG', 'bn', 'bn-IN', "
+            insert "'gu-IN', " before "'he', 'hi-IN', 'hu-HU', 'it-IT', 'kk-KZ', 'ko-KR', 'ja-JP','ku-IQ'"
+            replace "'kk-KZ', 'ko-KR', 'ja-JP','ku-IQ', " => "'ja-JP', 'kk-KZ', 'kn-IN', 'ko-KR', 'ku-IQ', 'ml-IN', "
+            insert "'or-IN', 'pa-IN', " after "'ja-JP','ku-IQ', 'nb-NO', 'nl-NL', 'nn-NO', "
+            replace "'sl-SI', 'sk-SK'" => "'sk-SK', 'sl-SI'" before ", 'sr-RS', 'sr-RS@latin', 'sv-SE', 'th-TH', 'tr-TR', 'uk-UA']`) and"
+            insert "'ta-IN', 'te-IN', " before "'th-TH', 'tr-TR', 'uk-UA']`) and"
+        }
+    }
+}

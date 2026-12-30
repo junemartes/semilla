@@ -1,0 +1,109 @@
+step "The client constructors that `protoc-gen-twirp` generates now accept any `HTTPClient`, a new interface with one method, `Do`. Before, they accepted only `*http.Client`, so a caller could not pass a wrapper, for example one that retries. Calls that pass an `*http.Client` compile and behave as before. Look twice at redirects: Twirp disables them only for an `*http.Client`, not for a custom client." {
+    file "protoc-gen-twirp/generator.go" {
+        step "Each generated package now exports the interface `HTTPClient`. `generateUtils` writes it once per package, so all services of the package share it. Its comment tells implementers not to follow redirects, but no code enforces this." {
+            in fn generateUtils {
+                add {
+                    t.P(`// HTTPClient is the interface used by generated clients to send HTTP requests.`)
+                    …
+                    t.P(`type HTTPClient interface {`)
+                    t.P(`	Do(req *`, t.pkgs["http"], `.Request) (*`, t.pkgs["http"], `.Response, error)`)
+                    t.P(`}`)
+                    t.P()
+                } before { t.P(`// TwirpServer is the interface generated server structs will support: they're`) }
+            }
+        }
+        step "Both generated constructors, JSON and Protobuf, take an `HTTPClient` parameter. This changes their function type: code that stores a constructor as `func(string, *http.Client) T` no longer compiles." {
+            rewrite { t.P(`func `, $name, `(addr string, client *`, t.pkgs["http"], `.Client) `, servName, ` {`) } => { t.P(`func `, $name, `(addr string, client HTTPClient) `, servName, ` {`) }
+        }
+        step "The generated constructor checks the dynamic type of `client`. An `*http.Client` still goes through `withoutRedirects`, which copies it and stops redirects. Any other value is stored unchanged, also a wrapper around an `*http.Client`, so it can follow a redirect. A literal `nil` made the constructor panic before; now the panic comes at the first request." {
+            in fn generateJSONClient {
+                add {
+                    t.P(`  if httpClient, ok := client.(*`, t.pkgs["http"], `.Client); ok {`)
+                    …
+                    t.P(`    }`)
+                    t.P(`  }`)
+                } before { t.P(`  return &`, structName, `{`) }
+            }
+            in fn generateProtobufClient {
+                add {
+                    t.P(`  if httpClient, ok := client.(*`, t.pkgs["http"], `.Client); ok {`)
+                    …
+                    t.P(`    }`)
+                    t.P(`  }`)
+                } before { t.P(`  return &`, structName, `{`) }
+            }
+            rewrite { t.P(`    client:  withoutRedirects(client),`) } => { t.P(`    client:  client,`) }
+        }
+        step "The generated client structs and the helpers `doProtoRequest` and `doJSONRequest` hold and pass the interface type. The helpers only call `client.Do`, so the way they send a request and map errors stays the same." {
+            rewrite { t.P(`  client *`, t.pkgs["http"], `.Client`) } => { t.P(`  client HTTPClient`) }
+            rewrite { `.Context, client *`, t.pkgs["http"], `.Client, url string, in, out ` } => { `.Context, client HTTPClient, url string, in, out ` }
+        }
+    }
+}
+step "Ten of the eleven checked-in generated files get the new client code, so their constructors accept an `HTTPClient` too. The change does not regenerate `no_package_name_importer.twirp.go`, which still has the old `*http.Client` code. It is its own package, so it still compiles." {
+    file "clientcompat/internal/clientcompat/clientcompat.twirp.go", "example/service.twirp.go", "internal/twirptest/gogo_compat/service.twirp.go", "internal/twirptest/importable/importable.twirp.go", "internal/twirptest/importer/importer.twirp.go", "internal/twirptest/multiple/multiple1.twirp.go", "internal/twirptest/multiple/multiple2.twirp.go", "internal/twirptest/no_package_name/no_package_name.twirp.go", "internal/twirptest/proto/proto.twirp.go", "internal/twirptest/service.twirp.go" {
+        step "Nine of the ten files declare `HTTPClient`. `multiple2.twirp.go` does not, because it uses the declaration of `multiple1.twirp.go` in the same package." {
+            rewrite {
+                // TwirpServer is the interface generated server structs will support: they're
+                // HTTP handlers with additional methods for accessing metadata about the
+                // service. Those accessors are a low-level API for building reflection tools.
+                // Most people can think of TwirpServers as just http.Handlers.
+                type TwirpServer interface { $..members }
+            } => {
+                // HTTPClient is the interface used by generated clients to send HTTP requests.
+                // It is fulfilled by *(net/http).Client, which is sufficient for most users.
+                // Users can provide their own implementation for special retry policies.
+                //
+                // HTTPClient implementations should not follow redirects. Redirects are
+                // automatically disabled if *(net/http).Client is passed to client
+                // constructors. See the withoutRedirects function in this file for more
+                // details.
+                type HTTPClient interface {
+                    Do(req *http.Request) (*http.Response, error)
+                }
+
+                // TwirpServer is the interface generated server structs will support: they're
+                // HTTP handlers with additional methods for accessing metadata about the
+                // service. Those accessors are a low-level API for building reflection tools.
+                // Most people can think of TwirpServers as just http.Handlers.
+                type TwirpServer interface { $..members }
+            }
+        }
+        step "The client structs, the constructors, and the two request helpers use `HTTPClient` in place of `*http.Client`." {
+            rewrite { client *http.Client } => { client HTTPClient }
+        }
+        step "Each constructor applies `withoutRedirects` only when `client` is an `*http.Client`, and stores any other client as it is." {
+            rewrite {
+                return &$name{
+                    urlBase: urlBase(addr),
+                    client: withoutRedirects(client),
+                }
+            } => {
+                if httpClient, ok := client.(*http.Client); ok {
+                    return &$name{
+                        urlBase: urlBase(addr),
+                        client: withoutRedirects(httpClient),
+                    }
+                }
+                return &$name{
+                    urlBase: urlBase(addr),
+                    client: client,
+                }
+            }
+        }
+    }
+}
+step "The tests prove that the JSON and the Protobuf client send their request through a custom `HTTPClient`. No test covers a custom client that gets a redirect." {
+    file "internal/twirptest/client_test.go" {
+        step "`TestCustomHTTPClientInterface` calls `MakeHat` on a working server with each client. It fails when the call returns an error or when `Do` of the wrapper was not called." {
+            add fn TestCustomHTTPClientInterface
+        }
+        step "`wrappedHTTPClient` is the custom client of this test. Its `Do` sets `wasCalled` and passes the request to the inner `*http.Client`." {
+            add struct wrappedHTTPClient
+            add fn Do
+        }
+        step "The redirect test and the intermediary error test keep their checks. Their `clientMaker` parameter needs the new function type to accept the constructors." {
+            rewrite { func(string, *http.Client) Haberdasher } => { func(string, HTTPClient) Haberdasher }
+        }
+    }
+}

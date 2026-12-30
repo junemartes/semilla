@@ -1,0 +1,370 @@
+step "A conflict clause of `LRASolver`, the linear arithmetic solver behind `satisfiable(use_lra_theory=True)`, now names the literals that set the conflicting bounds. Before, the solver rebuilt each bound and looked up its atom in a reverse map, which kept only one atom for equal bounds. With atoms such as `x <= 2` and `2*x <= 4`, the clause could name an atom that was never asserted. The message calls the change a refactor and does not mention this difference, and no new test covers it." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "Each `LRAVariable` stores the literal that set its upper bound and the one that set its lower bound. A literal is the integer ID of an atom, negative when the atom is negated. These two fields replace four flags that said whether a bound came from an equality or a negation. The value is `None` while the bound is infinite, and `reset_bounds` restores that state." {
+            in fn __init__ in class LRAVariable {
+                replace {
+                    self.upper_from_eq = False
+                    self.upper_from_neg = False
+                } => { self.upper_literal = None }
+                replace {
+                    self.lower_from_eq = False
+                    self.lower_from_neg = False
+                } => { self.lower_literal = None }
+            }
+            in fn reset_bounds {
+                replace {
+                    var.lower_from_eq = False
+                    var.lower_from_neg = False
+                } => { var.lower_literal = None }
+                replace {
+                    var.upper_from_eq = False
+                    var.upper_from_neg = False
+                } => { var.upper_literal = None }
+            }
+        }
+        step "`set_bound` writes a bound and its literal together, so the two cannot get out of step. The sign of the literal and the direction of the boundary decide which side changes. It does not check that the new bound is tighter: the caller must do that." {
+            add fn set_bound in class LRAVariable
+        }
+        step "`check` builds its conflict from the stored literals when no pivot can repair a variable outside its bounds. The choice of the bounds in the conflict stays the same. Every bound chosen here is finite, so its literal is not `None`." {
+            in fn check {
+                replace {
+                    conflict += [Boundary.from_upper(nb) for nb in N_plus]
+                    conflict += [Boundary.from_lower(nb) for nb in N_minus]
+                    conflict.append(Boundary.from_lower(xi))
+                    conflict = [-neg*self.boundary_to_enc[c] for c, neg in conflict]
+                } => {
+                    conflict += [nb.upper_literal for nb in N_plus]
+                    conflict += [nb.lower_literal for nb in N_minus]
+                    conflict.append(xi.lower_literal)
+                    conflict = [-conflicting_lit for conflicting_lit in conflict]
+                }
+                replace {
+                    conflict = []
+                    conflict += [Boundary.from_upper(nb) for nb in N_minus]
+                    conflict += [Boundary.from_lower(nb) for nb in N_plus]
+                    conflict.append(Boundary.from_upper(xi))
+                    conflict = [-neg*self.boundary_to_enc[c] for c, neg in conflict]
+                } => {
+                    conflict_bounds = []
+                    conflict_bounds += [nb.upper_literal for nb in N_minus]
+                    conflict_bounds += [nb.lower_literal for nb in N_plus]
+                    conflict_bounds.append(xi.upper_literal)
+                    conflict = [-conflicting_lit for conflicting_lit in conflict_bounds]
+                }
+            }
+        }
+        step "The reverse map `boundary_to_enc` and the `Boundary` helpers that rebuilt a boundary from the flags have no more users." {
+            remove { self.boundary_to_enc = …}
+            in class Boundary {
+                remove fn from_upper
+                remove fn from_lower
+                remove fn get_negated
+            }
+        }
+    }
+}
+
+step "An equality atom now becomes two non-strict `Boundary` objects, `x <= c` and `x >= c`, instead of one with an `equality` flag. The solver attribute `enc_to_boundary` becomes `atom_id_to_boundaries`, and each value is a list: two items for an equality and one for any other relation. Code that reads the old attribute breaks." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "The constructor parameter and the attribute take the new name. The check for non-rational bounds now looks at every boundary in every list and still raises `UnhandledInput`." {
+            rename enc_to_boundary => atom_id_to_boundaries
+            comment "mapping of int to Boundary objects" => ""
+            in fn __init__ in class LRASolver {
+                replace { any(not isinstance(b.bound, Rational) for b in enc_to_boundary.values()) } => {
+                    not all(isinstance(b.bound, Rational) for bs in atom_id_to_boundaries.values() for b in bs)
+                }
+            }
+        }
+        step "`from_encoded_cnf` builds the lists. For an inequality, the sign of the coefficient still gives the direction. The local names `enc` and `encoding` become `atom_id` and `atom_id_to_boundaries`." {
+            in fn from_encoded_cnf {
+                rename local enc => atom_id
+                rename local encoding => atom_id_to_boundaries
+                comment "maps int to boundary" => ""
+                remove { upper = var_coeff > 0 if not equality else None }
+                replace {
+                    b = Boundary(var_to_lra_var[var], -const, upper, equality, strict)
+                    encoding[enc] = b
+                } => {
+                    if equality:
+                        b1 = Boundary(var_to_lra_var[var], -const, True, False)  # x <= c
+                        b2 = Boundary(var_to_lra_var[var], -const, False, False) # x >= c
+                        atom_id_to_boundaries[atom_id] = [b1, b2]
+                    else:
+                        upper = var_coeff > 0
+                        b = Boundary(var_to_lra_var[var], -const, upper, strict)
+                        atom_id_to_boundaries[atom_id] = [b]
+                }
+                replace { return LRASolver(A, basic, nonbasic, encoding, s_subs, testing_mode), conflicts } => {
+                    solver = LRASolver(A, basic, nonbasic, atom_id_to_boundaries, s_subs, testing_mode)
+                    return solver, conflicts
+                }
+            }
+        }
+    }
+}
+
+step "`assert_lit` and its helpers use one path for upper bounds, lower bounds, and equalities. The bounds that a literal sets and the satisfiability result stay the same. A negated equality still does nothing." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "`assert_lit` asserts each boundary of the atom in turn and stops at the first conflict. An equality, which is a list of two, now asserts its upper bound first instead of its lower bound. The order does not change the result, because at most one of the two can conflict. The parameter `enc_constraint` is now `literal`, which breaks a call that passes it by keyword." {
+            in fn assert_lit {
+                rename local enc_constraint => literal
+                replace {
+                    boundary = $m
+                    sym, c, negated = boundary.var, boundary.bound, enc_constraint < 0
+                } => {
+                    boundaries = $m
+                    is_literal_negated = literal < 0
+                }
+                replace {
+                    if boundary.equality and negated:
+                        return None # negated equality is not handled and should only appear in conflict clauses
+                } => {
+                    if len(boundaries) > 1 and is_literal_negated:
+                        # Negated equality is not handled and should only appear in
+                        # conflict clauses.
+                        return None
+                }
+                remove { upper = boundary.upper != negated }
+                remove {
+                    if boundary.strict != negated:
+                        …
+                    else:
+                        …
+                }
+                replace {
+                    if boundary.equality:
+                        res1 = self._assert_lower(sym, c, from_equality=True, from_neg=negated)
+                        if res1 and res1[0] == False:
+                            res = res1
+                        else:
+                            res2 = self._assert_upper(sym, c, from_equality=True, from_neg=negated)
+                            res =  res2
+                    elif upper:
+                        res = self._assert_upper(sym, c, from_neg=negated)
+                    else:
+                        res = self._assert_lower(sym, c, from_neg=negated)
+                } => {
+                    res = None
+                    for boundary in boundaries:
+                        res = self._assert_bound(boundary, literal)
+                        if res and res[0] is False:
+                            break
+                }
+                replace { sym not in self.slack_set } => { all(b.var not in self.slack_set for b in boundaries) }
+            }
+            doc fn assert_lit
+        }
+        step "`Boundary.to_rational` takes over the sign logic of `assert_lit`. It returns the bound as an `LRARational`, a rational plus a multiple of an infinitesimal delta, and says whether it is an upper bound. Negation flips both the direction and the strictness: `x <= c` negated gives the lower bound `c + delta`." {
+            add {
+                def to_rational(self, is_negated):
+                    …
+                    upper = $u
+                    delta = 0
+                    if self.strict != is_negated:
+                        delta = $d
+                    return LRARational(self.bound, delta), upper
+            } {
+                move { boundary.upper != negated } to $u {
+                    replace { boundary.upper != negated } => { self.upper != is_negated }
+                }
+                move { -1 if upper else 1 } to $d
+            }
+        }
+        step "`_assert_bound` replaces `_assert_upper` and `_assert_lower`: it multiplies lower-bound values by -1, so the upper-bound comparisons serve both directions. A bound that is not tighter than the current one returns `None`. A bound beyond the opposite one returns `False` with the two negated literals. Otherwise `set_bound` stores it, and a nonslack variable outside the bound moves to it." {
+            remove fn _assert_lower
+            rename fn _assert_upper => _assert_bound
+            doc fn _assert_upper
+            in fn _assert_upper {
+                replace { xi, ci, from_equality=False, from_neg=False } => { boundary, literal }
+                add {
+                    xi = boundary.var
+                    ci, upper = boundary.to_rational(is_negated=literal < 0)
+                    s = 1 if upper else -1
+                    target_bound = xi.upper if upper else xi.lower
+                    opposing_bound = xi.lower if upper else xi.upper
+                    conflicting_lit = xi.lower_literal if upper else xi.upper_literal
+                    # If asserting lower bound, convert to equivalent upper bound situation
+                    # to simplify logic.
+                    c_norm = ci * s
+                    target_norm = target_bound * s
+                    opposing_norm = opposing_bound * s
+                } after { self.result = None }
+                add comment "# Return `None` if new constraint is weaker than existing constraint." before { if ci >= xi.upper: … }
+                replace { ci >= xi.upper } => { c_norm >= target_norm }
+                add comment "# Return conflict if new constraint directly conflicts with opposing constraint." before { if ci < xi.lower: … }
+                replace { ci < xi.lower } => { c_norm < opposing_norm }
+                replace { xi.lower[1] >= 0 } => { opposing_bound.d * s >= 0 }
+                replace { ci[1] <= 0 } => { ci.d * s <= 0 }
+                remove { lit1, neg1 = Boundary.from_lower(xi) }
+                remove { lit2 = Boundary(…) }
+                remove { if from_neg: … }
+                remove { neg2 = -1 if from_neg else 1 }
+                remove { conflict = […] }
+                replace { self.result = False, conflict } => { self.result = False, [-conflicting_lit, -literal] }
+                replace {
+                    xi.upper = ci
+                    xi.upper_from_eq = from_equality
+                    xi.upper_from_neg = from_neg
+                } => { xi.set_bound(boundary, literal) }
+                replace { xi.assign > ci } => { xi.assign * s > c_norm }
+            }
+        }
+    }
+}
+
+step "The helper classes `Boundary` and `LRARational` change their interface and their comparisons. `Boundary` loses its `equality` parameter, so the fourth positional argument is now `strict`." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "A `Boundary` is only an upper or a lower bound, so `get_inequality` never returns an `Eq`. Equality and hash no longer use the flag. A comparison with a different type gives `False` instead of an `AttributeError`." {
+            doc class Boundary
+            in class Boundary {
+                in fn __init__ {
+                    replace { var, const, upper, equality, strict=None } => { var, const, upper, strict=None }
+                    remove { if not equality in [True, False]: … }
+                    replace { upper if not equality else None } => { upper }
+                    remove { self.equality = equality }
+                }
+                in fn get_inequality {
+                    replace {
+                        if self.equality:
+                            return Eq(self.var.var, self.bound)
+                        elif self.upper and self.strict:
+                            $..a
+                        elif not self.upper and self.strict:
+                            $..b
+                        elif self.upper:
+                            $..c
+                        else:
+                            $..d
+                    } => {
+                        if self.upper and self.strict:
+                            $..a
+                        elif not self.upper and self.strict:
+                            $..b
+                        elif self.upper:
+                            $..c
+                        else:
+                            $..d
+                    }
+                }
+                in fn __eq__ {
+                    replace {
+                        other = (other.var, other.bound, other.strict, other.upper, other.equality)
+                        return (self.var, self.bound, self.strict, self.upper, self.equality) == other
+                    } => {
+                        if not isinstance(other, Boundary):
+                            return NotImplemented
+                        return ((self.var, self.bound, self.strict, self.upper)
+                            == (other.var, other.bound, other.strict, other.upper))
+                    }
+                }
+                in fn __hash__ { remove { self.equality } }
+            }
+        }
+        step "When `const` is a tuple of a rational and a delta, `Boundary` now takes `strict` from the delta. Before, a later line overwrote that value with the argument, so a call without `strict` failed an assertion. An explicit `strict=False` with a nonzero delta now fails an assertion. No code in this module passes a tuple." {
+            in fn __init__ in class Boundary {
+                replace { if strict: … } => { if strict is not None: … }
+                replace {
+                    self.strict = strict
+                    assert self.strict is not None
+                } => { assert self.strict is not None }
+            }
+        }
+        step "`LRARational` gets the read-only properties `q` for the rational part and `d` for the delta. Its arithmetic and the self-checks of `check` use them in place of indexes. Indexing still works." {
+            in class LRARational {
+                add fn q
+                add fn d
+                rewrite { self.value[0] } => { self.q } except in fn __getitem__
+                rewrite { self.value[1] } => { self.d }
+                rewrite { other.value[0] } => { other.q }
+                rewrite { other.value[1] } => { other.d }
+            }
+            in fn check {
+                replace { x.upper[1] } => { x.upper.d }
+                replace { x.lower[1] } => { x.lower.d }
+            }
+        }
+        step "An `==` comparison of an `LRARational` with a different type gives `False`. Before, it raised an `AttributeError`." {
+            in fn __eq__ in class LRARational {
+                add {
+                    if not isinstance(other, LRARational):
+                        return NotImplemented
+                }
+            }
+        }
+    }
+}
+
+step "The internal checks change a little, and none of them affects a valid run." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "The self-check that the assignments satisfy the matrix equations runs only in testing mode. It is still skipped when any assignment is infinite. `math.isinf` now tests this instead of two comparisons with `float(\"inf\")`." {
+            add { import math }
+            rewrite { v.assign[0] != float("inf") and v.assign[0] != -float("inf") } => { not math.isinf(v.assign.q) }
+            rewrite { [v.assign[0] for v in self.all_var] } => { [v.assign.q for v in self.all_var] }
+        }
+        step "`_update` and `_pivot_and_update` now assert that the variable has a column index. `from_encoded_cnf` sets the index of every variable before it creates the solver." {
+            in fn _update { add { assert i is not None } }
+            in fn _pivot_and_update { add { assert j is not None } }
+        }
+    }
+}
+
+step "The solver tests follow the new data structure. They prove the two-bound form of an equality and the reset of the stored literals. No dedicated test asserts two atoms with the same boundary." {
+    file "sympy/logic/tests/test_lra_theory.py" {
+        step "The tests that count the parsed atoms read `atom_id_to_boundaries` and expect the same counts as before." {
+            rename enc_to_boundary => atom_id_to_boundaries
+        }
+        step "`test_from_encoded_cnf` now expects two non-strict bounds on `_s1` for `Eq(x + y, 2)`, one upper and one lower. Each inequality expects a list with one bound." {
+            in fn test_from_encoded_cnf {
+                replace {
+                    assert {(str(b.var), b.bound, b.upper, b.equality, b.strict) for b in lra.enc_to_boundary.values()} == {('_s1', 2, None, True, False),
+                    ('_s1', 2, True, False, False),
+                    ('_s2', -4, True, False, True),
+                    ('_s2', -6, True, False, False),
+                    ('x', 0, False, False, False)}
+                } => {
+                    actual = {tuple(sorted((str(b.var), b.bound, b.upper, b.strict) for b in bs)) for bs in lra.atom_id_to_boundaries.values()}
+                    expected = {
+                        (('_s1', 2, False, False), ('_s1', 2, True, False)), # Eq(x + y, 2)
+                        (('_s1', 2, True, False),),                          # x + y <= 2
+                        (('_s2', -4, True, True),),                          # x + 2*y - z > 4 -> _s2 < -4
+                        (('_s2', -6, True, False),),                         # x + 2*y - z >= 6 -> _s2 <= -6
+                        (('x', 0, False, False),)                            # x >= 0
+                    }
+                    assert actual == expected
+                }
+            }
+        }
+        step "`test_random_problems` compares the solver with the z3 solver and is skipped without it. The new helper `get_expr` turns a list of two bounds back into an `Eq`, so z3 still checks that each conflict is unsatisfiable. The lookup uses `abs(l)` instead of `-l`, so it no longer fails when a conflict literal has the wrong sign. The sort key reads the first bound of each list." {
+            in fn test_random_problems {
+                replace { (str(x[0].var), x[0].bound, str(x[0].upper)) } => { (str(x[0][0].var), x[0][0].bound, str(x[0][0].upper)) }
+                add fn get_expr
+                replace { lra.enc_to_boundary[-l].get_inequality() } => { get_expr(lra.atom_id_to_boundaries[abs(l)]) }
+            }
+        }
+        step "`test_reset_bounds` sets `lower_literal` and `upper_literal` to a value and expects `None` after `reset_bounds`. It no longer checks the four removed flags." {
+            in fn test_reset_bounds {
+                replace { ('lower_from_eq', True, False), ('lower_from_neg', True, False) } => { ('lower_literal', 5, None) }
+                replace { ('upper_from_eq', True, False), ('upper_from_neg', True, False) } => { ('upper_literal', -5, None) }
+            }
+        }
+    }
+}
+
+step "The example comments in `from_encoded_cnf` move above their lines and take the form `result <- call`. One new example is wrong: `_sep_const_coeff(2x + 3y + 2)` returns `2x + 3y + 2, 1`, not `2x + 3y, 1`. The old comment had the correct input, `2x + 3y`." {
+    file "sympy/logic/algorithms/lra_theory.py" {
+        step "The examples for the split of a coefficient from its variable contain the error." {
+            in fn from_encoded_cnf {
+                comment "examples: (2x) --> (x, 2)" => ""
+                add comment "# Examples:\n# x, 2 <- _sep_const_coeff(2x)\n# 2x + 3y, 1 <- _sep_const_coeff(2x + 3y + 2)" before { vars, var_coeff = _sep_const_coeff(vars) }
+            }
+        }
+        step "The examples for the split of the constant term and for the list of terms keep their meaning." {
+            in fn from_encoded_cnf {
+                comment "example: (2x + 3y + 2)" => ""
+                add comment "# Example: 2x + 3y, 2 <- _sep_const_terms(2x + 3y + 2)" before { vars, const = _sep_const_terms(expr) }
+                comment "example: (2x + 3y) --> [2x, 3y]" => ""
+                add comment "# Example: [2x, 3y] <- Add.make_args(2x + 3y)" before { terms = Add.make_args(vars) }
+            }
+        }
+    }
+}

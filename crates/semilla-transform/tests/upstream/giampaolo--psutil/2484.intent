@@ -1,0 +1,89 @@
+step "The test suite now covers the maintainer scripts in `scripts/internal/` and `setup.py`. Before, it tested the example scripts in `scripts/`, and it checked only the executable bit of the internal ones. All script tests now live in the new file `psutil/tests/test_scripts.py`." {
+    step "`TestInternalScripts` parses each `.py` file in `scripts/internal/`, so a syntax error fails the suite. Outside CI, `test_import_all` also imports each file, which runs its top-level code. It ignores `SystemExit` only. A missing third-party module, such as `pyperf` or `requests`, therefore fails the test." {
+        file "psutil/tests/test_scripts.py" {
+            add class TestInternalScripts
+        }
+    }
+    step "`TestSetupScript` replaces a test in `test_misc.py` that was commented out. `test_invocation` imports `setup.py`, expects `setup()` to raise `SystemExit`, and compares `get_version()` with `psutil.__version__`. `test_python2` runs `setup.py` with `python2.7` and expects exit code 1, an empty stdout, and the \"no longer supports\" message. It is skipped when `python2.7` is not installed." {
+        file "psutil/tests/test_scripts.py" {
+            add class TestSetupScript
+        }
+        file "psutil/tests/test_misc.py" {
+            comment "def test_setup_script(self):" => ""
+        }
+    }
+    step "Apart from its test classes, the new file holds imports, two path constants, and comments. It imports `pytest` directly. The other test files take it from `psutil.tests`, which supplies a small substitute when pytest is not installed. Without pytest, this file fails at import, so `python3 -m psutil.tests` reports an error for it." {
+        add file "psutil/tests/test_scripts.py"
+    }
+}
+
+step "The example script tests move from `test_misc.py` to `test_scripts.py`, and the class `TestScripts` becomes `TestExampleScripts`. The test methods stay the same. Look twice at the skip condition, which now depends on CI." {
+    step "The class loses its docstring. A missing `scripts/` directory now skips the tests only on CI. Before, it skipped them everywhere. An installed psutil without that directory now runs these tests, and most of them fail." {
+        file "psutil/tests/test_misc.py" {
+            move { class TestScripts(PsutilTestCase): … } to file "psutil/tests/test_scripts.py" {
+                rename class TestScripts => TestExampleScripts
+                replace { not os.path.exists(SCRIPTS_DIR) } => { CI_TESTING and not os.path.exists(SCRIPTS_DIR) }
+                replace { "can't locate scripts directory" } => { "can't find scripts/ directory" }
+                doc class TestScripts
+            }
+        }
+    }
+    step "The imports that only this class used in `test_misc.py` go with it to the new file. `test_misc.py` also loses the section comment above the class." {
+        file "psutil/tests/test_misc.py" {
+            comment "--- Example script tests" => ""
+            move { import ast } to file "psutil/tests/test_scripts.py"
+            move { import stat } to file "psutil/tests/test_scripts.py"
+            move { from psutil import POSIX } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import CI_TESTING } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import HAS_BATTERY } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import HAS_MEMORY_MAPS } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import HAS_SENSORS_BATTERY } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import HAS_SENSORS_FANS } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import HAS_SENSORS_TEMPERATURES } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import PYTHON_EXE } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import PYTHON_EXE_ENV } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import SCRIPTS_DIR } to file "psutil/tests/test_scripts.py"
+            move { from psutil.tests import sh } to file "psutil/tests/test_scripts.py"
+        }
+    }
+}
+
+step "Three internal scripts no longer do their work when another module imports them. Before, an import of one of these files called `main()`. The new test `test_import_all` imports all of them. A direct run still calls `main()`." {
+    step "The guard matters most in `purge_installation.py`, whose `main()` deletes psutil files from the site-packages directories. `main()` in `git_pre_commit.py` runs the commit checks. `main()` in `bench_oneshot_2.py` runs a benchmark." {
+        file "scripts/internal/bench_oneshot_2.py", "scripts/internal/git_pre_commit.py", "scripts/internal/purge_installation.py" {
+            rewrite { main() } => {
+                if __name__ == "__main__":
+                    main()
+            }
+        }
+    }
+    step "`bench_oneshot_2.py` now imports `names`, the list of `Process` methods to measure, inside `main()`. The import needs `scripts/internal/` on the module path, which an import by file path does not provide. `main()` builds `funs` from that list and passes it to both benchmark functions as an argument. The file still imports `pyperf` at the top level." {
+        file "scripts/internal/bench_oneshot_2.py" {
+            move { from bench_oneshot import names } to before { runner = pyperf.Runner() }
+            move { funs = [getattr(p, n) for n in names] } to before { runner.bench_func("normal", call_normal) }
+            in fn call_normal { add { funs } }
+            in fn call_oneshot { add { funs } }
+            replace { runner.bench_func("normal", call_normal) } => { runner.bench_func("normal", call_normal, funs) }
+            replace { runner.bench_func("oneshot", call_oneshot) } => { runner.bench_func("oneshot", call_oneshot, funs) }
+        }
+    }
+}
+
+step "Developers get a `test-scripts` command that builds psutil and targets only the new test file. The source distribution also includes that file." {
+    step "`make test-scripts` runs the file with pytest and accepts `ARGS`, as the other test targets do." {
+        file "Makefile" changed {
+            insert "test-scripts:  ## Run scripts tests.\n\t${MAKE} build\n\t$(PYTHON_ENV_VARS) $(PYTHON) -m pytest $(PYTEST_ARGS) $(ARGS) psutil/tests/test_scripts.py\n\n" before "test-testutils:  ## Run test utils tests."
+        }
+    }
+    step "`winmake.py`, the Windows counterpart of the Makefile, gets the same command. It runs the file with plain Python, not with pytest. The file has no `__main__` block, so this command only defines the tests and runs none of them. `test-misc` has the same problem." {
+        file "scripts/internal/winmake.py" {
+            add fn test_scripts
+            add { sp.add_parser('test-scripts', help="run scripts tests") }
+        }
+    }
+    step "`MANIFEST.in` lists `test_scripts.py`, so the source distribution contains it." {
+        file "MANIFEST.in" changed {
+            insert "include psutil/tests/test_scripts.py\n" before "include psutil/tests/test_sunos.py\n"
+        }
+    }
+}

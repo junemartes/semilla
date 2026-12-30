@@ -1,0 +1,215 @@
+step "`ExtractIPFromRealIPHeader` now applies the trust check to the address in the `X-Real-Ip` header, not to the address of the sender. It returns the header value only when that value is a valid IP in a trusted range. In all other cases it returns the remote address of the connection. Look twice at this change: it reverses the result for common requests." {
+    file "ip.go" {
+        in fn ExtractIPFromRealIPHeader {
+            step "With the default options, a trusted proxy that reports a public client IP no longer has an effect: the caller gets the IP of the proxy. Before, the caller got the client IP. The reverse case is a spoofing risk: a public client can send `X-Real-Ip: 10.0.0.1`, and the function returns `10.0.0.1`. Before, the untrusted remote address made the function ignore the header." {
+                replace { net.ParseIP(directIP) } => { net.ParseIP(realIP) }
+            }
+            step "The function reads the remote address only when it does not accept the header. The trust check no longer needs that address, so the variable `directIP` goes away." {
+                remove { directIP := ExtractIPDirect()(req) }
+                replace { return directIP } => { return extractIP(req) }
+            }
+        }
+    }
+}
+
+step "The exported constants `HeaderXRealIP`, `HeaderXRequestID`, and `HeaderXCorrelationID` now have the canonical spelling of Go, with `Id` and `Ip`. A direct map access such as `http.Header{HeaderXRealIP: …}` now uses the key that `Header.Get` looks up. `Get`, `Set`, `Add`, and `Del` convert the name themselves, so their results stay the same. Code that compares the constant with the old text, such as `\"X-Request-ID\"`, no longer matches." {
+    file "echo.go" {
+        replace { "X-Real-IP" } => { "X-Real-Ip" }
+        replace { "X-Request-ID" } => { "X-Request-Id" }
+        replace { "X-Correlation-ID" } => { "X-Correlation-Id" }
+    }
+}
+
+step "The code that reads the IP from `req.RemoteAddr` is now the function `extractIP`, and all three extractors share it. The result of `ExtractIPDirect` and the logic of `ExtractIPFromXFFHeader` stay the same. A `RemoteAddr` with no port still gives an empty string, because the code still ignores the error of `SplitHostPort`." {
+    file "ip.go" {
+        add fn extractIP
+        in fn ExtractIPDirect {
+            replace { func(req *http.Request) string { $..body } } => { extractIP } {
+                move { ra, _, _ := net.SplitHostPort(req.RemoteAddr); return ra } to fn extractIP
+            }
+        }
+        in fn ExtractIPFromXFFHeader { replace { ExtractIPDirect()(req) } => { extractIP(req) } }
+    }
+}
+
+step "The tests now check each trust option and each extractor in its own table, with literal addresses. They replace one matrix of 8 requests and 9 extractor setups. No test fails if the main change is undone: in each `X-Real-Ip` case, the old and the new trust check give the same result. The message names a test value `ipForInternalRealIP`, but the tests do not contain it." {
+    file "ip_test.go" {
+        step "The old matrix goes away with its shared addresses and requests. With the default options, it expected a public `X-Real-Ip` value from a loopback proxy to be returned, which the new code does not do. No case of `TestExtractIPFromRealIPHeader` has a loopback sender. The `X-Forwarded-For` (XFF) setups that trust only the proxy range or every address also have no direct successor." {
+            remove { const ( … ) }
+            remove { var ( … ) }
+            remove fn TestExtractIP
+            remove { "strings" }
+        }
+        step "The tests import `assert` under its own name, without the alias `testify`." {
+            move { testify "github.com/stretchr/testify/assert" } to before { "net" } {
+                replace { testify "github.com/stretchr/testify/assert" } => { "github.com/stretchr/testify/assert" }
+            }
+        }
+        step "`TestExtractIPFromRealIPHeader` expects the remote address when the header is absent, invalid, or outside the trusted ranges. It expects the header value when `TrustIPRange` covers it, also when an XFF header is present. In both trusted cases the remote address is in the same trusted range. So the test cannot show which of the two addresses the function checks." {
+            add fn TestExtractIPFromRealIPHeader after { import ( … ) }
+        }
+        step "`TestExtractIPFromXFFHeader` expects the first untrusted address from the right of the XFF chain. When all addresses are trusted, it expects the leftmost one. It expects the remote address when the header is absent or invalid, or when the sender itself is untrusted. The comment `this is first trusted IP in XFF chain` is wrong: `203.0.100.100` is the first untrusted one." {
+            add fn TestExtractIPFromXFFHeader after { import ( … ) }
+        }
+        step "`TestExtractIPDirect` expects the remote address for each request, whatever the `X-Real-Ip` and XFF headers contain. An invalid XFF value also has no effect." {
+            add fn TestExtractIPDirect after { import ( … ) }
+        }
+        step "Two tests check `TrustIPRange`, which adds a network to the trusted ranges." {
+            step "`TestTrustIPRange` checks addresses inside an IPv4 and an IPv6 range and just outside both ends. It also proves that `0.0.0.0/0` and `::/0` trust public and loopback addresses of their IP version. The IPv4 case for `8.8.8.8` is in the table two times." {
+                add fn TestTrustIPRange after { import ( … ) }
+            }
+            step "`TestIPChecker_TrustOption` proves that an added IPv6 range is trusted with the default ranges on and with them off." {
+                add fn TestIPChecker_TrustOption after { import ( … ) }
+            }
+            step "Both tests build their networks with the helper `mustParseCIDR`, which panics on invalid text." {
+                add fn mustParseCIDR after { import ( … ) }
+            }
+        }
+        step "Three tests turn on one default range each and turn off the other two." {
+            step "`TestTrustPrivateNet` checks both ends of the three private IPv4 ranges, one private IPv6 address, and public addresses. The case for the end of the private IPv6 range proves nothing about that limit. Its input `/fe00:0000:0000:0000:0000` is not a valid IP, so the checker gets `nil`." {
+                add fn TestTrustPrivateNet after { import ( … ) }
+            }
+            step "`TestTrustLinkLocal` checks both ends of `169.254.0.0/16`. For IPv6 it expects trust for `fe80::1` and no trust for `fec0::1`." {
+                add fn TestTrustLinkLocal after { import ( … ) }
+            }
+            step "`TestTrustLoopback` expects trust for `127.0.0.1` and `::1`, and no trust for `8.8.8.8`." {
+                add fn TestTrustLoopback after { import ( … ) }
+            }
+        }
+    }
+}
+
+step "New comments in `ip.go` explain how to choose an IP extractor and why the private range check is written by hand. They change no behavior." {
+    file "ip.go" {
+        step "The IP address guide of the Echo website is now a comment at the top of the file. It tells the reader to use `ExtractIPDirect` with no proxy, and the extractor of the matching header behind a proxy. It warns that the outermost proxy must not pass incoming headers through. Its example calls `TrustIPRanges`, but the function is `TrustIPRange`. It does not say that the trust check for `X-Real-IP` applies to the header value." {
+            add {
+/**
+By: https://github.com/tmshn (See: https://github.com/labstack/echo/pull/1478 , https://github.com/labstack/echox/pull/134 )
+Source: https://echo.labstack.com/guide/ip-address/
+
+IP address plays fundamental role in HTTP; it's used for access control, auditing, geo-based access analysis and more.
+Echo provides handy method [`Context#RealIP()`](https://godoc.org/github.com/labstack/echo#Context) for that.
+
+However, it is not trivial to retrieve the _real_ IP address from requests especially when you put L7 proxies before the application.
+In such situation, _real_ IP needs to be relayed on HTTP layer from proxies to your app, but you must not trust HTTP headers unconditionally.
+Otherwise, you might give someone a chance of deceiving you. **A security risk!**
+
+To retrieve IP address reliably/securely, you must let your application be aware of the entire architecture of your infrastructure.
+In Echo, this can be done by configuring `Echo#IPExtractor` appropriately.
+This guides show you why and how.
+
+> Note: if you dont' set `Echo#IPExtractor` explicitly, Echo fallback to legacy behavior, which is not a good choice.
+
+Let's start from two questions to know the right direction:
+
+1. Do you put any HTTP (L7) proxy in front of the application?
+    - It includes both cloud solutions (such as AWS ALB or GCP HTTP LB) and OSS ones (such as Nginx, Envoy or Istio ingress gateway).
+2. If yes, what HTTP header do your proxies use to pass client IP to the application?
+
+## Case 1. With no proxy
+
+If you put no proxy (e.g.: directory facing to the internet), all you need to (and have to) see is IP address from network layer.
+Any HTTP header is untrustable because the clients have full control what headers to be set.
+
+In this case, use `echo.ExtractIPDirect()`.
+
+```go
+e.IPExtractor = echo.ExtractIPDirect()
+```
+
+## Case 2. With proxies using `X-Forwarded-For` header
+
+[`X-Forwared-For` (XFF)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For) is the popular header
+to relay clients' IP addresses.
+At each hop on the proxies, they append the request IP address at the end of the header.
+
+Following example diagram illustrates this behavior.
+
+```text
+┌──────────┐            ┌──────────┐            ┌──────────┐            ┌──────────┐
+│ "Origin" │───────────>│ Proxy 1  │───────────>│ Proxy 2  │───────────>│ Your app │
+│ (IP: a)  │            │ (IP: b)  │            │ (IP: c)  │            │          │
+└──────────┘            └──────────┘            └──────────┘            └──────────┘
+
+Case 1.
+XFF:  ""                    "a"                     "a, b"
+                                                    ~~~~~~
+Case 2.
+XFF:  "x"                   "x, a"                  "x, a, b"
+                                                    ~~~~~~~~~
+                                                    ↑ What your app will see
+```
+
+In this case, use **first _untrustable_ IP reading from right**. Never use first one reading from left, as it is
+configurable by client. Here "trustable" means "you are sure the IP address belongs to your infrastructre".
+In above example, if `b` and `c` are trustable, the IP address of the client is `a` for both cases, never be `x`.
+
+In Echo, use `ExtractIPFromXFFHeader(...TrustOption)`.
+
+```go
+e.IPExtractor = echo.ExtractIPFromXFFHeader()
+```
+
+By default, it trusts internal IP addresses (loopback, link-local unicast, private-use and unique local address
+from [RFC6890](https://tools.ietf.org/html/rfc6890), [RFC4291](https://tools.ietf.org/html/rfc4291) and
+[RFC4193](https://tools.ietf.org/html/rfc4193)).
+To control this behavior, use [`TrustOption`](https://godoc.org/github.com/labstack/echo#TrustOption)s.
+
+E.g.:
+
+```go
+e.IPExtractor = echo.ExtractIPFromXFFHeader(
+	TrustLinkLocal(false),
+	TrustIPRanges(lbIPRange),
+)
+```
+
+- Ref: https://godoc.org/github.com/labstack/echo#TrustOption
+
+## Case 3. With proxies using `X-Real-IP` header
+
+`X-Real-IP` is another HTTP header to relay clients' IP addresses, but it carries only one address unlike XFF.
+
+If your proxies set this header, use `ExtractIPFromRealIPHeader(...TrustOption)`.
+
+```go
+e.IPExtractor = echo.ExtractIPFromRealIPHeader()
+```
+
+Again, it trusts internal IP addresses by default (loopback, link-local unicast, private-use and unique local address
+from [RFC6890](https://tools.ietf.org/html/rfc6890), [RFC4291](https://tools.ietf.org/html/rfc4291) and
+[RFC4193](https://tools.ietf.org/html/rfc4193)).
+To control this behavior, use [`TrustOption`](https://godoc.org/github.com/labstack/echo#TrustOption)s.
+
+- Ref: https://godoc.org/github.com/labstack/echo#TrustOption
+
+> **Never forget** to configure the outermost proxy (i.e.; at the edge of your infrastructure) **not to pass through incoming headers**.
+> Otherwise there is a chance of fraud, as it is what clients can control.
+
+## About default behavior
+
+In default behavior, Echo sees all of first XFF header, X-Real-IP header and IP from network layer.
+
+As you might already notice, after reading this article, this is not good.
+Sole reason this is default is just backward compatibility.
+
+## Private IP ranges
+
+See: https://en.wikipedia.org/wiki/Private_network
+
+Private IPv4 address ranges (RFC 1918):
+* 10.0.0.0 – 10.255.255.255 (24-bit block)
+* 172.16.0.0 – 172.31.255.255 (20-bit block)
+* 192.168.0.0 – 192.168.255.255 (16-bit block)
+
+Private IPv6 address ranges:
+* fc00::/7 address block = RFC 4193 Unique Local Addresses (ULA)
+
+*/
+            } after { import ( … ) }
+        }
+        step "The comment on `isPrivateIPRange` says that Go 1.16 added `ip.IsPrivate()`. The method came with Go 1.17." {
+            add comment "// Go1.16+ added `ip.IsPrivate()` but until that use this implementation" before { func isPrivateIPRange(ip net.IP) bool { … } }
+        }
+    }
+}

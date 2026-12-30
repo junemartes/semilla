@@ -1,0 +1,269 @@
+step "`ParamType`, the base class of all Click parameter types, is now generic in the type that `convert` returns. A type checker can thus read `ParamType[int]` as a type that converts to `int`. A subclass that names no type parameter still works at runtime, but mypy in strict mode reports it. The class also derives from `abc.ABC`, so the definition of a subclass that mixes in a class with an unrelated metaclass now fails." {
+    step "The base class takes the type variable `ParamTypeValue`. `convert` returns that type, and `__call__` returns it or `None`. `ParamType` has no abstract method: the default `convert` still returns the value unchanged, now through a `t.cast` that does nothing at runtime. The explicit `return None` in `__call__` replaces the implicit one." {
+        file "src/click/types.py" {
+            add { import abc }
+            in class ParamType {
+                replace { class ParamType: $..b } => { class ParamType(t.Generic[ParamTypeValue], abc.ABC): $..b }
+                in fn __call__ {
+                    replace { -> t.Any } => { -> ParamTypeValue | None }
+                    add { return None }
+                }
+                in fn convert {
+                    replace { -> t.Any } => { -> ParamTypeValue }
+                    replace { return value } => {
+                        # The default returns the value as-is so subclasses that only customize
+                        # metadata are not forced to redeclare ``convert``.
+                        return t.cast("ParamTypeValue", value)
+                    }
+                }
+            }
+        }
+    }
+    step "Each built-in type that is not a number type names its value type. `STRING` gives `str`, `BOOL` gives `bool`, `DateTime` gives `datetime`, `UUID` gives `uuid.UUID`, and `Tuple` gives `tuple[t.Any, ...]`. `File` gives `t.IO[t.Any]`, and `Path` gives `str | bytes | os.PathLike[str]`. `UNPROCESSED` stays at `t.Any`. `Choice`, `FuncParamType`, and `CompositeParamType` pass the type variable through; `Choice` was already generic." {
+        file "src/click/types.py" {
+            in class CompositeParamType { replace { ParamType } => { ParamType[ParamTypeValue] } }
+            in class FuncParamType {
+                replace { ParamType } => { ParamType[ParamTypeValue] }
+                in fn __init__ { replace { t.Callable[$a, t.Any] } => { t.Callable[$a, ParamTypeValue] } }
+                in fn convert { replace { -> t.Any } => { -> ParamTypeValue } }
+            }
+            in class UnprocessedParamType { replace { ParamType } => { ParamType[t.Any] } }
+            in class StringParamType {
+                replace { ParamType } => { ParamType[str] }
+                in fn convert {
+                    replace { -> t.Any } => { -> str }
+                    add comment "# type: ignore[no-any-return]" after { return value }
+                }
+            }
+            in class Choice { replace { ParamType } => { ParamType[ParamTypeValue] } }
+            in class DateTime {
+                replace { ParamType } => { ParamType[datetime] }
+                in fn convert { replace { -> t.Any } => { -> datetime } }
+            }
+            in class BoolParamType { replace { ParamType } => { ParamType[bool] } }
+            in class UUIDParameterType {
+                replace { ParamType } => { ParamType[uuid.UUID] }
+                in fn convert { replace { -> t.Any } => { -> uuid.UUID } }
+            }
+            in class File { replace { ParamType } => { ParamType[t.IO[t.Any]] } }
+            in class Path { replace { ParamType } => { ParamType[str | bytes | os.PathLike[str]] } }
+            in class Tuple {
+                replace { CompositeParamType } => { CompositeParamType[tuple[t.Any, ...]] }
+                in fn convert { replace { -> t.Any } => { -> tuple[t.Any, ...] } }
+            }
+        }
+    }
+    step "The private number bases become generic. The integer types bind them to `int`, and the float types bind them to `float`. `_number_class`, the function that parses the value, is now typed as a callable that returns the value type, no longer as a `ClassVar`." {
+        file "src/click/types.py" {
+            in class _NumberParamTypeBase {
+                replace { ParamType } => { ParamType[ParamTypeValue] }
+                replace { t.ClassVar[type[t.Any]] } => { t.Callable[[t.Any], ParamTypeValue] }
+                in fn convert { replace { -> t.Any } => { -> ParamTypeValue } }
+            }
+            in class _NumberRangeBase {
+                replace { _NumberParamTypeBase } => { _NumberParamTypeBase[ParamTypeValue] }
+                in fn convert { replace { -> t.Any } => { -> ParamTypeValue } }
+                in fn _clamp {
+                    replace { bound: float } => { bound: ParamTypeValue }
+                    replace { -> float } => { -> ParamTypeValue }
+                }
+            }
+            in class IntParamType { replace { _NumberParamTypeBase } => { _NumberParamTypeBase[int] } }
+            in class IntRange {
+                replace { _NumberRangeBase } => { _NumberRangeBase[int] }
+                in fn _clamp { comment "# type: ignore" => "" }
+            }
+            in class FloatParamType { replace { _NumberParamTypeBase } => { _NumberParamTypeBase[float] } }
+            in class FloatRange { replace { _NumberRangeBase } => { _NumberRangeBase[float] } }
+        }
+    }
+    step "The range check in `_NumberRangeBase.convert` copies `self.min` and `self.max` into locals, and it tests them for `None` again before it clamps. The accepted, clamped, and rejected values stay the same. The locals shadow the builtins `min` and `max` in this function." {
+        file "src/click/types.py" {
+            in class _NumberRangeBase {
+                in fn convert {
+                    add { min = self.min }
+                    add { max = self.max }
+                    replace {
+                        lt_min: bool = self.min is not None and ($a)(rv, self.min)
+                    } => {
+                        lt_min: bool = min is not None and ($a)(rv, min)
+                    }
+                    add comment "# type: ignore[arg-type]" after { lt_min: bool = … }
+                    replace {
+                        gt_max: bool = self.max is not None and ($a)(rv, self.max)
+                    } => {
+                        gt_max: bool = max is not None and ($a)(rv, max)
+                    }
+                    add comment "# type: ignore[arg-type]" after { gt_max: bool = … }
+                    replace { if lt_min: $..b } => { if min is not None and lt_min: $..b }
+                    replace { if gt_max: $..b } => { if max is not None and gt_max: $..b }
+                    replace { self._clamp(self.min, …) } => { self._clamp(min, …) }
+                    replace { self._clamp(self.max, …) } => { self._clamp(max, …) }
+                    comment "# type: ignore" => "# type: ignore[arg-type]"
+                }
+            }
+        }
+    }
+    step "The code that accepts or stores any parameter type now says `ParamType[t.Any]`. This covers the `type` argument of `Parameter`, `Option`, and `prompt`, the `type` attribute of a parameter, the items of `Tuple`, and the result of `convert_type`. A caller that reads `param.type` thus gets no narrowed type." {
+        file "src/click/core.py" { rewrite { types.ParamType } => { types.ParamType[t.Any] } }
+        file "src/click/termui.py" {
+            in fn _build_prompt { replace { ParamType } => { ParamType[t.Any] } }
+            in fn prompt { replace { ParamType } => { ParamType[t.Any] } }
+        }
+        file "src/click/types.py" {
+            in fn __init__ in class Tuple { rewrite { ParamType } => { ParamType[t.Any] } }
+            in fn convert_type { replace { -> ParamType } => { -> ParamType[t.Any] } }
+        }
+    }
+}
+
+step "A subclass of `CompositeParamType` without `arity`, or of the private `_NumberRangeBase` without `_clamp`, now fails with a `TypeError` when it is instantiated. Before, the instance was created, and only the use of the missing member raised `NotImplementedError`. No test covers the new failure." {
+    step "`arity`, the number of values that a composite type consumes, becomes an abstract property. The built-in `Tuple` already defines it." {
+        file "src/click/types.py" {
+            in fn arity in class CompositeParamType {
+                add { @abc.abstractmethod } after { @property }
+                replace {
+                    def arity(self) -> int:  # type: ignore
+                        raise NotImplementedError()
+                } => {
+                    def arity(self) -> int: ...  # type: ignore[override]
+                }
+            }
+        }
+    }
+    step "`_clamp`, which picks the replacement for a value outside the range, becomes abstract. `IntRange` and `FloatRange` already define it. A direct subclass of `_NumberRangeBase` that never clamps must now define it too." {
+        file "src/click/types.py" {
+            in fn _clamp in class _NumberRangeBase {
+                add { @abc.abstractmethod }
+                replace { raise NotImplementedError } => { ... }
+            }
+        }
+    }
+}
+
+step "`to_info_dict`, which describes a type for documentation tools, now declares a `TypedDict` for its result instead of `dict[str, t.Any]`. The keys and values are the same at runtime. The key order changes: a type's own keys now come before `param_type` and `name`. The existing tests compare dicts and do not see the order." {
+    step "`ParamTypeInfoDict` holds the two common keys, `param_type` and `name`. Each type with more keys gets a subclass that lists them. The classes live in `click.types`, and the `click` package does not export them. A type checker now rejects a custom override that still declares `dict[str, t.Any]`." {
+        file "src/click/types.py" {
+            add class ParamTypeInfoDict
+            add class FuncParamTypeInfoDict
+            add class ChoiceInfoDict
+            add class DateTimeInfoDict
+            add class NumberRangeInfoDict
+            add class FileInfoDict
+            add class PathInfoDict
+            add class TupleInfoDict
+        }
+    }
+    step "Each override builds one dict literal and unpacks the result of `super().to_info_dict()` at its end. Before, it added its keys to the dict from `super()`. This is the cause of the new key order." {
+        file "src/click/types.py" {
+            in fn to_info_dict in class ParamType { replace { dict[str, t.Any] } => { ParamTypeInfoDict } }
+            in fn to_info_dict in class FuncParamType {
+                replace { dict[str, t.Any] } => { FuncParamTypeInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict["func"] = $f
+                    return info_dict
+                } => { return {"func": $f, **$s} }
+            }
+            in fn to_info_dict in class Choice {
+                replace { dict[str, t.Any] } => { ChoiceInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict["choices"] = $c
+                    info_dict["case_sensitive"] = $d
+                    return info_dict
+                } => { return {"choices": $c, "case_sensitive": $d, **$s,} }
+            }
+            in fn to_info_dict in class DateTime {
+                replace { dict[str, t.Any] } => { DateTimeInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict["formats"] = $f
+                    return info_dict
+                } => { return {"formats": $f, **$s} }
+            }
+            in fn to_info_dict in class _NumberRangeBase {
+                replace { dict[str, t.Any] } => { NumberRangeInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict.update(min=$a, max=$b, min_open=$c, max_open=$d, clamp=$e,)
+                    return info_dict
+                } => { return {"min": $a, "max": $b, "min_open": $c, "max_open": $d, "clamp": $e, **$s,} }
+            }
+            in fn to_info_dict in class File {
+                replace { dict[str, t.Any] } => { FileInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict.update(mode=$a, encoding=$b)
+                    return info_dict
+                } => { return {"mode": $a, "encoding": $b, **$s,} }
+            }
+            in fn to_info_dict in class Path {
+                replace { dict[str, t.Any] } => { PathInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict.update(exists=$a, file_okay=$b, dir_okay=$c, writable=$d, readable=$e, allow_dash=$f,)
+                    return info_dict
+                } => { return {"exists": $a, "file_okay": $b, "dir_okay": $c, "writable": $d, "readable": $e, "allow_dash": $f, **$s,} }
+            }
+            in fn to_info_dict in class Tuple {
+                replace { dict[str, t.Any] } => { TupleInfoDict }
+                replace {
+                    info_dict = $s
+                    info_dict["types"] = [t.to_info_dict() for t in $l]
+                    return info_dict
+                } => { return {"types": [ty.to_info_dict() for ty in $l], **$s,} }
+            }
+        }
+    }
+}
+
+step "`import click` now always loads the standard module `uuid`. Before, only the first conversion of a UUID value loaded it. The base class `ParamType[uuid.UUID]` needs the module when `click.types` is imported." {
+    file "src/click/types.py" {
+        move { import uuid } to after { import typing as t }
+    }
+    file "tests/test_imports.py" {
+        step "`test_light_imports` fails when `import click` loads a module outside `ALLOWED_IMPORTS`. The list now also accepts `uuid`, and `abc` for the new abstract base class." {
+            add { "abc" }
+            add { "uuid" }
+        }
+    }
+}
+
+step "The two `type: ignore` comments on `Tuple.name` and `Tuple.arity` now silence only the `override` error." {
+    file "src/click/types.py" {
+        in class Tuple { comment "# type: ignore" => "# type: ignore[override]" }
+    }
+}
+
+step "The docstring of `Parameter.shell_complete` now refers to `ParamType[t.Any].shell_complete`. No object has that name, so this reference cannot resolve to the method. The old text named the real path `click.types.ParamType.shell_complete`." {
+    file "src/click/core.py" { text "types.ParamType.shell_complete" => "types.ParamType[t.Any].shell_complete" }
+}
+
+step "The documents and one example show the parameterized form `ParamType[...]` for custom types, and the changelog announces the change for version 8.4.0." {
+    step "The changelog opens the section for the unreleased version 8.4.0. It lists the generic base class, the narrowed `convert` results, the `TypedDict` results, and the abstract methods. It does not mention the new key order or the import of `uuid`." {
+        file "CHANGES.rst" changed {
+            insert "Version 8.4.0\n-------------\n\nUnreleased\n\n-   :class:`ParamType` typing improvements. :pr:`3371`\n\n    -   :class:`ParamType` is now a generic abstract base class,\n        parameterized by its converted value type.\n    -   :meth:`~ParamType.convert` return types are narrowed on all\n        concrete types (``str`` for :class:`STRING`, ``int`` for\n        :class:`INT`, etc.).\n    -   :meth:`~ParamType.to_info_dict` returns specific\n        :class:`~typing.TypedDict` subclasses instead of\n        ``dict[str, Any]``.\n    -   :class:`CompositeParamType` and the number-range base are now\n        generic with abstract methods.\n\n" before "Version 8.3.3\n"
+        }
+    }
+    step "The guide to parameter types tells authors of custom types to parameterize `ParamType` with the result type of `convert`. Its `BasedIntParamType` example does so. A note says that `Choice` is generic since 8.4.0, but the class was already generic before this change." {
+        file "docs/parameter-types.md" changed {
+            insert "```{versionchanged} 8.4.0\n{class}`Choice` is now generic. Parameterize it with the choice value type\n({class}`!Choice[HashType]` for an enum, {class}`!Choice[str]` for plain\nstrings) to enable type-checked consumers.\n```\n\n" before "(ranges)=\n"
+            insert "{class}`ParamType` is generic in the converted value type: parameterize it with\nthe type returned by `convert` so that consumers (and type checkers) can rely\non the narrowed return type.\n\n" before "The following code implements an integer type"
+            replace "class BasedIntParamType(click.ParamType):" => "\nclass BasedIntParamType(click.ParamType[int]):"
+            replace "def convert(self, value, param, ctx):" => "def convert(self, value, param, ctx) -> int:"
+            insert "\n" before "BASED_INT = BasedIntParamType()"
+            insert "\n```{versionchanged} 8.4.0\n{class}`ParamType` is now a generic abstract base class. Parameterize it with\nthe converted value type ({class}`!ParamType[int]` for an integer-returning\ntype) so that {meth}`~ParamType.convert` and downstream consumers carry the\nnarrowed type.\n```\n" at end
+        }
+    }
+    step "The other samples name their value type. `EnvVarType` and `CommaDelimitedString` use `str`. The `URL` type of the validation example uses `urlparse.ParseResult`, also as the declared result of `convert`." {
+        file "docs/shell-completion.md" changed "class EnvVarType(ParamType):" => "class EnvVarType(ParamType[str]):"
+        file "docs/support-multiple-versions.md" changed "class CommaDelimitedString(click.ParamType):" => "class CommaDelimitedString(click.ParamType[str]):"
+        file "examples/validation/validation.py" {
+            in class URL {
+                replace { click.ParamType } => { click.ParamType[urlparse.ParseResult] }
+                in fn convert { replace { def convert($..p): $..b } => { def convert($..p) -> urlparse.ParseResult: $..b } }
+            }
+        }
+    }
+}

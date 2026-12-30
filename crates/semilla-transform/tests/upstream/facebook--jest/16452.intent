@@ -1,0 +1,150 @@
+step "With `--coverageProvider=v8`, `CoverageReporter` now stores each distinct coverage result of a script once, with a count. Before, it kept the raw V8 coverage of every test file until the end of the run. Memory still grows with the number and the size of distinct results. The pull request has no memory measurement of a large project." {
+    step "`V8Script` is the record for one URL and one compiled code. `coverages` now maps the serialized function coverage to the number of times it occurred. Before, it was a list of the raw results of that script." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            in type V8Script {
+                replace { coverages: Array<V8CoverageResult[number]['result']>; } => {
+                    // Serialized function coverage and its occurrence count.
+                    coverages: Map<string, number>;
+                }
+            }
+        }
+    }
+    step "The reporter now keeps the groups themselves, by script URL, for the full run. This map replaces the list of raw results." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            replace { private readonly _v8CoverageResults: Array<V8CoverageResult>; } => { private readonly _v8ScriptsByUrl: Map<string, Array<V8Script>>; }
+            replace { this._v8CoverageResults = []; } => { this._v8ScriptsByUrl = new Map(); }
+        }
+    }
+    step "Each result goes into its group when it arrives, not at the end of the run. This applies to the results of a test file and to the results that the coverage worker returns for untested files." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            replace { this._v8CoverageResults.push(testResult.v8Coverage); } => {
+                for (const {codeTransformResult, result} of testResult.v8Coverage) {
+                    this._addV8Coverage(codeTransformResult, result);
+                }
+            }
+            replace { this._v8CoverageResults.push([{codeTransformResult: undefined, result: result.result}]); } => { this._addV8Coverage(undefined, result.result); }
+        }
+    }
+    step "`_groupV8Scripts` grouped all results in one loop at the end. Its loop body becomes `_addV8Coverage`, which adds one result to the stored groups. Results still share a group only when the URL and the compiled code are equal." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            move { private _groupV8Scripts(): Array<V8Script> { … } } to after { override onTestResult(…): void { … } }
+            rename fn _groupV8Scripts => _addV8Coverage
+            in old fn _groupV8Scripts {
+                add { codeTransformResult: RuntimeTransformResult | undefined, result: V8CoverageResult[number]['result'] }
+                replace { Array<V8Script> } => { void }
+                remove { const scriptsByUrl = …; }
+                replace { for (const {codeTransformResult, result} of this._v8CoverageResults.flat()) { $..body } } => { $..body }
+                rewrite { scriptsByUrl } => { this._v8ScriptsByUrl }
+                remove { return …; }
+            }
+            comment "V8 reports offsets into" => "// V8 offsets only line up when projects compile a file to the same code."
+        }
+    }
+    step "The key of a result is the JSON text of its functions, so the reporter does not keep the original object. An equal key only adds 1 to the count. As before, a later transform with a different source map path replaces the stored transform when the source map file of the stored one does not exist. That file check now runs when the result arrives, not at the end of the run." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            in old fn _groupV8Scripts {
+                replace { const script = $find; } => { let script = $find; }
+                remove { script.coverages.push(result); }
+                replace { scripts.push({coverages: [result], $..rest}); } => {
+                    script = {coverages: new Map(), $..rest};
+                    scripts.push(script);
+                }
+                add {
+                    const key = JSON.stringify(result.functions);
+                    script.coverages.set(key, (script.coverages.get(key) ?? 0) + 1);
+                } after { if (script) { … } else { … } }
+            }
+        }
+    }
+    step "The two readers of the raw list now read the groups. The search for untested files takes the URLs from the map keys, and the conversion takes all scripts from the map values." {
+        file "packages/jest-reporters/src/CoverageReporter.ts" {
+            replace { this._v8CoverageResults.flat().map(({result}) => result.url) } => { this._v8ScriptsByUrl.keys() }
+            replace { this._groupV8Scripts() } => { this._v8ScriptsByUrl.values().toArray().flat() }
+        }
+    }
+}
+
+step "The conversion rebuilds the merge input from the stored counts and still calls `mergeProcessCovs` once for each script. This function of `@bcoe/v8-coverage` combines the V8 results of one script. A result that occurred once gives one copy. A result that occurred N times gives two copies, with its range counts multiplied by 1 and by N - 1. The sum is the same as for N copies. Look twice at the second copy: the merge treats a single function and a repeated function differently, so one copy with weight N is not equivalent." {
+    file "packages/jest-reporters/src/CoverageReporter.ts" {
+        in fn _convertV8Script {
+            replace { const merged = mergeProcessCovs(coverages.map(coverage => ({result: [coverage]}))); } => {
+                // Merge once: staged merges can alter branch coverage. Two weighted
+                // copies preserve the merge's single-vs-repeated function behavior.
+                const merged = mergeProcessCovs(
+                    coverages
+                        .entries()
+                        .flatMap(([key, count]) => {
+                            const functions: V8CoverageResult[number]['result']['functions'] =
+                                JSON.parse(key);
+
+                            return (count === 1 ? [1] : [1, count - 1]).map(multiplier => ({
+                                result: [
+                                    {
+                                        functions: functions.map(fn => ({
+                                            ...fn,
+                                            ranges: fn.ranges.map(range => ({
+                                                ...range,
+                                                count: range.count * multiplier,
+                                            })),
+                                        })),
+                                        scriptId: '0',
+                                        url,
+                                    },
+                                ],
+                            }));
+                        })
+                        .toArray(),
+                );
+            }
+        }
+    }
+}
+
+step "`ReporterDispatcher`, which passes test events to all reporters, now also clears `v8Coverage` after every reporter handled the test file. Before, the aggregated results kept the raw data alive until the end of the run. A custom reporter in `onRunComplete` and a `testResultsProcessor` now find `undefined` in `testResult.v8Coverage`. A reporter must read the field in `onTestFileResult` or `onTestResult`." {
+    file "packages/jest-core/src/ReporterDispatcher.ts" {
+        in fn onTestFileResult { add { testResult.v8Coverage = undefined; } }
+    }
+}
+
+step "New tests prove that the grouped coverage equals one real merge of all raw results, and that the grouping rules still hold. They use a mock of `v8-to-istanbul`, so they check the function coverage that the converter receives, not the final report." {
+    step "25,000 results for 50 files cause no merge on arrival and exactly 50 merges at the end. Neighboring blocks keep three ranges, where a staged merge would give four. Five equal results go into the merge as two copies and keep the `isBlockCoverage` value of a full merge, also beside a different result. For equal compiled code, the transform with a source map wins in both orders. Different compiled code for one URL stays in two merges. A change to a result after its arrival has no effect on the coverage. No test measures memory." {
+        file "packages/jest-reporters/src/__tests__/CoverageReporter.test.js" {
+            add { describe('V8 coverage grouping', () => { … }); } after { describe('onRunComplete', () => { … }); } unlike { ( { result } ) = }: "a filter in a test helper that selects results by URL; the reporter code only collected URLs"
+        }
+    }
+}
+
+step "Two older tests of the untested-file search follow the new storage." {
+    step "The test for files that all have V8 coverage now sends the results through `onTestResult`. It no longer writes the private list. It still expects that no worker starts." {
+        file "packages/jest-reporters/src/__tests__/CoverageReporter.test.js" {
+            replace { testReporter._v8CoverageResults = [files.map(url => ({result: {functions: [], url}}))]; } => {
+                testReporter.onTestResult(
+                    {},
+                    {
+                        v8Coverage: files.map(url => ({
+                            codeTransformResult: undefined,
+                            result: {functions: [], scriptId: '1', url},
+                        })),
+                    },
+                );
+            }
+        }
+    }
+    step "With no candidate files, the search must not read the V8 results. The test now proves this with a mock of `keys` on the map, not of `flat` on the list." {
+        file "packages/jest-reporters/src/__tests__/CoverageReporter.test.js" {
+            in fn setUp { replace { testReporter._v8CoverageResults = {flat}; } => { testReporter._v8ScriptsByUrl = {keys}; } }
+            replace { const flat = $mock; } => { const keys = $mock; }
+            replace { expect(flat) } => { expect(keys) }
+        }
+    }
+}
+
+step "A dispatcher test proves that `coverage`, `console`, and `v8Coverage` are all `undefined` after `onTestFileResult`. It registers no reporter, so it does not prove that reporters see the data first." {
+    file "packages/jest-core/src/__tests__/ReporterDispatcher.test.ts" {
+        add { test('clears coverage, console and v8Coverage from the test result', …); }
+    }
+}
+
+step "The changeset announces a patch release of `@jest/core` and `@jest/reporters`. The file name says `merge-v8-coverage-incrementally`, but only the grouping is incremental: the merge runs once at the end." {
+    add file ".changeset/16452-merge-v8-coverage-incrementally-once.md"
+}

@@ -1,0 +1,71 @@
+step "`TestRoute` now runs a table of 41 titled cases instead of a sequence that sets and resets shared variables. The table keeps the 36 old checks and adds five for a host with a port or a host from the request header. Only tests change. A `BUG` comment marks a router bug that no case tests. A host route with a port rejects a request that has the same host and port only in its header." {
+    file "mux_test.go" {
+        step "The old sequence goes, with its shared variables and its `id` counter. A non-match check reused the route and the expected values of the check before it." {
+            in fn TestRoute {
+                remove {
+                    var route *Route
+                    …
+                    request, _ = http.NewRequest("GET", "http://localhost", nil)
+                    testRoute(t, id(), false, route, request, vars, host, path, url)
+                }
+                remove {
+                    route = new(Route).MatcherFunc(m)
+                    …
+                    request, _ = http.NewRequest("GET", "http://aaa.ccc.bbb", nil)
+                    testRoute(t, id(), false, route, request, vars, host, path, url)
+                }
+            }
+        }
+        step "Each entry builds its own route and request, and `match` says whether they must match. The expected `vars`, `host`, and `path` have no effect in a non-match case, because `testRoute` checks them only after an expected match. Two new cases compare a route port with the URL port: `1234` matches and `9999` fails. Two more take the host from the request header: the equal host matches and a different host fails. The fifth sends port `9999` in the header to a route with port `1234` and expects no match. It cannot prove a port comparison: `getHost` cuts the port from a header host, so port `1234` fails too. The `BUG` comment holds that disabled case. The non-match case for a custom matcher now requests `aaa.222.ccc` instead of `aaa.ccc.bbb`." {
+            in fn TestRoute {
+                add {
+                    tests := []struct { … }{
+                        …,
+                        { title: "Headers route, match", route: $headers, … },
+                        …,
+                        { title: "Queries route, match", route: $queries, … },
+                        …,
+                        { title: "MatchFunc route, match", route: $custom, … },
+                        …
+                    }
+                } {
+                    move { new(Route).Headers("foo", "bar", "baz", "ding") } to $headers
+                    move { new(Route).Queries("foo", "bar", "baz", "ding") } to $queries
+                    move { new(Route).MatcherFunc(m) } to $custom
+                }
+            }
+        }
+        step "The loop passes each entry to `testRoute`, the shared assertion helper. A failure label is now the index from 0 and the title, such as `0: Host route match`, instead of a number from 1. The expected URL is always `host` plus `path`, as before." {
+            in fn TestRoute {
+                add { for i, test := range tests { … } }
+            }
+        }
+        step "Comments name the purpose of the test and of `m`, the match function that the two custom matcher cases share." {
+            doc fn TestRoute
+            in fn TestRoute { comment "Custom ---" => "// match function for Custom tests" }
+        }
+    }
+}
+step "Three helpers build the requests of the table and panic when `http.NewRequest` returns an error. Before, `TestRoute` ignored that error. A panic during the construction of the table stops the test before any case runs." {
+    file "mux_test.go" {
+        step "`newRequest` takes only a method and a URL." {
+            add fn newRequest
+        }
+        step "`newRequestHost` also sets `req.Host`. With a URL that has only a path, the router reads the host from this field." {
+            add fn newRequestHost
+        }
+        step "`newRequestHeaders` also adds each pair of a map to the request headers." {
+            add fn newRequestHeaders
+        }
+    }
+}
+step "`testRoute` takes its failure label as a string instead of an integer, so that `TestRoute` can pass a title. This makes the labels of `TestSubRouter` unreadable." {
+    file "mux_test.go" {
+        step "The `id` parameter changes its type. The assertions and the message formats stay the same." {
+            in fn testRoute { replace { id int } => { id string } }
+        }
+        step "The four calls in `TestSubRouter` convert the counter with `string(id())`. In Go this gives the character with that code, not the decimal text. A failure of the first check now prints the control character U+0001 where it printed `1`." {
+            in fn TestSubRouter { rewrite { id() } => { string(id()) } }
+        }
+    }
+}

@@ -1,0 +1,86 @@
+step "The new module `tqdm.asyncio` gives a progress bar that works in `async for`, over normal iterables and over async iterators. Its bar also has `send` for a wrapped generator and `as_completed` for a list of awaitables. No other module imports it, so the bars of the other modules keep their behavior. The module uses `async def`, so an import of it fails on Python versions before 3.5, which `setup.py` still permits." {
+    step "`tqdm_asyncio` prefers `__anext__` of the input, then `__next__`, then `iter(iterable)`; an object with only `__aiter__` raises `TypeError`. `__anext__` counts an item before it returns it, but a normal `for` loop counts it after the loop body. The end of the input or an error from the input closes the bar. After a `break`, the bar stays open until `with`, `close()`, or the deletion of the bar object closes it. `as_completed` is for a normal `for` loop, and its default `total` is `len(fs)`. It always passes `loop` to `asyncio.as_completed`. Python 3.10 removed that parameter, so the wrapper fails there with `TypeError`." {
+        file "tqdm/asyncio.py" { add class tqdm_asyncio }
+    }
+    step "`tarange(*args, **kwargs)` puts `range(*args)` in a `tqdm_asyncio` bar." {
+        file "tqdm/asyncio.py" { add fn tarange }
+    }
+    step "The module exports the class and the shortcut also as `tqdm` and `trange`, the names that the other `tqdm` modules use. The base class comes from `tqdm.auto`, so the bar is a notebook widget in Jupyter and a text bar in a terminal." {
+        add file "tqdm/asyncio.py"
+    }
+}
+
+step "The new tests run the async bar on Python 3.7 and later only. No test covers an input that raises an error, a `total` that the caller gives to `as_completed`, or its `timeout` and `loop`." {
+    step "The tests prove that the bar counts sync and async generators, `range`, `trange`, and one async bar inside another. After `pbar.send(-10)` the next row is -9, because the value that `send` returns does not reach the loop. For `as_completed`, 100 sleeps of 0.01 seconds must end in less than half a second, so a slow machine can fail this test." {
+        add file "tqdm/tests/py37_asyncio.py"
+    }
+    step "`tests_asyncio.py` imports these tests on Python 3.7 and later, and raises `SkipTest` on each older version. The older versions never load `py37_asyncio.py`, which uses `async` syntax and `asyncio.run`." {
+        add file "tqdm/tests/tests_asyncio.py"
+    }
+}
+
+step "Two new example scripts show a bar together with coroutines." {
+    step "`async_coroutines.py` needs Python 3.7. It runs nested async bars over one million items, sends a value into a wrapped generator, and waits for ten sleeps with `as_completed`." {
+        add file "examples/async_coroutines.py"
+    }
+    step "`coroutine_pipe.py` uses generator coroutines and `tqdm.auto`, not the new module. `tqdm_pipe` sends each object to the next coroutine and then adds one to the bar. Its docstring calls `tqdm.pipe`, which does not exist: the function is `tqdm_pipe`." {
+        add file "examples/coroutine_pipe.py"
+    }
+}
+
+step "The README and its template `.meta/.readme.rst` describe the new module and more of the existing API. Some of the new signatures do not agree with the code." {
+    step "The API list now has `tqdm.asyncio.tqdm` with `as_completed`, and `tqdm.auto.tqdm`. The entry of `tqdm.gui.tqdm` moves below them, and the entry of `tqdm.gui.trange` goes away although the function stays in the code. The notebook, GUI, and `keras` texts get a period at the end. The new text of `tqdm.auto.tqdm` has a spelling error, `beween`." {
+        file ".meta/.readme.rst" changed {
+            delete "    class tqdm.gui.tqdm(tqdm.tqdm):\n        \"\"\"Experimental GUI version\"\"\"\n\n    def tqdm.gui.trange(*args, **kwargs):\n        \"\"\"Experimental GUI version of trange\"\"\"\n\n"
+            replace "Notebook widget\"\"\"" => "Notebook widget.\"\"\""
+            replace "widget version of trange\"\"\"" => "widget version of `trange`.\"\"\""
+            insert "    class tqdm.auto.tqdm(tqdm.tqdm):\n        \"\"\"Automatically chooses beween `tqdm.notebook` and `tqdm.tqdm`.\"\"\"\n\n    class tqdm.asyncio.tqdm(tqdm.tqdm):\n      \"\"\"Asynchronous version.\"\"\"\n      @classmethod\n      def as_completed(cls, fs, *, loop=None, timeout=None, total=None,\n                       **tqdm_kwargs):\n          \"\"\"Wrapper for `asyncio.as_completed`.\"\"\"\n\n    class tqdm.gui.tqdm(tqdm.tqdm):\n        \"\"\"Experimental GUI version.\"\"\"\n\n" before "    class tqdm.keras.TqdmCallback"
+            replace "batch progress\"\"\"" => "batch progress.\"\"\""
+        }
+        file "README.rst" changed {
+            delete "    class tqdm.gui.tqdm(tqdm.tqdm):\n        \"\"\"Experimental GUI version\"\"\"\n\n    def tqdm.gui.trange(*args, **kwargs):\n        \"\"\"Experimental GUI version of trange\"\"\"\n\n"
+            replace "Notebook widget\"\"\"" => "Notebook widget.\"\"\""
+            replace "widget version of trange\"\"\"" => "widget version of `trange`.\"\"\""
+            insert "    class tqdm.auto.tqdm(tqdm.tqdm):\n        \"\"\"Automatically chooses beween `tqdm.notebook` and `tqdm.tqdm`.\"\"\"\n\n    class tqdm.asyncio.tqdm(tqdm.tqdm):\n      \"\"\"Asynchronous version.\"\"\"\n      @classmethod\n      def as_completed(cls, fs, *, loop=None, timeout=None, total=None,\n                       **tqdm_kwargs):\n          \"\"\"Wrapper for `asyncio.as_completed`.\"\"\"\n\n    class tqdm.gui.tqdm(tqdm.tqdm):\n        \"\"\"Experimental GUI version.\"\"\"\n\n" before "    class tqdm.keras.TqdmCallback"
+            replace "batch progress\"\"\"" => "batch progress.\"\"\""
+        }
+    }
+    step "The list now also has the class methods `wrapattr` and `pandas`. The template takes the text of `wrapattr` from its docstring, and the README contains that text. The new entry of `pandas` accepts `*targs`, but the method in `std.py` accepts keyword arguments only." {
+        file ".meta/.readme.rst" changed {
+            insert "      @classmethod\n      @contextmanager\n      def wrapattr(cls, stream, method, total=None, bytes=True, **tqdm_kwargs):\n          \"\"\"{DOC_tqdm.tqdm.wrapattr}\"\"\"\n\n      @classmethod\n      def pandas(cls, *targs, **tqdm_kwargs):\n          \"\"\"Registers the current `tqdm` class with `pandas`.\"\"\"\n\n" before "    def trange("
+        }
+        file "README.rst" changed {
+            insert "      @classmethod\n      @contextmanager\n      def wrapattr(cls, stream, method, total=None, bytes=True, **tqdm_kwargs):\n          \"\"\"\n          stream  : file-like object.\n          method  : str, \"read\" or \"write\". The result of ``read()`` and\n              the first argument of ``write()`` should have a ``len()``.\n\n          >>> with tqdm.wrapattr(file_obj, \"read\", total=file_obj.size) as fobj:\n          ...     while True:\n          ...         chunk = fobj.read(chunk_size)\n          ...         if not chunk:\n          ...             break\n          \"\"\"\n\n      @classmethod\n      def pandas(cls, *targs, **tqdm_kwargs):\n          \"\"\"Registers the current `tqdm` class with `pandas`.\"\"\"\n\n" before "    def trange("
+        }
+    }
+    step "The signatures of `set_postfix`, `tenumerate`, and the two `trange` functions now show `**tqdm_kwargs` in place of `**kwargs`. For `set_postfix` the new name is wrong: its keywords are the values to show after the bar, not options of `tqdm`. The method in `std.py` still calls them `kwargs`." {
+        file ".meta/.readme.rst" changed {
+            replace "refresh=True, **kwargs):" => "refresh=True, **tqdm_kwargs):"
+            replace "    def trange(*args, **kwargs):" => "    def trange(*args, **tqdm_kwargs):"
+            replace "A shortcut for tqdm(xrange(*args), **kwargs).\n        On Python3+ range is used instead of xrange." => "A shortcut for `tqdm(xrange(*args), **tqdm_kwargs)`.\n        On Python3+, `range` is used instead of `xrange`."
+            replace "def tqdm.notebook.trange(*args, **kwargs):" => "def tqdm.notebook.trange(*args, **tqdm_kwargs):"
+            replace "tqdm_class=tqdm.auto.tqdm, **kwargs):" => "tqdm_class=tqdm.auto.tqdm, **tqdm_kwargs):"
+        }
+        file "README.rst" changed {
+            replace "refresh=True, **kwargs):" => "refresh=True, **tqdm_kwargs):"
+            replace "    def trange(*args, **kwargs):" => "    def trange(*args, **tqdm_kwargs):"
+            replace "A shortcut for tqdm(xrange(*args), **kwargs).\n        On Python3+ range is used instead of xrange." => "A shortcut for `tqdm(xrange(*args), **tqdm_kwargs)`.\n        On Python3+, `range` is used instead of `xrange`."
+            replace "def tqdm.notebook.trange(*args, **kwargs):" => "def tqdm.notebook.trange(*args, **tqdm_kwargs):"
+            replace "tqdm_class=tqdm.auto.tqdm, **kwargs):" => "tqdm_class=tqdm.auto.tqdm, **tqdm_kwargs):"
+        }
+    }
+    step "In the list of `tqdm.contrib` modules, the entries of `discord` and `telegram` move above `bells`, with the same text." {
+        file ".meta/.readme.rst" changed {
+            insert "- ``tqdm.contrib.discord``: Posts to `Discord <https://discord.com/>`__ bots\n- ``tqdm.contrib.telegram``: Posts to `Telegram <https://telegram.org/>`__ bots\n" before "- ``tqdm.contrib.bells``"
+            delete "- ``tqdm.contrib.discord``: Posts to `Discord <https://discord.com/>`__ bots\n- ``tqdm.contrib.telegram``: Posts to `Telegram <https://telegram.org/>`__ bots\n\n"
+        }
+        file "README.rst" changed {
+            insert "- ``tqdm.contrib.discord``: Posts to `Discord <https://discord.com/>`__ bots\n- ``tqdm.contrib.telegram``: Posts to `Telegram <https://telegram.org/>`__ bots\n" before "- ``tqdm.contrib.bells``"
+            delete "- ``tqdm.contrib.discord``: Posts to `Discord <https://discord.com/>`__ bots\n- ``tqdm.contrib.telegram``: Posts to `Telegram <https://telegram.org/>`__ bots\n\n"
+        }
+    }
+}
+
+step "The docstring of `tqdm.pandas` now says that it registers the current class, not the given class. The method takes no class as an argument: it registers the class on which the caller calls it." {
+    file "tqdm/std.py" { doc fn pandas }
+}

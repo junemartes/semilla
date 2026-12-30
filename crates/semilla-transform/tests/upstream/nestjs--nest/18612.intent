@@ -1,0 +1,104 @@
+step "`ValidationPipe` no longer overflows the call stack when its own search for nested binary values meets a circular reference. This search runs before class-validator and looks for a Buffer, typed array or ArrayBuffer under each `@ValidateNested()` property. Before, a cycle made by `@Transform()` or a custom `transformerPackage` ended in a `RangeError`. The change does not touch class-validator, which still receives a cyclic value when the search finds no binary value." {
+    file "packages/common/pipes/validation.pipe.ts" {
+        step "`ancestors` holds the objects and collections on the path from the root to the current value. Both protected methods take it as a new last parameter with an empty set as default, so existing calls stay valid. Look twice at subclasses: an override that forwards only the old arguments starts an empty set at each level. A cycle can then still overflow the stack." {
+            in fn findNestedBinaryValues {
+                add { ancestors = new WeakSet<object>() }
+                replace { this.toNestedBinaryError($..args) } => { this.toNestedBinaryError($..args, ancestors) }
+            }
+            in fn toNestedBinaryError {
+                add { ancestors = new WeakSet<object>() }
+                replace { this.toNestedBinaryError($..args) } => { this.toNestedBinaryError($..args, ancestors) }
+                replace { this.findNestedBinaryValues($..args) } => { this.findNestedBinaryValues($..args, ancestors) }
+            }
+        }
+        step "An object that is already on the path gives no errors, and the search continues with its siblings. The object leaves the path in `finally`, also when a getter or a condition throws. A shared object that is not its own ancestor is therefore searched again under each property that holds it." {
+            in fn findNestedBinaryValues {
+                replace { !metadataStorage || !isObject(object) } => { !metadataStorage || !isObject(object) || ancestors.has(object) }
+                wrap { for (const metadata of metadatas) { … } } => {
+                    // Track the current path so cycles stop while shared objects are still checked.
+                    ancestors.add(object);
+                    try {
+                        …
+                    } finally {
+                        ancestors.delete(object);
+                    }
+                }
+            }
+        }
+        step "An array, `Set` or `Map` follows the same rule. One that contains itself gives no error for the inner reference, and the search still reports its other binary items." {
+            in fn toNestedBinaryError {
+                wrap {
+                    const items: any = …;
+                    items.forEach(…);
+                } => {
+                    if (ancestors.has(value)) {
+                        return;
+                    }
+                    ancestors.add(value);
+                    try {
+                        …
+                    } finally {
+                        ancestors.delete(value);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`transform` always removes the temporary `constructor` property that it sets when the constructor of the value is not the expected class. Before, the property stayed on the value when the search found a binary value, or when the search or `validate` threw. Now a `finally` block removes it, before `exceptionFactory` runs. Binary errors now share the exit of the class-validator errors, and `validate` still runs only when the search finds none." {
+    file "packages/common/pipes/validation.pipe.ts" {
+        in fn transform {
+            replace {
+                const binaryErrors = $scan;
+                if (binaryErrors.length > 0) {
+                    // A binary value (e.g. an attachment of a socket.io message) is never
+                    // an instance of a nested class: class-transformer copies it instead
+                    // of building the class from it, and class-validator then looks for
+                    // the rules of its own type (there are none), not those of the class.
+                    throw await this.exceptionFactory(binaryErrors);
+                }
+                const errors = await this.validate($..args);
+                if (isCtorNotEqual && !isStandIn) { $..reset }
+            } => {
+                let errors: ValidationError[];
+                try {
+                    // A binary value (e.g. an attachment of a socket.io message) is never
+                    // an instance of a nested class: class-transformer copies it instead
+                    // of building the class from it, and class-validator then looks for
+                    // the rules of its own type (there are none), not those of the class.
+                    errors = $scan;
+                    if (errors.length === 0) {
+                        errors = await this.validate($..args);
+                    }
+                } finally {
+                    if (isCtorNotEqual && !isStandIn) { $..reset }
+                }
+            }
+        }
+    }
+}
+
+step "The tests prove that the search stops at cycles and still reports binary values beside them, and that `constructor` does not stay after an error. Two tests also guard behavior that the old code already had: the search of shared objects and the single read of a getter. No test covers a cycle that class-validator itself follows, or a subclass that overrides the two methods." {
+    file "packages/common/test/pipes/validation.pipe.spec.ts" {
+        step "These tests put a Buffer beside a cycle and expect errors only at the exact paths of that Buffer. They cover an object that holds itself, two objects from `@Transform()` that hold each other, and a self-containing array, `Set` and `Map`. Two properties share each collection, and its Buffer must be reported under both. The self-circular object and the object that holds the collections must also have no own `constructor` key after the rejection." {
+            in use "class-transformer" { add { Transform } }
+            add { it('should report a binary sibling inside a self-circular plain object without leaking constructor', …) }
+            add { it('should report a binary sibling inside mutually circular objects produced by @Transform', …) }
+            add { it.each([…])('should report binary values after a circular reference in a shared %s', …) }
+        }
+        step "One object with a Buffer sits under two properties, and `@ValidateIf(() => false)` rules out the first. The pipe must still report the Buffer under the second property." {
+            add { it('should still reject a binary value in a shared object when an earlier property is excluded by @ValidateIf', …) }
+        }
+        step "These tests use a cycle with no binary value that class-validator does not enter, because `@ValidateIf` or `stopAtFirstError` prevents it. The first value must pass, and the second must give only the `@IsString()` message. Despite the test names, the search does enter these properties: it checks the condition only after it has searched the value." {
+            add { it('should not follow a cycle under a property that a condition rules out', …) }
+            add { it('should not follow a cycle that "stopAtFirstError" keeps class-validator from', …) }
+        }
+        step "A nested getter must be read one time when the DTO has no own property that holds an object. The search returns early for such a DTO, so only class-validator reads the getter." {
+            add { it('should preserve single getter evaluation on a non-circular DTO without own object properties', …) }
+        }
+        step "When `validate` rejects, the caller must get the same error object, and the value must have no own `constructor` key." {
+            add { it('should remove temporary constructor when validate throws an unexpected error', …) }
+        }
+    }
+}

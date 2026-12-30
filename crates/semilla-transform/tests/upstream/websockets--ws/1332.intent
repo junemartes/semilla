@@ -1,0 +1,180 @@
+step "The `WebSocket` client now passes the user's options on to `http.get()` or `https.get()`. Before, it copied only a fixed list, so options such as `secureProtocol` had no effect. `initAsClient`, the function that starts the handshake, now sends its own merged copy of the options as the request options." {
+    step "`options` itself becomes the request object, and the separate `requestOptions` object goes away. The port, host, path, and handshake headers still come from the same values. `options.headers` still overrides the four handshake headers. The merge makes new objects, so the caller's `options` and `headers` do not change." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                replace {
+                    const requestOptions = {
+                        port: $port,
+                        host: $host,
+                        path: path,
+                        headers: { $..handshake }
+                    };
+
+                    if (options.headers) Object.assign(requestOptions.headers, options.headers);
+                } => {
+                    options.createConnection = isSecure ? tlsConnect : netConnect;
+                    options.port = $port;
+                    options.host = $host;
+                    options.headers = Object.assign({ $..handshake }, options.headers);
+                    options.path = path;
+                }
+                rename local requestOptions => options
+            }
+        }
+    }
+    step "The code that copied `localAddress`, `family`, and the TLS options one by one goes away. The `null` defaults go away too, because the merged options would now carry them to Node.js. The old code dropped `null`, `undefined`, and most other falsy values, but now they reach Node.js as they are. Look twice at `rejectUnauthorized: undefined` or `null`: the old `!= null` test kept the default of Node.js in this case. Now the value itself goes to `tls.connect()`, and no test covers this." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                remove { handshakeTimeout: null, … ca: null }
+                remove { if (options.localAddress) requestOptions.localAddress = options.localAddress; }
+                remove { if (options.family) requestOptions.family = options.family; }
+                remove { if (options.rejectUnauthorized != null || …) { … } }
+            }
+        }
+    }
+}
+
+step "Ten request options have no effect, because the URL, the `protocols` argument, or the client itself decides their values. Two of them worked before: `host` set the `Host` header, and `protocol` set the subprotocol header. Code that uses these two now gets no error and a different handshake. The message does not name this break." {
+    step "The last argument of `Object.assign` sets the ten options to `undefined` after the user's options. The code below then fills in the values that the client controls. A `timeout` is also dropped, so `handshakeTimeout` stays the option for a time limit." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                replace { Object.assign({ $..defaults }, options) } => {
+                    Object.assign({ $..defaults }, options, {
+                        createConnection: undefined,
+                        socketPath: undefined,
+                        hostname: undefined,
+                        protocol: undefined,
+                        timeout: undefined,
+                        method: undefined,
+                        auth: undefined,
+                        host: undefined,
+                        path: undefined,
+                        port: undefined
+                    })
+                }
+            }
+        }
+    }
+    step "The `host` option no longer sets the `Host` header. A caller can still set it with `headers: { Host: … }`." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                remove { if (options.host) requestOptions.headers.Host = options.host; }
+            }
+        }
+    }
+}
+
+step "Without an `agent` option, the client now opens the socket itself through `createConnection`. Before, it used the global agent of Node.js, or a new agent when a TLS option was set. Settings of the global agent, such as `maxSockets`, therefore no longer apply to these connections. A user's `agent` still goes to the request." {
+    step "The client no longer creates an agent. `options.agent` stays in `options`, so it needs no copy." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                remove { var agent = options.agent; }
+                remove { if (agent) requestOptions.agent = agent; }
+            }
+        }
+    }
+    step "`netConnect` opens the plain socket for `ws:` and `ws+unix:` URLs. It first replaces `options.path`, which holds the URL path, because `net.connect()` reads `path` as a UNIX socket path. For a TCP connection the new value is `undefined`." {
+        file "lib/websocket.js" {
+            add { const net = require('net'); }
+            add fn netConnect
+        }
+    }
+    step "`tlsConnect` does the same with `tls.connect()` for `wss:` and `https:` URLs. Look twice: it sets no `servername`, which the HTTPS agent derived from the host before. A server that selects its certificate by SNI (the host name in the TLS handshake) can fail. No test covers this." {
+        file "lib/websocket.js" {
+            add { const tls = require('tls'); }
+            add fn tlsConnect
+        }
+    }
+    step "For a `ws+unix:` URL, the socket path normally goes in `socketPath`, as before. On Node.js before version 8 (`process.versions.modules` below 57) with no agent, `socketPath` together with `createConnection` throws an error. In that case the path goes in the private property `_socketPath`, which only the two connect functions read." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                wrap { requestOptions.socketPath = parts[0]; } => {
+                    if (options.agent == null && process.versions.modules < 57) {
+                        //
+                        // Setting `socketPath` in conjunction with `createConnection` without an
+                        // agent throws an error on Node.js < 8. Work around the issue by using a
+                        // different property.
+                        //
+                        options._socketPath = parts[0];
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Only the `protocols` argument now selects the subprotocols. Before, `options.protocol` overrode it. A list now goes into the `Sec-WebSocket-Protocol` header with `, ` between the names, not `,`." {
+    step "The constructor joins an array into one string and passes a string on unchanged. Only a non-null object in the second place counts as `options`. Before, every other truthy value, such as a function, also counted as `options`. Now such a value is used as the subprotocol." {
+        file "lib/websocket.js" {
+            in fn constructor in class WebSocket {
+                replace {
+                    if (!protocols) {
+                        protocols = [];
+                    } else if (typeof protocols === 'string') {
+                        protocols = [protocols];
+                    } else if (!$isList) {
+                        options = protocols;
+                        protocols = [];
+                    }
+                } => {
+                    if ($isList) {
+                        protocols = protocols.join(', ');
+                    } else if (typeof protocols === 'object' && protocols !== null) {
+                        options = protocols;
+                        protocols = undefined;
+                    }
+                }
+            }
+        }
+    }
+    step "`initAsClient` sends the header and checks the server's answer from the `protocols` string. The three error cases stay the same: an unrequested, a missing, or an invalid subprotocol. An empty string or an empty array still sends no header." {
+        file "lib/websocket.js" {
+            in fn initAsClient {
+                remove { protocol: protocols.join(',') }
+                rewrite { options.protocol } => { protocols }
+            }
+        }
+    }
+}
+
+step "Two edits in `initAsClient` keep the behavior. The local variable `serverUrl` is now `parsedUrl`, and the branch that takes the credentials from `parsedUrl.auth` gets braces." {
+    file "lib/websocket.js" {
+        in fn initAsClient {
+            rename local serverUrl => parsedUrl
+            wrap { requestOptions.auth = serverUrl.auth; } => { { … } }
+        }
+    }
+}
+
+step "The change removes three option tests and adds none. No test now proves that `localAddress` or `family` reaches the socket. The `agent` option stays covered, because many other tests pass a custom agent and check its requests. No test covers a newly allowed option or the ignored ones." {
+    step "The tests for `agent`, `localAddress`, and `family` go away." {
+        file "test/websocket.test.js" {
+            remove { it('accepts an `agent` option', …); }
+            remove { it('accepts the `localAddress` option', …); }
+            remove { it('accepts the `family` option', …); }
+        }
+    }
+    step "Only the `family` test used the modules `dns` and `os`, so their imports go away." {
+        file "test/websocket.test.js" {
+            remove { const dns = require('dns'); }
+            remove { const os = require('os'); }
+        }
+    }
+}
+
+step "The documents now list only the four options that `ws` itself defines and refer to Node.js for the rest." {
+    step "The API document promises \"any other option allowed in\" `http.request()` or `https.request()`. This is too wide: the client ignores ten of them, such as `auth`, `timeout`, and `host`. The document does not say so." {
+        file "doc/ws.md" changed {
+            delete "  - `protocol` {String} Value of the `Sec-WebSocket-Protocol` header.\n"
+            delete "  - `localAddress` {String} Local interface to bind for network connections.\n"
+            delete "  - `headers` {Object} An object with custom headers to send along with the\n    request.\n"
+            replace "  - `agent` {http.Agent|https.Agent} Use the specified Agent.\n  - `host` {String} Value of the `Host` header.\n  - `family` {Number} IP address family to use during hostname lookup (4 or 6).\n  - `checkServerIdentity` {Function} A function to validate the server hostname.\n  - `rejectUnauthorized` {Boolean} Verify or not the server certificate.\n  - `passphrase` {String} The passphrase for the private key or pfx.\n  - `ecdhCurve` {String} A named curve or a colon separated list of curve NIDs\n    or names to use for ECDH key agreement.\n  - `ciphers` {String} The ciphers to use or exclude\n  - `cert` {String|Array|Buffer} The certificate key.\n  - `key` {String|Array|Buffer} The private key.\n  - `pfx` {String|Buffer} The private key, certificate, and CA certs.\n  - `ca` {Array} Trusted certificates.\n" => "  - Any other option allowed in [http.request()][] or [https.request()][].\n"
+            insert "[http.request()]: https://nodejs.org/api/http.html#http_http_request_options_callback\n[https.request()]: https://nodejs.org/api/https.html#https_https_request_options_callback\n" at end
+        }
+    }
+    step "The comment of `initAsClient` drops the same options and gives `protocols` as a string." {
+        file "lib/websocket.js" { doc fn initAsClient }
+    }
+}

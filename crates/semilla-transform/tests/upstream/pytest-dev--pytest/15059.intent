@@ -1,0 +1,187 @@
+step "Captured `sys.stdout` and `sys.stderr` now have the encoding and the error handler of the streams that they replace. Before, sys capture used UTF-8 with `strict`, and fd capture used UTF-8 with `replace`. When the handler is `strict`, a test that prints a character outside the encoding now gets a `UnicodeEncodeError`, as with `-s`. Under fd capture, a lone surrogate also raises on a `strict` UTF-8 stream, where `replace` wrote `?` before." {
+    step "`_original_codec` reads `encoding` and `errors` from the replaced stream. Each value that is missing or is not a string gets its own default: `UTF-8` or `strict`." {
+        file "src/_pytest/capture.py" { add fn _original_codec }
+    }
+    step "`CaptureIO` is the in-memory stream of sys capture, and `TeeCaptureIO` also writes to the original stream. Both now accept `encoding` and `errors`. The defaults keep the old UTF-8 and `strict` for callers that pass nothing." {
+        file "src/_pytest/capture.py" {
+            in class CaptureIO {
+                in fn __init__ {
+                    add { encoding: str = "UTF-8" } after { self }
+                    add { errors: str = "strict" } after { self }
+                    replace { encoding="UTF-8" } => { encoding=encoding }
+                    add { errors=errors }
+                }
+            }
+            in class TeeCaptureIO {
+                in fn __init__ {
+                    add { encoding: str = "UTF-8" } after { other: TextIO }
+                    add { errors: str = "strict" } after { other: TextIO }
+                    replace { super().__init__() } => { super().__init__(encoding=encoding, errors=errors) }
+                }
+            }
+        }
+    }
+    step "Sys capture passes the two values of the stream that it replaces to `CaptureIO` or `TeeCaptureIO`. Capture of `stdin` does not change." {
+        file "src/_pytest/capture.py" {
+            in fn __init__ in class SysCaptureBase {
+                replace { tmpfile = CaptureIO() if not tee else TeeCaptureIO($old) } => {
+                    encoding, errors = _original_codec(self._old)
+                    if tee:
+                        tmpfile = TeeCaptureIO($old,encoding=encoding, errors=errors)
+                    else:
+                        tmpfile = CaptureIO(encoding=encoding, errors=errors)
+                }
+            }
+        }
+    }
+    step "Fd capture opens its temporary file with the values of the current `sys.stdout` or `sys.stderr`, chosen by descriptor number. A descriptor above 2 has no such stream and gets UTF-8 with `strict`, where it had `replace` before." {
+        file "src/_pytest/capture.py" {
+            in fn __init__ in class FDCaptureBase {
+                add { orig_stream = getattr(sys, patchsysdict.get(targetfd, ""), None) } before { self.tmpfile = EncodedFile(…) }
+                add { encoding, errors = _original_codec(orig_stream) } before { self.tmpfile = EncodedFile(…) }
+                replace { encoding="utf-8", errors="replace" } => { encoding=encoding, errors=errors }
+            }
+        }
+    }
+}
+
+step "Text capture decodes the captured bytes with the encoding of the replaced stream, and bytes that do not decode no longer raise. Before, both capture methods decoded as UTF-8, and sys capture raised `UnicodeDecodeError` on invalid bytes. Binary capture still returns the raw bytes, so printed text there is now in the encoding of the replaced stream, not always UTF-8. Look twice at fd capture: UTF-8 output of a child process is now decoded wrongly when the replaced stream uses, for example, `cp1252`." {
+    step "`_decode_capture` first tries the handler of the stream when it is `surrogateescape` or `surrogatepass`. If that fails, or with any other handler, it decodes with `replace`. The fallback decodes all the data again, so one bad byte also replaces surrogates that `surrogatepass` could keep." {
+        file "src/_pytest/capture.py" { add fn _decode_capture }
+    }
+    step "`CaptureIO.getvalue` and `FDCapture.snap` return the captured text through this function. `snap` now reads the raw bytes from `.buffer` instead of text from the wrapper." {
+        file "src/_pytest/capture.py" {
+            in fn getvalue in class CaptureIO {
+                replace { return $data.decode("UTF-8") } => {
+                    return _decode_capture($data, self.encoding, self.errors or "strict")
+                }
+            }
+            in fn snap in class FDCapture {
+                replace { res = self.tmpfile.read() } => {
+                    encoding = self.tmpfile.encoding or "UTF-8"
+                    errors = self.tmpfile.errors or "strict"
+                    res = _decode_capture(cast(bytes, self.tmpfile.buffer.read()), encoding, errors)
+                }
+            }
+        }
+    }
+}
+
+step "`writeorg`, which writes captured text back to the original output, no longer fails when the error handler of the output rejects a character. It writes such characters as backslash escapes, such as `\\xe9`. This matters because decoding with `replace` can put U+FFFD into the text, which an ASCII stream rejects." {
+    step "For sys capture, `_write_to_stream` writes to the original stream and flushes it. On `UnicodeEncodeError` it writes the whole text again with `backslashreplace` escapes. Before, the error reached the caller." {
+        file "src/_pytest/capture.py" {
+            add fn _write_to_stream
+            in fn writeorg in class SysCapture {
+                replace {
+                    self._old.write(data)
+                    self._old.flush()
+                } => { _write_to_stream(self._old, data) }
+            }
+        }
+    }
+    step "Fd capture writes bytes to the saved descriptor in the encoding and with the handler of the replaced stream. Before, it always wrote strict UTF-8. If the handler rejects a character, the whole text is encoded again with `backslashreplace`." {
+        file "src/_pytest/capture.py" {
+            in fn writeorg in class FDCapture {
+                replace {
+                    # XXX use encoding of original stream
+                    os.write(self.targetfd_save, data.encode("utf-8"))
+                } => {
+                    encoding = _bomless_encoding(self.tmpfile.encoding or "UTF-8")
+                    errors = self.tmpfile.errors or "strict"
+                    try:
+                        encoded = data.encode(encoding, errors)
+                    except UnicodeEncodeError:
+                        encoded = data.encode(encoding, "backslashreplace")
+                    os.write(self.targetfd_save, encoded)
+                }
+            }
+        }
+    }
+    step "`_bomless_encoding` maps `utf-8-sig`, `utf-16`, and `utf-32` to the same codec without a byte-order mark, in the byte order of the machine. With these three codecs, each `writeorg` call would otherwise put a new mark into the middle of the output. The result also has no mark when `writeorg` is the first write to the output." {
+        file "src/_pytest/capture.py" {
+            add { import codecs }
+            add fn _bomless_encoding
+        }
+    }
+}
+
+step "New tests prove the codec of the captured streams, the decoding, and the write back. Most of them run pytest or a script in a subprocess with `PYTHONIOENCODING` set. No test covers a child process that writes in a different encoding than the replaced stream." {
+    step "With `latin-1` streams, the captured streams report the encoding and handler of the originals. Bytes in that encoding come back as the same text. Stdout raises `UnicodeEncodeError` for Japanese text, and stderr escapes it. The binary fixtures `capsysbinary` and `capfdbinary` return `latin-1` bytes for printed text." {
+        file "testing/test_capture.py" {
+            add fn test_capture_uses_replaced_stream_codec
+            add fn test_capture_uses_replaced_stream_errors
+            add fn test_capture_stderr_uses_replaced_stream_errors
+            add fn test_capture_binary_uses_replaced_stream_codec
+            add fn test_capture_wrappers_use_configured_codec
+        }
+    }
+    step "A raw `\\xff` byte on an ASCII stream does not break the teardown of `capsys` or `capfd`. The surrogate handlers keep the surrogates that they can decode. Invalid bytes, a truncated sequence, and a `surrogatepass` failure in UTF-16 give U+FFFD." {
+        file "testing/test_capture.py" {
+            add fn test_capture_flushes_undecodable_bytes
+            add fn test_capture_decodes_surrogate_bytes
+            add fn test_decode_capture_replaces_undecodable_tail
+            add fn test_decode_capture_surrogatepass_codec_error_falls_back_to_replace
+        }
+    }
+    step "`writeorg` adds no second byte-order mark, also while capture is suspended, but it keeps a U+FEFF that is in the text. Both write paths turn `é` into `\\xe9` on an ASCII stream. `test_bomless_encoding` checks each mapping and that `latin-1` stays." {
+        file "testing/test_capture.py" {
+            in class TestFDCapture {
+                add fn test_writeorg_does_not_repeat_stream_bom
+                add fn test_writeorg_replaces_unencodable_text
+                add fn test_writeorg_while_suspended
+                add fn test_writeorg_preserves_literal_bom
+            }
+            add fn test_write_to_stream_replaces_unencodable_text
+            add fn test_bomless_encoding
+        }
+    }
+}
+
+step "Two existing tests no longer assume UTF-8 and `replace`, because the result now depends on the streams of the outer run." {
+    step "`test_capturing_readouterr_unicode` replaces `sys.stdout` with a UTF-8 stream before it captures. Without this, its Polish letters could raise on an outer stdout with a smaller encoding. The text is the same, now written with `\\u` escapes." {
+        file "testing/test_capture.py" {
+            in fn test_capturing_readouterr_unicode {
+                add { monkeypatch: MonkeyPatch }
+                add { monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")) } before { with self.getcapture() as cap: … }
+                add { text = "hx\u0105\u0107" } before { with self.getcapture() as cap: … }
+                replace { print("hxąć") } => { print(text) }
+                replace { "hxąć\n" } => { text + "\n" }
+            }
+        }
+    }
+    step "`test_error_attribute_issue555` expected `errors` to be `replace` on both captured streams. It now expects the handlers that `sys.stdout` and `sys.stderr` have in the outer test." {
+        file "testing/test_capture.py" {
+            in fn test_error_attribute_issue555 {
+                add { stdout_errors = sys.stdout.errors } before { pytester.makepyfile(…) }
+                add { stderr_errors = sys.stderr.errors } before { pytester.makepyfile(…) }
+                replace {
+pytester.makepyfile(
+        """
+        import sys
+        def test_capattr():
+            assert sys.stdout.errors == "replace"
+            assert sys.stderr.errors == "replace"
+    """
+)
+                } => {
+pytester.makepyfile(
+        f"""
+        import sys
+        def test_capattr():
+            assert sys.stdout.errors == {stdout_errors!r}
+            assert sys.stderr.errors == {stderr_errors!r}
+    """
+)
+                }
+            }
+        }
+    }
+}
+
+step "A conftest in an acceptance test now writes `stderr42` to stderr instead of the misspelled `stder42`. The test asserts that `stderr42` is not shown, so with the wrong word that check could never fail." {
+    file "testing/acceptance_test.py" { text "stder42" => "stderr42" }
+}
+
+step "The changelog announces this as a breaking change. It warns that redirected output on Windows can use the locale encoding, such as `cp1252`. Characters outside it can then raise on stdout or be escaped on stderr." {
+    add file "changelog/4389.breaking.rst"
+}

@@ -1,0 +1,138 @@
+step "`@Immutable` classes and enums can now hold a `final` field of type `List`, `Set`, `Map`, or a related JDK interface. Before, `ImmutableAnalysis`, the shared field analysis of the immutability checkers, reported each such field. Now it accepts the field when every assignment gives a known immutable collection and every type argument is immutable." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableAnalysis.java" {
+        step "The new check runs only after the normal type check has found a violation. The field must be `final` and its declared type must be exactly one of twelve JDK interfaces. A `@LazyInit` field that is not `final` is still reported. `findClass` supplies the class source when the caller has none, and without source the violation stays." {
+            add { if (info.isPresent() && allowJdkImmutableCollections && …) { … } } after { Violation info = threadSafety.isThreadSafeType(…); }
+            add fn isKnownCollectionInterface
+            add field IMMUTABLE_COLLECTION_INTERFACES
+            add { import static com.google.errorprone.util.ASTHelpers.findClass; }
+            add { import com.google.errorprone.ClassName; }
+        }
+        step "An initializer on the field decides alone. Without one, the scan reads each constructor and each instance initializer block. One assignment of another value rejects the field, and so does a class where the scan finds no assignment. A record with only its implicit constructor is still reported." {
+            add fn allAssignmentsAreImmutableCollections
+            add fn findFieldDeclaration
+            add { import com.sun.source.tree.BlockTree; } before { import com.sun.source.tree.ClassTree; }
+            add { import com.sun.source.tree.MethodTree; }
+            add { import com.sun.source.tree.VariableTree; }
+            add { import com.sun.tools.javac.code.Flags; }
+            add { import com.sun.tools.javac.code.Symbol.MethodSymbol; }
+        }
+        step "A compact record constructor assigns its parameter, not the field, so this method checks the parameter with the name of the field. At least one assignment must be a direct statement of the constructor body. A copy only inside an `if` is rejected, because the caller's list can remain. Every other assignment to the parameter must also be immutable." {
+            add fn isCompactConstructorAssigningImmutableCollection
+            add { import com.sun.source.tree.ExpressionStatementTree; }
+            add { import com.sun.source.tree.StatementTree; }
+        }
+        step "`scanAssignments` visits every assignment to one variable, also inside branches and with parentheses around the target. It reports whether it found one and whether all values were immutable. It does not enter nested classes or lambdas." {
+            add fn scanAssignments
+            add class AssignmentScanResult
+            add { import com.sun.source.tree.AssignmentTree; } after { import com.google.errorprone.util.ASTHelpers; }
+            add { import com.sun.source.tree.LambdaExpressionTree; }
+            add { import com.sun.source.util.TreeScanner; }
+            add { import static com.google.errorprone.util.ASTHelpers.stripParentheses; }
+        }
+        step "These rules decide which values count as immutable. The value can be a listed JDK factory call, or an expression whose own type is already immutable, such as `ImmutableList`. Both branches of a conditional expression must pass. The check does not follow local variables or helper methods, so a copy that first goes into a `List` variable is rejected. `Collections.unmodifiableList` and `Arrays.asList` are not in the list." {
+            add fn isImmutableCollectionExpression
+            add { import static com.google.errorprone.util.ASTHelpers.getType; }
+            add { import com.sun.source.tree.ConditionalExpressionTree; }
+            add { import com.sun.source.tree.ExpressionTree; }
+            add { import com.sun.source.tree.MethodInvocationTree; }
+        }
+        step "The listed factories are `of` and `copyOf` of `List`, `Set`, and `Map`, `Map.ofEntries`, and the empty, singleton, and `nCopies` methods of `Collections`. `Stream.toList()` also counts, but only when the static type of the receiver is exactly `Stream`. On a custom subtype of `Stream` the call is rejected." {
+            add field IMMUTABLE_COLLECTION_FACTORY
+            add { import static com.google.errorprone.matchers.Matchers.anyOf; }
+            add { import static com.google.errorprone.matchers.method.MethodMatchers.instanceMethod; }
+            add { import static com.google.errorprone.matchers.method.MethodMatchers.staticMethod; }
+        }
+        step "`Stream.collect` counts only with a direct call of `Collectors.toUnmodifiableList`, `toUnmodifiableSet`, or `toUnmodifiableMap` as its argument. The receiver type must again be exactly `Stream`." {
+            add field STREAM_COLLECT_UNMODIFIABLE
+            add field TO_UNMODIFIABLE_COLLECTOR
+        }
+        step "An immutable container is not enough: each type argument must be immutable too. A raw type or a mutable element type is still a violation. The message then names the raw type or the mutable argument, and no longer says that `List` is mutable." {
+            add fn checkCollectionTypeArguments
+        }
+    }
+}
+
+step "The new flag `-XepOpt:Immutable:AllowJdkImmutableCollections` controls the change, and its default is `true`. Existing builds therefore lose these reports without an opt-in. `false` restores the old behavior. The flag also controls the enum checker, despite its `Immutable:` prefix. Neither the pull request text nor the changed document mentions it." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableAnalysis.java" {
+        step "The injected `Factory` constructor now also takes `ErrorProneFlags`, the command line options, and reads the flag once." {
+            in class Factory {
+                add { private final boolean allowJdkImmutableCollections; } after { private final WellKnownMutability wellKnownMutability; }
+                in fn Factory {
+                    add { ErrorProneFlags flags } after { WellKnownMutability wellKnownMutability }
+                    add { this.allowJdkImmutableCollections = flags.getBoolean(…).orElse(true); }
+                }
+            }
+            add { import com.google.errorprone.ErrorProneFlags; }
+        }
+        step "`create` passes the value to each `ImmutableAnalysis`, which stores it for the field check. The signature of `create` stays the same." {
+            in fn create { add { allowJdkImmutableCollections } after { immutableAnnotations } }
+            add { private final boolean allowJdkImmutableCollections; } after { private final ThreadSafety threadSafety; }
+            in fn ImmutableAnalysis {
+                add { boolean allowJdkImmutableCollections } after { ImmutableSet<String> immutableAnnotations }
+                add { this.allowJdkImmutableCollections = allowJdkImmutableCollections; } after { this.wellKnownMutability = wellKnownMutability; }
+            }
+        }
+    }
+}
+
+step "The field check can now receive the source tree of the class, because it must read the constructors. `areFieldsImmutable` passes the tree that it has. The existing `isFieldImmutable` signature stays for the lambda capture check of `ImmutableChecker` and passes no tree." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableAnalysis.java" {
+        step "A new private overload takes the optional class tree and holds the old body of the check. The old method only calls it with an empty class tree." {
+            add { private Violation isFieldImmutable(Optional<ClassTree> classTree, …) { $..body } } {
+                move { if (suppressionChecker.test(var, state)) { … } … if (info.isPresent()) { … } return Violation.absent(); } to $body
+            }
+            in old fn isFieldImmutable {
+                add { return isFieldImmutable(Optional.empty(), …); }
+            }
+        }
+        step "`areFieldsImmutable` calls the new overload. Its tree is empty for a superclass without `@Immutable`, and the check then uses `findClass`." {
+            in fn areFieldsImmutable { add { tree } before { memberTree } }
+        }
+    }
+}
+
+step "Two calls of `ASTHelpers.getSymbol` use a static import now, as the new code does. Their behavior stays the same. The class import of `ASTHelpers` is no longer necessary. In its place is the import of `Matcher`, the type of the new constants." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableAnalysis.java" {
+        rewrite { ASTHelpers.getSymbol($x) } => { getSymbol($x) }
+        add { import static com.google.errorprone.util.ASTHelpers.getSymbol; }
+        replace { import com.google.errorprone.util.ASTHelpers; } => { import com.google.errorprone.matchers.Matcher; }
+    }
+}
+
+step "The tests prove the accepted and the rejected fields for `@Immutable` classes, records, lambdas, and enums. All of them set the flag, so none proves its default. No test covers an assignment in an instance initializer block or a superclass without source." {
+    file "core/src/test/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableCheckerTest.java" {
+        step "Fields with an initializer or a constructor copy pass, also with `ImmutableList.of` as the value. A `List<T>` field passes when the class declares `containerOf = \"T\"`." {
+            add fn jdkImmutableCollectionFields
+        }
+        step "A record passes when its canonical or compact constructor copies the list. It is reported with no constructor, with a copy only under an `if`, and when a branch later assigns an `ArrayList`." {
+            add fn jdkImmutableCollectionFields_record
+        }
+        step "With the flag set to `false`, a field with the value `List.of(\"a\")` is reported as before." {
+            add fn jdkImmutableCollectionFields_disabledByFlag
+        }
+        step "Reports remain for a mutable element type, a raw `List`, `Collections.unmodifiableList`, `Arrays.asList`, and a `@LazyInit` field that is not `final`. One constructor that stores the caller's list is enough for a report, although the other one copies it." {
+            add fn jdkImmutableCollectionFields_negativeCases
+        }
+        step "A lambda for an `@Immutable` interface can capture such fields of a class that is not `@Immutable`. This covers the path where the caller passes no class tree." {
+            add fn jdkImmutableCollectionFields_capturedByImmutableLambda
+        }
+        step "An `@Immutable` class can inherit such a field from a superclass with no annotation, here in the same source file." {
+            add fn jdkImmutableCollectionFields_inheritedFromSuperclass
+        }
+        step "`toList()` and `collect(…)` on a custom subtype of `Stream` are both reported." {
+            add fn jdkImmutableCollectionFields_customStreamSubtypeRejected
+        }
+    }
+    file "core/src/test/java/com/google/errorprone/bugpatterns/threadsafety/ImmutableEnumCheckerTest.java" {
+        step "Enum fields pass with `List.of`, `Set.of`, and `Map.of` as initializers. They also pass with `copyOf` in the constructor, including a `null` check that selects `List.of()`." {
+            add fn jdkImmutableCollectionInitializers
+            add fn jdkImmutableCollectionConstructorDefensiveCopy
+        }
+    }
+}
+
+step "The page of the enum checker now offers the JDK `of` and `copyOf` factories for `final` fields as an alternative to the Guava types. It states that the element types must be deeply immutable. The page of the `@Immutable` check, `docs/bugpattern/Immutable.md`, does not change." {
+    file "docs/bugpattern/ImmutableEnumChecker.md" changed {
+        insert "    Alternatively, you can assign `final` collection fields using JDK unmodifiable collection factories such as `List.of(...)` / `List.copyOf(...)`, `Set.of(...)` / `Set.copyOf(...)`, or `Map.of(...)` / `Map.copyOf(...)` (with deeply immutable element types).\n" after "    `ImmutableList` and `ImmutableSet` instead of `List` and `Set`.\n"
+    }
+}

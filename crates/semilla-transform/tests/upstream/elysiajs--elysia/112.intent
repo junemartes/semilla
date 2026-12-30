@@ -1,0 +1,111 @@
+step "The ten HTTP route methods of `Elysia`, from `get` to `connect`, now accept one path or an array of paths for one handler. Before, they accepted one string. A single string registers the same route as before. The array form works at runtime, but its paths do not reach the types." {
+    file "src/index.ts" {
+        step "Each method puts a single string into an array, then calls `add`, the private function that registers one route, for each path. All paths share the same handler and the same `hook` object. An empty array registers no route and gives no error." {
+            step "`get`, `put`, `patch`, `delete`, and `options` now also cast the handler to `any`. The compiler thus no longer checks the handler against the parameter of `add`. `post` had this cast before." {
+                rewrite { this.add($method, path, handler, hook as LocalHook<any, any>) } => {
+                    if (typeof paths === 'string') {
+                        paths = [paths] as Paths
+                    }
+                    for (const path of paths) {
+                        this.add($method, path, handler as any, hook as LocalHook<any, any>)
+                    }
+                } where $method in { 'GET', 'PUT', 'PATCH', 'DELETE', 'OPTIONS' }
+            }
+            step "`post`, `all`, `head`, `trace`, and `connect` get the same loop and pass the handler as they did before." {
+                rewrite { this.add($method, path, $handler, hook as LocalHook<any, any>) } => {
+                    if (typeof paths === 'string') {
+                        paths = [paths] as Paths
+                    }
+                    for (const path of paths) {
+                        this.add($method, path, $handler, hook as LocalHook<any, any>)
+                    }
+                } where $method in { 'POST', 'ALL', 'HEAD', 'TRACE', 'CONNECT' }
+            }
+        }
+        step "The first parameter is now `paths`, of type `string | string[]`. A `readonly` array, such as one with `as const`, does not fit this type." {
+            rewrite { Path extends string, Handler extends $handler } => { Paths extends string | string[], Handler extends $handler } except in fn route
+            rewrite { path: Path } => { paths: Paths } except in fn route, in fn ws
+        }
+        step "The types read the path with `Extract<Paths, string>`. This keeps a string literal as it is, but it gives `never` for an array." {
+            step "For an array, the handler and the hooks `transform` and `beforeHandle` get no path parameters in their types. With `['/user/:id']` and no `params` schema, `params.id` is a type error, although the value exists at runtime." {
+                rewrite { LocalHandler<$schema, $instance, `${BasePath}${Path}`> } => { LocalHandler<$schema, $instance, `${BasePath}${Extract<Paths, string>}`> } except in fn route
+                rewrite { LocalHook<$schema, $instance, `${BasePath}${Path}`> } => { LocalHook<$schema, $instance, `${BasePath}${Extract<Paths, string>}`> } except in fn route
+            }
+            step "The returned `Elysia` type records each route in `meta.schema`. For an array this mapped type has no key, so the routes are missing from the type of the app. The message does not say this." {
+                rewrite { [path in `${BasePath}${Path}`]: $routes } => { [path in `${BasePath}${Extract<Paths, string>}`]: $routes } except in fn route
+                rewrite { ExtractPath<Path> } => { ExtractPath<Extract<Paths, string>> } except in fn route
+            }
+        }
+    }
+}
+
+step "`ws` accepts one path or an array of paths for one set of WebSocket options. No test covers `ws` with an array. The message says that each method has tests." {
+    file "src/index.ts" {
+        in fn ws {
+            step "For each path, `ws` adds the options to `wsRouter`, the router for WebSocket events, and registers the GET route that upgrades the connection. The code of the upgrade handler does not change. The check for a missing WebSocket plugin still runs once, before the loop." {
+                wrap {
+                    this.wsRouter.add('subscribe', path, options as any)
+                    this.get(…)
+                } => {
+                    for (const path of paths) {
+                        …
+                    }
+                }
+                add {
+                    if (typeof paths === 'string') {
+                        paths = [paths] as Paths
+                    }
+                }
+            }
+            step "The types use the same `Extract<Paths, string>`. For an array, the returned type has no `subscribe` entry for the paths, and `ws.data.params` has no names from the paths." {
+                replace { Path extends string } => { Paths extends string | string[] }
+                replace { path: Path } => { paths: Paths }
+                rewrite { `${BasePath}${Path}` } => { `${BasePath}${Extract<Paths, string>}` }
+            }
+        }
+    }
+}
+
+step "`route`, which registers a handler for a method that the caller names, accepts one path or an array of paths. Its parameter keeps the name `path`." {
+    file "src/index.ts" {
+        in fn route {
+            step "`route` calls `add` for each path with the same method, handler, hook, and `config`. Thus `allowMeta` applies to every path of the array." {
+                replace { this.add(method, path, handler, $hook, config) } => {
+                    if (typeof path === 'string') {
+                        path = [path] as Path
+                    }
+                    for (const p of path) {
+                        this.add(method, p, handler, $hook, config)
+                    }
+                }
+            }
+            step "The types have the same limit as in the other methods. An array gives no path parameters and no entry in `meta.schema`." {
+                replace { Path extends string } => { Path extends string | string[] }
+                rewrite { `${BasePath}${Path}` } => { `${BasePath}${Extract<Path, string>}` }
+                replace { ExtractPath<Path> } => { ExtractPath<Extract<Path, string>> }
+            }
+        }
+    }
+}
+
+step "Eleven new tests register `/`, `/test`, and `/other/nested` with one handler that returns `path`. Each test requests every path and expects that path as the body. No test uses an array with `ws`, a path parameter, a hook, or an empty array." {
+    file "test/path.test.ts" {
+        step "Nine tests cover `get`, `post`, `put`, `delete`, `patch`, `head`, `options`, `trace`, and `connect`, each with a request of its own method." {
+            add { it('handle array route - GET', …) … it('handle array route - CONNECT', …) }
+        }
+        step "The test for `all` sends GET, POST, PUT, DELETE, PATCH, and HEAD to each path." {
+            add { it('handle array route - all', …) }
+        }
+        step "The test for `route` registers the paths for the method `NOTIFY`." {
+            add { it('handle array route - custom method', …) }
+        }
+    }
+}
+
+step "In `listen`, parentheses now surround the two `as Serve` casts of the server options. This is only format: the values and the types stay the same." {
+    file "src/index.ts" {
+        in let serve {
+            rewrite { $options as Serve } => { ($options as Serve) }
+        }
+    }
+}

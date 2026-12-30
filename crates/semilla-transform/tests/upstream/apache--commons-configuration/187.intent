@@ -1,0 +1,81 @@
+step "A new configuration no longer resolves `${dns:…}`, `${url:…}`, and `${script:…}` by default. The Javadoc gives the reason: these lookups, the objects that resolve one prefix each, can run code or contact remote servers. Such a variable now stays as text, with no error, unless a different lookup resolves it. A new system property can replace the set of defaults." {
+    file "src/main/java/org/apache/commons/configuration2/interpol/ConfigurationInterpolator.java" {
+        step "`getDefaultPrefixLookups` now returns the map of the new holder class. Each `AbstractConfiguration` calls it in its constructor, so the smaller set reaches every configuration that keeps the default interpolator." {
+            in fn getDefaultPrefixLookups {
+                replace { DEFAULT_PREFIX_LOOKUPS } => { DefaultPrefixLookupsHolder.INSTANCE.getDefaultPrefixLookups() }
+            }
+        }
+        step "The old static map held every `DefaultLookups` constant, plus each Commons Text lookup with a different key. That second source is gone. A lookup that only a newer Commons Text defines no longer becomes a default by itself." {
+            remove { private static final Map<String, Lookup> DEFAULT_PREFIX_LOOKUPS; }
+            remove { static { … } }
+            remove { import org.apache.commons.text.lookup.DefaultStringLookup; }
+        }
+        step "`DefaultPrefixLookupsHolder` builds the map once, when a caller first asks for the defaults. A later change of the property has no effect. Without the property, `createDefaultLookups` adds 14 named constants and leaves out `DNS`, `URL`, and `SCRIPT`. With the property, `parseLookups` uses only the listed names, and an empty or blank value gives no prefix lookups. Look twice at an unknown name: `parseLookups` throws `IllegalArgumentException` inside a static initializer. The caller then gets an `ExceptionInInitializerError`. `toUpperCase()` uses the locale of the JVM, so a lowercase name with an `i`, such as `script`, fails in a Turkish locale." {
+            add class DefaultPrefixLookupsHolder
+            add { import java.util.Properties; }
+        }
+    }
+}
+
+step "The public constant `DEFAULT_PREFIX_LOOKUPS_PROPERTY` holds the name of the system property. The value lists enum names of `DefaultLookups`, not prefixes: `environment` is valid and `env` is not. Commas or white space separate the names, and lowercase names are valid too. An unknown name makes the creation of every configuration fail." {
+    file "src/main/java/org/apache/commons/configuration2/interpol/ConfigurationInterpolator.java" {
+        add field DEFAULT_PREFIX_LOOKUPS_PROPERTY
+    }
+}
+
+step "The tests prove which prefixes the default map has, and that an unknown name in the property is an error. For a list of valid names, they prove only that no other prefix appears. No test sets the real system property or covers the failure of the static initializer." {
+    file "src/test/java/org/apache/commons/configuration2/interpol/TestConfigurationInterpolator.java" {
+        step "`testGetDefaultPrefixLookups` expected every `DefaultLookups` constant. It now expects all except `DNS`, `URL`, and `SCRIPT`, and it checks that these three prefixes have no entry." {
+            in fn testGetDefaultPrefixLookups {
+                add { final EnumSet<DefaultLookups> excluded = …; } before { final Map<String, Lookup> lookups = …; }
+                add { final EnumSet<DefaultLookups> included = …; } before { final Map<String, Lookup> lookups = …; }
+                replace { DefaultLookups.values().length } => { included.size() }
+                replace { for (final $type $l : DefaultLookups.values()) { $..body } } => { for (final $type $l : included) { $..body } }
+                add { for (final DefaultLookups l : excluded) { … } } after { for (final DefaultLookups l : DefaultLookups.values()) { … } }
+            }
+            add { import java.util.EnumSet; }
+        }
+        step "The holder tests cover no property, an empty and a blank value, one name, several names, all names, and stray separators with mixed case. The value `base64_encoder nope` must give the message `Invalid default lookups definition: base64_encoder nope`." {
+            add fn testDefaultStringLookupsHolder_lookupsPropertyNotPresent
+            add fn testDefaultStringLookupsHolder_lookupsPropertyEmptyAndBlank
+            add fn testDefaultStringLookupsHolder_givenSingleLookup
+            add fn testDefaultStringLookupsHolder_givenSingleLookup_weirdString
+            add fn testDefaultStringLookupsHolder_multipleLookups
+            add fn testDefaultStringLookupsHolder_allLookups
+            add fn testDefaultStringLookupsHolder_invalidLookupsDefinition
+            add { import static org.junit.Assert.fail; }
+            add { import java.util.Properties; }
+            add { import org.apache.commons.text.lookup.StringLookupFactory; }
+        }
+        step "The shared assertion is weaker than its message says. `assertMappedLookups` calls `assertNotNull` on the expected key and not on its map entry, so a missing lookup passes. It detects only unexpected keys. Three tests list the key `base64`, which no `DefaultLookups` constant uses, and they still pass." {
+            add fn checkDefaultPrefixLookupsHolder
+            add fn assertMappedLookups
+            add { import java.util.HashSet; }
+            add { import java.util.Set; }
+        }
+        step "A `main` method prints the default prefixes of the running JVM. It allows a manual check with the real system property, and no test calls it." {
+            add fn main
+        }
+    }
+}
+
+step "The documentation describes the smaller default set and the way to change it." {
+    step "The Javadoc of `getDefaultPrefixLookups` lists the 14 default prefixes and the 3 that a user must enable. It names only the comma as a separator, but the code also accepts white space. It does not mention the error for an unknown name." {
+        file "src/main/java/org/apache/commons/configuration2/interpol/ConfigurationInterpolator.java" {
+            doc fn getDefaultPrefixLookups
+        }
+    }
+    step "The Javadoc of `DefaultLookups` no longer says that every constant is available by default. `getInterpolator` now links to the list of defaults." {
+        file "src/main/java/org/apache/commons/configuration2/interpol/DefaultLookups.java" {
+            doc enum DefaultLookups
+        }
+        file "src/main/java/org/apache/commons/configuration2/AbstractConfiguration.java" {
+            doc fn getInterpolator
+        }
+    }
+    step "The change log announces that subclasses of `AbstractConfiguration` need the system property to get the `dns`, `url`, and `script` lookups. The property is not the only way: `registerLookup` and the builders still accept these lookups." {
+        file "src/changes/changes.xml" changed {
+            insert "       <action type=\"update\" dev=\"mattjuntunen\">\n        Make default interpolation prefix lookups configurable via system property. Remove dns, url, and script \n        lookups from defaults. If these lookups are required for use in AbstractConfiguration subclasses, they must \n        be enabled via system property. See ConfigurationInterpolator.getDefaultPrefixLookups() for details.\n       </action>\n" before "       <action type=\"update\" dev=\"ggregory\" due-to=\"Dependabot, Gary Gregory\">\n         Bump actions/cache from 2 to 3.0.4"
+        }
+    }
+}

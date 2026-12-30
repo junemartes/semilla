@@ -1,0 +1,59 @@
+step "Remove the multi-page article support, which would fetch the next pages of an article and append them. `parse` never ran it, because its only calls there were in comments. `parse` still returns the article content of the given document only. The removal takes the public option `maxPages` with it." {
+    step "`parse` loses the commented-out calls that looked for a next page link and appended that page after 500 ms. A `FIXME` said that the support was disabled because it needs more work on infrastructure. No statement of `parse` changes." {
+        file "Readability.js" {
+            in fn parse {
+                comment "FIXME: Disabled multi-page article support" => ""
+                comment "Make sure this document is added to the list" => ""
+                comment "Pull out any possible next page link first." => ""
+                comment "if (nextPageLink) {" => ""
+            }
+        }
+    }
+    step "The methods behind these calls go. `_findNextPageLink` chose the most probable next page link by a score, and `_findBaseUrl` gave it a cleaned URL to compare with. `_appendNextPage` loaded that link with `_ajax`, hid duplicate pages, and called itself for the page after that. `_successfulRequest` checked the HTTP status for `_ajax`. No code outside this group called them. The patterns `nextLink`, `prevLink`, `extraneous`, and `replaceFonts` stay in `REGEXPS`, but no code uses them now." {
+        file "Readability.js" {
+            remove fn _findBaseUrl
+            remove fn _findNextPageLink
+            remove fn _successfulRequest
+            remove fn _ajax
+            remove fn _appendNextPage
+        }
+    }
+    step "The constructor no longer reads `options.maxPages`, and its default of 5 goes. A caller that still passes `maxPages` gets no error. The option had no effect on `parse` before, because only `_appendNextPage` used the limit." {
+        file "Readability.js" {
+            remove { this._maxPages = options.maxPages || this.DEFAULT_MAX_PAGES; }
+            remove { DEFAULT_MAX_PAGES: 5 }
+        }
+    }
+    step "The constructor no longer creates the records of the parsed page URLs and of their ETag headers. Only the removed methods used them. The page counter `_curPageNum` goes too." {
+        file "Readability.js" {
+            remove { this._parsedPages = {}; }
+            remove { this._pageETags = {}; }
+            remove { this._curPageNum = 1; }
+        }
+    }
+    step "`_grabArticle`, which extracts the article content, now always creates or marks the `readability-page-1` container. Before, it did this only when `_curPageNum` was 1. Only `_appendNextPage` changed that counter, so the condition was always true in `parse`. The parameter `page` stays, although the one remaining call does not pass it." {
+        file "Readability.js" {
+            in fn _grabArticle {
+                replace { if (this._curPageNum === 1) { $..body } } => { $..body }
+            }
+        }
+    }
+    step "The constructor test for `maxPages` goes with the option. It proved the default of 5 and that a passed value was stored." {
+        file "test/test-readability.js" {
+            remove { it("should accept a maxPages option", …); }
+        }
+    }
+}
+
+step "Remove two members of `Readability` that nothing used and that are not part of the paging code." {
+    step "The constructor set `_biggestFrame` to `false`, but no code read it." {
+        file "Readability.js" {
+            remove { this._biggestFrame = false; }
+        }
+    }
+    step "No code called `_addFlag`, which turned on a flag of the extraction. `_removeFlag` stays, because `_grabArticle` turns flags off when it tries again after a result that is too short." {
+        file "Readability.js" {
+            remove fn _addFlag
+        }
+    }
+}

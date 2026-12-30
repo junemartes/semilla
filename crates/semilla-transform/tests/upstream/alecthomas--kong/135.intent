@@ -1,0 +1,156 @@
+step "The default help now prints flags and commands under the heading of their `group` tag, not in one `Flags:` and one `Commands:` list. This needs no opt-in: the default help of a program that already has `group` tags changes. Ungrouped entries come first, then the groups in order of first appearance. The message says that grouped flags are still missing, but this code includes them." {
+    step "The flags section prints one block for each group: an empty line, the title, the header, then the flags. An empty title or header prints no line. `writeFlags` now runs once per group, so each group computes its own column width and its own space for short flags. The header goes through `Print`, which does not wrap long text." {
+        file "help.go" {
+            in fn printNodeDetail {
+                wrap { w.Print("")
+                    w.Print("Flags:")
+                    writeFlags(w.Indent(), flags) } => {
+                    groupedFlags := collectFlagGroups(flags)
+                    for _, group := range groupedFlags {
+                        …
+                    }
+                }
+                replace { w.Print("Flags:") } => {
+                    if group.Metadata.Title != "" {
+                        w.Print(group.Metadata.Title)
+                    }
+                    if group.Metadata.Header != "" {
+                        w.Print(group.Metadata.Header)
+                    }
+                }
+                replace { writeFlags($w, flags) } => { writeFlags($w, group.Flags) }
+            }
+        }
+    }
+    step "`collectFlagGroups` sorts the flags into groups by key and puts ungrouped flags first, under the title `Flags:`. Inside a group, the flags of each command level stay a separate list, so an empty line still parts parent flags from command flags. A flag does not inherit the group of its command." {
+        file "help.go" {
+            add struct helpFlagGroup
+            add fn collectFlagGroups
+        }
+    }
+    step "The list of commands, normal or compact, prints one block for each group with the same title and header rules. The help of a selected command in a group lists its subcommands under the title of that group, not under `Commands:`. No test covers compact mode with groups." {
+        file "help.go" {
+            in fn printNodeDetail {
+                wrap { if w.Compact { … } else { … } } => {
+                    groupedCmds := collectCommandGroups(cmds)
+                    for _, group := range groupedCmds {
+                        w.Print("")
+                        if group.Metadata.Title != "" {
+                            w.Print(group.Metadata.Title)
+                        }
+                        if group.Metadata.Header != "" {
+                            w.Print(group.Metadata.Header)
+                        }
+                        …
+                    }
+                }
+                rewrite { $f(cmds, iw) } => { $f(group.Commands, iw) }
+            }
+        }
+    }
+    step "`collectCommandGroups` existed but nothing called it, so its `nolint: unused` marks go away. The old code returned the groups in random map order. It now keeps the order of first appearance and puts ungrouped commands first, under `Commands:`. A command without a tag takes the group of its nearest ancestor that has one, through `ClosestGroup`." {
+        file "help.go" {
+            doc struct helpCommandGroup
+            doc fn collectCommandGroups
+            in struct helpCommandGroup { replace { Name string } => { Metadata *Group } }
+            in fn collectCommandGroups {
+                rename local groups => nodesByGroup
+                add {
+                    // Groups in order of appearance.
+                    groups := []*Group{}
+                } before { groups := map[string][]*Node{} }
+                add comment "// Nodes grouped by their group key." before { groups := map[string][]*Node{} }
+                add { key := "" } before { groups[node.Group] = append(groups[node.Group], node) }
+                add { if group := node.ClosestGroup(); group != nil { … } } before { groups[node.Group] = append(groups[node.Group], node) }
+                rewrite { node.Group } => { key }
+                replace { for name, nodes := range groups {
+                        if name == "" {
+                            name = "Commands"
+                        }
+                        out = append(out, helpCommandGroup{Name: name, Commands: nodes})
+                    } } => {
+                    // Ungrouped nodes are always displayed first.
+                    if ungroupedNodes, ok := nodesByGroup[""]; ok {
+                        out = append(out, helpCommandGroup{
+                            Metadata: &Group{Title: "Commands:"},
+                            Commands: ungroupedNodes,
+                        })
+                    }
+                    for _, group := range groups {
+                        out = append(out, helpCommandGroup{Metadata: group, Commands: nodesByGroup[group.Key]})
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new option `kong.Groups` gives a title and an optional header to a `group` tag value. A tag value that no entry declares still works: the value itself becomes the title. An entry that no tag uses prints nothing and gives no error." {
+    step "`Group` is the new public type: `Key` matches the tag value, and `Title` and `Header` are the printed text. `Groups` stores the list on the parser before the model is built. A second `Groups` option replaces the first list." {
+        file "model.go" { add struct Group }
+        file "kong.go" { in struct Kong { add { groups []Group } } }
+        file "options.go" { add fn Groups }
+    }
+    step "`buildGroupForKey` turns a tag value into a `*Group` when Kong builds a command or a flag. No tag gives `nil`. The first declared entry with the same key wins, and an unknown key gets a new `Group` for each use. A declared entry with an empty `Title` does not fall back to the key, so its block has no title." {
+        file "build.go" { add fn buildGroupForKey }
+    }
+}
+
+step "`Node.Group` and `Flag.Group` change from `string` to `*Group`. This breaks callers that read these public fields, for example a configuration loader: the old string is now `Group.Key`. The pointer is `nil` when the item has no group, so a caller must check it first." {
+    step "The two fields get the new type, and the two places that fill them now look up the tag value with `buildGroupForKey`." {
+        file "model.go" {
+            in struct Node { replace { Group string } => { Group *Group } }
+            in struct Flag { replace { Group string } => { Group *Group } }
+        }
+        file "build.go" {
+            in fn buildChild { replace { child.Group = tag.Group } => { child.Group = buildGroupForKey(k, tag.Group) } }
+            in fn buildField { replace { Group: tag.Group } => { Group: buildGroupForKey(k, tag.Group) } }
+        }
+    }
+    step "The new public method `ClosestGroup` returns the group of the node or of its nearest ancestor with a group. It returns `nil` when there is none. `Node.Group` itself stays `nil` when only an ancestor node has a group." {
+        file "model.go" { add fn ClosestGroup }
+    }
+}
+
+step "The `Tree` help option still ignores command groups and prints one `Commands:` list with the same layout as before. Flags are grouped in this mode too." {
+    step "The `Commands:` heading moves into the tree branch, because the other branch now prints a heading for each group." {
+        file "help.go" {
+            in fn printNodeDetail {
+                move { w.Print("")
+                    w.Print("Commands:") } to before { writeCommandTree(w, node) }
+            }
+        }
+    }
+    step "`printNodeDetail` now makes the indented writer once for both branches. `writeCommandTree` receives this writer and no longer indents by itself." {
+        file "help.go" {
+            in fn printNodeDetail {
+                move { iw := w.Indent() } to before { if w.Tree { … } else { … } }
+                replace { writeCommandTree(w, node) } => { writeCommandTree(iw, node) }
+            }
+            in fn writeCommandTree {
+                remove { iw := w.Indent() }
+                replace { writeTwoColumns(iw, rows) } => { writeTwoColumns(w, rows) }
+            }
+        }
+    }
+}
+
+step "The tests compare the full help text with groups, for the program and for one selected command." {
+    step "`TestHelpGrouping` proves the order of the groups, the declared titles and header, and the fallback title `Group B`. It also proves that subcommands inherit a group or override it, and that the unused `Unknown key` entry prints nothing. The `two --help` case proves that global and command flags of one group share a block, with an empty line between them. The checks after `app.Parse` inside the closures never run, because `Parse` panics first; `PanicsWithValue` is what proves the exit." {
+        file "help_test.go" { add fn TestHelpGrouping }
+    }
+    step "In `TestHelpTree`, command `one` gets a group tag and the expected text stays the same. This proves that tree mode ignores the tag of a command." {
+        file "help_test.go" {
+            in fn TestHelpTree {
+                replace { `cmd help:"subcommand one"` } => { `cmd help:"subcommand one" group:"Group A"` }
+                add comment "// Groups are ignored in trees" after { One struct { … } `cmd help:"subcommand one"` }
+            }
+        }
+    }
+}
+
+step "The README lists `Groups([]Group)` as a way to set group titles or add a header. It does not say that groups now appear in the default help without this option." {
+    file "README.md" changed {
+        insert "4. Use `Groups([]Group)` if you want to customize group titles or add a header.\n" after "that is accompanied by flags and arguments.\n"
+    }
+}

@@ -1,0 +1,101 @@
+step "`Options.FromSuperFlag` accepts four special names in a superflag, which is one string of `name=value;` pairs: `compression`, `cache-mb`, `cache-percentage`, and `goroutines`. They set the compression by name, split one cache budget between two caches, and give `NumGoroutines` a short alias. They change `opt` only when the caller's string holds them. Most invalid values end the process, because the function returns no error." {
+    step "`compression` takes `none`, `snappy`, `zstd`, or `zstd:<level>`; before, it took only the number of the type. The general field loop now skips it, and this code sets the type and `ZSTDCompressionLevel` together. This overrides a `zstdcompressionlevel` in the same string. When the name does not parse, the value is read as a number of at most 2, and the level stays. `inputFlag` holds only the caller's string, so a default never triggers a special flag." {
+        file "options.go" {
+            in fn FromSuperFlag {
+                add { if _, ok := specialFlags[name]; ok { … } }
+                add { inputFlag := z.NewSuperFlag(superflag) } before { return opt }
+                add { if inputFlag.Has("compression") { … } } before { return opt }
+            }
+        }
+    }
+    step "`parseCompression` splits the value at `:` into a type and a level. A plain `zstd` gets level 3, although `DefaultOptions` uses level 1. `snappy` and `none` return level 0, so they also reset `ZSTDCompressionLevel` to 0. An unknown type, a level below 1, or a second `:` returns an error, which sends the caller to the numeric form. A level that is not an integer does not return: `y.Check` ends the process." {
+        file "options.go" {
+            add { "strconv" }
+            add { "github.com/pkg/errors" }
+            add fn parseCompression
+        }
+    }
+    step "`cache-mb` is the total cache size in MiB. It overwrites `BlockCacheSize` and `IndexCacheSize` with the two shares from `cache-percentage`. A negative size ends the process. `cache-percentage` has no default, so `cache-mb` without it also ends the process. `cache-percentage` without `cache-mb` has no effect and gives no message." {
+        file "options.go" {
+            in fn FromSuperFlag { add { if inputFlag.Has("cache-mb") { … } } before { return opt } }
+        }
+    }
+    step "`getCachePercentages` reads the comma-separated shares, block cache first. It returns an error for a wrong count, a value that is not an integer, a negative value, or a sum other than 100. It does not trim spaces, so `70, 30` is an error." {
+        file "options.go" { add fn getCachePercentages }
+    }
+    step "`goroutines` sets `NumGoroutines`. It runs after the general loop, so it wins over `numgoroutines` in the same string." {
+        file "options.go" {
+            in fn FromSuperFlag { add { if inputFlag.Has("goroutines") { … } } before { return opt } }
+        }
+    }
+    step "The doc comment lists the special names and their formats. It does not say that `cache-mb` needs `cache-percentage`, or that a numeric `compression` still works. It still says that only fields present in the string are written. That is no longer true, because the loop now also writes back the omitted fields." {
+        file "options.go" { doc fn FromSuperFlag }
+    }
+}
+
+step "`FromSuperFlag` now checks the names in the superflag against the known options. Before, it ignored an unknown or misspelled name. An existing string with such a name, or with the unsupported `logger` or `encryptionkey`, can now fail. Fields that the string omits still keep their value, but that value now makes a round trip through text." {
+    step "The current options become a superflag string, and each special name joins it with an empty value. `MergeAndCheckDefault` of the ristretto library checks the caller's names against that string and fills in the missing ones. Look twice at string fields: a `Dir` or `ValueDir` with a `;` breaks the `name=value;` format, even when the caller does not mention it." {
+        file "options.go" {
+            add { "fmt" }
+            in fn FromSuperFlag {
+                add { var specialFlags = map[string]struct{}{ … } } before { flags := … }
+                add { currentOptions := generateSuperFlag(opt) } before { flags := … }
+                add { for flag := range specialFlags { … } } before { flags := … }
+                replace { z.NewSuperFlag(superflag) } => { z.NewSuperFlag(superflag).MergeAndCheckDefault(currentOptions) }
+            }
+        }
+    }
+    step "The loop no longer asks whether the caller's string has the field. Except for `Compression`, it writes each exported field of a supported kind, because the merged flags hold a value for all of them." {
+        file "options.go" {
+            in fn FromSuperFlag {
+                replace {
+                    // make sure the option exists in the SuperFlag first, otherwise
+                    // we'd overwrite the defaults with 0 values
+                    if flags.Has(name) { switch kind { $..cases } }
+                } => { switch kind { $..cases } }
+            }
+        }
+    }
+    step "Unsigned fields are now read as 64-bit values, and the `uint64` kind is supported; no exported option has that kind today. `ValueLogMaxEntries` is a `uint32`. `SetUint` silently cuts a larger value to 32 bits, where the old code used the 32-bit getter." {
+        file "options.go" {
+            in fn FromSuperFlag {
+                replace { case reflect.Uint32: } => { case reflect.Uint32, reflect.Uint64: }
+                replace { flags.GetUint32(name) } => { flags.GetUint64(name) }
+            }
+        }
+    }
+}
+
+step "`generateSuperFlag` moves from the test file into the package, because `FromSuperFlag` now calls it. It writes each exported field of a supported kind as `name=value; `. Its code is the same; its comment no longer calls it a test helper. The test file drops the two imports that only this function used." {
+    file "options_test.go" {
+        move { func generateSuperFlag(options Options) string { … } } to file "options.go" { doc fn generateSuperFlag }
+        remove { "fmt" }
+        remove { "strings" }
+    }
+}
+
+step "`TestOptions` gets a subtest for valid special flags. No test covers an invalid value, an unknown name, `none`, `snappy`, or `cache-mb` without `cache-percentage`." {
+    step "The new subtest sets `zstd:2`, 100 MiB split 70,30, and 20 goroutines in one string. It expects the matching option fields. It also expects that `NamespaceOffset`, which the string omits, keeps its value of 10." {
+        file "options_test.go" {
+            add { "github.com/dgraph-io/badger/v3/options" }
+            in fn TestOptions {
+                add { t.Run("special flags", func(t *testing.T) { … }) } after {
+                    defaultSuperFlag := generateSuperFlag(DefaultOptions(""))
+                    …
+                    if overwritten.NumGoroutines != 1234 { … }
+                }            }
+        }
+    }
+    step "The old checks become the subtest `default options` with the same assertions. The round trip of the default options still proves the numeric form of `compression`, because `generateSuperFlag` writes `compression=1`." {
+        file "options_test.go" {
+            in fn TestOptions {
+                wrap {
+                    // copy all the default options over to a big SuperFlag string
+                    defaultSuperFlag := generateSuperFlag(DefaultOptions(""))
+                    …
+                    if overwritten.NumGoroutines != 1234 { … }
+                } => { t.Run("default options", func(t *testing.T) { … }) }
+            }
+        }
+    }
+}

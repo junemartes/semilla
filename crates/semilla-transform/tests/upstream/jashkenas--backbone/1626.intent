@@ -1,0 +1,25 @@
+step "Drop the module name from 131 test titles, because QUnit already prints the module name before each title. For example, `Backbone.Collection: Collection: add` becomes `Backbone.Collection: add`. Only titles change: each test keeps its body, its expected assertion count, and its place. Three titles keep a doubled name: `Colllection: non-persisted model destroy …` in `test/collection.js` and two `#1619: Router: …` titles in `test/router.js`." {
+    step "Six test files lose the prefix that starts a title: `Collection: `, `Events: `, `Model: `, `Router: `, `sync: `, or `View: `. One title in `test/collection.js` had the lowercase form `collection: initialize`, and it becomes `initialize`. The same short title, such as `initialize`, now occurs in more than one file, so only the module name tells these tests apart." {
+        file "test/collection.js" {
+            text "Collection: " => ""
+            text "collection: " => ""
+        }
+        file "test/events.js" { text "Events: " => "" }
+        file "test/model.js" { text "Model: " => "" }
+        file "test/router.js" {
+            text "Router: initialize" => "initialize"
+            text "Router: route" => "route"
+            text "Router: use implicit" => "use implicit"
+            text "Router: fires" => "fires"
+            text "Router: correctly" => "correctly"
+            text "Router: Normalize root" => "Normalize root"
+        }
+        file "test/sync.js" { text "sync: " => "" }
+        file "test/view.js" { text "View: " => "" }
+    }
+    step "The only test of the module `Backbone.noConflict` had the full module name as its title. Its title is now `noConflict`." {
+        file "test/noconflict.js" {
+            replace { 'Backbone.noConflict' } => { 'noConflict' }
+        }
+    }
+}

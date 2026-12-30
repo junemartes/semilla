@@ -1,0 +1,135 @@
+step "On Go 1.8 and later, `ColumnType` of `database/sql` now reports the scan type, database type name, length, and precision of a result column. Before, pq did not implement these optional driver methods, so callers got `interface{}`, an empty name, and `ok` false. Nullability stays unknown. Look twice at `varchar` and `numeric` columns with no declared size: they report wrong numbers with `ok` true." {
+    step "`fieldDesc` describes one result column: the type OID (the number PostgreSQL gives a type), the type size, and the type modifier. The meaning of the modifier depends on the type. For `varchar(5)` it is 9, the declared length plus the constant `headerSize`, which is 4. No code reads `Len`. Its comment promises negative values for variable-width types, but the parser reads an unsigned number, so a size of -1 arrives as 65535." {
+        add file "rows.go"
+    }
+    step "The scan type is the Go type that a caller can allocate for a column. The integer types map to `int64`, `int32`, and `int16`, although the driver still returns each of them as `int64`. `varchar` and `text` give `string`, the date and time types give `time.Time`, and `bool` and `bytea` give `bool` and `[]byte`. Every other type gives `interface{}`, which includes `float4`, `float8`, `numeric`, `bpchar`, and `uuid`." {
+        file "rows.go" {
+            add fn Type
+            add fn ColumnTypeScanType
+        }
+    }
+    step "The database type name comes from the new map `oid.TypeName`, for example `INT4`. A type that is not in the map, such as a user-defined type, gives an empty string and no error." {
+        file "rows.go" {
+            add fn Name
+            add fn ColumnTypeDatabaseTypeName
+        }
+    }
+    step "`text` and `bytea` report `math.MaxInt64` as their length. `varchar` and `bpchar` report the modifier minus 4, which is the declared length. A `varchar` with no declared length has modifier -1, so it reports length -5 with `ok` true, and no test covers this. All other types return `ok` false." {
+        file "rows.go" {
+            add fn Length
+            add fn ColumnTypeLength
+        }
+    }
+    step "For `numeric` and its array type, the high 16 bits of the modifier minus 4 are the precision and the low 16 bits are the scale. Modifier -1 is not checked here either. A `numeric` column with no declared precision reports precision 65535 and scale 65531 with `ok` true, and no test covers it. All other types return `ok` false." {
+        file "rows.go" {
+            add fn PrecisionScale
+            add fn ColumnTypePrecisionScale
+        }
+    }
+}
+
+step "The package `oid` exports a new map, `TypeName`, from the OID of each type constant in the package to its upper-case PostgreSQL name. Array types keep the leading underscore of PostgreSQL, so an `int4` array is `_INT4`. The map is an exported variable, so any importer can change it." {
+    file "oid/types.go" {
+        add var TypeName
+    }
+}
+
+step "The connection code keeps the size and the modifier of each result column, which it skipped before. The decoded values and the choice between text and binary format still depend only on the OID." {
+    step "Both parsers of the row description message now read the 2-byte size and the 4-byte modifier after the OID. Before, they skipped these 6 bytes, so the fields that follow are still read at the same position. One parser serves prepared statements, and the other serves simple queries, binary-parameter queries, and later result sets." {
+        file "conn.go" {
+            rewrite { make([]oid.Oid, n) } => { make([]fieldDesc, n) }
+            rewrite {
+                colTyps[i] = r.oid()
+                r.next(6)
+            } => {
+                colTyps[i].OID = r.oid()
+                colTyps[i].Len = r.int16()
+                colTyps[i].Mod = r.int32()
+            }
+        }
+    }
+    step "The column types travel as `[]fieldDesc` instead of `[]oid.Oid` from the parsers through `stmt` to `rows`. The parameter types of a statement stay plain OIDs." {
+        file "conn.go" {
+            rewrite { colTyps []oid.Oid } => { colTyps []fieldDesc }
+        }
+    }
+    step "The two readers of the column types now take the `OID` field. `decideColumnFormats` selects binary format for the same types as before, and `Next` passes the same OID to `decode`. The comment above `decideColumnFormats` still says that its input is an array of type OIDs, which is no longer true." {
+        file "conn.go" {
+            in fn decideColumnFormats {
+                replace { for i, o := range colTyps { switch o { $..cases } } } => { for i, t := range colTyps { switch t.OID { $..cases } } }
+            }
+            in fn Next {
+                replace { rs.colTyps[i] } => { rs.colTyps[i].OID }
+            }
+        }
+    }
+}
+
+step "The generator `oid/gen.go` now writes the `TypeName` map as well as the OID constants. It reads all types from the database before it creates `types.go`. A failed connection or query therefore no longer leaves the old `types.go` truncated." {
+    step "The new struct `OID` holds the number and the name of one type. Its method `Name` returns the name in upper case, which becomes the map value." {
+        file "oid/gen.go" {
+            add { "strings" } after { "os/exec" }
+            add struct OID before { func main() { … } }
+            add fn Name before { func main() { … } }
+        }
+    }
+    step "The query on `pg_type` moves in front of the code that starts `gofmt` and creates the file. The loop collects the rows in the slice `oids` instead of printing each one, because the output now needs them twice. The query text and the exit on each error stay the same." {
+        file "oid/gen.go" {
+            in fn main {
+                move { rows, err := db.Query(…) … if err = rows.Err(); err != nil { … } } to before { cmd := exec.Command("gofmt") } {
+                    replace {
+                        var name string
+                        var oid int
+                    } => { oids := make([]*OID, 0) }
+                    replace {
+                        err = rows.Scan(&name, &oid)
+                        if err != nil { $..fatal }
+                    } => {
+                        var oid OID
+                        if err = rows.Scan(&oid.Type, &oid.ID); err != nil { $..fatal }
+                        oids = append(oids, &oid)
+                    }
+                }
+            }
+        }
+    }
+    step "Two loops over `oids` write the output. The first prints the constants in the same form as before, and the second prints one map entry for each type." {
+        file "oid/gen.go" {
+            in fn main {
+                add { for _, oid := range oids { $print } } before { fmt.Fprintln(w, ")") } {
+                    move { fmt.Fprintf(w, "T_%s Oid = %d\n", name, oid) } to $print {
+                        replace { name, oid } => { oid.Type, oid.ID }
+                    }
+                }
+                add { fmt.Fprintln(w, "var TypeName = map[Oid]string{") … fmt.Fprintln(w, "}") } after { fmt.Fprintln(w, ")") }
+            }
+        }
+    }
+}
+
+step "The first line of the generated file changes to `// Code generated by gen.go. DO NOT EDIT.` Go tools recognize this standard form as the mark of a generated file. The generator prints this line, and the committed `types.go` has it too." {
+    file "oid/gen.go" {
+        text "// generated by 'go run gen.go'; do not edit" => "// Code generated by gen.go. DO NOT EDIT."
+    }
+    file "oid/types.go" {
+        comment "generated by" => "// Code generated by gen.go. DO NOT EDIT."
+    }
+}
+
+step "The new tests build only on Go 1.8 and later. They cover the column metadata for declared sizes and for types with no size. They do not cover a `varchar` or a `numeric` with no declared size." {
+    step "`TestDataTypeName` expects the upper-case name for 13 common types, such as `INT8` for `oid.T_int8`. It has no case for an OID that is missing from the map. The build tag `go1.8` at the top of the file applies to all tests here." {
+        add file "rows_test.go"
+    }
+    step "`TestDataType` checks the kind of the scan type for the 12 types that have their own Go type. It does not check the `interface{}` fallback." {
+        file "rows_test.go" { add fn TestDataType }
+    }
+    step "`TestDataTypeLength` expects length 5 for a `varchar` with modifier 9. It expects `math.MaxInt64` for `text` and `bytea`, and `ok` false for `int4`. It has no case for `bpchar`." {
+        file "rows_test.go" { add fn TestDataTypeLength }
+    }
+    step "`TestDataTypePrecisionScale` expects precision 9 and scale 2 for a `numeric` with modifier 589830. It expects `ok` false for `int4` and `text`." {
+        file "rows_test.go" { add fn TestDataTypePrecisionScale }
+    }
+    step "`TestRowsColumnTypes` runs a query against a real server and reads the result of `rows.ColumnTypes()`. It checks the name, type name, length, decimal size, and scan type of an `int4` and a `text` column. The query also returns a `numeric(9, 2)` column, but the test only counts it and never checks its precision or scale." {
+        file "rows_test.go" { add fn TestRowsColumnTypes }
+    }
+}

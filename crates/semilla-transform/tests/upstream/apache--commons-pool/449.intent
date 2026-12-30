@@ -1,0 +1,87 @@
+step "A pool can now skip its timing statistics on each borrow and return, to improve performance under high load. The new option `collectDetailedStatistics` controls this. Its default is `true`, so existing pools collect the same data as before. When it is `false`, the borrowed and returned counters still increase, but the timing values stay as they are." {
+    file "src/main/java/org/apache/commons/pool2/impl/BaseGenericObjectPool.java" {
+        step "With the option off, a borrow records no idle time and no wait time. It also does not update the maximum borrow wait. The new Javadoc names only the three means, so it does not tell the user that `getMaxBorrowWaitDuration` stops too." {
+            in fn updateStatsBorrow {
+                wrap { idleTimes.add(p.getIdleDuration()); … while (!maxBorrowWaitDuration.compareAndSet(currentMaxDuration, waitDuration)); } => {
+                    // Only collect detailed statistics if enabled
+                    if (collectDetailedStatistics) {
+                        …
+                    }
+                }
+            }
+        }
+        step "With the option off, a return does not record the active time of the object." {
+            in fn updateStatsReturn {
+                wrap { activeTimes.add(activeTime); } => {
+                    // Only collect detailed statistics if enabled
+                    if (collectDetailedStatistics) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`BaseGenericObjectPool`, the base class of `GenericObjectPool` and `GenericKeyedObjectPool`, gets the option as public API. A caller can set it through the configuration or change it on a live pool. The change does not add the option to the JMX interfaces or to the `toString` of the pool." {
+    file "src/main/java/org/apache/commons/pool2/impl/BaseGenericObjectPool.java" {
+        step "The setter changes the option at any time, and the field is `volatile`, so other threads see the new value. The setter does not clear the stored samples. After a switch to `false`, the getters of the means and of the maximum continue to return the old values." {
+            add field collectDetailedStatistics
+            add fn getCollectDetailedStatistics
+            add fn setCollectDetailedStatistics
+        }
+        step "`setConfig` now copies the option from the configuration. Every constructor of the two pool classes leads to this call. A later `setConfig` call replaces a value that the caller set on the pool." {
+            in fn setConfig {
+                add { setCollectDetailedStatistics(config.getCollectDetailedStatistics()); }
+            }
+        }
+    }
+}
+
+step "`BaseObjectPoolConfig`, the base class of the pool configurations, gets the same option. A pool takes the value when it is constructed with the configuration." {
+    file "src/main/java/org/apache/commons/pool2/impl/BaseObjectPoolConfig.java" {
+        step "The new public constant `DEFAULT_COLLECT_DETAILED_STATISTICS` is `true`. It is the initial value in the configuration and also in the pool." {
+            add field DEFAULT_COLLECT_DETAILED_STATISTICS
+            add field collectDetailedStatistics
+        }
+        step "The getter and the setter read and write the option of the configuration. A change to the configuration after the construction of a pool does not reach that pool, unless the caller calls `setConfig`." {
+            add fn getCollectDetailedStatistics
+            add fn setCollectDetailedStatistics
+        }
+        step "The `toString` text of a configuration now contains `collectDetailedStatistics=` after `jmxNameBase`." {
+            in fn toStringAppendFields {
+                add { builder.append(", collectDetailedStatistics="); builder.append(collectDetailedStatistics); }
+            }
+        }
+    }
+}
+
+step "New tests cover the option on `GenericObjectPool` and the existing store of the timing samples. No test uses the option with `GenericKeyedObjectPool`." {
+    file "src/test/java/org/apache/commons/pool2/impl/TestBaseGenericObjectPool.java" {
+        step "The option is `true` on a default pool. A pool takes `false` from its configuration, and the setter changes the value in both directions. The `toString` text of the configuration contains the option name." {
+            add fn testCollectDetailedStatisticsDefault
+            add fn testCollectDetailedStatisticsConfiguration
+            add fn testDetailedStatisticsConfigIntegration
+        }
+        step "With the option off, both counters increase, but the mean active time, the mean wait, and the maximum wait do not change. With the option on, these three values follow the samples. After a switch from on to off, the mean active time and the mean wait keep their values. The check of the idle time is weak: the test object is new, so its idle time is near 0 ms in any case." {
+            add fn testCollectDetailedStatisticsDisabled
+            add fn testCollectDetailedStatisticsEnabled
+            add fn testCollectDetailedStatisticsToggling
+        }
+        step "Ten threads record 1,000 borrows and returns each, and both counters must reach 10,000. The means and the maximum must only be 0 or more. The test never sets the option, so it covers behavior that existed before. Its comment calls `StatsStore`, the store of the last 100 samples, lock-free, but `StatsStore.add` is `synchronized`." {
+            add fn testStatsStoreConcurrentAccess
+        }
+        step "The test records 150 samples in the store of 100 and expects a mean wait of at least 50 ms. This does not prove that old samples go away. The mean of all 150 samples is 74.5 ms, which also passes." {
+            add fn testStatsStoreCircularBuffer
+        }
+        step "The new tests need these imports for the assertions, the thread pool, the latches, and the list of futures." {
+            add { import static org.junit.jupiter.api.Assertions.assertFalse; }
+            add { import static org.junit.jupiter.api.Assertions.assertTrue; }
+            add { import java.util.List; }
+            add { import java.util.concurrent.CountDownLatch; }
+            add { import java.util.concurrent.ExecutorService; }
+            add { import java.util.concurrent.Executors; }
+            add { import java.util.concurrent.Future; }
+        }
+    }
+}

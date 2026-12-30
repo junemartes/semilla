@@ -1,0 +1,33 @@
+step "`json_tokener_parse_ex` no longer leaks a completed nested value when its insertion into the parent array or object fails. At that point the local variable `obj` holds the last reference to the value. Before, the error path returned without a release of `obj`. A failed insertion still sets `json_tokener_error_memory` and returns `NULL`." {
+    file "json_tokener.c" {
+        in fn json_tokener_parse_ex {
+            step "The shared exit now releases `obj` on each path that does not end in `json_tokener_success`. This includes `json_tokener_continue`, the normal result for incomplete input. `obj` is `NULL` there unless an insertion failed, and `json_object_put(NULL)` does nothing." {
+                add {
+                    /* If a completed value could not be transferred into its parent container
+                     * (e.g. json_object_object_add() failed above), obj still holds its last
+                     * reference and must be released here to avoid leaking it. */
+                    json_object_put(obj);
+                } before { MC_DEBUG("json_tokener_parse_ex: error %s at offset %d\n", …); }
+            }
+            step "After a successful insertion, the parent owns the value, so the parser sets `obj` to `NULL`. Without this, a later syntax error or the end of a partial input would release a value that the parent still holds. Both insertion sites need the reset." {
+                add { obj = NULL; } after { if (json_object_array_add(current, obj) != 0) { … } }
+                add { obj = NULL; } after { if (json_object_object_add(current, obj_field_name, obj) != 0) { … } }
+            }
+        }
+    }
+}
+
+step "The new test `test_tokener_oom` fails one allocation at a time during a parse and requires that no allocation remains. It proves the fix for a failed insertion into an object. It does not reach a failed insertion into an array. A new array has 32 slots, and the arrays in the test documents have at most four elements." {
+    step "The program replaces `malloc`, `calloc`, `realloc`, `free`, `strdup`, and `vasprintf` with versions that count live allocations. They take memory from a static 4 MiB arena, and allocation number `fail_at` returns `NULL`. For each of five documents, `main` tries `fail_at` from 0 to 399, where 0 means no failure. After it frees the result and the tokener, a live count other than 0 prints `LEAK` and returns 1. When the creation of the tokener fails, the loop skips this check. The loop never checks the parse result or the error code. A last pass without failures requires that each document parses with `json_tokener_success`. The comment on `test_docs` claims that the documents use both failing paths, but only the object path can fail." {
+        add file "tests/test_tokener_oom.c"
+    }
+    step "The shell wrapper runs the program through `run_output_test`, the shared helper of the test suite. The helper requires exit status 0 and the exact output `PASS`." {
+        add file "tests/test_tokener_oom.test"
+        add file "tests/test_tokener_oom.expected"
+    }
+    step "CMake builds and registers the test except on Windows and macOS, where the replacement of the C allocator is not reliable. The list of tests in `tests/meson.build` does not change, so a Meson build does not run this test." {
+        file "tests/CMakeLists.txt" changed {
+            insert "# test_tokener_oom replaces the C runtime allocator to inject allocation\n# failures; only build it where that is reliable (not Windows, not macOS).\nif (NOT WIN32 AND NOT APPLE)\n    set(ALL_TEST_NAMES ${ALL_TEST_NAMES} test_tokener_oom)\nendif()\n\n" before "set(NOBUILD_TEST_NAMES \"\")\n"
+        }
+    }
+}

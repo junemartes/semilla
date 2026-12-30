@@ -1,0 +1,53 @@
+step "`npm test` runs `jest` without `--forceExit`. Before, Jest ended the process after the last test even when a server or a socket was still open. Now an open handle can keep the test run from exiting. The next two steps deal with the servers that the tests left open. No file under `lib/` changes." {
+    file "package.json" changed "jest --forceExit" => "jest"
+}
+
+step "Tests that use supertest, the HTTP test client, pass it the request handler of the app instead of a server that already listens. The tests never closed those servers. supertest starts its own server for a handler and closes it when the request ends. The requests and the expected responses stay the same." {
+    step "Each test that stored the server in `server` drops that variable and passes `app.callback()`. Look twice at `should catch stream error` in `flushHeaders.js`: its stream emits an error after the headers are sent. `ctx.onerror` then returns without ending the response, so supertest may never close that server." {
+        file "__tests__/application/compose.js", "__tests__/application/respond.js", "__tests__/application/use.js", "__tests__/context/cookies.js", "__tests__/context/onerror.js", "__tests__/context/state.js", "__tests__/response/flushHeaders.js" {
+            rewrite { const server = app.listen() } => { }
+            rewrite { request(server) } => { request(app.callback()) }
+        }
+    }
+    step "The tests that extend `app.context`, `app.request`, and `app.response` called `listen()` directly in the argument of `request`. They now call `callback()` there, on each of their apps." {
+        file "__tests__/application/context.js", "__tests__/application/request.js", "__tests__/application/response.js" {
+            rewrite { request($app.listen()) } => { request($app.callback()) }
+        }
+    }
+}
+
+step "Tests that need a real port still call `app.listen()`, and they now close the server themselves. Three of the five tests call `server.close()` only after their checks pass. When one of these three fails a check, its server stays open. Jest no longer forces the exit in that case." {
+    step "The `ctx.href` test for a request with a full URL keeps the server from `this` in the `listen` callback. It closes the server after the response ends and the body matches." {
+        file "__tests__/request/href.js" {
+            add { const server = this } before { const address = this.address() }
+            add { server.close() } after { done() }
+        }
+    }
+    step "The test that flushes headers before the data closes its server one second after the response headers arrive. The handler ends the body only after 10 seconds. `close()` does not stop that open response, so the handle can remain for about nine more seconds." {
+        file "__tests__/response/flushHeaders.js" {
+            add { const server = this } before { const port = this.address().port }
+            add { server.close() } after { res.removeListener('data', onData); done() }
+        }
+    }
+    step "In `writable.js`, the test with two requests on one connection closes its server after both responses pass. The test with an early closed socket closes it only when `ctx.writable` is false. The test for a finished response closes it in the `request` helper after 100 ms, whatever the result." {
+        file "__tests__/response/writable.js" {
+            in stmt { requestTwice(server, …) } { add { server.close() } after { done() } }
+            in stmt { sleep(1000) … } { add { server.close() } after { done() } }
+            in fn request { add { server.close() } after { client.end() } }
+        }
+    }
+}
+
+step "The rest of `writable.js` is a refactor with the same requests and assertions." {
+    step "The helpers `requestTwice` and `requestClosed` move from the `describe` block into the one test that uses each. Their code does not change." {
+        file "__tests__/response/writable.js" {
+            move { function requestTwice (server, done) { … } } to after { requestTwice(server, …) }
+            move { function requestClosed (server) { … } } to after { requestClosed(server) }
+        }
+    }
+    step "The test for a finished response passes `app.listen()` directly to its local `request` helper. This helper needs a listening server because it reads the port from `server.address()`." {
+        file "__tests__/response/writable.js" {
+            replace { const server = $created; request(server) } => { request($created) }
+        }
+    }
+}

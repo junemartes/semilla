@@ -1,0 +1,435 @@
+step "A caller can log a slice of `LogObjectMarshaler` values, types that write their own log fields, as one array field. `Event` and `Context` get the method `Objects`, and `Fields` accepts such a slice as a value. Look twice at nil elements: a nil element causes a panic, but `Object` writes `null` for a nil object." {
+    step "`Event.Objects` writes the key and one object for each element. A nil or empty slice gives `[]`, and a nil event stays a no-op. Each element writes to a separate pooled event, so `GetCtx` does not give it the Go context of the outer event, as `Object` does. It can give the context of an earlier event, because `newEvent` does not clear that field." {
+        file "event.go" { add fn Objects }
+    }
+    step "`Context.Objects` adds the array to each later line of the logger. It encodes the slice immediately through `Event.Objects` on a temporary event, so it has the same nil behavior. Its comment still describes one object and starts with the name `Object`." {
+        file "context.go" { add fn Objects }
+    }
+    step "In `Fields`, a `[]LogObjectMarshaler` value now calls `MarshalZerologObject` on each element. Before, the slice went to the general JSON marshaler, which ignores that method. Existing callers see two more changes: a nil slice gives `[]` and not `null`, and a nil element panics and does not give `null`. A slice of a concrete type, such as `[]User`, still goes to the JSON marshaler." {
+        file "fields.go" {
+            in fn appendFieldList { add { case []LogObjectMarshaler: … } after { case []error: … } }
+        }
+    }
+}
+
+step "The tests prove the array output of `Objects` for two elements, in `Fields` and in a logger context. They also prove that a nil event accepts the call. No test covers an empty slice, a nil slice, or a nil element." {
+    step "`TestFieldsMap` logs two objects under `objs` and expects the private field `priv` in the output. Only `MarshalZerologObject` writes that field, so the test proves that `Fields` calls the method." {
+        file "log_test.go" {
+            in fn TestFieldsMap {
+                add { "objs": []LogObjectMarshaler{fixtureObj{"a", "b", 1}, fixtureObj{"c", "d", 2}} }
+                text "\"obj\":{\"Pub\":\"a\",\"Tag\":\"b\",\"priv\":1}," => "\"obj\":{\"Pub\":\"a\",\"Tag\":\"b\",\"priv\":1},\"objs\":[{\"Pub\":\"a\",\"Tag\":\"b\",\"priv\":1},{\"Pub\":\"c\",\"Tag\":\"d\",\"priv\":2}],"
+            }
+        }
+    }
+    step "Two examples with checked output log two users through `Context.Objects`. One runs with the default JSON encoder, the other with the `binary_log` build tag, which selects CBOR. The caller must build a `[]LogObjectMarshaler`, because Go does not convert a `[]User`." {
+        file "log_example_test.go" { add fn ExampleContext_Objects }
+        file "binary_test.go" { add fn ExampleContext_Objects }
+    }
+    step "`TestEvent_WithNilEvent` now also calls `Objects` on a nil event. The benchmarks measure `Objects` on an event and on a context with ten objects." {
+        file "event_test.go" {
+            in fn TestEvent_WithNilEvent {
+                add { "Objects": func() *Event { return e.Objects("k", fixtures.Objects) } }
+            }
+        }
+        file "benchmark_test.go" {
+            in fn BenchmarkLogFieldType {
+                add { "Objects": func(e *Event) *Event { return e.Objects("k", fixtures.Objects) } }
+            }
+            in fn BenchmarkContextFieldType {
+                add { "Objects": func(c Context) Context { return c.Objects("k", fixtures.Objects) } }
+            }
+        }
+    }
+    step "The shared fixture `Objects` becomes a `[]LogObjectMarshaler`, so that the tests can pass it to the new methods. The ten values stay the same. The existing `Interface(Objects)` benchmarks therefore now marshal a slice of interfaces." {
+        file "fixtures_test.go" {
+            replace { Objects []fixtureObj } => { Objects []LogObjectMarshaler }
+            in let objects {
+                replace { []fixtureObj{$..rows} } => { []LogObjectMarshaler{$..rows} }
+                rewrite { {$pub, $tag, $priv} } => { fixtureObj{$pub, $tag, $priv} }
+            }
+        }
+    }
+}
+
+step "The tests of `ErrorMarshalFunc`, the global hook that converts an error before it is logged, now also cover errors in `Fields`. They show where `Fields` differs from `Err`. No library code changes in this step." {
+    step "`testErrorMarshalFunc` takes named expected fragments and not a list of full lines. The `Field` parameters hold the expected value in `Fields`, where it can differ from the value of `Err`." {
+        file "log_test.go" {
+            in fn testErrorMarshalFunc {
+                replace { wants []string } => {
+                    testcase string,
+                    whenNil string,
+                    whenNilField string,
+                    hasValue string,
+                    hasValueField string,
+                    whenLoggable string,
+                    whenLoggableField string,
+                    errsNilValue string,
+                    errsValue string
+                }
+                remove { testcase := wants[0] }
+            }
+        }
+    }
+    step "The helper builds each expected line from its fragment and the common `suffix`. An empty fragment means that `Err` writes no `error` field. `Fields` always writes the key `err`, so its fragment is always present." {
+        file "log_test.go" {
+            in fn testErrorMarshalFunc {
+                add { const suffix = `"message":"msg"}` }
+                add { wantNil := `{` … wantNilField := `{"err":` + whenNilField + `,` + suffix } after { var err error }
+                add { wantErr := `{` … wantErrField := `{"err":` + hasValueField + `,` + suffix } before { err = errors.New("err") }
+                add { wantLoggable := `{` … wantLoggableField := `{"err":` + whenLoggableField + `,` + suffix } before { err = loggableError{errors.New("err")} }
+                add { wantErrsNil := `{"errs":` + errsNilValue + `,` + suffix } before { var errs []error = nil }
+                add { wantErrs := `{"errs":[` + errsValue + `],` + suffix } before { errs = []error{errors.New("foo"), errors.New("bar")} }
+                rewrite { wants[1] } => { wantNil }
+                rewrite { wants[2] } => { wantErr }
+                rewrite { wants[3] } => { wantLoggable }
+                rewrite { wants[4] } => { wantErrsNil }
+                rewrite { wants[5] } => { wantErrs }
+            }
+        }
+    }
+    step "Each of the five inputs now also goes through `Event.Fields`: a nil error, a plain error, a loggable error, a nil error slice, and a slice of two errors. The new helper `testFieldsErrorMarshalFunc` logs the event and compares the full line." {
+        file "log_test.go" {
+            in fn testErrorMarshalFunc {
+                add { testFieldsErrorMarshalFunc(t, testcase+" / field.Err(nil)", …) } after { testEventErrorMarshalFunc(t, testcase+" / e.Err(nil)", …) }
+                add { testFieldsErrorMarshalFunc(t, testcase+" / field.Err(error)", …) } after { testEventErrorMarshalFunc(t, testcase+" / e.Err(error)", …) }
+                add { testFieldsErrorMarshalFunc(t, testcase+" / field.Err(loggable)", …) } after { testEventErrorMarshalFunc(t, testcase+" / e.Err(loggable)", …) }
+                add { testFieldsErrorMarshalFunc(t, testcase+" / field.Errs(nil)", …) } after { testEventErrorMarshalFunc(t, testcase+" / e.Errs(nil)", …) }
+                add { testFieldsErrorMarshalFunc(t, testcase+" / field.Errs([])", …) } after { testEventErrorMarshalFunc(t, testcase+" / e.Errs([])", …) }
+            }
+            add fn testFieldsErrorMarshalFunc
+        }
+    }
+    step "The plain error now has the text `zot` and the loggable error has the text `log`. Before, both had the text `err`. The case labels say `context` and `event` in full. `loggableError` writes its suffix with no colon." {
+        file "log_test.go" {
+            in fn testErrorMarshalFunc {
+                replace { err = errors.New("err") } => { err = errors.New("zot") }
+                replace { loggableError{errors.New("err")} } => { loggableError{errors.New("log")} }
+                text " / ctx." => " / context."
+                text " / e." => " / event."
+            }
+            in fn loggableError.MarshalZerologObject { replace { ": loggableError" } => { " loggableError" } }
+        }
+    }
+    step "The existing cases state the expected values for `Err`, `Errs`, and `Fields`. A nil error gives `null` in `Fields`, and the hook does not run for it. A single error that is a `LogObjectMarshaler` also skips the hook in `Fields`, but `Err` passes it to the hook. When the hook returns nil for a plain error, `Err` omits the field and `Fields` writes `null`." {
+        file "log_test.go" {
+            rename fn TestErrorMarshalFunc_None => TestErrorMarshalFunc_Default
+            in fn TestErrorMarshalFunc_None {
+                replace { []string{
+                    "default",
+                    `{"message":"msg"}`,
+                    `{"error":"err","message":"msg"}`,
+                    `{"error":{"message":"err: loggableError"},"message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":["foo","bar"],"message":"msg"}`,
+                } } => {
+                    "default",
+                    "",
+                    "null",
+                    `"zot"`,
+                    `"zot"`,
+                    `{"message":"log loggableError"}`,
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    `"foo","bar"`
+                }
+            }
+            in fn TestErrorMarshalFunc_AppendedString {
+                replace { ": marshaled string" } => { ": marshaled" }
+                replace { []string{
+                    "appended string",
+                    `{"message":"msg"}`,
+                    `{"error":"err: marshaled string","message":"msg"}`,
+                    `{"error":"err: marshaled string","message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":["foo: marshaled string","bar: marshaled string"],"message":"msg"}`,
+                } } => {
+                    "appended string",
+                    "",
+                    "null",
+                    `"zot: marshaled"`,
+                    `"zot: marshaled"`,
+                    `"log: marshaled"`,
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    `"foo: marshaled","bar: marshaled"`
+                }
+            }
+            in fn TestErrorMarshalFunc_NilError {
+                replace { []string{
+                    "nil error",
+                    `{"message":"msg"}`,
+                    `{"message":"msg"}`,
+                    `{"message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":[null,null],"message":"msg"}`,
+                } } => {
+                    "nil error",
+                    "",
+                    "null",
+                    "",
+                    "null",
+                    "",
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    "null,null"
+                }
+            }
+            in fn TestErrorMarshalFunc_UntypedNil {
+                replace { []string{
+                    "untyped nil",
+                    `{"message":"msg"}`,
+                    `{"message":"msg"}`,
+                    `{"message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":[null,null],"message":"msg"}`,
+                } } => {
+                    "untyped nil",
+                    "",
+                    "null",
+                    "",
+                    "null",
+                    "",
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    "null,null"
+                }
+            }
+            in fn TestErrorMarshalFunc_WrappedError {
+                replace { []string{
+                    "wrapped error",
+                    `{"message":"msg"}`,
+                    `{"error":"err: addendum","message":"msg"}`,
+                    `{"error":"err: addendum","message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":["foo: addendum","bar: addendum"],"message":"msg"}`,
+                } } => {
+                    "wrapped error",
+                    "",
+                    "null",
+                    `"zot: addendum"`,
+                    `"zot: addendum"`,
+                    `"log: addendum"`,
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    `"foo: addendum","bar: addendum"`
+                }
+            }
+            in fn TestErrorMarshalFunc_LoggableType {
+                replace { []string{
+                    "loggable type",
+                    `{"error":{},"message":"msg"}`,
+                    `{"error":{"message":"err: loggableError"},"message":"msg"}`,
+                    `{"error":{"message":"err: loggableError"},"message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":[{"message":"foo: loggableError"},{"message":"bar: loggableError"}],"message":"msg"}`,
+                } } => {
+                    "loggable type",
+                    "{}",
+                    "null",
+                    `{"message":"zot loggableError"}`,
+                    `{"message":"zot loggableError"}`,
+                    `{"message":"log loggableError"}`,
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    `{"message":"foo loggableError"},{"message":"bar loggableError"}`
+                }
+            }
+            in fn TestErrorMarshalFunc_String {
+                replace { []string{
+                    "string type",
+                    `{"error":"i'm an err","message":"msg"}`,
+                    `{"error":"i'm an err","message":"msg"}`,
+                    `{"error":"i'm an err","message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":["i'm an err","i'm an err"],"message":"msg"}`,
+                } } => {
+                    "string type",
+                    `"i'm an err"`,
+                    "null",
+                    `"i'm an err"`,
+                    `"i'm an err"`,
+                    `"i'm an err"`,
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    `"i'm an err","i'm an err"`
+                }
+            }
+            in fn TestErrorMarshalFunc_NonLoggableType {
+                replace { []string{
+                    "non-loggable type",
+                    `{"message":"msg"}`,
+                    `{"error":{},"message":"msg"}`,
+                    `{"error":{},"message":"msg"}`,
+                    `{"errs":[],"message":"msg"}`,
+                    `{"errs":[{},{}],"message":"msg"}`,
+                } } => {
+                    "non-loggable type",
+                    "",
+                    "null",
+                    "{}",
+                    "{}",
+                    "{}",
+                    `{"message":"log loggableError"}`,
+                    "[]",
+                    "{},{}"
+                }
+            }
+        }
+    }
+    step "`TestErrorMarshalFunc_NilMarshal` returns a nil `error` variable from the hook. The hook result is then a nil interface, so the case repeats the `NilError` and `UntypedNil` cases." {
+        file "log_test.go" { add fn TestErrorMarshalFunc_NilMarshal }
+    }
+    step "The test type `wrappedError` and its `Error` method move with no change. They now stand beside the other test types, above the `ErrorMarshalFunc` tests." {
+        file "log_test.go" {
+            move { type wrappedError struct { … } } to after { type nonLoggable struct { … } }
+            move { func (w wrappedError) Error() string { … } } to before { func TestErrorMarshalFunc_None(t *testing.T) { … } }
+        }
+    }
+}
+
+step "More tests cover how existing code logs values in `Fields` and nil or loggable errors in `Errs`. They record the output of code that this change does not touch." {
+    step "`TestFieldsMap` also logs an IP network, a MAC address, and a `json.RawMessage`. It expects the network with its prefix length, the address in colon form, and the raw JSON with no change." {
+        file "log_test.go" {
+            add { "encoding/json" } after { "context" }
+            in fn TestFieldsMap {
+                add { "ipnet": net.IPNet{…} }
+                add { "macaddr": net.HardwareAddr{…} }
+                add { "raw": json.RawMessage(`{"some":"json"}`) }
+                text "\"int8\":2,\"ipv6\"" => "\"int8\":2,\"ipnet\":\"2001:db8:85a3::8a2e:370:7334/64\",\"ipv6\""
+                text "\"nil\":null," => "\"macaddr\":\"00:1a:2b:3c:4d:5e\",\"nil\":null,"
+                text "\"string\":\"foo\"," => "\"raw\":{\"some\":\"json\"},\"string\":\"foo\","
+            }
+        }
+    }
+    step "`TestFieldsMap_Arrays` logs one slice of each listed type. Look at three expected results: `[]uint8` is a string, a `[]net.HardwareAddr` element is base64 text, and `[]fixtureObj` uses the JSON tags. The last one shows that a concrete slice does not use `MarshalZerologObject`." {
+        file "log_test.go" { add fn TestFieldsMap_Arrays }
+    }
+    step "`TestFieldsErr` and `TestFieldsErrs` log nil, plain, and loggable errors through `Fields`, one by one and in a slice. A nil error gives `null`, and a loggable error gives its own object." {
+        file "log_test.go" { add fn TestFieldsErr; add fn TestFieldsErrs }
+    }
+    step "`TestWithPlurals` adds a nil error and a loggable error to `Context.Errs`. It expects `null` and the object that the error writes." {
+        file "log_test.go" {
+            in fn TestWithPlurals {
+                replace { []error{$..errs} } => { []error{$..errs, nil, errorObjectMarshalerImpl{fmt.Errorf("oops")}} }
+                text "\"some other error\"]" => "\"some other error\",null,{\"error\":\"OOPS\"}]"
+            }
+        }
+    }
+}
+
+step "Two new tests cover the end of an event in `Msg`. The library code that they test does not change." {
+    step "`TestEvent_DoneHandler` proves that `Msg` calls the `done` callback of the event with the message." {
+        file "event_test.go" { add fn TestEvent_DoneHandler }
+    }
+    step "`TestEvent_Msg_ErrorHandlerNil` uses `badLevelWriter`, a writer that always fails, and sets the global `ErrorHandler` to nil. It proves that `Msg` then prints the write error to standard error. The test replaces `os.Stderr` with a pipe for the call." {
+        file "event_test.go" {
+            add { "io" } after { "errors" }
+            add { "os" } after { "errors" }
+            add { type badLevelWriter struct { … } }
+            add fn badLevelWriter.WriteLevel
+            add fn badLevelWriter.Write unlike fn Write: "a method of the new failing writer; `errWriter` in `log_test.go` stays"
+            add fn TestEvent_Msg_ErrorHandlerNil
+        }
+    }
+}
+
+step "The CBOR encoder gets tests for `AppendStringer` and `AppendStringers`. They use the same case tables as the JSON encoder." {
+    step "Each shared case has a new `Binary` value with the expected CBOR bytes. A nil `Stringer` is the CBOR null `f6`, and a nil or empty slice is an empty array of indefinite length, `9f ff`." {
+        file "internal/testcases.go" {
+            in var EncodeStringerTests {
+                add { Binary string }
+                rewrite { {$in, `null`} } => { {$in, `null`, "\xf6"} }
+                replace { {net.IPv4bcast, `"255.255.255.255"`} } => { {net.IPv4bcast, `"255.255.255.255"`, "\x6f\x32\x35\x35\x2e\x32\x35\x35\x2e\x32\x35\x35\x2e\x32\x35\x35"} }
+            }
+            in var EncodeStringersTests {
+                add { Binary string }
+                rewrite { {$in, `[]`} } => { {$in, `[]`, "\x9f\xff"} }
+                replace { {$in, `["255.255.255.255"]`} } => { {$in, `["255.255.255.255"]`, "\x9f\x6f255.255.255.255\xff"} }
+                replace { {$in, `["224.0.0.1","224.0.0.2"]`} } => { {$in, `["224.0.0.1","224.0.0.2"]`, "\x9f\x69224.0.0.1\x69224.0.0.2\xff"} }
+            }
+        }
+    }
+    step "The two tests compare the encoder output with these bytes. Their failure messages name `AppendStrings`, which is not the function under test." {
+        file "internal/cbor/string_test.go" {
+            add { "github.com/rs/zerolog/internal" }
+            add fn TestAppendStringer
+            add fn TestAppendStringers
+        }
+    }
+    step "The failure message for the large array in `TestAppendStrings` prints the bytes with no `0x` prefix. The two other messages of that test keep the prefix." {
+        file "internal/cbor/string_test.go" {
+            in fn TestAppendStrings {
+                replace {
+                    for $..head { $..body }
+                    got = $call
+                    if $differs { t.Errorf("AppendStrings(%v)\ngot:  0x%s\nwant: 0x%s", $..args) }
+                } => {
+                    for $..head { $..body }
+                    got = $call
+                    if $differs { t.Errorf("AppendStrings(%v)\ngot:  %s\nwant: %s", $..args) }
+                }
+            }
+        }
+    }
+}
+
+step "The raw JSON tests get a second, longer document that holds an array of numbers." {
+    step "`TestArray` appends both documents and expects both in the output with no change." {
+        file "array_test.go" {
+            in fn TestArray {
+                replace { $a.RawJSON([]byte(`{"some":"json"}`)) } => { $a.RawJSON([]byte(`{"some":"json"}`)).RawJSON([]byte(`{"longer":[1111,2222,3333,4444,5555]}`)) }
+                text "{\"some\":\"json\"},\"0001" => "{\"some\":\"json\"},{\"longer\":[1111,2222,3333,4444,5555]},\"0001"
+            }
+        }
+    }
+    step "The fixture `RawJSON` becomes the list `RawJSONs` with both documents. Its only user, the nil event test, takes the first one, so no test reads the longer fixture." {
+        file "fixtures_test.go" {
+            replace { RawJSON []byte } => { RawJSONs [][]byte }
+            replace { rawJSON := $doc } => { rawJSONs := [][]byte{$doc,[]byte(`{"longer":[1111,2222,3333,4444,5555]}`)} }
+            replace { RawJSON: rawJSON } => { RawJSONs: rawJSONs }
+        }
+        file "event_test.go" {
+            in fn TestEvent_WithNilEvent { replace { fixtures.RawJSON } => { fixtures.RawJSONs[0] } }
+        }
+    }
+}
+
+step "The `log` package, which holds the global logger, gets examples in place of its eight TODO comments. Seven of them have checked output. Go only compiles `ExamplePanic`, because its comment says `Outputs:` and not `Output:`." {
+    step "The TODO comments go away. Each one named a function that now has an example." {
+        file "log/log_example_test.go" {
+            comment "TODO: " => ""
+        }
+    }
+    step "The examples for `Panic`, `Output`, `With`, `Level`, and `Sample` each show one function. `Output` writes to a second logger and leaves the global one. `Level` drops the info message, and `Sample` with `N: 2` keeps the first and third of three messages." {
+        file "log/log_example_test.go" {
+            add { "bytes" }
+            add fn ExamplePanic
+            add fn ExampleOutput
+            add fn ExampleWith
+            add fn ExampleLevel
+            add fn ExampleSample
+        }
+    }
+    step "The `WithLevel` example starts one event at the error level. Its inner comment is a copy from the `Level` example and is wrong here: `WithLevel` returns an event, not a logger." {
+        file "log/log_example_test.go" { add fn ExampleWithLevel }
+    }
+    step "The `Hook` and `Ctx` examples share `captainHook`. This hook adds a value from the Go context, an error flag, and the message length to each event. With no Go context the value is `null`. The flag `is_error` is true only above the error level, so an error event itself gives false." {
+        file "log/log_example_test.go" {
+            add { "context" }
+            add { type valueKeyType int }
+            add var valueKey
+            add var captainHook
+            add fn ExampleLogger_Hook
+            add fn ExampleCtx
+        }
+    }
+}
+
+step "Two comments in test files change, with no effect on the tests that run." {
+    step "The `log` example file gets the newer `//go:build` line beside the old `+build` line, with the same condition." {
+        file "log/log_example_test.go" { comment "+build !binary_log" => "//go:build !binary_log\n// +build !binary_log" }
+    }
+    step "A new comment in the CBOR examples says that `User` implements `LogObjectMarshaler`. It stands above the array method of `Users`, which implements a different interface." {
+        file "binary_test.go" { doc fn Users.MarshalZerologArray }
+    }
+}

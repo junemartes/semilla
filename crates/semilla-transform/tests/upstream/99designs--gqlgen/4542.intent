@@ -1,0 +1,141 @@
+step "A null variable in the `if` argument of `@skip` or `@include` now gives a field error instead of a panic. Validation accepts `{\"v\": null}` for `$v: Boolean = true`, so the null reaches field collection. Below the root, the client got `internal system error` before, and the default panic handler printed a stack trace. Now it gets `Argument \"if\" of non-null type \"Boolean!\" must not be null.`, at the path of the field that is being resolved." {
+    step "`resolveIfArgument` reads the `if` argument of one directive. It returns the new error, with the location of the argument value, when the value is null. A missing argument, a failed lookup, and a value that is not a boolean still panic." {
+        file "graphql/executable_schema.go" {
+            add { "github.com/vektah/gqlparser/v2/gqlerror" }
+            in fn resolveIfArgument {
+                add { if value == nil { … } }
+                replace { return ret } => { return ret, nil }
+            }
+            replace { func resolveIfArgument($..p) bool { $..b } } => { func resolveIfArgument($..p) (bool, error) { $..b } }
+            doc fn resolveIfArgument
+        }
+    }
+    step "`shouldIncludeNode` decides from `@skip` and `@include` if a selection stays, and it now returns their error. It reads `@include` also when `@skip` is already true. So `@skip(if: true) @include(if: $v)` with a null `$v` fails, and no test covers this pair." {
+        file "graphql/executable_schema.go" {
+            replace { func shouldIncludeNode($..p) bool { $..b } } => { func shouldIncludeNode($..p) (bool, error) { $..b } }
+            in fn shouldIncludeNode {
+                replace { return true } => { return true, nil }
+                replace { skip = $call } => {
+                    var err error
+                    if skip, err = $call; err != nil {
+                        return false, err
+                    }
+                }
+                replace { include = $call } => {
+                    var err error
+                    if include, err = $call; err != nil {
+                        return false, err
+                    }
+                }
+                replace { return !skip && include } => { return !skip && include, nil }
+            }
+        }
+    }
+    step "`collectFields` stops at the first error and returns it without the fields that it already collected. It does not enter a skipped fragment or a fragment for a different type, so a null inside one gives no error. It reads the directives of an inline fragment or a spread before the type condition. So a null on the fragment itself fails also for an object of a different type." {
+        file "graphql/executable_schema.go" {
+            replace { func collectFields($..p) []CollectedField { $..b } } => { func collectFields($..p) ([]CollectedField, error) { $..b } }
+            in fn collectFields {
+                rewrite { if !shouldIncludeNode(sel.Directives, reqCtx.Variables) { continue } } => {
+                    include, err := shouldIncludeNode(sel.Directives, reqCtx.Variables)
+                    if err != nil {
+                        return nil, err
+                    }
+                    if !include { continue }
+                }
+                rewrite { childFields := collectFields($..a) } => {
+                    childFields, err := collectFields($..a)
+                    if err != nil {
+                        return nil, err
+                    }
+                }
+                replace { return groupedFields } => { return groupedFields, nil }
+            }
+        }
+    }
+}
+step "`TryCollectFields` is a new exported function of package `graphql` that returns the collection error to its caller. `CollectFields` keeps its signature, because generated code of users calls it, and still panics for a null `if` variable. The panic now carries the error, and the two `Recover` functions report that error." {
+    step "`TryCollectFields` takes over the body of `CollectFields`: the cache lookup, the collection, and the store in the cache. It does not cache a failure, so a second call collects again and returns an equal error." {
+        file "graphql/executable_schema.go" {
+            move {
+                cacheKey := makeCollectFieldsCacheKey(selSet, satisfies)
+                …
+                return reqCtx.collectFieldsCache.Add(cacheKey, result)
+            } => {
+                fields, err := TryCollectFields(reqCtx, selSet, satisfies)
+                if err != nil {
+                    // Generated code calls CollectFields, so it cannot gain an error result without
+                    // breaking the code users have already generated.
+                    panic(collectError{err: err})
+                }
+                return fields
+            } to fn TryCollectFields {
+                replace { return cached } => { return cached, nil }
+                replace { result := collectFields($..a) } => {
+                    result, err := collectFields($..a)
+                    if err != nil {
+                        return nil, err
+                    }
+                }
+                replace { return $stored:expr } => { return $stored, nil } where $stored == { reqCtx.collectFieldsCache.Add(cacheKey, result) }
+            }
+        }
+    }
+    step "`collectError` is the unexported panic value that holds the error. The new text above `CollectFields` tells callers about this panic and names the `Recover` functions that turn it into a field error." {
+        file "graphql/executable_schema.go" {
+            add struct collectError
+            doc fn CollectFields
+        }
+    }
+    step "`OperationContext.Recover` and `graphql.Recover` return the error of a `collectError` with the path of the current field. They do not call the `RecoverFunc`, the panic handler that a server can set. When they recover the panic, a custom `RecoverFunc` no longer sees or logs this case, but it still gets every other panic. With the config option `omit_panic_handler`, generated fields do not recover panics, so a null below the root still panics there." {
+        file "graphql/recovery.go" { add fn recoveredError }
+        file "graphql/context_operation.go" {
+            in fn Recover { replace { c.RecoverFunc(ctx, err) } => { recoveredError(ctx, err, c.RecoverFunc) } }
+            doc fn Recover
+        }
+        file "graphql/context_response.go" {
+            in fn Recover { replace { c.recover(ctx, err) } => { recoveredError(ctx, err, c.recover) } }
+            doc fn Recover
+        }
+    }
+}
+step "A null `if` variable in the root selection set now fails the operation with null data before any resolver runs. Generated code collects the root fields outside any field, where no `Recover` of a field can report the panic. The message says that such a request got HTTP 500 before and gets HTTP 200 now." {
+    step "`DispatchOperation` collects the root fields before it calls the generated schema, and it does so for queries, mutations, and subscriptions. On an error it returns one response that holds only that error, after the error presenter. This response does not go through the response middleware, as for the other errors that the function finds before the first response." {
+        file "graphql/executor/executor.go" {
+            in fn DispatchOperation { add { if err := e.collectRootFields(opCtx); err != nil { … } } }
+        }
+    }
+    step "`collectRootFields` passes the root type name and the names from `GetImplements`, so that generated code finds the result in the cache. `hasNullVariable` limits this work to requests with at least one null variable, whether or not a directive uses it. A schema without the root type gives no error here, and its `Exec` handles the operation." {
+        file "graphql/executor/executor.go" {
+            add fn collectRootFields
+            add fn hasNullVariable
+        }
+    }
+}
+step "The tests prove the error at three levels: collection, executor, and generated server. The collection and executor tests check its location, and the generated server tests check its path below the root. They also prove the cases where a null gives no error." {
+    step "`TestTryCollectFields_NullIfVariable` gets the error for a null on a field, an inline fragment, and a spread, at the column of the variable. A null inside a skipped fragment or a fragment for a different type gives the other fields and no error." {
+        file "graphql/executable_schema_test.go" {
+            add fn TestTryCollectFields_NullIfVariable
+            add fn requireNullIfError
+            add { "github.com/vektah/gqlparser/v2/gqlerror" }
+        }
+    }
+    step "`TestRecover_CollectFieldsPanic` proves that both `Recover` functions return the collection error and do not call the `RecoverFunc`. For `OperationContext.Recover` it also proves that a different panic still goes to the `RecoverFunc`." {
+        file "graphql/executable_schema_test.go" {
+            add fn TestRecover_CollectFieldsPanic
+            add { "context" }
+            add { "errors" }
+        }
+    }
+    step "`TestExecutorNullIfVariableInRootSelectionSet` expects no data and one error with a location, no path, and no `code` extension for four root queries. A null inside a skipped fragment still returns the data. It tests queries only, not mutations or subscriptions." {
+        file "graphql/executor/executor_test.go" { add fn TestExecutorNullIfVariableInRootSelectionSet }
+    }
+    step "`TestFragmentsAndConditions` runs a generated server. A null fails each list item that uses it, only the `Cat` item under `... on Cat`, or the whole operation at the root. A null under a skipped fragment gives no error, and an omitted variable takes its default. The new `RecoverFunc` fails the test when any case panics into it." {
+        file "codegen/testserver/execbehavior/fragments_test.go" {
+            add { "errors" }
+            in fn TestFragmentsAndConditions {
+                add { srv.SetRecoverFunc(…) }
+                add { { name: "a null if variable fails each object whose fields use it", … }, … { name: "an omitted if variable takes its default", … } }
+            }
+        }
+    }
+}

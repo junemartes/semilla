@@ -1,0 +1,613 @@
+step "In C++20, `node::value<T>()`, `value_or()` and `value_exact<T>()` can return `std::chrono` types. A TOML date gives a `year_month_day`, a time gives an `hh_mm_ss`, and a date-time gives a `local_time`. `value()` and `value_exact()` return empty for a node of a different type or a value outside the requested duration. Look twice at a date-time with an offset: the result is its local clock time, and the offset is lost with no error." {
+    file "include/toml++/impl/value.hpp", "toml.hpp" {
+        step "For `local_time` and `hh_mm_ss`, `value()` and `value_exact()` return the optional of `to_chrono()` directly. A value out of range thus gives an empty optional. `value_or()` then returns its default. Each other type in these branches still goes through `get_value_exact()`." {
+            rewrite { return { this->get_value_exact<T>() }; } => {
+			{
+#if TOML_CPP >= 20
+				if constexpr (is_chrono_local_time<T>::value)
+					return ref_cast<date_time>()->template to_chrono<typename T::duration>();
+				else if constexpr (is_chrono_hh_mm_ss<T>::value)
+					return ref_cast<time>()->template to_chrono<typename is_chrono_hh_mm_ss<T>::duration_type>();
+				else
+#endif
+					return { this->get_value_exact<T>() };
+			}
+            }
+        }
+        step "`value()` handles every chrono type in the branch for exact types. The added condition has no effect. `is_natively_one_of` is already true for these types, because their `native_type` is `date`, `time` or `date_time`." {
+            in fn node::value {
+                rewrite { is_natively_one_of<T, std::string, time, date, date_time> } => {
+		is_natively_one_of<T, std::string, time, date, date_time>
+					  || (TOML_CPP >= 20
+						  && (is_chrono_local_time<T>::value || is_chrono_year_month_day<T>::value
+							  || is_chrono_hh_mm_ss<T>::value)
+						  && can_represent_native<T>)
+                }
+            }
+        }
+        step "`value()` also gets a branch for coarser durations, such as `local_time<seconds>`. No type reaches it, because the branch for exact types already takes them. The conversion there drops the smaller units with no error. `value_exact()` refuses such a type at compile time." {
+            in fn node::value {
+                rewrite {
+		{
+			switch (type())
+			{
+				…
+			}
+			…
+		}
+                } => {
+		{
+#if TOML_CPP >= 20
+			if constexpr (TOML_CPP >= 20 && (is_chrono_local_time<T>::value || is_chrono_hh_mm_ss<T>::value))
+			{
+				if (type() == node_type_of<T>)
+				{
+					if constexpr (is_chrono_local_time<T>::value)
+						return ref_cast<date_time>()->template to_chrono<typename T::duration>();
+					else
+						return ref_cast<time>()->template to_chrono<typename is_chrono_hh_mm_ss<T>::duration_type>();
+				}
+				return {};
+			}
+#endif
+
+			switch (type())
+			{
+				…
+			}
+			…
+		}
+                }
+            }
+        }
+        step "`get_value_exact()`, the internal read without an optional, gets a branch for each chrono type. Of these three, `value()` and `value_exact()` reach only the `year_month_day` branch. The other two dereference the optional with no check. A future caller with a value out of range would have undefined behavior." {
+            in fn node::get_value_exact {
+                rewrite {
+		if constexpr (node_type_of<T> == node_type::string)
+		{
+			…
+		}
+		else
+			return static_cast<T>(…);
+                } => {
+		if constexpr (node_type_of<T> == node_type::string)
+		{
+			…
+		}
+#if TOML_CPP >= 20
+		else if constexpr (impl::is_chrono_local_time<T>::value)
+			return *ref_cast<date_time>()->template to_chrono<typename T::duration>();
+		else if constexpr (impl::is_chrono_year_month_day<T>::value)
+			return ref_cast<date>()->to_chrono();
+		else if constexpr (impl::is_chrono_hh_mm_ss<T>::value)
+			return *ref_cast<time>()->template to_chrono<typename impl::is_chrono_hh_mm_ss<T>::duration_type>();
+#endif
+		else
+			return static_cast<T>(…);
+                }
+            }
+        }
+    }
+}
+step "In C++20, the four TOML date and time structs have constructors from chrono values. They are not `explicit`, so a chrono value converts to a TOML type implicitly. They cast to the smaller fields with no range check. The single header `toml.hpp` gets the same code as `date_time.hpp`, without the doc comments." {
+    step "`date` takes a `year_month_day`, or a year, a month and a day. It stores an invalid date as it is. A negative year wraps to a large positive one." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct date {
+                add {
+#if TOML_CPP >= 20
+                    … constexpr date(std::chrono::year_month_day value) noexcept …
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct date {
+                replace {
+		TOML_PURE_GETTER
+		friend constexpr bool $..head { return lhs.year $..body }
+                } => {
+#if TOML_CPP >= 20
+
+		TOML_NODISCARD_CTOR
+		constexpr date(std::chrono::year_month_day value) noexcept
+			: year{ static_cast<uint16_t>(int(value.year())) },
+			  month{ static_cast<uint8_t>(unsigned(value.month())) },
+			  day{ static_cast<uint8_t>(unsigned(value.day())) }
+		{}
+
+		TOML_NODISCARD_CTOR
+		constexpr date(std::chrono::year y, std::chrono::month m, std::chrono::day d) noexcept
+			: date{ std::chrono::year_month_day{ y, m, d } }
+		{}
+#endif
+
+		TOML_PURE_GETTER
+		friend constexpr bool $..head
+		{
+			return lhs.year $..body
+		}
+                }
+            }
+        }
+    }
+    step "`time` takes an `hh_mm_ss` of any duration and keeps its fraction down to nanoseconds. It does not read `is_negative()`, so a negative time of day loses its sign." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct time {
+                add {
+#if TOML_CPP >= 20
+                    … constexpr time(std::chrono::hh_mm_ss<Duration> value) noexcept …
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct time {
+                replace {
+		TOML_PURE_GETTER
+		friend constexpr bool $..head { return lhs.hour $..body }
+                } => {
+#if TOML_CPP >= 20
+
+		template <typename Duration>
+		TOML_NODISCARD_CTOR
+		constexpr time(std::chrono::hh_mm_ss<Duration> value) noexcept
+			: hour{ static_cast<uint8_t>(value.hours().count()) },
+			  minute{ static_cast<uint8_t>(value.minutes().count()) },
+			  second{ static_cast<uint8_t>(value.seconds().count()) },
+			  nanosecond{ static_cast<uint32_t>(
+				  std::chrono::duration_cast<std::chrono::nanoseconds>(value.subseconds()).count()) }
+		{}
+#endif
+
+		TOML_PURE_GETTER
+		friend constexpr bool $..head
+		{
+			return lhs.hour $..body
+		}
+                }
+            }
+        }
+    }
+    step "`time_offset` takes minutes, or hours and minutes that it adds. It casts the total to `int16_t`." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct time_offset {
+                add {
+#if TOML_CPP >= 20
+                    … constexpr time_offset(std::chrono::hours h, std::chrono::minutes m) noexcept …
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct time_offset {
+                replace {
+		TOML_PURE_INLINE_GETTER
+		friend constexpr bool $..head { return lhs.minutes == rhs.minutes; }
+                } => {
+#if TOML_CPP >= 20
+
+		TOML_NODISCARD_CTOR
+		constexpr time_offset(std::chrono::hours h, std::chrono::minutes m) noexcept
+			: time_offset(0, static_cast<int16_t>((h + m).count()))
+		{}
+
+		TOML_NODISCARD_CTOR
+		constexpr time_offset(std::chrono::minutes m) noexcept : minutes{ static_cast<int16_t>(m.count()) }
+		{}
+#endif
+
+		TOML_PURE_INLINE_GETTER
+		friend constexpr bool $..head
+		{
+			return lhs.minutes == rhs.minutes;
+		}
+                }
+            }
+        }
+    }
+    step "`date_time` takes a `year_month_day` with an optional `hh_mm_ss`, or a `local_time` that it splits at midnight. A `minutes` argument after the time sets the offset; without it the date-time is local. The new date-only constructor is implicit, but the existing one from `toml::date` is `explicit`." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct date_time {
+                add {
+#if TOML_CPP >= 20
+                    … constexpr date_time(std::chrono::year_month_day d, std::chrono::hh_mm_ss<Duration> t) noexcept …
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct date_time {
+                replace {
+		TOML_PURE_INLINE_GETTER
+		constexpr bool is_local() const noexcept { $..body }
+                } => {
+#if TOML_CPP >= 20
+
+		template <typename Duration>
+		TOML_NODISCARD_CTOR
+		constexpr date_time(std::chrono::year_month_day d, std::chrono::hh_mm_ss<Duration> t) noexcept
+			: date_time{ toml::date{ d }, toml::time{ t } }
+		{}
+
+		TOML_NODISCARD_CTOR
+		constexpr date_time(std::chrono::year_month_day d) noexcept : date_time(toml::date(d))
+		{}
+
+		template <typename Duration>
+		TOML_NODISCARD_CTOR
+		constexpr date_time(std::chrono::year_month_day d,
+							std::chrono::hh_mm_ss<Duration> t,
+							std::chrono::minutes off) noexcept
+			: date_time{ toml::date{ d }, toml::time{ t }, toml::time_offset{ off } }
+		{}
+
+		template <typename Duration>
+		TOML_NODISCARD_CTOR
+		constexpr date_time(std::chrono::local_time<Duration> dt) noexcept
+			: date_time(std::chrono::year_month_day{ std::chrono::floor<std::chrono::days>(dt) },
+						std::chrono::hh_mm_ss<Duration>{ dt - std::chrono::floor<std::chrono::days>(dt) })
+		{}
+
+		template <typename Duration>
+		TOML_NODISCARD_CTOR
+		constexpr date_time(std::chrono::local_time<Duration> dt, std::chrono::minutes off) noexcept
+			: date_time(std::chrono::year_month_day{ std::chrono::floor<std::chrono::days>(dt) },
+						std::chrono::hh_mm_ss<Duration>{ dt - std::chrono::floor<std::chrono::days>(dt) },
+						off)
+		{}
+#endif
+
+		TOML_PURE_INLINE_GETTER
+		constexpr bool is_local() const noexcept
+		{
+			$..body
+		}
+                }
+            }
+        }
+    }
+}
+step "In C++20, each of the four structs has a `to_chrono()` method. `date` and `time_offset` return a plain chrono value. `time` and `date_time` return an optional, which is empty when the value does not fit the requested duration." {
+    step "`date::to_chrono()` returns a `year_month_day` and does not validate the fields." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct date {
+                add {
+#if TOML_CPP >= 20
+                    … std::chrono::year_month_day to_chrono() const noexcept { … }
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct date {
+                replace {
+		friend std::ostream& $..head { impl::print_to_stream(lhs, rhs); return lhs; }
+                } => {
+#if TOML_CPP >= 20
+
+		TOML_PURE_GETTER
+		std::chrono::year_month_day to_chrono() const noexcept
+		{
+			return { std::chrono::year{ static_cast<int>(year) },
+					 std::chrono::month{ month },
+					 std::chrono::day{ day } };
+		}
+#endif
+
+		friend std::ostream& $..head
+		{
+			impl::print_to_stream(lhs, rhs);
+			return lhs;
+		}
+                }
+            }
+        }
+    }
+    step "`time::to_chrono<Duration>()` returns an `hh_mm_ss`, in nanoseconds by default. A coarser duration drops the rest. A leap second, which TOML writes as second 60, becomes second 0 of the next minute. The result is empty for 00:03:00 in seconds of `int8_t`, for example." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct time {
+                add {
+#if TOML_CPP >= 20
+                    … optional<std::chrono::hh_mm_ss<Duration>> to_chrono() const noexcept { … }
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct time {
+                replace {
+		friend std::ostream& $..head { impl::print_to_stream(lhs, rhs); return lhs; }
+                } => {
+#if TOML_CPP >= 20
+
+		template <typename Duration = std::chrono::nanoseconds>
+		TOML_PURE_GETTER
+		optional<std::chrono::hh_mm_ss<Duration>> to_chrono() const noexcept
+		{
+			const auto duration = std::chrono::hours{ static_cast<int>(hour) }
+								+ std::chrono::minutes{ static_cast<int>(minute) }
+								+ std::chrono::seconds{ static_cast<int>(second) }
+								+ std::chrono::nanoseconds{ static_cast<int>(nanosecond) };
+			if (auto value = impl::duration_cast_checked<Duration>(duration))
+				return std::chrono::hh_mm_ss<Duration>{ *value };
+			return {};
+		}
+#endif
+
+		friend std::ostream& $..head
+		{
+			impl::print_to_stream(lhs, rhs);
+			return lhs;
+		}
+                }
+            }
+        }
+    }
+    step "`time_offset::to_chrono()` returns the offset in minutes." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct time_offset {
+                add {
+#if TOML_CPP >= 20
+                    … std::chrono::minutes to_chrono() const noexcept { … }
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct time_offset {
+                replace {
+		friend std::ostream& $..head { impl::print_to_stream(lhs, rhs); return lhs; }
+                } => {
+#if TOML_CPP >= 20
+
+		TOML_PURE_GETTER
+		std::chrono::minutes to_chrono() const noexcept
+		{
+			return std::chrono::minutes(minutes);
+		}
+#endif
+
+		friend std::ostream& $..head
+		{
+			impl::print_to_stream(lhs, rhs);
+			return lhs;
+		}
+                }
+            }
+        }
+    }
+    step "`date_time::to_chrono<Duration>()` converts the date and the time separately, adds them, and returns a `local_time`. It never reads `offset`. The default duration is nanoseconds; with a 64-bit count it holds only about the years 1677 to 2262. A date outside that range, such as 1600-01-01, gives an empty result." {
+        file "include/toml++/impl/date_time.hpp" {
+            in struct date_time {
+                add {
+#if TOML_CPP >= 20
+                    … optional<std::chrono::local_time<Duration>> to_chrono() const noexcept { … }
+#endif
+                }
+            }
+        }
+        file "toml.hpp" {
+            in struct date_time {
+                replace {
+		friend std::ostream& $..head { impl::print_to_stream(lhs, rhs); return lhs; }
+                } => {
+#if TOML_CPP >= 20
+
+		template <typename Duration = std::chrono::nanoseconds>
+		TOML_PURE_GETTER
+		optional<std::chrono::local_time<Duration>> to_chrono() const noexcept
+		{
+			const auto days			 = std::chrono::local_days{ date.to_chrono() }.time_since_epoch();
+			const auto time_value	 = std::chrono::hours{ static_cast<int>(time.hour) }
+									 + std::chrono::minutes{ static_cast<int>(time.minute) }
+									 + std::chrono::seconds{ static_cast<int>(time.second) }
+									 + std::chrono::nanoseconds{ static_cast<int>(time.nanosecond) };
+			const auto day_duration	 = impl::duration_cast_checked<Duration>(days);
+			const auto time_duration = impl::duration_cast_checked<Duration>(time_value);
+			if (!day_duration || !time_duration)
+				return {};
+			const auto total = impl::duration_add_checked(*day_duration, *time_duration);
+			if (!total)
+				return {};
+			return std::chrono::local_time<Duration>{ *total };
+		}
+#endif
+
+		friend std::ostream& $..head
+		{
+			impl::print_to_stream(lhs, rhs);
+			return lhs;
+		}
+                }
+            }
+        }
+    }
+}
+step "Internal helpers in `date_time.hpp` detect a value that does not fit the requested duration. `duration_cast_checked` compares the value with the limits of the target in `long double` seconds and returns empty outside them. `duration_add_checked` returns empty when the sum leaves the range of the count type. No code calls the other two helpers, `extract_date` and `extract_time`." {
+    file "include/toml++/impl/date_time.hpp" {
+        add {
+#if TOML_CPP >= 20
+            TOML_IMPL_NAMESPACE_START { template <typename ToDuration, typename FromDuration> … }
+            TOML_IMPL_NAMESPACE_END;
+#endif
+        }
+    }
+    file "toml.hpp" {
+        replace {
+TOML_NAMESPACE_START
+{
+	struct TOML_TRIVIAL_ABI date
+	$..rest
+}
+        } => {
+#if TOML_CPP >= 20
+TOML_IMPL_NAMESPACE_START
+{
+	template <typename ToDuration, typename FromDuration>
+	TOML_NODISCARD
+	constexpr optional<ToDuration> duration_cast_checked(FromDuration value) noexcept
+	{
+		using to_rep				  = typename ToDuration::rep;
+		const long double seconds	  = static_cast<long double>(value.count())
+									  * static_cast<long double>(FromDuration::period::num)
+									  / static_cast<long double>(FromDuration::period::den);
+		const long double min_seconds = static_cast<long double>((std::numeric_limits<to_rep>::lowest)())
+									  * static_cast<long double>(ToDuration::period::num)
+									  / static_cast<long double>(ToDuration::period::den);
+		const long double max_seconds = static_cast<long double>((std::numeric_limits<to_rep>::max)())
+									  * static_cast<long double>(ToDuration::period::num)
+									  / static_cast<long double>(ToDuration::period::den);
+		if (seconds < min_seconds || seconds > max_seconds)
+			return {};
+		return std::chrono::duration_cast<ToDuration>(value);
+	}
+
+	template <typename Duration>
+	TOML_NODISCARD
+	constexpr optional<Duration> duration_add_checked(Duration lhs, Duration rhs) noexcept
+	{
+		using rep = typename Duration::rep;
+		if constexpr (std::is_integral_v<rep>)
+		{
+			if constexpr (std::is_signed_v<rep>)
+			{
+				if ((rhs.count() > 0 && lhs.count() > (std::numeric_limits<rep>::max)() - rhs.count())
+					|| (rhs.count() < 0 && lhs.count() < (std::numeric_limits<rep>::lowest)() - rhs.count()))
+					return {};
+			}
+			else if (lhs.count() > (std::numeric_limits<rep>::max)() - rhs.count())
+				return {};
+		}
+		else if (static_cast<long double>(lhs.count()) + static_cast<long double>(rhs.count())
+					 > static_cast<long double>((std::numeric_limits<rep>::max)())
+				 || static_cast<long double>(lhs.count()) + static_cast<long double>(rhs.count())
+						< static_cast<long double>((std::numeric_limits<rep>::lowest)()))
+			return {};
+		return Duration{ lhs.count() + rhs.count() };
+	}
+
+	TOML_NODISCARD
+	constexpr std::chrono::year_month_day extract_date(std::chrono::local_time<std::chrono::nanoseconds> dt)
+	{
+		const auto days = std::chrono::floor<std::chrono::days>(dt);
+		return std::chrono::year_month_day{ days };
+	}
+
+	TOML_NODISCARD
+	constexpr std::chrono::hh_mm_ss<std::chrono::nanoseconds> extract_time(
+		std::chrono::local_time<std::chrono::nanoseconds> dt)
+	{
+		const auto days = std::chrono::floor<std::chrono::days>(dt);
+		return std::chrono::hh_mm_ss<std::chrono::nanoseconds>{ dt - days };
+	}
+}
+TOML_IMPL_NAMESPACE_END;
+#endif
+
+TOML_NAMESPACE_START
+{
+	struct TOML_TRIVIAL_ABI date
+	$..rest
+}
+        }
+    }
+}
+step "The type traits of the library now know the chrono types, so the retrieval functions accept them at compile time. The same traits also accept them as initializers of new nodes, which no test covers." {
+    step "Three `is_chrono_…` traits detect the types. They are false for every type before C++20, so code outside an `#if` can use them. `is_chrono_hh_mm_ss` also gives the duration." {
+        file "include/toml++/impl/forward_declarations.hpp" {
+            add {
+                template <typename T>
+                struct is_chrono_local_time : std::false_type {}; … struct is_chrono_hh_mm_ss : std::false_type {};
+#if TOML_CPP >= 20
+                template <typename Duration>
+                struct is_chrono_local_time<std::chrono::local_time<Duration>> : std::true_type {}; …
+#endif
+            }
+        }
+        file "toml.hpp" {
+            add {
+                template <typename T>
+                struct is_chrono_local_time : std::false_type {}; … struct is_chrono_hh_mm_ss : std::false_type {};
+#if TOML_CPP >= 20
+                template <typename Duration>
+                struct is_chrono_local_time<std::chrono::local_time<Duration>> : std::true_type {}; …
+#endif
+            } before { template <typename T> struct integer_limits { … }; }
+        }
+    }
+    step "`value_traits` maps each chrono type to its native TOML type. `year_month_day` counts as exact. The other two are exact only when each nanosecond is a whole number of ticks. That test ignores the size of the count type, so `value_exact()` can still return empty." {
+        file "include/toml++/impl/forward_declarations.hpp" {
+            add {
+#if TOML_CPP >= 20
+                template <typename Duration>
+                inline constexpr bool chrono_duration_preserves_nanoseconds = …
+#endif
+            }
+        }
+        file "toml.hpp" {
+            add {
+#if TOML_CPP >= 20
+                template <typename Duration>
+                inline constexpr bool chrono_duration_preserves_nanoseconds = …
+#endif
+            } before { template <typename T> using native_type_of = typename value_traits<T>::native_type; }
+        }
+    }
+}
+step "toml++ now includes `<chrono>` in every language mode, also in C++17. The new code tests only for C++20 and not for the calendar types. In C++20 mode, a standard library without `std::chrono::local_time` can thus no longer compile toml++." {
+    step "The new header `std_chrono.hpp` includes `<chrono>` with the compiler warnings off. `forward_declarations.hpp` includes it with no check of the language version." {
+        add file "include/toml++/impl/std_chrono.hpp"
+        file "include/toml++/impl/forward_declarations.hpp" {
+            add { #include "std_chrono.hpp" }
+        }
+    }
+    step "The single header `toml.hpp` gets the same include in its own section, before the section of `forward_declarations.hpp`." {
+    file "toml.hpp" {
+        comment "impl/forward_declarations.hpp" => "//********  impl/std_chrono.hpp  ***************************************************************************************"
+        replace {
+            TOML_DISABLE_WARNINGS;
+            #include <cstdint>
+            $..head
+            namespace toml { using ::std::size_t; $..names }
+        } => {
+TOML_DISABLE_WARNINGS;
+#include <chrono>
+TOML_ENABLE_WARNINGS;
+
+//********  impl/forward_declarations.hpp  *****************************************************************************
+
+TOML_DISABLE_WARNINGS;
+#include <cstdint>
+$..head
+namespace toml // non-abi namespace; this is not an error
+{
+	using ::std::size_t;
+	$..names
+}
+        }
+    }
+    }
+}
+step "A new C++20 test case proves `to_chrono()` and at least one constructor for each of the four structs. It proves that `value_or()` truncates to coarser durations and returns the default for a missing key. It proves empty results for the year 1600 in nanoseconds, 2040 in 32-bit seconds, and 00:03:00 in 8-bit seconds. No test converts a date-time with an offset to chrono, or asks a node of a different type for a chrono value." {
+    file "tests/parsing_dates_and_times.cpp" {
+        add {
+#if TOML_CPP >= 20
+            TEST_CASE("chrono conversions - dates and times") { … }
+#endif
+        }
+    }
+}
+step "The contributor list in the README credits `std::chrono` support to its author. Five other entries now show code names in code format. The changelog and the compile errors that list the accepted types do not mention the chrono types." {
+    step "`std::chrono` joins the entry of `@mikomikotaishi`." {
+        file "README.md" changed "C++20 modules and custom strings" => "C++20 modules, `std::chrono`, and custom strings"
+    }
+    step "Five entries put file, function and option names in backticks. `Windows.h` also gets angle brackets." {
+        file "README.md" changed {
+            replace "path::subpath" => "`path::subpath`"
+            replace "Windows.h" => "`<Windows.h>`"
+            replace "meson.build, added compile_library build" => "`meson.build`, added `compile_library` build"
+            replace "value_or conversions" => "`value_or` conversions"
+            replace "reinterpret_cast usage" => "`reinterpret_cast` usage"
+        }
+    }
+}

@@ -1,0 +1,105 @@
+step "`useQueries` no longer renders again, and so in a loop, only because a render computed a new placeholder, selected value, or select error. `QueriesObserver` is the query-core class behind that hook. It now stores the results that `getOptimisticResult` computes during a render. Before, the `setQueries` call in the effect after the render saw those results as a change and notified the component again." {
+    file "packages/query-core/src/queriesObserver.ts" {
+        in fn getOptimisticResult {
+            step "The snapshot changes only when the queries map to the same child observers in the same order, and at least one child result has a new reference. A different query list leaves the snapshot alone, so `setQueries` still notifies for it. Look twice: a read now changes what `getCurrentResult()` returns. Other listeners get no notification from `setQueries` for a result that the read already stored. A stable `combine` function now also runs again in the render that changes a result, where it returned the old combined value before." {
+                add { if (matches.length === this.#observers.length && …) { … } }
+            }
+        }
+        step "The API comment of `getOptimisticResult` now states this side effect and the missing notification." {
+            doc fn getOptimisticResult
+        }
+    }
+}
+
+step "`QueryObserver`, the observer of one query, now reuses a `select` outcome whenever the function and its input are the same. This includes placeholder input and a selector that threw. Before, the reuse compared the input with the fetched data behind the last result. A query that shows a placeholder has no fetched data, so a repeated read did not match. A read could then run `select` again and give a new value or a new `Error`, which caused another render." {
+    file "packages/query-core/src/queryObserver.ts" {
+        step "`#selectInput` holds the last value given to `select`, and it replaces the stored query state. The observer sets it before the call, so an input that throws is also remembered. A later read with that input and the same `select` function returns the same error object." {
+            add field #selectInput
+            remove field #currentResultState
+            in fn createResult {
+                remove { const prevResultState = this.#currentResultState }
+                replace { prevResult && data === prevResultState?.data } => { data === this.#selectInput }
+                add { this.#selectInput = data }
+                replace { data as any } => { data as unknown as TQueryData }
+            }
+            in fn getOptimisticResult {
+                remove { this.#currentResultState = this.#currentQuery.state }
+            }
+            in fn updateResult {
+                remove { this.#currentResultState = this.#currentQuery.state }
+                replace { this.#currentResultState.data } => { this.#currentQuery.state.data }
+            }
+        }
+        step "With a `select`, a new placeholder is now structurally shared with the last selector input, not with the last selected output. An equal plain object therefore keeps its reference, and an unchanged `select` function does not run again. Look twice: a custom `structuralSharing` function now receives the raw input as its previous value here. A loop is still possible when a placeholder function returns a new class instance and `select` throws, because each read gives a new error. No test covers this case." {
+            in fn createResult {
+                replace { replaceData(prevResult?.data, placeholderData as unknown, options) } => { replaceData(options.select && !skipSelect ? this.#selectInput : prevResult?.data, placeholderData as unknown, options) }
+            }
+        }
+        step "When a result has no data, the observer forgets the selector input together with the stored select error. Without this, a return to an input that threw would match the memory and show the last stored selection, or `undefined`, with no error." {
+            in fn createResult {
+                replace {
+                    // a stored select error belongs to previously selected data; once that
+                    // data is gone (query switch or reset), it must not leak into this result
+                    this.#selectError = null
+                } => {
+                    // a stored select error belongs to previously selected data; once that
+                    // data is gone (query switch or reset), it must not leak into this result
+                    this.#selectInput = undefined
+                    this.#selectError = null
+                }
+            }
+        }
+    }
+}
+
+step "`QueryObserver.getOptimisticResult` now remembers the options that it received, not the options of the last `setOptions` call. The effect after a render then finds the same `placeholderData` and reuses the placeholder result. Before, a new placeholder on a parent render did not match, so the effect ran `select` again. A selector that returns a new `Set` then caused a loop, also in `useQuery`." {
+    file "packages/query-core/src/queryObserver.ts" {
+        in fn getOptimisticResult {
+            replace { this.#currentResultOptions = this.options } => { this.#currentResultOptions = options }
+        }
+    }
+}
+
+step "The query-core tests prove the two limits of the stored state: another query list does not change the snapshot, and an empty result clears the selector memory." {
+    file "packages/query-core/src/__tests__/queriesObserver.test.tsx" {
+        step "An optimistic read replaces the second query and changes the placeholder of the first. The read returns the new data `[4, 3]`, while `getCurrentResult()` keeps the same array." {
+            add { it('keeps the current snapshot during an optimistic read for a different query list', …) }
+        }
+    }
+    file "packages/query-core/src/__tests__/queryObserver.test.tsx" {
+        step "A selector throws on cached data, and the observer then moves to a key with no data. The result is `pending` with no error. A return to the first key shows the select error again." {
+            add { it('should select again when an input that threw comes back', …) }
+        }
+    }
+}
+
+step "The React and Preact tests prove that the hooks stop rendering after placeholder changes and after fetched data reaches an inline selector." {
+    step "The new React file covers `useQueries` and `useQuery` after a parent render, with a query that never resolves. The cases use a class instance, a changing object, a selector that returns a `Set`, and a selector that throws. The hook throws after more than 10 renders, so a loop fails the test. Each case also checks the final data against the last placeholder, or the message of the select error. A separate `useQueries` test starts with a computed placeholder whose selection throws. It expects the fetched data and `error: null` after the fetch." {
+        add file "packages/react-query/src/__tests__/placeholderData.test.ts"
+    }
+    step "In React, an inline selector gets fetched data with no parent render, and it either returns a new `Set` or throws. The page shows the value or the error message. The render count then stays the same for 15 ms more." {
+        file "packages/react-query/src/__tests__/useQueries.test.tsx" {
+            add { it.each([false, true])('should settle after fetched data reaches an inline selector (throws: %s)', …) }
+        }
+    }
+    step "Preact has the same inline selector test. A second test gives a new number as placeholder on each render and expects exactly two renders after one parent render." {
+        file "packages/preact-query/src/__tests__/useQueries.test.tsx" {
+            add { it.each([false, true])('should settle after fetched data reaches an inline selector (throws: %s)', …) }
+            add { it('should settle after a parent render changes a placeholder', …) }
+        }
+    }
+}
+
+step "`useQueries` under `PersistQueryClientProvider` now renders three times instead of four while the cache is restored and refetched. The test no longer expects the second render with `hydrated` data and `fetching` status. The `fetched` state is now the third one." {
+    file "packages/react-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx" {
+        in stmt { it('should also put useQueries into idle state', …) } {
+            replace { expect(states).toHaveLength(4) } => { expect(states).toHaveLength(3) }
+            remove { expect(states[2]).toMatchObject(…) }
+            replace { states[3] } => { states[2] }
+        }
+    }
+}
+
+step "The changeset announces a patch release of `@tanstack/query-core` for the render loops from new placeholder data or selector results." {
+    add file ".changeset/steady-placeholder-results.md"
+}

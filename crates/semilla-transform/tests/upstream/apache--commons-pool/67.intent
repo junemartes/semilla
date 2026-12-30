@@ -1,0 +1,164 @@
+step "`GenericKeyedObjectPool`, the pool with one sub-pool for each key, can now destroy abandoned objects. An abandoned object was borrowed and then not used for a set timeout. Before, only `GenericObjectPool` had this function. It stays off until the caller gives an `AbandonedConfig`, the existing class with the timeout and the flags." {
+    step "The new constructor takes an `AbandonedConfig` after the pool configuration. The two old constructors leave `abandonedConfig` null, which means that the pool never looks for abandoned objects." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            in class GenericKeyedObjectPool {
+                add {
+                    // Additional configuration properties for abandoned object tracking
+                    private volatile AbandonedConfig abandonedConfig;
+                } before { public GenericKeyedObjectPool(final KeyedPooledObjectFactory<K, T> factory) { … } }
+                add { public GenericKeyedObjectPool(final KeyedPooledObjectFactory<K, T> factory, final GenericKeyedObjectPoolConfig<T> config, final AbandonedConfig abandonedConfig) { … } }
+            }
+        }
+    }
+    step "`setAbandonedConfig` copies each setting, so later changes to the caller's object have no effect. A null argument turns the removal off. Look twice: the method publishes the new object in the volatile field before it fills it. A concurrent borrow or evictor run can read default flags for a moment." {
+        copy fn setAbandonedConfig in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to setAbandonedConfig in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn setAbandonedConfig }
+    }
+    step "`removeAbandoned` checks the objects of every key. It marks each borrowed object whose last use is at least the timeout ago, then destroys it with `DestroyMode.ABANDONED`. With `logAbandoned`, it first prints the stored stack traces to the log writer. An exception from `invalidateObject` goes to standard error, not to the `SwallowedExceptionListener`." {
+        copy fn removeAbandoned in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to removeAbandoned in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            doc fn removeAbandoned
+            wrap { final long nowMillis = System.currentTimeMillis(); … while (itr.hasNext()) { … } } => {
+                for (final Entry<K, GenericKeyedObjectPool<K, T>.ObjectDeque<T>> pool : poolMap.entrySet()) {
+                    Map<IdentityWrapper<T>, PooledObject<T>> allObjects = pool.getValue().getAllObjects();
+                    …
+                }
+            }
+            replace { invalidateObject(pooledObject.getObject(), DestroyMode.ABANDONED) } => { invalidateObject(pool.getKey(), pooledObject.getObject(), DestroyMode.ABANDONED) }
+        }
+    }
+}
+step "With `removeAbandonedOnBorrow`, `borrowObject` removes abandoned objects of all keys before it looks for an object. It does so only when the whole pool has fewer than 2 idle objects and more than `maxTotal - 3` active objects. Look twice: the default `maxTotal` is -1, so the second condition is then always true. The condition ignores `maxTotalPerKey`: with a high `maxTotal`, a borrow on a full key can block or fail without a removal." {
+    file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+        in fn borrowObject {
+            add {
+                final AbandonedConfig ac = this.abandonedConfig;
+                if (ac != null && ac.getRemoveAbandonedOnBorrow() && (getNumIdle() < 2) &&
+                        (getNumActive() > getMaxTotal() - 3)) {
+                    removeAbandoned(ac);
+                }
+            } before { PooledObject<T> p = null; }
+        }
+    }
+}
+step "With `removeAbandonedOnMaintenance`, a run of the evictor, the periodic maintenance task, also removes abandoned objects. This works when all objects are borrowed and none is idle. Look twice: a removal adds a new object only for a waiter of the same key. A thread that waits on a different key because of `maxTotal` can stay blocked until its timeout or the next return." {
+    step "Without an idle object, `evict` no longer returns at once. It skips only the idle tests and then calls `removeAbandoned`. Look twice: the old `return` for `Pools exhausted` stays, so a run that finds no idle object under the remaining keys skips the removal. A run where `validateObject` throws also skips it." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            in fn evict {
+                replace { if (getNumIdle() == 0) { return; } PooledObject<T> underTest = null; $..policy synchronized (evictionLock) { $..tests } } => {
+                    if (getNumIdle() > 0) { PooledObject<T> underTest = null; $..policy synchronized (evictionLock) { $..tests } }
+                    final AbandonedConfig ac = this.abandonedConfig;
+                    if (ac != null && ac.getRemoveAbandonedOnMaintenance()) {
+                        removeAbandoned(ac);
+                    }
+                }
+            }
+        }
+    }
+}
+step "The pool can record the code that borrowed and last used an object, so that the log can name the code that abandoned it." {
+    step "With `logAbandoned`, `create` turns on the stack traces of each new object. `requireFullStackTrace` selects full or short traces. An object from before a `setAbandonedConfig` call keeps its old setting." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            in fn create {
+                add {
+                    final AbandonedConfig ac = this.abandonedConfig;
+                    if (ac != null && ac.getLogAbandoned()) {
+                        p.setLogAbandoned(true);
+                        p.setRequireFullStackTrace(ac.getRequireFullStackTrace());
+                    }
+                }
+            }
+        }
+    }
+    step "The pool now implements `UsageTracking`, so `ProxiedKeyedObjectPool` reports each method call on a borrowed object to `use`. With `useUsageTracking`, `use` updates the time of the last use, which delays the removal. It stores a stack trace only for an object created with `logAbandoned`. `use` gets no key, so it searches the sub-pools one by one on each call." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            add { import java.util.Objects; }
+            add { import org.apache.commons.pool2.UsageTracking; }
+            add { UsageTracking<T> } after { GenericKeyedObjectPoolMXBean<K> }
+        }
+        copy fn use in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to use in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            doc fn use
+            replace {
+                final PooledObject<T> wrapper = allObjects.get(new IdentityWrapper<>(pooledObject));
+                wrapper.use();
+            } => {
+                poolMap.values().stream()
+                    .map(pool -> pool.getAllObjects().get(new IdentityWrapper<>(pooledObject)))
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .ifPresent(PooledObject::use);
+            }
+        }
+    }
+}
+step "The pool shows its abandoned-object settings through getters, JMX, and `toString`." {
+    step "The getters return the current settings. With no `AbandonedConfig`, the flags are false, and the timeout is `Integer.MAX_VALUE` seconds. `getRemoveAbandonedTimeout` is new but already deprecated in favor of the `Duration` form. The Javadoc of the `Duration` form still speaks of seconds and `Integer.MAX_VALUE`." {
+        copy fn getLogAbandoned in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to getLogAbandoned in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn getLogAbandoned }
+        copy fn getRemoveAbandonedOnBorrow in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to getRemoveAbandonedOnBorrow in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn getRemoveAbandonedOnBorrow }
+        copy fn getRemoveAbandonedOnMaintenance in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to getRemoveAbandonedOnMaintenance in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn getRemoveAbandonedOnMaintenance }
+        copy fn getRemoveAbandonedTimeout in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to getRemoveAbandonedTimeout in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn getRemoveAbandonedTimeout }
+        copy fn getRemoveAbandonedTimeoutDuration in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to getRemoveAbandonedTimeoutDuration in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn getRemoveAbandonedTimeoutDuration }
+        copy fn isAbandonedConfig in class GenericObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericObjectPool.java" to isAbandonedConfig in class GenericKeyedObjectPool in file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" { doc fn isAbandonedConfig }
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            in class GenericKeyedObjectPool { add field DEFAULT_REMOVE_ABANDONED_TIMEOUT }
+        }
+    }
+    step "The public JMX interface `GenericKeyedObjectPoolMXBean` gets five of these getters as `default` methods, so its other implementations still compile. The defaults return false, and 0 for the timeout. The pool itself returns `Integer.MAX_VALUE` when it has no configuration. The `Duration` getter is not in the interface." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPoolMXBean.java" {
+            add fn getLogAbandoned
+            add fn getRemoveAbandonedOnBorrow
+            add fn getRemoveAbandonedOnMaintenance
+            add fn getRemoveAbandonedTimeout
+            add fn isAbandonedConfig
+        }
+    }
+    step "The `toString` text of the pool now ends its own fields with `abandonedConfig`, which is `null` when it is not set." {
+        file "src/main/java/org/apache/commons/pool2/impl/GenericKeyedObjectPool.java" {
+            in fn toStringAppendFields {
+                add { builder.append(", abandonedConfig="); builder.append(abandonedConfig); }
+            }
+        }
+    }
+}
+step "The tests cover the removal on borrow and on maintenance, the log, and the usage tracking. Each test of a removal uses only one key. No test covers a waiter on a different key or a full key below `maxTotal`." {
+    step "`TestAbandonedKeyedObjectPool` repeats the tests of `TestAbandonedObjectPool`, always with the key 0. They prove that an abandoned object is destroyed only once, and that a borrower does not get it after a late return. `testStackTrace` proves that the log names the object. `testWhenExhaustedBlock` proves that the evictor frees a blocked borrower of the same key. `testDestroyModeAbandoned` and `testDestroyModeNormal` have no `@Test`, so they never run. No other test here checks that the factory gets `DestroyMode.ABANDONED`. `testConcurrentInvalidation` normally borrows again before the timeout of 1 second, so its borrows find no abandoned object. The leak check in `tearDown` queries the misspelled JMX domain `org.apache.commoms.pool2`, so it always finds zero pools." {
+        add file "src/test/java/org/apache/commons/pool2/impl/TestAbandonedKeyedObjectPool.java"
+        copy class TestAbandonedObjectPool in file "src/test/java/org/apache/commons/pool2/impl/TestAbandonedObjectPool.java" to TestAbandonedKeyedObjectPool in file "src/test/java/org/apache/commons/pool2/impl/TestAbandonedKeyedObjectPool.java" {
+            replace { private GenericObjectPool<PooledTestObject> pool = null; } => { private GenericKeyedObjectPool<Integer,PooledTestObject> pool = null; }
+            rewrite { new GenericObjectPool<>($..args) } => { new GenericKeyedObjectPool<>($..args) }
+            rewrite { new GenericObjectPoolConfig<PooledTestObject>() } => { new GenericKeyedObjectPoolConfig<PooledTestObject>() }
+            replace { implements PooledObjectFactory<PooledTestObject> } => { implements KeyedPooledObjectFactory<Integer,PooledTestObject> }
+            in class SimpleFactory {
+                rewrite { final PooledObject<PooledTestObject> obj } => { final Integer key, final PooledObject<PooledTestObject> obj }
+                in fn makeObject { add { final Integer key } }
+                replace { destroyObject(obj, DestroyMode.NORMAL) } => { destroyObject(key, obj, DestroyMode.NORMAL) }
+            }
+            rewrite { pool.borrowObject() } => { pool.borrowObject(0) }
+            replace { pool.borrowObject(5000) } => { pool.borrowObject(0, 5000) }
+            rewrite { pool.returnObject($obj) } => { pool.returnObject(0, $obj) }
+            replace { pool.invalidateObject(obj) } => { pool.invalidateObject(0, obj) }
+            replace { pool.setMaxTotal(POOL_SIZE) } => { pool.setMaxTotalPerKey(POOL_SIZE) }
+            replace { pool.setMaxIdle(POOL_SIZE) } => { pool.setMaxIdlePerKey(POOL_SIZE) }
+            replace { pool.setMaxIdle(0) } => { pool.setMaxIdlePerKey(0) }
+            text "type=GenericObjectPool,*" => "type=GenericKeyedObjectPool,*"
+            text "in GenericObjectPool" => "in GenericKeyedObjectPool"
+        }
+    }
+    step "The tests of `ProxiedKeyedObjectPool` now use an inner pool with removal on borrow, the log, usage tracking, and a timeout of 3 seconds. `testUsageTracking` waits 5 seconds and borrows again. It proves that the log then has the borrow trace and the last-use trace of the first object. The new import of `BaseTestProxiedObjectPool.TestObject` has no use, because the class has its own `TestObject`." {
+        file "src/test/java/org/apache/commons/pool2/proxy/BaseTestProxiedKeyedObjectPool.java" {
+            add { import static org.junit.jupiter.api.Assertions.assertTrue; }
+            add { import java.io.PrintWriter; }
+            add { import java.io.StringWriter; }
+            add { import java.time.Duration; }
+            add { import org.apache.commons.pool2.impl.AbandonedConfig; }
+            add { import org.apache.commons.pool2.proxy.BaseTestProxiedObjectPool.TestObject; }
+            add field ABANDONED_TIMEOUT_SECS
+            add field log
+            in fn setUp {
+                add { log = new StringWriter(); … abandonedConfig.setLogWriter(pw); }
+                replace { new GenericKeyedObjectPool<>(factory, config) } => { new GenericKeyedObjectPool<>(factory, config, abandonedConfig) }
+            }
+        }
+        copy fn testUsageTracking in file "src/test/java/org/apache/commons/pool2/proxy/BaseTestProxiedObjectPool.java" to testUsageTracking in class BaseTestProxiedKeyedObjectPool in file "src/test/java/org/apache/commons/pool2/proxy/BaseTestProxiedKeyedObjectPool.java" {
+            rewrite { pool.borrowObject() } => { pool.borrowObject(KEY1) }
+        }
+    }
+}

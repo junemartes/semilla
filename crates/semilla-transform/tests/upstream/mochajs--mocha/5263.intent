@@ -1,0 +1,59 @@
+step "A stray number on the mocha command line, such as `mocha 123` or `mocha --delay 123`, now throws an error that names the number. Before, the number reached a second parse, which failed with `TypeError: arg.split is not a function`. Risk: the check also rejects spec files whose names start with a digit, such as `mocha 2fa.spec.js`, which worked before." {
+    step "`parse` now looks for the first positional argument that `isNumeric` accepts, right after `yargs-parser` succeeds. `loadOptions` calls `parse` for the command line, for `MOCHA_OPTIONS`, and for the merged positionals, so all three are checked. The truthiness test misses the number 0: `mocha 0` still ends in the old `TypeError`. Contrary to the message, a number for a Node.js option throws unless `=` joins them: `--secure-heap-min 123` fails." {
+        file "lib/cli/options.js" {
+            add { const {isNumeric} = require('../utils'); } after { const {createUnparsableFileError} = require('../errors'); }
+            in const parse {
+                add { const numericPositionalArg = result.argv._.find(arg => isNumeric(arg)); }
+                add { if (numericPositionalArg) { … } }
+            }
+        }
+    }
+    step "`isNumeric` returns true when `parseFloat` finds a number at the start of the input. It does not require the whole string to be numeric, so `'2fa.spec.js'` passes. An empty or blank string gives false." {
+        file "lib/utils.js" { add const isNumeric }
+    }
+    step "`createErrorForNumericPositionalArg` looks for a Mocha flag directly before the number. It skips a flag whose parsed value equals the number as a string. It throws `INVALID_ARG_TYPE` for the first flag that remains, or `UNSUPPORTED` if none remains. It can blame a valid flag: `--retries 3 --delay 3` names `--retries`, because its parsed value is a number and not a string. Array flags and short aliases such as `-t` have the same problem." {
+        file "lib/cli/options.js" {
+            add { isMochaFlag, expectedTypeForFlag } after { aliases }
+            add { createInvalidArgumentTypeError, createUnsupportedError } after { createUnparsableFileError }
+            add const createErrorForNumericPositionalArg
+        }
+    }
+    step "`expectedTypeForFlag` returns the option type of a Mocha flag: `array`, `boolean`, `number`, or `string`. It accepts the flag with or without dashes and resolves an alias to its full name first. It returns `undefined` for a flag that Mocha does not know." {
+        file "lib/cli/run-option-metadata.js" { add const expectedTypeForFlag }
+    }
+}
+
+step "`parse` keeps the split argument list in `allArgs`, because the new error code must find the flag before the number. The list of Node.js flags, `nodeArgs`, has the same content as before: a flag with `=` keeps its value, and any other flag gets `true`." {
+    file "lib/cli/options.js" {
+        in const parse {
+            replace { const nodeArgs = ($list).reduce($collect, []); } => {
+                const allArgs = $list;
+                const nodeArgs = allArgs.reduce($collect, []);
+            }
+            replace { $c ? acc.concat([[flag, $p]]) : acc.concat([[flag, true]]) } => { acc.concat([[flag, $c ? $p : true]]) }
+        }
+    }
+}
+
+step "The tests prove which numeric arguments `loadOptions` rejects, and they check `expectedTypeForFlag` and `isNumeric` directly. They do not cover the number 0 or a file name that starts with a digit. They also miss a valid number flag, such as `--retries`, before the wrong flag." {
+    step "`loadOptions` must throw `UNSUPPORTED` for `123` and `foo 123`. It must throw `INVALID_ARG_TYPE` with the expected type `boolean` for `--delay 123` and `delay 123`. With `--timeout 123 --delay 123 --retries 123`, the error must name `--delay`. Numbers for `--retries`, `--grep`, and `--spec` must not throw. Node.js options are tested only in the form `--flag=123`." {
+        file "test/node-unit/cli/options.spec.js" {
+            add { const {constants} = require('../../../lib/errors'); }
+            add { describe('"numeric arguments"', function () { … }); }
+        }
+    }
+    step "`expectedTypeForFlag` must return the declared type for each full flag name in `types`. It must return `undefined` for the Node.js flag `throw-deprecation` and for the unknown flag `--foo`. No test passes an alias." {
+        add file "test/node-unit/cli/mocha-flags.spec.js"
+    }
+    step "`isNumeric` must accept `42`, `'42'`, and `'0'`. It must reject `'foo'`, an empty string, and a string of spaces. No test uses a string that only starts with a digit." {
+        file "test/node-unit/utils.spec.js" {
+            add { describe('isNumeric()', function () { … }); }
+        }
+    }
+}
+
+step "A comment in `parse` about Node.js flags without `=` gets its missing verb: \"they are just boolean flags\"." {
+    file "lib/cli/options.js" {
+        text "they just boolean flags" => "they are just boolean flags"
+    }
+}

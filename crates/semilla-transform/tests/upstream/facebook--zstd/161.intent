@@ -1,0 +1,547 @@
+step "The optimal parser (strategy `ZSTD_btopt`, used by the high levels) now estimates prices with the length codes that the encoder writes. Before, it priced and counted raw lengths, clamped at `MaxLL` and `MaxML`, from the previous length format. The compressed output of these levels can change. The format and the decoder do not change." {
+    file "lib/zstd_opt.h" {
+        step "The price of a literal length above 0 is now the extra bits `LL_bits` of its code plus the cost of the code. Lengths up to 63 use a table and longer ones use the highest bit plus 19, as in `ZSTD_seqToCodes`. The table is a copy of the one there, so the two must stay equal." {
+            in fn ZSTD_getLiteralPrice {
+                replace {
+                    price += ((litLength >= MaxLL)<<3) + ((litLength >= 255+MaxLL)<<4) + ((litLength>=(1<<15))<<3);
+                    if (litLength >= MaxLL) litLength = MaxLL;
+                    price += seqStorePtr->log2litLengthSum - ZSTD_highbit(seqStorePtr->litLengthFreq[litLength]+1);
+                } => {
+                    {   static const BYTE LL_Code[64] = {  0,  1,  2,  3,  4,  5,  6,  7,
+                                                           8,  9, 10, 11, 12, 13, 14, 15,
+                                                          16, 16, 17, 17, 18, 18, 19, 19,
+                                                          20, 20, 20, 20, 21, 21, 21, 21,
+                                                          22, 22, 22, 22, 22, 22, 22, 22,
+                                                          23, 23, 23, 23, 23, 23, 23, 23,
+                                                          24, 24, 24, 24, 24, 24, 24, 24,
+                                                          24, 24, 24, 24, 24, 24, 24, 24 };
+                        const BYTE LL_deltaCode = 19;
+                        const BYTE llCode = (litLength>63) ? (BYTE)ZSTD_highbit(litLength) + LL_deltaCode : LL_Code[litLength];
+                        price += LL_bits[llCode] + seqStorePtr->log2litLengthSum - ZSTD_highbit(seqStorePtr->litLengthFreq[llCode]+1);
+                    }
+                }
+            }
+        }
+        step "`ZSTD_getPrice` now computes the offset code as `highbit(offset+1)`. Before, a non-zero offset got a code that was one higher than the code in the stream. A repeated offset (0) keeps code 0 and no extra bits." {
+            in fn ZSTD_getPrice {
+                replace { offset ? $code + 1 : 0 } => { $code }
+                replace { (offCode-1) + (!offCode) + $a } => { offCode + $a }
+            }
+        }
+        step "The price of a match length is now the extra bits `ML_bits` of its code plus the cost of the code. The literal price moves to the return expression. The debug switch between two price functions is gone, so each build adds `factor`." {
+            in fn ZSTD_getPrice {
+                replace {
+                    price += ((matchLength >= MaxML)<<3) + ((matchLength >= 255+MaxML)<<4) + ((matchLength>=(1<<15))<<3);
+                    if (matchLength >= MaxML) matchLength = MaxML;
+                    price += ZSTD_getLiteralPrice($..args) + seqStorePtr->log2matchLengthSum - ZSTD_highbit(seqStorePtr->matchLengthFreq[matchLength]+1);
+                    #if ZSTD_OPT_DEBUG == 3
+                    switch (seqStorePtr->priceFunc) {
+                        default:
+                        case 0:
+                            return 1 + price + ((seqStorePtr->litSum>>5) / seqStorePtr->litLengthSum) + ((seqStorePtr->litSum<<1) / (seqStorePtr->litSum + seqStorePtr->matchSum));
+                        case 1:
+                            return 1 + price;
+                    }
+                    #else
+                    return price + seqStorePtr->factor;
+                    #endif
+                } => {
+                    {   static const BYTE ML_Code[128] = { 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
+                                                          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                                                          32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 36, 36, 37, 37, 37, 37,
+                                                          38, 38, 38, 38, 38, 38, 38, 38, 39, 39, 39, 39, 39, 39, 39, 39,
+                                                          40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+                                                          41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+                                                          42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42,
+                                                          42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42 };
+                        const BYTE ML_deltaCode = 36;
+                        const BYTE mlCode = (matchLength>127) ? (BYTE)ZSTD_highbit(matchLength) + ML_deltaCode : ML_Code[matchLength];
+                        price += ML_bits[mlCode] + seqStorePtr->log2matchLengthSum - ZSTD_highbit(seqStorePtr->matchLengthFreq[mlCode]+1);
+                    }
+
+                    return price + ZSTD_getLiteralPrice($..args) + seqStorePtr->factor;
+                }
+            }
+        }
+        step "`ZSTD_updatePrice` counts each stored sequence under the same three codes that the price functions read. Before, it counted lengths directly and put all lengths from `MaxLL` or `MaxML` up into the last counter. Look twice at the unchanged `ZSTD_rescaleFreqs`: it still computes `matchSum` as if the index of a match counter were a length." {
+            in fn ZSTD_updatePrice {
+                replace {
+                    seqStorePtr->litLengthSum++;
+                    if (litLength >= MaxLL)
+                        seqStorePtr->litLengthFreq[MaxLL]++;
+                    else
+                        seqStorePtr->litLengthFreq[litLength]++;
+                } => {
+                    {   static const BYTE LL_Code[64] = {  0,  1,  2,  3,  4,  5,  6,  7,
+                                                           8,  9, 10, 11, 12, 13, 14, 15,
+                                                          16, 16, 17, 17, 18, 18, 19, 19,
+                                                          20, 20, 20, 20, 21, 21, 21, 21,
+                                                          22, 22, 22, 22, 22, 22, 22, 22,
+                                                          23, 23, 23, 23, 23, 23, 23, 23,
+                                                          24, 24, 24, 24, 24, 24, 24, 24,
+                                                          24, 24, 24, 24, 24, 24, 24, 24 };
+                        const BYTE LL_deltaCode = 19;
+                        const BYTE llCode = (litLength>63) ? (BYTE)ZSTD_highbit(litLength) + LL_deltaCode : LL_Code[litLength];
+                        seqStorePtr->litLengthFreq[llCode]++;
+                        seqStorePtr->litLengthSum++;
+                    }
+                }
+                replace { offset ? $code + 1 : 0 } => { $code }
+                replace {
+                    seqStorePtr->matchLengthSum++;
+                    if (matchLength >= MaxML)
+                        seqStorePtr->matchLengthFreq[MaxML]++;
+                    else
+                        seqStorePtr->matchLengthFreq[matchLength]++;
+                } => {
+                    {   static const BYTE ML_Code[128] = { 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
+                                                          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                                                          32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 36, 36, 37, 37, 37, 37,
+                                                          38, 38, 38, 38, 38, 38, 38, 38, 39, 39, 39, 39, 39, 39, 39, 39,
+                                                          40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+                                                          41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+                                                          42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42,
+                                                          42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 42 };
+                        const BYTE ML_deltaCode = 36;
+                        const BYTE mlCode = (matchLength>127) ? (BYTE)ZSTD_highbit(matchLength) + ML_deltaCode : ML_Code[matchLength];
+                        seqStorePtr->matchLengthFreq[mlCode]++;
+                        seqStorePtr->matchLengthSum++;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The hash table that finds 3-byte matches now has a size that is set per context, not a fixed 2^17 entries. `hashLog3` holds its log and is 0 when `searchLength` is not 3. The message does not name this change. Look twice at the choice of the size: an unknown source size now gets the smallest table." {
+    step "`ZSTD_compressBegin_internal` picks the size before it resets the context. The condition `pledgedSrcSize || pledgedSrcSize >= 8192` is true for each known size, so all known sizes get 17. An unknown size (0), as in `ZSTD_compressBegin_usingDict`, gets 15, where it had 17 before. The middle value 16 for 2048 bytes and more is never reached." {
+        file "lib/zstd_static.h" {
+            add macro ZSTD_HASHLOG3_MAX unlike macro HASHLOG3: "HASHLOG3 was the only size; this is the upper limit of a size that is chosen per context"
+            add macro ZSTD_HASHLOG3_MIN
+        }
+        file "lib/zstd_internal.h" { remove macro HASHLOG3 }
+        file "lib/zstd_compress.c" {
+            in fn ZSTD_compressBegin_internal {
+                add { U32 hashLog3 = …; }
+                add { zc->hashLog3 = …; }
+                add comment "//    printf(\"windowLog=%d hashLog=%d hashLog3=%d \\n\", params.windowLog, params.hashLog, zc->hashLog3);" before { { size_t const errorCode = ZSTD_resetCCtx_advanced(zc, params); … } }
+            }
+        }
+    }
+    step "The context stores `hashLog3`. The reset, the copy, and the index reduction derive the table size from it instead of from `searchLength`. `ZSTD_copyCCtx` must copy it before the reset, because the reset uses it to lay out the workspace." {
+        file "lib/zstd_compress.c" {
+            in struct ZSTD_CCtx_s { add { U32 hashLog3; } after { U32 nextToUpdate3; } }
+            in fn ZSTD_resetCCtx_advanced { replace { (params.cParams.searchLength==3) ? (1 << HASHLOG3) : 0 } => { (zc->hashLog3) ? 1 << zc->hashLog3 : 0 } }
+            in fn ZSTD_copyCCtx {
+                add { dstCCtx->hashLog3 = srcCCtx->hashLog3; }
+                rename chaineSize => chainSize
+                replace { (srcCCtx->params.cParams.searchLength == 3) ? (1 << HASHLOG3) : 0 } => { (srcCCtx->hashLog3) ? 1 << srcCCtx->hashLog3 : 0 }
+            }
+            in fn ZSTD_reduceIndex { replace { (zc->params.cParams.searchLength == 3) ? (1 << HASHLOG3) : 0 } => { (zc->hashLog3) ? 1 << zc->hashLog3 : 0 } }
+        }
+    }
+    step "The match finder hashes with the log of the context, for the insertions and for the lookup." {
+        file "lib/zstd_opt.h" {
+            in fn ZSTD_insertAndFindFirstIndexHash3 {
+                add { U32 const hashLog3 = zc->hashLog3; }
+                rewrite { ZSTD_hash3Ptr($p, HASHLOG3) } => { ZSTD_hash3Ptr($p, hashLog3) }
+            }
+        }
+    }
+}
+
+step "`zstd -b3 -r8` now benchmarks levels 3 to 8. Before, `-r` was only a flag and the range always started at level 1. `-b5 -r` with no number now tests level 5 alone, where it tested levels 1 to 5 before. The man page `zstd.1` still describes the old range." {
+    step "The command line keeps the number after `-r` in `cLevelLast`, which is 1 by default. Before, `-r99` ended as bad usage. Now the number has no upper check, so the levels above 22 run with the parameters of level 22. No test covers the new range." {
+        file "programs/zstdcli.c" {
+            in fn usage_advanced {
+                move { DISPLAY( " -r#    : test all compression levels from 1 to # (default: disabled)\n"); } to after { DISPLAY( " -b#    : benchmark file(s), using # compression level (default : 1) \n"); } {
+                    text "from 1 to # (default: disabled)" => "from -bX to # (default: 1)"
+                }
+            }
+            in fn main {
+                add { unsigned cLevelLast = 1; } after { unsigned cLevel = 1; }
+                remove { int rangeBench = 1; }
+                replace { (void)rangeBench; } => { (void)cLevelLast; }
+                replace { rangeBench = -1; argument++; } => {
+                    /* compression Level */
+                    argument++;
+                    if ((*argument>='0') && (*argument<='9')) {
+                        cLevelLast = 0;
+                        while ((*argument >= '0') && (*argument <= '9'))
+                            cLevelLast *= 10, cLevelLast += *argument++ - '0';
+                    }
+                }
+                replace { cLevel*rangeBench } => { cLevel, cLevelLast }
+            }
+        }
+    }
+    step "`BMK_benchFiles`, the entry point of the benchmark, takes the new parameter `cLevelLast` and hands it down to `BMK_benchCLevel`. A negative `cLevel` no longer means a range." {
+        file "programs/bench.h" { add { int cLevelLast } after { int cLevel } }
+        file "programs/bench.c" {
+            in fn BMK_benchFiles {
+                add { int cLevelLast } after { int cLevel }
+                replace { BMK_syntheticTest(cLevel, compressibility) } => { BMK_syntheticTest(cLevel, cLevelLast, compressibility) }
+                replace { BMK_benchFileTable(fileNamesTable, nbFiles, dictFileName, cLevel) } => { BMK_benchFileTable(fileNamesTable, nbFiles, dictFileName, cLevel, cLevelLast) }
+            }
+            in fn BMK_benchFileTable {
+                add { int cLevelLast } after { int cLevel }
+                replace { BMK_benchCLevel(srcBuffer, benchedSize, displayName, cLevel, fileSizes, nbFiles, dictBuffer, dictBufferSize) } => {
+                    BMK_benchCLevel(srcBuffer, benchedSize,
+                        displayName, cLevel, cLevelLast,
+                        fileSizes, nbFiles,
+                        dictBuffer, dictBufferSize)
+                }
+            }
+            in fn BMK_syntheticTest {
+                add { int cLevelLast } after { int cLevel }
+                replace { BMK_benchCLevel(srcBuffer, benchedSize, name, cLevel, &benchedSize, 1, NULL, 0) } => { BMK_benchCLevel(srcBuffer, benchedSize, name, cLevel, cLevelLast, &benchedSize, 1, NULL, 0) }
+            }
+        }
+    }
+    step "`BMK_benchCLevel` runs one loop from `cLevel` to `cLevelLast`. It raises `cLevelLast` to `cLevel` when it is lower, so at least one level runs." {
+        file "programs/bench.c" {
+            in fn BMK_benchCLevel {
+                add { int cLevelLast } after { int cLevel }
+                add { if (cLevelLast < cLevel) cLevelLast = cLevel; } before { for (l=1; l <= -cLevel; l++) { … } }
+                replace {
+                    if (cLevel < 0) {
+                        $decl
+                        $loop
+                        return;
+                    }
+                } => {
+                    $decl
+                    $loop
+                }
+                comment "range mode" => ""
+                replace { l=1 } => { l=cLevel }
+                replace { l <= -cLevel } => { l <= cLevelLast }
+                remove { BMK_benchMem(srcBuffer, benchedSize, displayName, cLevel, fileSizes, nbFiles, dictBuffer, dictBufferSize); }
+            }
+        }
+    }
+}
+
+step "With one `-q` (display level 1), the benchmark now prints a compact report: a header, one line per level, and the average of a range. Before, it ignored `-q`. The normal output at level 2 stays the same, except that paths lose their directory part." {
+    step "The command line passes its display level to the benchmark, also before `-i` and `-B` print their message. These two options use the level at their place, so a later `-q` does not silence them." {
+        file "programs/bench.h" {
+            add { void BMK_setNotificationLevel(unsigned level); }
+        }
+        file "programs/bench.c" { add fn BMK_setNotificationLevel }
+        file "programs/zstdcli.c" {
+            in fn main {
+                wrap { BMK_SetNbIterations(iters); } => { BMK_setNotificationLevel(displayLevel); … }
+                wrap { BMK_SetBlockSize(bSize); } => { BMK_setNotificationLevel(displayLevel); … }
+                wrap { BMK_benchFiles(filenameTable, filenameIdx, dictFileName, cLevel*rangeBench); } => { BMK_setNotificationLevel(displayLevel); … }
+            }
+        }
+    }
+    step "The progress lines, the final `#` line, and the two option messages need display level 2 now. The messages for cooling down, decoding errors, and wrong checksums still print at each level." {
+        file "programs/bench.c" {
+            in fn BMK_SetNbIterations { replace { DISPLAY($..a) } => { DISPLAYLEVEL(2, $..a) } }
+            in fn BMK_SetBlockSize { replace { DISPLAY($..a) } => { DISPLAYLEVEL(2, $..a) } }
+            in fn BMK_benchMem {
+                rewrite { DISPLAY($fmt, $..a) } => { DISPLAYLEVEL(2, $fmt, $..a) } where $fmt in { "\r%79s\r", "%2i-%-17.17s :%10u ->\r", "%2i#\n" }
+                rewrite { DISPLAY($fmt, $..a) } => {
+                    DISPLAYLEVEL(2, $fmt,
+                        $..a)
+                } where $fmt in { "%2i-%-17.17s :%10u ->%10u (%5.3f),%6.1f MB/s\r", "%2i-%-17.17s :%10u ->%10u (%5.3f),%6.1f MB/s ,%6.1f MB/s\r" }
+            }
+        }
+    }
+    step "`BMK_benchMem` returns the ratio, the size, and both speeds in a `benchResult_t`. It writes them only when the checksum of the decoded data is right. After a wrong checksum, the report repeats the values of the previous level, or zeros for the first one." {
+        file "programs/bench.c" {
+            add type benchResult_t
+            in fn BMK_benchMem {
+                add { benchResult_t *result } after { size_t dictBufferSize }
+                wrap { U64 const crcOrig = XXH64(srcBuffer, srcSize, 0); } => {
+                    …
+                    U64 crcCheck = 0;
+                }
+                move { size_t cSize; double ratio = 0.; } to before { DISPLAY("\r%79s\r", ""); } { replace { size_t cSize; } => { size_t cSize = 0; } }
+                replace { U64 const crcCheck = $h; } => { crcCheck = $h; }
+                wrap { DISPLAY("%2i#\n", cLevel); } => {
+                    if (crcOrig == crcCheck) {
+                        result->ratio = ratio;
+                        result->cSize = cSize;
+                        result->cSpeed = (double)srcSize / fastestC;
+                        result->dSpeed = (double)srcSize / fastestD;
+                    }
+                    …
+                }
+            }
+        }
+    }
+    step "The header line of the report names the version, the input size, the iterations, and the block size. Each level then gets one line, with the level as a negative number. The last line gives the plain average of a range. `BMK_benchCLevel` also cuts the display name after its last `\\` or `/`." {
+        file "programs/bench.c" {
+            add {
+                #ifndef ZSTD_VERSION
+                #  define ZSTD_VERSION ""
+                #endif
+            } unlike macro ZSTD_VERSION: "each program has its own fallback; the one of fullbench.c stays"
+            in fn BMK_benchCLevel {
+                add { benchResult_t result, total; } before { int l; }
+                add { const char* pch = strrchr(displayName, '\\'); … memset(&total, 0, sizeof(total)); if (g_displayLevel == 1 && !g_additionalParam) … } before { for (l=1; l <= -cLevel; l++) { … } }
+                replace { BMK_benchMem(srcBuffer, benchedSize, displayName, l, fileSizes, nbFiles, dictBuffer, dictBufferSize); } => {
+                    BMK_benchMem(srcBuffer, benchedSize, displayName, l, fileSizes, nbFiles, dictBuffer, dictBufferSize, &result);
+                    if (g_displayLevel == 1) {
+                        if (g_additionalParam)
+                            DISPLAY("%-3i%11i (%5.3f) %6.1f MB/s %6.1f MB/s  %s (param=%d)\n", -l, (int)result.cSize, result.ratio, result.cSpeed, result.dSpeed, displayName, g_additionalParam);
+                        else
+                            DISPLAY("%-3i%11i (%5.3f) %6.1f MB/s %6.1f MB/s  %s\n", -l, (int)result.cSize, result.ratio, result.cSpeed, result.dSpeed, displayName);
+                        total.cSize += result.cSize;
+                        total.cSpeed += result.cSpeed;
+                        total.dSpeed += result.dSpeed;
+                        total.ratio += result.ratio;
+                    }
+                }
+                add { if (g_displayLevel == 1 && cLevelLast > cLevel) { … } } after { for (l=1; l <= -cLevel; l++) { … } }
+            }
+        }
+    }
+    step "The hidden option `-p#` stores a number that the report shows as `param=` and that hides the header line. It has no effect on the compression. `-p` with no number still waits for a key at the end." {
+        file "programs/bench.h" { add { void BMK_setAdditionalParam(int additionalParam); } }
+        file "programs/bench.c" {
+            add { int g_additionalParam = 0; }
+            add fn BMK_setAdditionalParam
+        }
+        file "programs/zstdcli.c" {
+            in fn main {
+                comment "Pause at the end (hidden option)" => "/* Pause at the end (-p) or set an additional param (-p#) (hidden option) */"
+                replace { case 'p': main_pause=1; argument++; break; } => {
+                    case 'p':
+                    argument++;
+                    #ifndef ZSTD_NOBENCH
+                    if ((*argument>='0') && (*argument<='9')) {
+                        int additionalParam = 0;
+                        while ((*argument >= '0') && (*argument <= '9'))
+                            additionalParam *= 10, additionalParam += *argument++ - '0';
+                        BMK_setAdditionalParam(additionalParam);
+                    } else
+                    #endif
+                        main_pause=1;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+step "The benchmark now selects its compression parameters for the block size, as a one-shot compression does. Before, it used the parameters for an unknown size, so its results can differ from earlier runs. The message does not name this change." {
+    step "`ZSTD_compressBegin_targetSrcSize` starts a context for a source of `targetSrcSize` bytes. It writes this size into the frame header. It is declared in `zstd_internal.h` only, so it is not part of the public API." {
+        file "lib/zstd_compress.c" { add fn ZSTD_compressBegin_targetSrcSize }
+        file "lib/zstd_internal.h" { add { size_t ZSTD_compressBegin_targetSrcSize(ZSTD_CCtx* zc, const void* dict, size_t dictSize, size_t targetSrcSize, int compressionLevel); } }
+    }
+    step "`BMK_benchMem` calls it with `blockSize`. Each frame copies this header, so a shorter block, such as the last one, gets a frame with a wrong content size. The decoder does not check that size." {
+        file "programs/bench.c" {
+            add { #include "zstd_internal.h" } after { #include "zstd_static.h" }
+            move { #include "datagen.h" } to before { #include "xxhash.h" }
+            in fn BMK_benchMem {
+                replace { ZSTD_compressBegin_usingDict(refCtx, dictBuffer, dictBufferSize, cLevel); } => { ZSTD_compressBegin_targetSrcSize(refCtx, dictBuffer, dictBufferSize, blockSize, cLevel); }
+                add comment "//  ZSTD_compressBegin_usingDict(refCtx, dictBuffer, dictBufferSize, cLevel);" before { for (blockNb=0; blockNb<nbBlocks; blockNb++) { size_t const rSize = …; … } }
+            }
+        }
+    }
+}
+
+step "The benchmark measures time through `BMK_` timer macros. On Windows they use `QueryPerformanceCounter`, which replaces `clock()` for a finer resolution. Unix still uses `clock()`. The measured spans are now in microseconds, so bytes divided by a span give MB/s." {
+    step "The timer has three variants. The one for other systems defines `BMK_getTimeMicro` but not `BMK_getTime`, which the code calls. So `bench.c` no longer builds on a system that is neither Unix nor Windows." {
+        file "programs/bench.c" {
+            wrap { #include "mem.h" } => {
+                #if !defined(_WIN32) && (defined(__unix__) || defined(__unix) || (defined(__APPLE__) && defined(__MACH__)))
+                   typedef clock_t BMK_time_t;
+                #  define BMK_initTimer(ticksPerSecond) ticksPerSecond=0
+                #  define BMK_getTime(x) x = clock()
+                #  define BMK_getSpanTimeMicro(ticksPerSecond, clockStart, clockEnd) (1000000ULL * (clockEnd - clockStart) / CLOCKS_PER_SEC)
+                #  define BMK_getSpanTimeNano(ticksPerSecond, clockStart, clockEnd) (1000000000ULL * (clockEnd - clockStart) / CLOCKS_PER_SEC)
+                #elif defined(_WIN32)
+                   typedef LARGE_INTEGER BMK_time_t;
+                #  define BMK_initTimer(x) if (!QueryPerformanceFrequency(&x)) { fprintf(stderr, "ERROR: QueryPerformance not present\n"); }
+                #  define BMK_getTime(x) QueryPerformanceCounter(&x)
+                #  define BMK_getSpanTimeMicro(ticksPerSecond, clockStart, clockEnd) (1000000ULL*(clockEnd.QuadPart - clockStart.QuadPart)/ticksPerSecond.QuadPart)
+                #  define BMK_getSpanTimeNano(ticksPerSecond, clockStart, clockEnd) (1000000000ULL*(clockEnd.QuadPart - clockStart.QuadPart)/ticksPerSecond.QuadPart)
+                #else
+                   typedef int BMK_time_t;
+                #  define BMK_initTimer(ticksPerSecond) ticksPerSecond=0
+                #  define BMK_getTimeMicro(clockStart) clockStart=1
+                #  define BMK_getSpanTimeMicro(ticksPerSecond, clockStart, clockEnd) (TIMELOOP_S*1000000ULL+clockEnd-clockStart)
+                #  define BMK_getSpanTimeNano(ticksPerSecond, clockStart, clockEnd) (TIMELOOP_S*1000000000ULL+clockEnd-clockStart)
+                #endif
+                …
+            }
+        }
+    }
+    step "`mili_sleep` gives time to other processes for 1 ms before each measurement. On Unix it needs `nanosleep`, so the file defines `_POSIX_C_SOURCE` before the includes." {
+        file "programs/bench.c" {
+            add macro _POSIX_C_SOURCE
+            comment "clock_t, clock, CLOCKS_PER_SEC" => "/* clock_t, nanosleep, clock, CLOCKS_PER_SEC */"
+            comment "/* sleep */" => ""
+            add { #  define mili_sleep(mili) { struct timespec t; t.tv_sec=0; t.tv_nsec=mili*1000000ULL; nanosleep(&t, NULL); } }
+            add { #  define mili_sleep(mili) Sleep(mili) }
+            replace {
+                #  define BMK_sleep(s)   /* disabled */
+                #  define HIGH_PRIORITY
+                #endif
+            } => {
+                #  define BMK_sleep(s)   /* disabled */
+                #  define mili_sleep(mili) /* disabled */
+                #  define SET_HIGH_PRIORITY /* disabled */
+                #endif
+            }
+        }
+    }
+    step "The macro for the high priority is now `SET_HIGH_PRIORITY`, and its Windows form loses a stray `;`. `BMK_benchCLevel` sets the priority once, where `BMK_benchMem` set it for each level." {
+        file "programs/bench.c" {
+            rename HIGH_PRIORITY => SET_HIGH_PRIORITY
+            replace { #  define HIGH_PRIORITY SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS); } => { #  define SET_HIGH_PRIORITY SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS) }
+            move { HIGH_PRIORITY; } to after { int l; }
+        }
+    }
+    step "`BMK_clockSpan` takes the timer frequency, which only Windows uses, and returns microseconds. `BMK_benchMem` reads the frequency once at its start." {
+        file "programs/bench.c" {
+            replace fn BMK_clockSpan unlike fn BMK_clockSpan: "fullbench.c has its own function of this name, and it does not change"
+            in fn BMK_benchMem {
+                replace { U32 nbBlocks; } => {
+                    U32 nbBlocks;
+                    BMK_time_t ticksPerSecond;
+                }
+                wrap { if (strlen(displayName)>17) displayName += strlen(displayName)-17; } => {
+                    …
+                    BMK_initTimer(ticksPerSecond);
+                }
+                rewrite { BMK_clockSpan(clockStart) } => { BMK_clockSpan(clockStart, ticksPerSecond) }
+                rewrite { clock_t const clockSpan = $x; } => { U64 const clockSpan = $x; }
+                rewrite { (double)srcSize / 1000000 . / ($t / CLOCKS_PER_SEC) } => { (double)srcSize / $t }
+            }
+        }
+    }
+    step "Each measurement sleeps 1 ms, waits for the next tick of the timer, and then starts. The limits of 1 second per loop and 70 seconds of activity are the same, now in microseconds." {
+        file "programs/bench.c" {
+            in fn BMK_benchMem {
+                replace { clock_t coolTime = clock(); } => { BMK_time_t coolTime; }
+                wrap { DISPLAY("\r%79s\r", ""); } => {
+                    BMK_getTime(coolTime);
+                    …
+                }
+                replace { clock_t clockStart; } => { BMK_time_t clockStart, clockEnd; }
+                replace { clock_t const clockLoop = g_nbIterations ? TIMELOOP_S * CLOCKS_PER_SEC : 10; } => { U64 clockLoop = g_nbIterations ? TIMELOOP_S*1000000ULL : 10; }
+                replace { BMK_clockSpan(coolTime) > ACTIVEPERIOD_S * CLOCKS_PER_SEC } => { BMK_clockSpan(coolTime, ticksPerSecond) > ACTIVEPERIOD_S*1000000ULL }
+                replace { coolTime = clock(); } => { BMK_getTime(coolTime); }
+                rewrite {
+                    clockStart = clock();
+                    while (clock() == clockStart);
+                    clockStart = clock();
+                } => {
+                    mili_sleep(1); /* give processor time to other processes */
+                    BMK_getTime(clockStart);
+                    do { BMK_getTime(clockEnd); }
+                    while (BMK_getSpanTimeNano(ticksPerSecond, clockStart, clockEnd) == 0);
+                    BMK_getTime(clockStart);
+                }
+            }
+        }
+    }
+    step "A decoding error now ends the loop with `clockLoop = 0`. Before, it moved the start time back, which also made the failed pass look slow. Now the short failed pass can count as the fastest decompression on the progress line." {
+        file "programs/bench.c" {
+            in fn BMK_benchMem { replace { clockStart -= clockLoop+1; } => { clockLoop = 0; } }
+        }
+    }
+}
+
+step "The debug statistics of the compressor move out of the normal code into `ZSTD_stats_t`, with four functions that do nothing in a normal build. `ZSTD_OPT_DEBUG` 3 is meant to turn them on. That build cannot compile, because the new header uses `MLbits` and `LLbits`, which `zstd_internal.h` does not define." {
+    step "The new header counts the matches, the literals, and the repeated offsets, and prints a summary. `ZSTD_statsUpdatePrices` also adds up an estimated cost in bits for each part of a sequence. This estimate still uses the old clamped lengths and the old offset codes, not the new codes of the optimal parser. The frequencies start again at 1 for each block." {
+        add file "lib/.debug/zstd_stats.h" unlike { ( ( litLength > = MaxLL … ) ) }: "the statistics keep their own copy of the old literal length estimate" unlike { ( offCode - 1 ) + }: "the statistics keep the old offset price" unlike { ( ( matchLength > = MaxML … ) ) }: "the statistics keep their own copy of the old match length estimate"
+    }
+    step "`zstd_internal.h` includes that header when `ZSTD_OPT_DEBUG` is 3, and defines the empty versions otherwise. `seqStore_t`, the storage of the sequences, holds a `stats` field in each build instead of the five debug counters. `<stdio.h>` is now included in each build." {
+        file "lib/zstd_internal.h" {
+            comment "1 = tableID=0;" => "// 3 = compression stats;  5 = check encoded sequences;  9 = full logs"
+            replace {
+                #if defined(ZSTD_OPT_DEBUG) && ZSTD_OPT_DEBUG>0
+                #include <stdio.h>
+                #endif
+            } => {
+                #include <stdio.h>
+            }
+            wrap { typedef struct { U32 price; … } ZSTD_optimal_t; } => {
+                …
+                #if ZSTD_OPT_DEBUG == 3
+                    #include ".debug/zstd_stats.h"
+                #else
+                    typedef struct { U32  unused; } ZSTD_stats_t;
+                    MEM_STATIC void ZSTD_statsPrint(ZSTD_stats_t* stats, U32 searchLength) { (void)stats; (void)searchLength; };
+                    MEM_STATIC void ZSTD_statsInit(ZSTD_stats_t* stats) { (void)stats; };
+                    MEM_STATIC void ZSTD_statsResetFreqs(ZSTD_stats_t* stats) { (void)stats; };
+                    MEM_STATIC void ZSTD_statsUpdatePrices(ZSTD_stats_t* stats, size_t litLength, const BYTE* literals, size_t offset, size_t matchLength) { (void)stats; (void)litLength; (void)literals; (void)offset; (void)matchLength; };
+                #endif
+            }
+            in type seqStore_t {
+                remove {
+                    #if ZSTD_OPT_DEBUG == 3
+                    …
+                    #endif
+                }
+                add { ZSTD_stats_t stats; }
+            }
+        }
+    }
+    step "The compressor calls the functions with no `#if`: at the start and the end of `ZSTD_compress_generic`, for each block, and for each stored sequence. `ZSTD_compressBlock_lazy_generic` alone also reports its last literals. They count there as one more sequence with a repeated offset." {
+        file "lib/zstd_compress.c" {
+            in fn ZSTD_storeSeq {
+                replace {
+                    #if ZSTD_OPT_DEBUG == 3
+                    if (offsetCode == 0) seqStorePtr->realRepSum++;
+                    seqStorePtr->realSeqSum++;
+                    seqStorePtr->realMatchSum += matchCode;
+                    seqStorePtr->realLitSum += litLength;
+                    #endif
+                } => { ZSTD_statsUpdatePrices(&seqStorePtr->stats, litLength, literals, offsetCode, matchCode); }
+            }
+            in fn ZSTD_compressBlock_lazy_generic { add { ZSTD_statsUpdatePrices(&seqStorePtr->stats, lastLLSize, anchor, 0, 0); } }
+            in fn ZSTD_compress_generic {
+                replace {
+                    #if ZSTD_OPT_DEBUG == 3
+                    seqStore_t* ssPtr = &zc->seqStore;
+                    static U32 priceFunc = 0;
+                    ssPtr->realMatchSum = ssPtr->realLitSum = ssPtr->realSeqSum = ssPtr->realRepSum = 1;
+                    ssPtr->priceFunc = priceFunc;
+                    #endif
+                } => { ZSTD_stats_t* stats = &zc->seqStore.stats; }
+                add { ZSTD_statsInit(stats); } before { while (remaining) { … } }
+                add { ZSTD_statsResetFreqs(stats); }
+                replace {
+                    #if ZSTD_OPT_DEBUG == 3
+                    ssPtr->realMatchSum += ssPtr->realSeqSum * ((zc->params.searchLength == 3) ? 3 : 4);
+                    printf("avgMatchL=%.2f avgLitL=%.2f match=%.1f%% lit=%.1f%% reps=%d seq=%d priceFunc=%d\n", (float)ssPtr->realMatchSum/ssPtr->realSeqSum, (float)ssPtr->realLitSum/ssPtr->realSeqSum, 100.0*ssPtr->realMatchSum/(ssPtr->realMatchSum+ssPtr->realLitSum), 100.0*ssPtr->realLitSum/(ssPtr->realMatchSum+ssPtr->realLitSum), ssPtr->realRepSum, ssPtr->realSeqSum, ssPtr->priceFunc);
+                    priceFunc++;
+                    #endif
+                } => { ZSTD_statsPrint(stats, zc->params.cParams.searchLength); }
+            }
+        }
+    }
+    step "A debug build no longer forces the parameter table for large inputs in `ZSTD_getCParams`. The removed line assigned to a `const` variable, so it could not compile." {
+        file "lib/zstd_compress.c" {
+            in fn ZSTD_getCParams {
+                remove {
+                    #if ZSTD_OPT_DEBUG >= 1
+                    tableID=0;
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "The three block logs of the decoder read `fParams.mml`, the minimum match length of the frame. They read `dctx->params` before, a field that does not exist. Only a build with `ZSTD_OPT_DEBUG` 9 compiles these logs. That build still fails in `ZSTD_compressBlock`, which logs `zc->params.searchLength`." {
+    file "lib/zstd_decompress.c" { rewrite { dctx->params.searchLength } => { dctx->fParams.mml } }
+}
+
+step "Three programs lose the constant `DEFAULT_CHUNKSIZE`, which no code used." {
+    file "programs/bench.c" { remove macro DEFAULT_CHUNKSIZE }
+    file "programs/fullbench.c" { remove macro DEFAULT_CHUNKSIZE }
+    file "programs/paramgrill.c" { remove macro DEFAULT_CHUNKSIZE }
+}
+
+step "Git no longer ignores three old variants of the optimal parser in `lib/`. In `programs/` it now ignores names that start with `_`, all `.bat` files, and `fileTests.sh`." {
+    file ".gitignore" changed { delete "\nlib/zstd_opt_LZ5.c\nlib/zstd_opt_llen.c\nlib/zstd_opt_nollen.c\n" }
+    file "programs/.gitignore" changed { insert "_*\n\n# Misc files\n*.bat\nfileTests.sh\n" at end }
+}

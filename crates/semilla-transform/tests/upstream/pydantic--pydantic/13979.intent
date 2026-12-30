@@ -1,0 +1,204 @@
+step "The Conversion Table page of the docs gets 46 new rows, mostly for inputs that Pydantic accepts but the page did not list. Each `Row` in `table_rows` pairs a field type with an input type and becomes one line of the page. Validation itself does not change. No test compares the rows with the validators, so a reviewer must check them against `pydantic-core`." {
+    step "Four field types get their first rows: `complex`, `Fraction`, `Literal` and `Hashable`. In strict mode, `complex` takes only a `complex` object from Python and only a string from JSON. `Fraction` takes a string, an integer or a float from JSON also in strict mode. `Literal` and `Hashable` accept any input that passes the stated check, in both modes." {
+        file "docs/plugins/conversion_table.py" {
+            add { Row(complex, complex, …), … Row(Hashable, Any, …) } after { Row(ByteSize, Decimal, …) }
+            add { Hashable } after { Callable }
+            add { from fractions import Fraction }
+        }
+    }
+    step "`str` lists enum members in lax mode, and numbers when `coerce_numbers_to_str` is on. `int` lists `Fraction` and enum members, and `bool` lists UTF-8 `bytes`. `float` lists `Fraction` and any object with `__float__()` or `__index__()`, also in strict mode. `Decimal` lists its tuple form, and `UUID` lists `bytes`." {
+        file "docs/plugins/conversion_table.py" {
+            add { Row(str, Enum, …), … Row(str, Decimal, …) } after { Row(str, bytearray, …) }
+            add { Row(int, Fraction, …), Row(int, Enum, …) } after { Row(int, bytes, …) }
+            add { Row(float, Fraction, …), Row(float, Any, …) } after { Row(float, bool, …) }
+            add { Row(bool, bytes, …) } after { Row(bool, str, …) }
+            add { Row(Decimal, tuple, …) } after { Row(Decimal, float, python_input=True, …) }
+            add { Row(UUID, bytes, …) } after { Row(UUID, str, python_input=True, …) }
+        }
+    }
+    step "JSON strings appear as strict inputs for `date`, `datetime`, `time` and `timedelta`. Before, these four types had no JSON input in the strict table. Strict `date` refuses a datetime string. The strict `datetime` row omits `YYYY-MM-DD`, although the validator accepts it." {
+        file "docs/plugins/conversion_table.py" {
+            add { Row(date, str, strict=True, …) } after { Row(date, Decimal, …) }
+            add { Row(datetime, str, strict=True, …) } after { Row(datetime, Decimal, …) }
+            add { Row(time, str, strict=True, …) } after { Row(time, Decimal, …) }
+            add { Row(timedelta, str, strict=True, …) } after { Row(timedelta, Decimal, …) }
+        }
+    }
+    step "`list`, `tuple`, `set`, `frozenset` and `deque` list any iterable, such as a generator, in lax mode. Strings, bytes and mappings stay excluded. Both named tuple types list iterables and mappings as strict inputs, because their validator ignores strict mode." {
+        file "docs/plugins/conversion_table.py" {
+            add { Row(list, Iterable, …) } after { Row(list, 'dict_values', …) }
+            add { Row(tuple, Iterable, …) } after { Row(tuple, 'dict_values', …) }
+            add { Row(set, Iterable, …) } after { Row(set, 'dict_values', …) }
+            add { Row(frozenset, Iterable, …) } after { Row(frozenset, 'dict_values', …) }
+            add { Row(deque, Iterable, …) } after { Row(deque, frozenset, …) }
+            add { Row(typing.NamedTuple, Iterable, …), Row(typing.NamedTuple, Mapping, …) } after { Row(typing.NamedTuple, dict, …) }
+            add { Row(collections.namedtuple, Iterable, …), Row(collections.namedtuple, Mapping, …) } after { Row(collections.namedtuple, dict, …) }
+        }
+    }
+    step "The IP interface types list a network object of the same version, and the IP network types list a tuple. Both are lax Python inputs. `Pattern` lists a compiled pattern of the matching `str` or `bytes` kind. `type` says that JSON is never valid." {
+        file "docs/plugins/conversion_table.py" {
+            add { Row(IPv4Interface, IPv4Network, …) } after { Row(IPv4Interface, int, …) }
+            add { Row(IPv4Network, tuple, …) } after { Row(IPv4Network, int, …) }
+            add { Row(IPv6Interface, IPv6Network, …) } after { Row(IPv6Interface, int, …) }
+            add { Row(IPv6Network, tuple, …) } after { Row(IPv6Network, int, …) }
+            add { Row(Pattern, Pattern, …) } after { Row(Pattern, bytes, …) }
+            add { Row(type, '-', …) } after { Row(type, type, …) }
+        }
+    }
+}
+
+step "Rows that contradicted the validators now show the correct mode and input source. A reader who used strict mode, or JSON input for IP addresses, got a wrong answer from the old page." {
+    step "`Decimal` to `float` and `tuple` to `Sequence` are now marked strict. `ByteSize` moves the other way: `float` and `Decimal` are lax only and must be whole numbers. The `float` row of `ByteSize` keeps both sources." {
+        file "docs/plugins/conversion_table.py" {
+            replace {float, Decimal, python_input=True } => {float, Decimal, strict=True, python_input=True }
+            replace {Sequence, tuple, python_input=True } => {Sequence, tuple, strict=True, python_input=True }
+            replace {ByteSize, float, strict=True, python_input=True, json_input=True } => {'ByteSize', float, python_input=True, json_input=True, condition='Must be exact int, e.g. `val % 1 == 0`.' }
+            replace {ByteSize, Decimal, strict=True, python_input=True } => {'ByteSize', Decimal, python_input=True, condition='Must be exact int, e.g. `val % 1 == 0`.' }
+        }
+    }
+    step "All six IP types now show that an integer is also valid from JSON in lax mode. Before, the table listed it for Python only." {
+        file "docs/plugins/conversion_table.py" {
+            rewrite {$t, int, python_input=True, condition=$c } => {$t, int, python_input=True, json_input=True, condition=$c }
+        }
+    }
+    step "`InstanceOf` is a marker that asks for an `isinstance()` check. The table said that JSON is never valid for it. It now says that JSON input is validated as the wrapped type. A wrapped type with no schema of its own still fails for JSON, and the row does not say so." {
+        file "docs/plugins/conversion_table.py" {
+            replace {InstanceOf, '-', json_input=True, condition='Never valid.' } => {'InstanceOf', Any, strict=True, json_input=True, condition='Validated as the wrapped type.' }
+        }
+    }
+    step "`Iterable` had one row for each of five Python collections. One row now covers any object for which `iter()` succeeds, and it notes that items are validated lazily. This also covers `str` and `dict`, which the old rows left out." {
+        file "docs/plugins/conversion_table.py" {
+            remove { Row(Iterable, list, …) }
+            remove { Row(Iterable, tuple, …) }
+            remove { Row(Iterable, set, …) }
+            remove { Row(Iterable, frozenset, …) }
+            replace {Iterable, deque, strict=True, python_input=True } => {Iterable, Any, strict=True, python_input=True, condition='Any object for which `iter()` succeeds. Items are validated lazily.' }
+        }
+    }
+    step "One wrong row and one repeated row go away.`TypedDict` no longer claims that strict mode accepts any Python object. The second `int` to `int` row repeated the first one without its strict mark and without the note on `bool`." {
+        file "docs/plugins/conversion_table.py" {
+            remove { Row(TypedDict, Any, …) }
+            remove { Row(int, int, python_input=True, …) }
+        }
+    }
+}
+
+step "The `Conditions` column now describes the accepted text and numbers more exactly. The old regular expressions and formats were narrower than what the parsers accept. The rows for IP networks, `Pattern` and strict `IntEnum` gain a limit instead." {
+    step "The rows for numeric strings and bytes no longer state a regular expression. Whitespace around the number and underscores are allowed. `int` also takes a zero fraction such as `1.0`. `float` and `Decimal` also take `1e3`, and the `float` rows name `inf`." {
+        file "docs/plugins/conversion_table.py" {
+            replace {int, str, python_input=True, json_input=True, condition='Must be numeric only, e.g. `[0-9]+`.' } => {int, str, python_input=True, json_input=True, condition=(
+                'Must be a valid integer, e.g. `123`. Leading and trailing whitespace, underscores and a zero '
+                'fractional part (e.g. `1.0`) are allowed.'
+            ) }
+            replace {int, bytes, python_input=True, condition='Must be numeric only, e.g. `[0-9]+`.' } => {int, bytes, python_input=True, condition=(
+                'Must be a valid integer, e.g. `123`. Leading and trailing whitespace, underscores and a zero '
+                'fractional part (e.g. `1.0`) are allowed. Assumes UTF-8.'
+            ) }
+            replace {float, str, python_input=True, json_input=True, condition='Must match `[0-9]+(\\.[0-9]+)?`.' } => {float, str, python_input=True, json_input=True, condition=(
+                'Must be a valid float, e.g. `3.141`, `1e3` or `inf`. Leading and trailing whitespace and underscores '
+                'are allowed.'
+            ) }
+            replace {float, bytes, python_input=True, condition='Must match `[0-9]+(\\.[0-9]+)?`.' } => {float, bytes, python_input=True, condition=(
+                'Must be a valid float, e.g. `3.141`, `1e3` or `inf`. Leading and trailing whitespace and underscores '
+                'are allowed. Assumes UTF-8.'
+            ) }
+            replace {Decimal, str, python_input=True, json_input=True, condition='Must match `[0-9]+(\\.[0-9]+)?`.' } => {Decimal, str, python_input=True, json_input=True, condition=(
+                'Must be a valid decimal, e.g. `3.141` or `1e3`. Leading and trailing whitespace and underscores are '
+                'allowed.'
+            ) }
+        }
+    }
+    step "`bool` strings are now described as case-insensitive, and the list gains `'0'` and `'1'`. The old list named `true`, `True`, `false` and `False` as separate values, which hid that `TRUE` or `Yes` also work." {
+        file "docs/plugins/conversion_table.py" {
+            replace { condition=(
+                "Allowed values: `'f'`, `'n'`, `'no'`, `'off'`, `'false'`, `'False'`, `'t'`, `'y'`, "
+                "`'on'`, `'yes'`, `'true'`, `'True'`."
+            ) } => { condition=(
+                "Case-insensitive. Allowed values: `'0'`, `'off'`, `'f'`, `'false'`, `'n'`, `'no'`, `'1'`, `'on'`, "
+                "`'t'`, `'true'`, `'y'`, `'yes'`."
+            ) }
+        }
+    }
+    step "`date` and `datetime` text can also be a unix timestamp, and lax `date` text can be a datetime at midnight. `time` text needs only `HH:MM`. Seconds, fractions and a timezone offset are optional. The `time` row for `bytes` now also says that UTF-8 is assumed." {
+        file "docs/plugins/conversion_table.py" {
+            replace { condition='Format: `YYYY-MM-DD`.' } => { condition=(
+                'Format: `YYYY-MM-DD`, a datetime with a zero time component, or a unix timestamp. Must be exact date. '
+                'See [speedate](https://docs.rs/speedate/latest/speedate/).'
+            ) }
+            replace { condition='Format: `YYYY-MM-DD` (UTF-8).' } => { condition=(
+                'Format: `YYYY-MM-DD`, a datetime with a zero time component, or a unix timestamp. Must be exact date. '
+                'See [speedate](https://docs.rs/speedate/latest/speedate/). Assumes UTF-8.'
+            ) }
+            replace { condition='Format: `YYYY-MM-DDTHH:MM:SS.f` or `YYYY-MM-DD`. See [speedate](https://docs.rs/speedate/latest/speedate/).' } => { condition=(
+                'Format: `YYYY-MM-DDTHH:MM:SS.f`, `YYYY-MM-DD`, or a unix timestamp. See '
+                '[speedate](https://docs.rs/speedate/latest/speedate/).'
+            ) }
+            replace { 'Format: `YYYY-MM-DDTHH:MM:SS.f` or `YYYY-MM-DD`. See [speedate](https://docs.rs/speedate/latest/speedate/), (UTF-8).' } => {
+                'Format: `YYYY-MM-DDTHH:MM:SS.f`, `YYYY-MM-DD`, or a unix timestamp. See '
+                '[speedate](https://docs.rs/speedate/latest/speedate/). Assumes UTF-8.'
+            }
+            replace {time, str, python_input=True, json_input=True, condition='Format: `HH:MM:SS.FFFFFF`. See [speedate](https://docs.rs/speedate/latest/speedate/).' } => {time, str, python_input=True, json_input=True, condition=(
+                'Format: `HH:MM[:SS[.FFFFFF]]`, with an optional timezone offset. See '
+                '[speedate](https://docs.rs/speedate/latest/speedate/).'
+            ) }
+            replace {time, bytes, python_input=True, condition='Format: `HH:MM:SS.FFFFFF`. See [speedate](https://docs.rs/speedate/latest/speedate/).' } => {time, bytes, python_input=True, condition=(
+                'Format: `HH:MM[:SS[.FFFFFF]]`, with an optional timezone offset. See '
+                '[speedate](https://docs.rs/speedate/latest/speedate/). Assumes UTF-8.'
+            ) }
+        }
+    }
+    step "The rows for numeric timestamps of `date` and `datetime` now say that the `val_temporal_unit` setting selects seconds or milliseconds. The old text did not name the setting, and it linked to the `speedate` parser instead." {
+        file "docs/plugins/conversion_table.py" {
+            rewrite { condition=(
+                'Interpreted as seconds or ms from epoch. '
+                'See [speedate](https://docs.rs/speedate/latest/speedate/). Must be exact date.'
+            ) } => { condition=(
+                'Interpreted as seconds or milliseconds from epoch, depending on the `val_temporal_unit` setting. Must '
+                'be exact date.'
+            ) }
+            rewrite { 'Interpreted as seconds or ms from epoch, see [speedate](https://docs.rs/speedate/latest/speedate/).' } => { 'Interpreted as seconds or milliseconds from epoch, depending on the `val_temporal_unit` setting.' }
+        }
+    }
+    step "Both rows for `bytes` from `str` had no condition. They now name the `val_json_bytes` setting, which selects how the text is decoded. The setting also applies to a Python `str`, not only to JSON." {
+        file "docs/plugins/conversion_table.py" {
+            replace {bytes, str, strict=True, json_input=True } => {bytes, str, strict=True, json_input=True, condition='Decoded according to the `val_json_bytes` setting (UTF-8 by default).' }
+            replace {bytes, str, python_input=True } => {bytes, str, python_input=True, condition='Decoded according to the `val_json_bytes` setting (UTF-8 by default).' }
+        }
+    }
+    step "The table now says that an IP network from a string or from an interface object needs zero host bits. An address such as `192.168.0.1/24` fails, because the validator calls the network class with its default strict check." {
+        file "docs/plugins/conversion_table.py" {
+            rewrite {$t, str, strict=True, json_input=True } => {$t, str, strict=True, json_input=True, condition='Host bits must be zero.' } where $t in { IPv4Network, IPv6Network }
+            rewrite {$t, str, python_input=True, json_input=True } => {$t, str, python_input=True, json_input=True, condition='Host bits must be zero.' } where $t in { IPv4Network, IPv6Network }
+            rewrite {$t, $i, python_input=True } => {$t, $i, python_input=True, condition='Host bits must be zero.' } where $t in { IPv4Network, IPv6Network } and $i in { IPv4Interface, IPv6Interface }
+        }
+    }
+    step "The `Pattern` rows now say that `Pattern[bytes]` refuses `str` and that `Pattern[str]` refuses `bytes`. Strict JSON for `IntEnum` is described as free of type coercion. The validator still falls back to a call of the enum class, so JSON `1.0` can match the value `1`." {
+        file "docs/plugins/conversion_table.py" {
+            replace {Pattern, str, strict=True, python_input=True, json_input=True, condition='Input must be a valid pattern.' } => {Pattern, str, strict=True, python_input=True, json_input=True, condition='Input must be a valid pattern. Not valid for `Pattern[bytes]`.' }
+            replace {Pattern, bytes, strict=True, python_input=True, condition='Input must be a valid pattern.' } => {Pattern, bytes, strict=True, python_input=True, condition='Input must be a valid pattern. Not valid for `Pattern[str]`.' }
+            replace {IntEnum, Any, strict=True, json_input=True, condition='Input value must be convertible to enum values.' } => {IntEnum, Any, strict=True, json_input=True, condition='Input value must be one of the enum values, without type coercion.' }
+        }
+    }
+}
+
+step "`Row` loses three fields that the rendered page never used: `valid_examples`, `invalid_examples` and `core_schemas`. Nothing in the repository read them, so the page loses no content. The example values of accepted and refused inputs are gone from the source too." {
+    step "The fields and their arguments in every kept row go away. The `pydantic_core` import only served `core_schemas`." {
+        file "docs/plugins/conversion_table.py" {
+            remove field valid_examples in class Row
+            remove field invalid_examples in class Row
+            remove field core_schemas in class Row
+            rewrite { valid_examples=[…] } => { }
+            rewrite { invalid_examples=[…] } => { }
+            rewrite { core_schemas=[…] } => { }
+            remove { from pydantic_core import CoreSchema, core_schema }
+        }
+    }
+    step "The rows name `ByteSize` and `InstanceOf` as strings, so the file no longer imports `pydantic`. The page shows the same names, because `field_type_str` prints a class by its `__name__` and a string as it is." {
+        file "docs/plugins/conversion_table.py" {
+            replace {ByteSize, str } => {'ByteSize', str }
+            replace {ByteSize, int } => {'ByteSize', int }
+            replace {InstanceOf, Any } => {'InstanceOf', Any }
+            remove { from pydantic import ByteSize, InstanceOf }
+        }
+    }
+}

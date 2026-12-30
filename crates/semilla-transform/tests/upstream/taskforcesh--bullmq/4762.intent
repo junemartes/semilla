@@ -1,0 +1,34 @@
+step "A deduplication key without an expiry no longer blocks new jobs when the job that it names is missing. Before, an add with the same deduplication id could get the missing job id back and create no job. Now the add takes over the key and creates its job. A key that still has a ttl keeps its old behavior, also when its job is missing." {
+    step "`recoverStaleDeduplicationKey` treats the key as stale only when `PTTL` is -1 (no expiry) and the job key does not exist. With `keepLastIfActive`, the `dn:` hash stores the last add that arrives while the current job is active. A recovery deletes this hash, because the stored add would otherwise become a job when the new job finishes. The new key names the incoming job and has an expiry only for a positive `ttl` without `keepLastIfActive`. A recovery emits no event and leaves the missing job id in the wait or active list." {
+        add file "src/commands/includes/recoverStaleDeduplicationKey.lua"
+    }
+    step "Without `replace`, an add with `ttl` and `extend` now tests for a stale key before it stores a next job or extends the window. A recovery returns nil, which tells the add script to create the job. Before, this path kept the key for the missing job. Look twice: a key that already has a ttl is not stale here, so repeated adds can still extend the window of a missing job." {
+        file "src/commands/includes/deduplicateJobWithoutReplace.lua" changed {
+            insert "--- @include \"recoverStaleDeduplicationKey\"\n" before "--- @include \"setDeduplicationKey\"\n"
+            insert "                if recoverStaleDeduplicationKey(deduplicationKey, prefix, currentDeduplicatedJobId,\n                    jobId, deduplicationId, deduplicationOpts) then\n                    return\n                end\n" before "                if storeDeduplicatedNextJob("
+        }
+    }
+    step "The other adds without `replace` try `SET` with `NX`, which fails when the key exists. After that failure, the script now tests for a stale key before it stores a next job or emits `deduplicated`. This covers an add with no `ttl` and an add with `ttl` but no `extend`." {
+        file "src/commands/includes/deduplicateJobWithoutReplace.lua" changed {
+            insert "        if recoverStaleDeduplicationKey(deduplicationKey, prefix, currentDeduplicatedJobId,\n            jobId, deduplicationId, deduplicationOpts) then\n            return\n        end\n\n" before "        if storeDeduplicatedNextJob(deduplicationOpts, currentDeduplicatedJobId, prefix,\n            deduplicationId,"
+        }
+    }
+    step "With `replace`, the test runs only when the current job id is not in the delayed set. An id in the delayed set is replaced as before, also when its job key is missing." {
+        file "src/commands/includes/deduplicateJob.lua" changed {
+            insert "--- @include \"recoverStaleDeduplicationKey\"\n" before "--- @include \"removeJobKeys\"\n"
+            insert "                    if recoverStaleDeduplicationKey(deduplicationKey, prefix, currentDeduplicatedJobId,\n                        jobId, deduplicationId, deduplicationOpts) then\n                        return\n                    end\n\n" before "                    storeDeduplicatedNextJob("
+        }
+    }
+}
+
+step "The tests delete the job key of `a1` by hand and then add another job with the same deduplication id. With only a deduplication id, and also with `replace`, `a2` is created with its own data and owns the key. A persistent `keepLastIfActive` key is also recovered by an add with `ttl: 100` and `extend`, and the new key expires after that ttl. In the pending payload test, `a3` replaces the active `a1`, and the stored `a2` is not created when `a3` completes. When the key of `a1` has an expiry of 5000 ms, an add without `ttl` is still deduplicated and the key still names `a1`. No test covers a missing job in the delayed set or an add of a parent job." {
+    file "tests/deduplication.test.ts" {
+        add { describe('when job key no longer exists', () => { … }) } before { describe('when removing deduplication key', () => { … }) }
+    }
+}
+
+step "An empty line now separates the local variables of `deduplicateJobWithoutReplace` from its first condition. The behavior does not change." {
+    file "src/commands/includes/deduplicateJobWithoutReplace.lua" changed {
+        insert "\n" after "    local deduplicationKeyExists\n"
+    }
+}

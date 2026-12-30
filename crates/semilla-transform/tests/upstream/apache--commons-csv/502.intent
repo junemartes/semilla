@@ -1,0 +1,101 @@
+step "A caller can now read the byte offset at which each CSV record starts, with `CSVRecord.getBytePosition()`. The caller must opt in with `setEnableByteTracking(true)` on the parser builder. Without the opt-in, parsing is unchanged and the byte position of each record is only the configured character offset, 0 by default." {
+    step "The new builder option `setEnableByteTracking` defaults to `false`. `get()` passes it to the parser together with the charset of the builder. That charset must match the encoding of the source: with `setReader`, the reader has already decoded the text and nothing compares the two." {
+        file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+            in class Builder {
+                add field enableByteTracking
+                add fn setEnableByteTracking
+                in fn get {
+                    replace { new CSVParser($..args) } => { new CSVParser($..args, getCharset(), enableByteTracking) }
+                }
+            }
+        }
+    }
+    step "`CSVRecord` stores the byte position beside the character position and returns it from the new public `getBytePosition()`. Its package-private constructor takes the value as a new last parameter. The field joins the serialized form while `serialVersionUID` stays 1, so a record from an older version reads back with byte position 0." {
+        file "src/main/java/org/apache/commons/csv/CSVRecord.java" {
+            add field bytePosition
+            add { final long bytePosition } after { final long characterPosition }
+            add { this.bytePosition = bytePosition; }
+            add fn getBytePosition
+        }
+    }
+    step "`nextRecord` takes the byte count before it reads the first token, so comments before a record belong to its start, as for the character position. Look twice at the sum: it adds `characterOffset`, a number of characters, to a number of bytes. With a nonzero offset, the result is wrong when the skipped text has multi-byte characters. No test covers this case." {
+        file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+            in fn nextRecord {
+                add { final long startBytePosition = lexer.getBytesRead() + this.characterOffset; }
+                add { startBytePosition } after { startCharPosition }
+            }
+        }
+    }
+}
+
+step "`ExtendedBufferedReader`, the reader below the lexer, counts bytes by encoding each character again after it is read. The message says that only UTF-8 is supported. The code uses the encoder of any charset and does not reject those for which the count is wrong." {
+    step "The new constructor creates an encoder only when byte tracking is on and the charset is not null. The one-argument constructor creates none, so its count stays 0." {
+        file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+            add { import java.nio.charset.Charset; }
+            add { import java.nio.charset.CharsetEncoder; }
+            add field encoder
+            add { ExtendedBufferedReader(final Reader reader, Charset charset, boolean enableByteTracking) { … } }
+        }
+    }
+    step "With an encoder, `read()` adds the encoded length of each character to `bytesRead`. Look twice at the end of input, which is encoded as U+FFFF: UTF-8 adds 3 harmless bytes, but ISO-8859-1 and US-ASCII throw an exception. The array form `read(char[], int, int)` adds nothing. The lexer uses it for the rest of a delimiter of several characters and for an escaped delimiter, so later positions are too small." {
+        file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+            add field bytesRead
+            in fn read {
+                add { if (encoder != null) { … } }
+            }
+        }
+    }
+    step "`getEncodedCharLength` counts 0 for a high surrogate, the first half of a character above U+FFFF. The low surrogate then counts the full pair. A low surrogate without its high surrogate throws `CharacterCodingException`, and so does a character that the charset cannot encode. With the charset `UTF-16`, each call also counts a new byte order mark, so the positions are too large." {
+        file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+            add { import java.nio.CharBuffer; }
+            add { import java.nio.charset.CharacterCodingException; }
+            add fn getEncodedCharLength
+        }
+    }
+    step "`mark` saves the byte count and `reset` restores it. Characters that are read ahead and then reset do not count two times." {
+        file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+            add field bytesReadMark
+            in fn mark { add { bytesReadMark = bytesRead; } }
+            in fn reset { add { bytesRead = bytesReadMark; } }
+        }
+    }
+    step "The new package-private `getBytesRead()` of the reader returns the count. The method of the same name in `Lexer` passes it on to `CSVParser`." {
+        file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" { add fn getBytesRead }
+        file "src/main/java/org/apache/commons/csv/Lexer.java" { add fn getBytesRead }
+    }
+}
+
+step "The body of the deprecated public `CSVParser` constructor with four parameters moves to a new private constructor that also takes the charset and the tracking flag. The public one calls it with `null` and `false`, so its callers get no byte tracking and no other change. The private one passes both values to `ExtendedBufferedReader`. The message describes a `String encoding` parameter, but the code takes a `Charset`." {
+    file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+        replace { public CSVParser($..params, final long recordNumber) throws IOException { $..old } } => { public CSVParser($..params, final long recordNumber) throws IOException { this(reader, format, characterOffset, recordNumber, null, false); } }
+        add { private CSVParser(final Reader reader, final CSVFormat format, final long characterOffset, final long recordNumber, final Charset charset, final boolean enableByteTracking) throws IOException { $..body } } {
+            move { Objects.requireNonNull(reader, "reader"); … this.recordNumber = recordNumber - 1; } to $body {
+                replace { new ExtendedBufferedReader(reader) } => { new ExtendedBufferedReader(reader, charset, enableByteTracking) }
+            }
+        }
+    }
+}
+
+step "The tests prove the byte positions for UTF-8 input with characters of three and four bytes. They do not cover tracking that is off, a different charset, a nonzero offset, or a delimiter of several characters." {
+    step "`testGetRecordThreeBytesRead` and `testGetRecordFourBytesRead` parse strings with Japanese text and with emoji. Byte and character positions are equal up to the first data record. After it the byte positions are 95 and 154 for the Japanese text, and 26 and 43 for the emoji." {
+        file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+            add fn testGetRecordThreeBytesRead
+            add fn testGetRecordFourBytesRead
+        }
+    }
+    step "`JiraCsv196Test` parses two resource files and compares the byte position of every record with fixed numbers. Its helper opens the files with the default charset of the JVM, not with UTF-8. With a different default charset, the decoded text and the expected positions can differ." {
+        add file "src/test/java/org/apache/commons/csv/JiraCsv196Test.java"
+    }
+    step "The two files hold a header and rows of Japanese text or emoji. The build excludes them from the RAT license check, because they have no license header." {
+        add file "src/test/resources/org/apache/commons/csv/CSV-196/emoji.csv"
+        add file "src/test/resources/org/apache/commons/csv/CSV-196/japanese.csv"
+        file "pom.xml" changed {
+            insert "              <exclude>src/test/resources/org/apache/commons/csv/CSV-196/emoji.csv</exclude>\n              <exclude>src/test/resources/org/apache/commons/csv/CSV-196/japanese.csv</exclude>\n" before "              <exclude>src/test/resources/org/apache/commons/csv/CSV-213/999751170.patch.csv</exclude>\n"
+        }
+    }
+    step "`testCSVRecordNULLValues` passes 0 for the new constructor parameter. Its assertions stay the same." {
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            in fn testCSVRecordNULLValues { replace { new CSVRecord($..args) } => { new CSVRecord($..args, 0L) } }
+        }
+    }
+}

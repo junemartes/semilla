@@ -1,0 +1,341 @@
+step "A `Writer` with a `CompressionCodec` now sends each batch as one compressed Kafka message that holds the whole message set. Before, `Conn` compressed each value into a loop copy and lost the result, so it always sent uncompressed messages. A batch with no codec goes out as before." {
+    step "`writer`, the type that sends the batches of one partition, keeps the codec of the `WriterConfig` and passes it with each batch. `WriteMessages` no longer sets a codec on each message. The comment on `WriterConfig.CompressionCodec` still says that a message can overwrite the codec, which is no longer possible." {
+        file "writer.go" {
+            in struct writer { add { codec CompressionCodec } }
+            in fn newWriter { add { codec: config.CompressionCodec } }
+            in fn write { replace { conn.WriteMessages(batch...) } => { conn.WriteCompressedMessages(w.codec, batch...) } }
+            in fn WriteMessages { remove { if msg.CompressionCodec == nil { … } } }
+        }
+    }
+    step "The new public method `Conn.WriteCompressedMessages` takes the codec and holds the old body of `WriteMessages`. `Write` and `WriteMessages` call it with a nil codec, so they never compress. The returned count is the size of the uncompressed keys and values, not the bytes on the wire." {
+        file "conn.go" {
+            in fn Write { replace { c.WriteMessages($m) } => { c.WriteCompressedMessages(nil, $m) } }
+            in fn WriteMessages {
+                move { if len(msgs) == 0 { … } … return n, err } => { return c.WriteCompressedMessages(nil, msgs...) } to fn WriteCompressedMessages {
+                    remove { var err error }
+                    remove { msg, err = msg.encode() }
+                    remove { if err != nil { return 0, err } }
+                    add { codec } after { &c.wbuf }
+                }
+            }
+        }
+    }
+    step "With a codec, `writeProduceRequestV2` replaces the messages with the one message from `compress` and puts the codec code in its attributes. An encode error returns before any byte is written, but `doRequest` then closes the connection, as for each write error." {
+        file "write.go" {
+            in fn writeProduceRequestV2 {
+                add { codec CompressionCodec } after { w *bufio.Writer }
+                add { attributes := int8(CompressionNoneCode) }
+                add { if codec != nil { … } }
+                remove { const attributes = 0 }
+            }
+        }
+    }
+    step "`compress` writes the messages with the relative offsets 0 to n-1 into a buffer and encodes the buffer. The container message has no key, offset 0, and a zero `Time`, so its timestamp on the wire is 0. The inner messages keep their own timestamps. `magicByte`, the message format version, moves from `writeProduceRequestV2` to the package level and keeps the value 1." {
+        file "write.go" {
+            add { "bytes" }
+            add {
+                func compress(codec CompressionCodec, msgs ...Message) ([]Message, error) { … }
+                $version:item } { move { const magicByte = 1 } to $version }
+        }
+    }
+    step "`writeMessage` is the old loop body that writes one message, and `msgSize` is its size formula. The container and the inner messages now use the same code. The bytes of an uncompressed message stay the same." {
+        file "write.go" {
+            in fn writeProduceRequestV2 {
+                move { timestamp := timestamp(msg.Time) … writeBytes(w, msg.Value) } => { writeMessage(w, msg.Offset, attributes, msg.Time, msg.Key, msg.Value) } to fn writeMessage after { func writeProduceRequestV2(…) error { … } } {
+                    replace { msg.Time } => { time }
+                    rewrite { msg.Key } => { key }
+                    rewrite { msg.Value } => { value }
+                    replace { msg.Offset } => { offset }
+                    replace { int32(size) } => { size }
+                    move { 4 + 1 + 1 + 8 + sizeofBytes(msg.Key) + sizeofBytes(msg.Value) } => { msgSize(key, value) } to fn msgSize after { func writeProduceRequestV2(…) error { … } } {
+                        wrap { 4 + 1 + 1 + 8 + sizeofBytes(msg.Key) + sizeofBytes(msg.Value) } => { return … }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`Batch`, the iterator over one fetch response, now decompresses message sets and returns each inner message with its real offset. Before, the reader ignored the codec in the attributes and returned the compressed bytes as one value. A codec works only when the program imports its package, which registers it. When `MaxBytes` cuts the first compressed set, the read gives `io.EOF` and no message, so `MaxBytes` must fit a whole compressed batch." {
+    step "`messageSetReader` replaces the function `readMessage` and keeps a stack of readers: the connection at the bottom and one buffer for each open compressed set. For a compressed message it decodes the whole set into memory, pushes a reader for it, and continues there. It skips messages below the requested offset, and it now counts the skipped bytes, which the old loop did not. Look twice: it calls `resolveCodec` with all attribute bits, not only the two codec bits. A compressed message with another bit set, such as the log-append timestamp type, fails with `invalid codec`. The code also skips 4 bytes for the key, so it assumes that a container has a null key." {
+        file "message.go" {
+            add struct messageSetReader
+            add struct readerStack
+            add fn newMessageSetReader
+            add fn messageSetReader.readMessage
+        }
+        file "read.go" { remove fn readMessage }
+    }
+    step "`extractOffset` finds the base offset of a compressed set. Kafka gives the container the offset of the last inner message, so the base is that offset minus the last inner offset. The function scans the whole decompressed set to find the last one." {
+        file "message.go" { add fn extractOffset }
+    }
+    step "`remaining` adds the unread bytes of all readers on the stack. `discard` drops the open buffers and skips the rest of the response on the connection." {
+        file "message.go" {
+            add fn remaining
+            add fn messageSetReader.discard
+        }
+    }
+    step "`resolveCodec` looks up a registered codec under the read lock and returns the error `invalid codec` for an unknown code. `Batch` keeps this error, and `Close` then closes the connection. No test covers this case." {
+        file "compression.go" {
+            replace { import "sync" } => {
+                import (
+                    "errors"
+                    "sync"
+                )
+            }
+            add var errUnknownCodec
+            add fn resolveCodec
+        }
+    }
+    step "`Batch` holds a `messageSetReader` in place of the raw reader and the byte count. `ReadBatch` creates it from the response." {
+        file "batch.go" {
+            in struct Batch {
+                replace { reader *bufio.Reader } => { msgs *messageSetReader }
+                remove { remain int }
+            }
+            in fn Batch.readMessage {
+                replace { offset, timestamp, batch.remain, err = readMessage(batch.reader, batch.remain, $..rest) } => { offset, timestamp, err = batch.msgs.readMessage($..rest) }
+            }
+        }
+        file "conn.go" {
+            in fn ReadBatch {
+                replace { reader: &c.rbuf } => { msgs: newMessageSetReader(&c.rbuf, remain) }
+                remove { remain: remain }
+            }
+        }
+    }
+}
+
+step "`Batch.Close` no longer reports two failures. Before, when no read had failed yet, it returned `RequestTimedOut` after the deadline, or the error of a failed skip of the unread bytes. Now it returns nil in both cases, and after a failed skip it leaves the connection open. `Conn.Read` and `Conn.ReadMessage` close their batch after one message, so they change too. No test covers this." {
+    step "`close` calls `discard` of the new reader directly and ignores its error. It skips the call for a batch that `ReadBatch` made only to carry an error, because such a batch has no reader." {
+        file "batch.go" {
+            in fn Batch.close {
+                replace { batch.discard(batch.remain) } => {
+                    if batch.msgs != nil {
+                        batch.msgs.discard()
+                    }
+                }
+            }
+        }
+    }
+    step "The code that turns the end of the data into `io.EOF` or `RequestTimedOut` moves from `Batch.discard` into `readMessage`, its only user now. A read at the end of the batch gives the same errors as before." {
+        file "batch.go" {
+            in fn Batch.readMessage {
+                replace { err = batch.discard(batch.remain) } => { err = batch.msgs.discard() }
+            }
+            move { switch { … } } to after { err = batch.discard(batch.remain) } {
+                replace { batch.err == nil && batch.remain == 0 } => { batch.msgs.remaining() == 0 }
+                text "was main to maximize the changes" => "was made to maximize the chances"
+            }
+            remove fn Batch.discard
+        }
+    }
+}
+
+step "Breaking change: `CompressionCodec.Encode` and `Decode` now take only the source and return a new slice. Before, the caller passed a buffer and had to retry with a larger one after `bytes.ErrTooLarge`. A codec outside this repository must change to compile." {
+    step "The interface comment now also requires that a codec is safe for concurrent use. The registry gives the same codec value to all readers, and the goroutines of one `Writer` share its codec." {
+        file "compression.go" {
+            doc interface CompressionCodec
+            in interface CompressionCodec {
+                rewrite { (dst, src []byte) } => { (src []byte) }
+                rewrite { (int, error) } => { ([]byte, error) }
+                doc fn Encode
+                doc fn Decode
+            }
+        }
+    }
+    step "The gzip codec makes a new writer and a new reader for each call. Its cached ones never survived a call, because the methods have a value receiver. `Encode` still ignores `CompressionLevel` and always uses the default level." {
+        file "gzip/gzip.go" {
+            in struct CompressionCodec {
+                remove { writer *gzip.Writer }
+                remove { reader *gzip.Reader }
+                text "CompressionLeven" => "CompressionLevel"
+            }
+            in fn Encode {
+                replace { (dst, src []byte) } => { (src []byte) }
+                replace { (int, error) } => { ([]byte, error) }
+                replace { buffer{data: dst} } => { bytes.Buffer{} }
+                add { buf.Grow(len(src)) } after { buf := buffer{data: dst} }
+                replace {
+                    if c.writer == nil {
+                        c.writer = $new
+                    } else {
+                        c.writer.Reset(&buf)
+                    }
+                } => { writer := $new }
+                replace { c.writer.Write(src) } => { writer.Write(src) }
+                replace { c.writer.Close() } => { writer.Close() }
+                rewrite { return 0, err } => { return nil, err }
+                replace { buf.size } => { buf.Bytes() }
+            }
+            replace fn Decode
+            remove struct buffer
+            remove fn Write
+        }
+    }
+    step "The lz4 codec changes in the same way. `Decode` now reads the whole stream. Before, it made one `Read` into the buffer of the caller, so a long value could be cut with no error." {
+        file "lz4/lz4.go" {
+            in struct CompressionCodec {
+                remove { writer *lz4.Writer }
+                remove { reader *lz4.Reader }
+            }
+            add { "io/ioutil" }
+            in fn Encode {
+                replace { (dst, src []byte) } => { (src []byte) }
+                replace { (int, error) } => { ([]byte, error) }
+                replace { buffer{data: dst} } => { bytes.Buffer{} }
+                add { buf.Grow(len(src)) } after { buf := buffer{data: dst} }
+                replace {
+                    if c.writer == nil {
+                        c.writer = $new
+                    } else {
+                        c.writer.Reset(&buf)
+                    }
+                } => { writer := $new }
+                replace { c.writer.Write(src) } => { writer.Write(src) }
+                replace { c.writer.Close() } => { writer.Close() }
+                rewrite { return 0, err } => { return nil, err }
+                replace { buf.size } => { buf.Bytes() }
+            }
+            replace fn Decode
+            remove struct buffer
+            remove fn Write
+        }
+    }
+    step "The snappy codec returns its result slices directly and no longer copies them into a buffer of the caller. The internal `decode`, which also reads the Xerial framing, stays the same." {
+        file "snappy/snappy.go" {
+            in struct CompressionCodec { remove { writer *snappy.Writer } }
+            replace fn Encode
+            replace fn Decode
+            remove struct buffer
+            remove fn Write
+        }
+    }
+}
+
+step "Breaking change: `Message` loses its embedded `CompressionCodec` field, so a program can no longer choose a codec for one message. The pull request text calls the field deprecated, but the code removes it. Code that sets the field no longer compiles." {
+    step "`encode`, `decode`, and `transform` compressed or decompressed single values and go away with the field. `message()` no longer computes the attributes from a codec, so they are always 0 there." {
+        file "message.go" {
+            remove { "fmt" }
+            in struct Message { remove { CompressionCodec } }
+            in fn message {
+                remove { var attrs int8 }
+                remove { if msg.CompressionCodec != nil { … } }
+                remove { Attributes: attrs }
+            }
+            remove fn encode
+            remove fn decode
+            remove fn transform
+        }
+    }
+    step "The read functions return the message as it is. The old `decode` did nothing there, because no fetched message ever had a codec." {
+        file "batch.go" {
+            in fn Batch.ReadMessage {
+                replace {
+                    if err != nil {
+                        $ret
+                    }
+                    return msg.decode()
+                } => { $ret }
+            }
+        }
+        file "reader.go" {
+            in fn Reader.ReadMessage { replace { m.decode() } => { m, nil } }
+            in fn Reader.FetchMessage {
+                replace {
+                    if m.error != nil {
+                        $ret
+                    }
+                    return m.message.decode()
+                } => { $ret }
+            }
+        }
+    }
+}
+
+step "Fetch requests now use version 2 of the Kafka fetch API in place of version 1. The author does this to get message sets with magic byte 1. The pull request text gives Kafka 0.10.0.0 as the oldest compatible broker. The text also says that produce requests move to version 2, but they already used it." {
+    step "`writeFetchRequestV2` sends version 2 in the header. All other bytes of the request stay the same." {
+        rename writeFetchRequestV1 => writeFetchRequestV2
+        file "write.go" { in fn writeFetchRequestV1 { replace { v1 } => { v2 } } }
+    }
+    step "The request and response types get the suffix `V2`. Their fields and their encoding do not change." {
+        rename fetchRequestV1 => fetchRequestV2
+        rename fetchRequestTopicV1 => fetchRequestTopicV2
+        rename fetchRequestPartitionV1 => fetchRequestPartitionV2
+        rename fetchResponseV1 => fetchResponseV2
+        rename fetchResponseTopicV1 => fetchResponseTopicV2
+        rename fetchResponsePartitionV1 => fetchResponsePartitionV2
+    }
+}
+
+step "New tests prove against a real broker that compressed batches keep their offsets and values. The tests of the codecs and of the request bytes follow the new signatures." {
+    step "`TestCompressedMessages` writes 10 batches of 1 to 10 messages with each codec. It then reads from each offset to the end, so many reads start inside a compressed set. It checks the offset, the key, and the value of each message." {
+        file "compression_test.go" {
+            add { "context" }
+            add { "fmt" }
+            add { "strconv" }
+            add { "time" }
+            add fn TestCompressedMessages
+            add fn testCompressedMessages
+        }
+    }
+    step "`TestMixedCompressedMessages` does the same on one topic that mixes uncompressed, gzip, snappy, and lz4 batches. It checks offsets and values, but not keys." {
+        file "compression_test.go" { add fn TestMixedCompressedMessages }
+    }
+    step "`export_test.go` now gives the external test package `CreateTopic`, which makes a topic with a new name. The exports of the removed `encode` and `decode` go away." {
+        file "export_test.go" {
+            remove fn Encode
+            remove fn Decode
+            add { import "testing" }
+            add fn CreateTopic
+        }
+    }
+    step "`TestCompression` now calls `Encode` and `Decode` of each codec directly and expects the original value back. The case with a nil codec is gone, because the codec is now called directly." {
+        file "compression_test.go" {
+            in fn TestCompression { remove { testEncodeDecode(t, msg, nil) } }
+            in fn testEncodeDecode {
+                replace { var r1, r2 kafka.Message } => { var r1, r2 []byte }
+                remove { m.CompressionCodec = codec }
+                replace { m.Encode() } => { codec.Encode(m.Value) }
+                replace { r1.Decode() } => { codec.Decode(r1) }
+                replace { string(r2.Value) } => { string(r2) }
+                replace { t.Log($label, r2.Value) } => { t.Log($label, string(r2)) }
+                replace { []byte("message") } => { string(m.Value) }
+            }
+        }
+    }
+    step "The benchmark also calls the codec directly. The case `None` uses `noopCodec`, a codec that returns its input, in place of a nil codec." {
+        file "compression_test.go" {
+            add struct noopCodec
+            add fn noopCodec.Code
+            add fn noopCodec.Encode
+            add fn noopCodec.Decode
+            in fn BenchmarkCompression { replace { nil } => { &noopCodec{} } }
+            in fn benchmarkCompression {
+                remove { CompressionCodec: codec }
+                replace { msg.Encode() } => { codec.Encode(msg.Value) }
+                replace { m1.Value } => { m1 }
+                replace { m1.Decode() } => { codec.Decode(m1) }
+            }
+        }
+    }
+    step "The unit test of each codec package is gone. `TestCompression` still covers the round trip, but no test now checks that the encoded bytes differ from the input." {
+        remove file "gzip/gzip_test.go"
+        remove file "lz4/lz4_test.go"
+        remove file "snappy/snappy_test.go"
+    }
+    step "The write tests expect version 2 in the fetch request. The produce test passes a nil codec, so it compares only the bytes of an uncompressed request." {
+        file "write_test.go" {
+            rename testWriteFetchRequestV1 => testWriteFetchRequestV2
+            text "writeFetchRequestV1" => "writeFetchRequestV2"
+            in fn testWriteFetchRequestV1 { replace { v1 } => { v2 } }
+            in fn testWriteProduceRequestV2 { add { nil } after { w } }
+        }
+    }
+}
+
+step "The codec packages and the compression test import `kafka-go` without the explicit name `kafka`. The package has this name itself, so the code behaves the same." {
+    file "gzip/gzip.go", "lz4/lz4.go", "snappy/snappy.go", "compression_test.go" {
+        rewrite { kafka "github.com/segmentio/kafka-go" } => { "github.com/segmentio/kafka-go" }
+    }
+}

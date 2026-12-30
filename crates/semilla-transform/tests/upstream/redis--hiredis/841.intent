@@ -1,0 +1,312 @@
+step "When a RESP3 PUSH reply arrives before the reply that a blocking `redisGetReply` waits for, a handler now takes the PUSH. A PUSH reply is a message that the server sends without a request, such as a client-tracking invalidation. The default handler frees it, so `redisCommand` then returns the reply of its command. Risk: the default also discards RESP3 pub/sub messages, which `redisGetReply` returned before." {
+    step "After each socket read, `redisGetReply` takes replies from the reader until one is not a PUSH that the handler took. Look twice: the first read of buffered replies has no such check. A PUSH that is already in the buffer is still returned as the reply of the next call. A non-blocking context does not enter this loop, so its handler never runs." {
+        file "hiredis.c" {
+            in fn redisGetReply {
+                in stmt { do { if (redisBufferRead(c) == REDIS_ERR) … } while (aux == NULL); } {
+                    wrap { if (redisGetReplyFromReader(c,&aux) == REDIS_ERR) … } => {
+                        /* We loop here in case the user has specified a RESP3
+                         * PUSH handler (e.g. for client tracking). */
+                        do {
+                            …
+                        } while (redisHandledPushReply(c, aux));
+                    }
+                }
+            }
+        }
+    }
+    step "`redisHandledPushReply` calls the handler with `c->privdata` and the reply, and the handler must free the reply. With no handler, the PUSH goes to the caller. Look twice: SSL connections keep their own state in `c->privdata`, so a handler there cannot receive user data. With a handler, the type check reads the reply as a `redisReply`, also when custom reader functions made the object." {
+        file "hiredis.c" { add fn redisHandledPushReply }
+    }
+    step "By default, `redisContextInit` installs `redisPushAutoFree`, which only frees the reply. `push_cb` in `redisOptions` replaces this default. The new flag `REDIS_OPT_NO_PUSH_AUTOFREE` leaves the handler `NULL`, but only when `push_cb` is not set." {
+        file "hiredis.c" {
+            add fn redisPushAutoFree
+            in fn redisContextInit {
+                add {
+                    if (options->push_cb != NULL)
+                        redisSetPushCallback(c, options->push_cb);
+                    else if (!(options->options & REDIS_OPT_NO_PUSH_AUTOFREE))
+                        redisSetPushCallback(c, redisPushAutoFree);
+                }
+            }
+        }
+        file "hiredis.h" {
+            add macro REDIS_OPT_NO_PUSH_AUTOFREE
+            add { redisPushFn *push_cb; } after { union { … } endpoint; }
+        }
+    }
+    step "The new public function `redisSetPushCallback` changes the handler of an existing context and returns the old one. `NULL` turns the interception off. The pull request text calls this function `redisSetPushHandler`, a name that does not exist. New fields make `redisContext`, `redisOptions`, and `redisAsyncContext` larger, but `HIREDIS_SONAME` stays 0.15, so existing programs need a new build." {
+        file "hiredis.c" { add fn redisSetPushCallback }
+        file "hiredis.h" {
+            in struct redisContext { add { redisPushFn *push_cb; } }
+            add { redisPushFn *redisSetPushCallback(redisContext *c, redisPushFn *fn); }
+        }
+    }
+}
+
+step "The async API now sends PUSH replies that it does not recognize as pub/sub to an optional handler, and always frees them. Before, such a PUSH took the callback of the next pending command. With no pending command, subscription, or monitor mode, it failed an assert. Risk: RESP3 unsubscribe confirmations now also take the new path." {
+    step "`redisProcessCallbacks` handles the PUSH before it takes a pending callback, so the callbacks stay matched to their commands. It frees the reply after the handler, so the handler must not free it. Look twice: this path does not check `REDIS_FREEING`. If the handler calls `redisAsyncFree`, the context stays allocated until a later reply callback runs or the connection fails." {
+        file "async.c" {
+            add fn __redisRunPushCallback
+            in fn redisProcessCallbacks {
+                add {
+                    if (redisIsSpontaneousPushReply(reply)) {
+                        __redisRunPushCallback(ac, reply);
+                        c->reader->fn->freeObject(reply);
+                        continue;
+                    }
+                }
+            }
+        }
+    }
+    step "`redisIsSubscribeReply` keeps `subscribe`, `message`, `psubscribe`, and `pmessage` on the old path to the subscription callbacks. It does not match `unsubscribe` or `punsubscribe`. In RESP3, these confirmations therefore no longer reach the subscription callback. The code that removes the callback and clears `REDIS_SUBSCRIBED` does not run for them." {
+        file "async.c" {
+            add macro redisIsSpontaneousPushReply
+            add fn redisIsSubscribeReply
+        }
+    }
+    step "`redisAsyncConnectWithOptions` ignores `push_cb` and sets `REDIS_OPT_NO_PUSH_AUTOFREE`, so the inner `redisContext` has no handler. It installs `async_push_cb` from the options instead, which can be `NULL`." {
+        file "async.c" {
+            in fn redisAsyncConnectWithOptions {
+                add {
+                    myOptions.push_cb = NULL;
+                    myOptions.options |= REDIS_OPT_NO_PUSH_AUTOFREE;
+                } before { myOptions.options |= REDIS_OPT_NONBLOCK; }
+                add { redisAsyncSetPushCallback(ac, myOptions.async_push_cb); }
+            }
+        }
+        file "hiredis.h" { add { redisAsyncPushFn *async_push_cb; } after { union { … } endpoint; } }
+    }
+    step "The new public function `redisAsyncSetPushCallback` stores a handler in the async context and returns the old one. With `NULL`, the library only frees the PUSH replies that the handler would get." {
+        file "async.c" { add fn redisAsyncSetPushCallback }
+        file "async.h" {
+            in struct redisAsyncContext { add { redisAsyncPushFn *push_cb; } }
+            add { redisAsyncPushFn *redisAsyncSetPushCallback(redisAsyncContext *ac, redisAsyncPushFn *fn); }
+        }
+    }
+}
+
+step "The reply builder now accepts an array inside a PUSH reply. Before, the assert in `createArrayObject` stopped a build with asserts on such a reply. A client-tracking invalidation has this form: its second element is an array of keys." {
+    file "hiredis.c" {
+        in fn createArrayObject {
+            replace { parent->type == REDIS_REPLY_SET } => { parent->type == REDIS_REPLY_SET || parent->type == REDIS_REPLY_PUSH }
+        }
+    }
+}
+
+step "`hiredis.h` declares one PUSH handler type for each API, and one macro that both APIs use to recognize a PUSH reply." {
+    step "A sync handler, `redisPushFn`, receives the private data and the reply. An async handler, `redisAsyncPushFn`, receives the async context and the reply. The macro `redisIsPushReply` casts its argument to `redisReply` and tests for the PUSH type." {
+        file "hiredis.h" {
+            add macro redisIsPushReply after { struct redisContext; }
+            add { typedef void (redisPushFn)(void *, void *); }
+            add { typedef void (redisAsyncPushFn)(struct redisAsyncContext *, void *); }
+        }
+    }
+    step "The forward declarations of the two context structs move up in the header, because `redisAsyncPushFn` now needs `redisAsyncContext` earlier." {
+        file "hiredis.h" {
+            move { struct redisAsyncContext; struct redisContext; } to after { #define REDIS_CONNECT_RETRIES 10 } {
+                add comment "/* Forward declarations for structs defined elsewhere */" before { struct redisAsyncContext; }
+            }
+        }
+    }
+}
+
+step "The tests prove the sync handler against a live server and check which handler each connect option installs. No test delivers a PUSH to an async context, unsubscribes in RESP3, or reads a PUSH that was already buffered." {
+    step "With Redis 6 or later, `test_resp3_push_handler` overwrites a tracked key to cause invalidations. It expects a status reply with the default handler, and one handler call with a custom handler. With no handler, it expects the PUSH first and the status reply next. Look twice: it puts a counter in `c->privdata`, but over SSL each read and write uses that field as the SSL state." {
+        file "test.c" {
+            add fn send_hello
+            add fn send_client_tracking
+            add fn push_handler
+            add fn test_resp3_push_handler
+        }
+    }
+    step "`test_resp3_push_options` runs with every server version and checks only the handler fields. A sync context has a default handler, and the inner context of an async one has none. The flag removes the default, and both option fields install their handler. It always connects by TCP, also when the suite tests a different connection type." {
+        file "test.c" {
+            add { #include "async.h" }
+            add fn push_handler_async
+            add fn get_redis_tcp_options
+            add fn test_resp3_push_options
+        }
+    }
+    step "`test_blocking_connection` reads the server version and runs the live PUSH test only from major version 6. It always runs the options test." {
+        file "test.c" {
+            in fn test_blocking_connection {
+                add { int major; }
+                add { get_redis_version(c, &major, NULL); }
+                add { if (major >= 6) test_resp3_push_handler(c); }
+                add { test_resp3_push_options(config); }
+            }
+        }
+    }
+    step "The new helper `get_redis_version` replaces the version code inside `test_blocking_io_errors`. When the `INFO` reply is missing or has no valid version, it prints an error and exits with code 1. The old code did not check the reply." {
+        file "test.c" {
+            add macro REDIS_VERSION_FIELD before { static redisContext *select_database(redisContext *c) { … } }
+            add {
+                void get_redis_version(redisContext *c, int *majorptr, int *minorptr) {
+                    …
+                    $info
+                    if (reply == NULL || c->err || reply->type != REDIS_REPLY_STRING)
+                        goto abort;
+                    …
+                    if (minorptr) *minorptr = minor;
+                    $free
+                    return;
+                    …
+                }
+            } before { static redisContext *select_database(redisContext *c) { … } } {
+                in fn test_blocking_io_errors {
+                    in stmt { { const char *field = "redis_version:"; … } } {
+                        move { reply = redisCommand(c,"INFO"); } to $info
+                        move { freeReplyObject(reply); } to $free
+                    }
+                }
+            }
+            in fn test_blocking_io_errors {
+                replace {
+                    {
+                        /* Find out Redis version to determine the path for the next test */
+                        const char *field = "redis_version:";
+                        char *p, *eptr;
+
+                        reply = redisCommand(c,"INFO");
+                        p = strstr(reply->str,field);
+                        major = strtol(p+strlen(field),&eptr,10);
+                        p = eptr+1; /* char next to the first "." */
+                        minor = strtol(p,&eptr,10);
+                        freeReplyObject(reply);
+                    }
+                } => {
+                    get_redis_version(c, &major, &minor);
+                }
+            }
+        }
+    }
+}
+
+step "The Linux CI jobs that use the shared package list now install Redis from the `chris-lea/redis-server` PPA. The pull request text gives the reason: the tests can then run against Redis 6.0.x." {
+    file ".travis.yml" changed {
+        insert "    sources:\n    - sourceline: 'ppa:chris-lea/redis-server'\n" before "    packages:\n    - libc6-dbg\n"
+        insert "    - redis\n" after "    - valgrind\n"
+    }
+}
+
+step "A new example program shows a custom sync PUSH handler that counts client-tracking invalidations. Both build systems build it with the other examples." {
+    step "`example-push.c` switches to RESP3 with `HELLO 3`, turns on client tracking, and exits with an error on a server that refuses. It sets and reads five keys, then changes each one. The handler receives the counter through `c->privdata`, prints the key, and frees the reply. The program prints the number of invalidations beside the expected five, but does not fail when they differ." {
+        add file "examples/example-push.c"
+    }
+    step "`make examples` builds `hiredis-example-push`, and CMake builds `example-push`. Both link only the main library, without SSL." {
+        file "Makefile" changed {
+            insert " hiredis-example-push" after "hiredis-example-libev hiredis-example-glib"
+            insert "hiredis-example-push: examples/example-push.c $(STLIBNAME)\n\t$(CC) -o examples/$@ $(REAL_CFLAGS) -I. $< $(STLIBNAME) $(REAL_LDFLAGS)\n\n" before "examples: $(EXAMPLES)\n"
+        }
+        file "examples/CMakeLists.txt" changed {
+            insert "\nADD_EXECUTABLE(example-push example-push.c)\nTARGET_LINK_LIBRARIES(example-push hiredis)\n" at end
+        }
+    }
+}
+
+step "The README documents the PUSH handlers, and also gets small corrections outside that subject." {
+    step "The new section says that existing code works without changes after a switch to RESP3. This is too strong for sync pub/sub, because the default handler frees those messages. It also says that both context types get a default handler. The async context gets none, and the library frees its PUSH replies directly." {
+        file "README.md" changed {
+            insert "## RESP3 PUSH replies
+Redis 6.0 introduced PUSH replies with the reply-type `>`.  These messages are generated spontaneously and can arrive at any time, so must be handled using callbacks.
+
+### Default behavior
+Hiredis installs handlers on `redisContext` and `redisAsyncContext` by default, which will intercept and free any PUSH replies detected.  This means existing code will work as-is after upgrading to Redis 6 and switching to `RESP3`.
+
+" before "## Allocator injection\n"
+        }
+    }
+    step "The prototypes section states who frees the reply: a sync handler must free it, and an async handler must not." {
+        file "README.md" changed {
+            insert "### Custom PUSH handler prototypes
+The callback prototypes differ between `redisContext` and `redisAsyncContext`.
+
+#### redisContext
+```c
+void my_push_handler(void *privdata, void *reply) {
+    /* Handle the reply */
+
+    /* Note: We need to free the reply in our custom handler for
+             blocking contexts.  This lets us keep the reply if
+             we want. */
+    freeReplyObject(reply);
+}
+```
+
+#### redisAsyncContext
+```c
+void my_async_push_handler(redisAsyncContext *ac, void *reply) {
+    /* Handle the reply */
+
+\t/* Note:  Because async hiredis always frees replies, you should
+\t          not call freeReplyObject in an async push callback. */
+}
+```
+
+" before "## Allocator injection\n"
+        }
+    }
+    step "The last two parts show how to install a handler or none, by an option or by a call after the connect. With no handler, `redisCommand` can return a PUSH in place of its reply, so the text limits this to loops over `redisGetReply`. The samples with `redisOptions` do not compile: they declare no variable name and use `->` on a struct." {
+        file "README.md" changed {
+            insert "### Installing a custom handler
+There are two ways to set your own PUSH handlers.
+
+1. Set `push_cb` or `async_push_cb` in the `redisOptions` struct and connect with `redisConnectWithOptions` or `redisAsyncConnectWithOptions`.
+    ```c
+    redisOptions = {0};
+    REDIS_OPTIONS_SET_TCP(&options, \"127.0.0.1\", 6379);
+    options->push_cb = my_push_handler;
+    redisContext *context = redisConnectWithOptions(&options);
+    ```
+2.  Call `redisSetPushCallback` or `redisAsyncSetPushCallback` on a connected context.
+    ```c
+    redisContext *context = redisConnect(\"127.0.0.1\", 6379);
+    redisSetPushCallback(context, my_push_handler);
+    ```
+
+    _Note `redisSetPushCallback` and `redisAsyncSetPushCallback` both return any currently configured handler,  making it easy to override and then return to the old value._
+
+### Specifying no handler
+If you have a unique use-case where you don't want hiredis to automatically intercept and free PUSH replies, you will want to configure no handler at all.  This can be done in two ways.
+1.  Set the `REDIS_OPT_NO_PUSH_AUTOFREE` flag in `redisOptions` and leave the callback function pointer `NULL`.
+    ```c
+    redisOptions = {0};
+    REDIS_OPTIONS_SET_TCP(&options, \"127.0.0.1\", 6379);
+    options->options |= REDIS_OPT_NO_PUSH_AUTOFREE;
+    redisContext *context = redisConnectWithOptions(&options);
+    ```
+3.  Call `redisSetPushCallback` with `NULL` once connected.
+    ```c
+    redisContext *context = redisConnect(\"127.0.0.1\", 6379);
+    redisSetPushCallback(context, NULL);
+    ```
+
+    _Note:  With no handler configured, calls to `redisCommand` may generate more than one reply, so this strategy is only applicable when there's some kind of blocking`redisGetReply()` loop (e.g. `MONITOR` or `SUBSCRIBE` workloads)._
+
+" before "## Allocator injection\n"
+        }
+    }
+    step "The link to the latest release changes from v0.13.3 to v0.14.1. The allocator paragraph loses the typo `conttain` and its line breaks. The author list gains Michael Grunder." {
+        file "README.md" changed {
+            replace "[v0.13.3](https://github.com/redis/hiredis/tree/v0.13.3)" => "[v0.14.1](https://github.com/redis/hiredis/tree/v0.14.1)"
+            replace "defined in\n[alloc.h]" => "defined in [alloc.h]"
+            replace "conttain\nthe" => "contain the"
+            replace "they\njust" => "they just"
+            replace "(antirez at gmail) and\nPieter Noordhuis (pcnoordhuis at gmail) and is" => "(antirez at gmail),\nPieter Noordhuis (pcnoordhuis at gmail), and Michael Grunder\n(michael dot grunder at gmail) and is"
+        }
+    }
+}
+
+step "Small cleanups change no behavior: Git ignores a `tags` file, one comment loses a repeated word, another gets new line breaks, and the Makefile gets an empty line." {
+    step "Git now ignores each file with the name `tags`, and the Makefile has one more empty line before the `AE_DIR` check." {
+        file ".gitignore" changed { insert "tags\n" at end }
+        file "Makefile" changed { insert "\n" before "ifndef AE_DIR\n" }
+    }
+    step "In `async.c`, a comment in `__redisAsyncFree` said `callbacks` two times. The comment about pending regular callbacks has the same words with a different line break." {
+        file "async.c" {
+            text "subscription callbacks callbacks with" => "subscription callbacks with"
+            comment "Even if the context is subscribed" => "/* Even if the context is subscribed, pending regular
+         * callbacks will get a reply before pub/sub messages arrive. */"
+        }
+    }
+}

@@ -1,0 +1,261 @@
+step "A macro can use a variable as the default value of a keyword argument, as in `{% macro foo(x, y=x) %}`. Before, `_emitMacroBegin` compiled the default without the frame, which holds the variables in scope, and `compileSymbol` failed with a TypeError on `frame.lookup`. Literal defaults do not read the frame, so they worked before. No test in this change covers the fix." {
+    file "src/compiler.js", "browser/nunjucks-dev.js" {
+        in fn _emitMacroBegin {
+            rewrite { this._compileExpression(pair.value) } => { this._compileExpression(pair.value, frame) }
+        }
+    }
+}
+
+step "`Frame.lookup` now returns a variable that holds `0`, `false`, or an empty string. Before, a falsy value counted as missing: the lookup continued in the parent frame and gave `undefined` when no parent had the name. Only `undefined` and `null` still continue to the parent. A falsy inner value therefore now hides an outer value of the same name, and no test covers this." {
+    file "src/runtime.js", "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+        in fn lookup {
+            rewrite { return this.variables[name] || (p && p.lookup(name)); } => {
+                var val = this.variables[name];
+                return (val !== undefined && val !== null) ? val : (p && p.lookup(name));
+            }
+        }
+    }
+}
+
+step "The rebuilt browser bundles also bring earlier changes of `src/` to browser users. The message does not name these changes. `nunjucks-dev.js` holds the compiler and the parser; `nunjucks.js` is the slim build for precompiled templates. Look twice at the new error path, because it changes what a failed `Template.render` throws." {
+    step "`TemplateError` is the error type of the library, and `Update` puts the template path before its message. The first `Update` also adds the line and the column when both are known. An existing `Error` is changed in place and returned. A string message calls `Error.captureStackTrace` with no check, so a browser without that function throws a TypeError there." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            add { exports.TemplateError = function(message, lineno, colno) { … }; }
+            add { exports.TemplateError.prototype = Error.prototype; }
+        }
+    }
+    step "`Environment` takes a third argument, `dev`. `tryTemplate` runs a function and adds the template path to each error that leaves it. Without `dev`, it throws a new `Error` with the same name and message, so the stack starts in `tryTemplate`. With `dev`, the original error and its stack survive." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            in let Environment {
+                in fn init {
+                    rewrite { function(loaders, tags) { $..body } } => {
+                        function(loaders, tags, dev) {
+                            // The dev flag determines the trace that'll be shown on errors.
+                            // If set to true, returns the full trace from the error point,
+                            // otherwise will return trace starting from Template.render
+                            // (the full trace from within nunjucks may confuse developers using
+                            //  the library)
+                            this.dev = dev;
+
+                            $..body
+                        }
+                    }
+                }
+                add fn tryTemplate
+            }
+        }
+    }
+    step "`Template.render` and the eager compile in `Template.init` now run inside `tryTemplate`. Compile errors and render errors thus carry the template path. `getExported`, which an import uses, still compiles without this wrapper." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            in let Template {
+                in fn init {
+                    rewrite { this._compile(); } => {
+                        var self = this;
+                        this.env.tryTemplate(this.path, function() { self._compile(); });
+                        self = null;
+                    }
+                }
+                in fn render {
+                    rewrite {
+                        if(!this.compiled) { this._compile(); }
+                        var context = new Context(ctx || {}, this.blocks);
+                        return this.rootRenderFunc(this.env, context, frame || new Frame(), runtime);
+                    } => {
+                        var self = this;
+
+                        var render = function() {
+                            if(!self.compiled) { self._compile(); }
+                            var context = new Context(ctx || {}, self.blocks);
+                            return self.rootRenderFunc(self.env, context, frame || new Frame(), runtime);
+                        };
+                        return this.env.tryTemplate(this.path, render);
+                    }
+                }
+            }
+        }
+    }
+    step "`getFilter` throws `filter not found` for an unknown name. Before, it returned `undefined`, and the call of the filter failed later. `getTemplate` throws when the name is not a string. The `list` filter reports a value that is not iterable with a `TemplateError` and a new message." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            in fn getFilter { add { if(!this.filters[name]) { … } } }
+            in fn getTemplate { add { if(typeof name !== 'string') { … } } }
+            in fn list { rewrite { new Error("list: type not iterable") } => { new lib.TemplateError("list filter: type not iterable") } }
+        }
+    }
+    step "`express` keeps its override of `app.render` when the application has that function, and now reads `this.locals` instead of `app.locals`. Otherwise it replaces `_render` on the response prototype of Node, for older Express versions. The older path needs the module `http`, which the bundles do not contain. In a bundle, an `app` without `render` therefore fails with a TypeError." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            in fn express {
+                rewrite { app.render = function(name, ctx, k) { $..body }; } => {
+                    if(app.render) {
+                        // Express >2.5.11
+                        app.render = function(name, ctx, k) { $..body };
+                    }
+                    else {
+                        // Express <2.5.11
+                        var http = modules["http"];
+                        var res = http.ServerResponse.prototype;
+
+                        res._render = function(name, ctx, k) {
+                            var app = this.app;
+                            var context = {};
+
+                            if(this._locals) {
+                                context = lib.extend(context, this._locals);
+                            }
+
+                            if(ctx) {
+                                context = lib.extend(context, ctx);
+
+                                if(ctx.locals) {
+                                    context = lib.extend(context, ctx.locals);
+                                }
+                            }
+
+                            context = lib.extend(context, app._locals);
+                            var str = env.render(name, context);
+
+                            if(k) {
+                                k(null, str);
+                            }
+                            else {
+                                this.send(str);
+                            }
+                        };
+                    }
+                }
+                rewrite { app.locals } => { this.locals }
+            }
+        }
+    }
+    step "Three functions of the runtime decide what a missing value prints. `suppressValue` turns only `undefined` and `null` into an empty string. `suppressLookupValue` reads a property, also from a missing object, and wraps a function so that its result gets the same rule. `contextOrFrameLookup` asks the context first and the frame second." {
+        file "browser/nunjucks-dev.js", "browser/nunjucks.js" {
+            add { suppressValue: suppressValue }
+            add { suppressLookupValue: suppressLookupValue }
+            add { contextOrFrameLookup: contextOrFrameLookup }
+        }
+        copy fn suppressValue in file "src/runtime.js" to suppressValue in file "browser/nunjucks-dev.js"
+        copy fn suppressLookupValue in file "src/runtime.js" to suppressLookupValue in file "browser/nunjucks-dev.js"
+        copy fn contextOrFrameLookup in file "src/runtime.js" to contextOrFrameLookup in file "browser/nunjucks-dev.js"
+        copy fn suppressValue in file "src/runtime.js" to suppressValue in file "browser/nunjucks.js"
+        copy fn suppressLookupValue in file "src/runtime.js" to suppressLookupValue in file "browser/nunjucks.js"
+        copy fn contextOrFrameLookup in file "src/runtime.js" to contextOrFrameLookup in file "browser/nunjucks.js"
+    }
+    step "Compiled templates now call these runtime functions. `{{ x }}` prints `0` and `false`, where the old `||` chain printed nothing. `{{ a.b }}` prints nothing for a missing property, where it printed `undefined`. Code from the new compiler needs a runtime that has these functions." {
+        file "browser/nunjucks-dev.js" {
+            in fn compileSymbol {
+                replace { this.emit('context.lookup("' + name + '") || ' + 'frame.lookup("' + name + '") || ' + '""'); } => {
+                    this.emit('runtime.suppressValue(' + 'runtime.contextOrFrameLookup(' + 'context, frame, "' + name + '"))');
+                }
+            }
+            in fn compileLookupVal {
+                replace { this.emit('('); } => { this.emit('runtime.suppressLookupValue(('); }
+                replace { ')' } => { '),' }
+                remove { this.emit('['); }
+                replace { ']' } => { ')' }
+            }
+        }
+    }
+    step "The compiler accepts more templates. Arithmetic is legal where a tag needs an expression, such as `if` and `set`; before, it threw `invalid type`. `set` can read a variable, because its value now compiles with the frame. A backslash in a string or in template text stays a backslash in the output." {
+        file "browser/nunjucks-dev.js" {
+            in fn _compileExpression {
+                add comment "// TODO: I'm not really sure if this type check is worth it or\n// not." before { this.assertType(…); }
+                add { nodes.Add, nodes.Sub, nodes.Mul, nodes.Div, nodes.FloorDiv, nodes.Mod, nodes.Pow, nodes.Neg, nodes.Pos, nodes.Compare } after { nodes.Not }
+            }
+            in fn compileSet { replace { this._compileExpression(node.value) } => { this._compileExpression(node.value, frame) } }
+            in fn compileLiteral {
+                replace { var val = node.value.replace(/"/g, '\\"'); } => {
+                    var val = node.value.replace(/\\/g, '\\\\');
+                    val = val.replace(/"/g, '\\"');
+                }
+            }
+        }
+    }
+    step "Errors of the compiler are now `TemplateError` objects with a position. The new method `fail` adds 1 to the line and the column, because nodes count from 0. The messages start with the name of the compiler method. The error of `compileRoot` has no position." {
+        file "browser/nunjucks-dev.js" {
+            in let Compiler {
+                add fn fail
+                in fn assertType { replace { throw new Error("invalid type: " + node.typename); } => { this.fail("assertType: invalid type: " + node.typename, node.lineno, node.colno); } }
+                in fn compilePair { replace { throw new Error("Dict keys must be strings or names"); } => { this.fail("compilePair: Dict keys must be strings or names", key.lineno, key.colno); } }
+                in fn compileExtends { replace { throw new Error('cannot extend multiple times'); } => { this.fail('compileExtends: cannot extend multiple times', node.template.lineno, node.template.colno); } }
+                in fn compileRoot { replace { throw new Error("root node can't have frame"); } => { this.fail("compileRoot: root node can't have frame"); } }
+                in fn compile { replace { throw new Error("Cannot compile node: " + node.typename); } => { this.fail("compile: Cannot compile node: " + node.typename, node.lineno, node.colno); } }
+            }
+        }
+    }
+    step "`Parser.fail` throws a `TemplateError` and treats only an `undefined` position as missing. Before, line 0 or column 0 also counted as missing, so an error there took the position of the next token or lost it. The position is no longer in the text of the message; `Update` adds it later." {
+        file "browser/nunjucks-dev.js" {
+            in fn fail in let Parser {
+                replace { !lineno || !colno } => { lineno === undefined || colno === undefined }
+                replace { if(lineno && colno) { msg = '[Line ' + (lineno + 1) + ', Column ' + (colno + 1) + '] ' + msg; } } => {
+                    if (lineno !== undefined) lineno += 1;
+                    if (colno !== undefined) colno += 1;
+                }
+                replace { new Error(msg) } => { new lib.TemplateError(msg, lineno, colno) }
+            }
+        }
+    }
+    step "Many parser messages now start with the name of the parser method, and several now point at the opening tag of the statement. Three of the changed checks still use `throw new Error`: `as` in `parseImport`, and `import` and the comma in `parseFrom`. They pass a line and a column, but `Error` does not store these as a template position. Those three errors reach the user with no line." {
+        file "browser/nunjucks-dev.js" {
+            in fn parseFor {
+                replace { this.fail("expected for") } => { this.fail("parseFor: expected for", forTok.lineno, forTok.colno) }
+                replace { 'variable name expected' } => { 'parseFor: variable name expected for loop' }
+                replace { this.fail('expected "in" keyword') } => { this.fail('parseFor: expected "in" keyword for loop', forTok.lineno, forTok.colno) }
+            }
+            in fn parseImport {
+                replace { this.fail("expected import") } => { this.fail("parseImport: expected import", importTok.lineno, importTok.colno) }
+                replace { new Error('expected "as" keyword') } => { new Error('parseImport: expected "as" keyword', importTok.lineno, importTok.colno) }
+            }
+            in fn parseFrom {
+                replace { "expected from" } => { "parseFrom: expected from" }
+                replace { new Error("expected import") } => { new Error("parseFrom: expected import", fromTok.lineno, fromTok.colno) }
+                replace { this.fail('Expected at least one import name') } => { this.fail('parseFrom: Expected at least one import name', fromTok.lineno, fromTok.colno) }
+                replace { new Error('expected comma') } => { new Error('parseFrom: expected comma', fromTok.lineno, fromTok.colno) }
+                replace { 'names starting with an underscore cannot be ' + 'imported' } => { 'parseFrom: names starting with an underscore ' + 'cannot be imported' }
+            }
+            in fn parseBlock {
+                replace { this.fail('expected block') } => { this.fail('parseBlock: expected block', tag.lineno, tag.colno) }
+                replace { this.fail('variable name expected') } => { this.fail('parseBlock: variable name expected', tag.lineno, tag.colno) }
+                replace { 'expected endblock, got end of file' } => { 'parseBlock: expected endblock, got end of file' }
+            }
+            in fn parseTemplateRef { replace { 'expected ' } => { 'parseTemplateRef: expected ' } }
+            in fn parseIf {
+                replace { this.fail("expected if or elif") } => { this.fail("parseIf: expected if or elif", tag.lineno, tag.colno) }
+                replace { 'expected endif, else, or endif, got end of file' } => { 'parseIf: expected endif, else, or endif, ' + 'got end of file' }
+            }
+            in fn parseSet {
+                replace { this.fail('expected set') } => { this.fail('parseSet: expected set', tag.lineno, tag.colno) }
+                replace { this.fail('expected = in set tag') } => { this.fail('parseSet: expected = in set tag', tag.lineno, tag.colno) }
+            }
+            in fn parseStatement { replace { this.fail('unknown block tag: ' + tok.value) } => { this.fail('unknown block tag: ' + tok.value, tok.lineno, tok.colno) } }
+            in fn parsePostfix { replace { this.fail('expected name as lookup value, got ' + val.value) } => { this.fail('expected name as lookup value, got ' + val.value, val.lineno, val.colno) } }
+        }
+    }
+    step "`extends` and `include` accept each primary expression as the template name, for example `{% include item.template %}`. Before, the parser refused all but a string or a plain name. A value that is not a string now fails later, in `getTemplate`." {
+        file "browser/nunjucks-dev.js" {
+            in fn parseTemplateRef { remove { if(!(node.template instanceof nodes.Literal && …) && …) { … } } }
+        }
+    }
+    step "The text of a `raw` block now reaches the output. `parseRaw` puts its text node into an `Output` node, and the compiler writes `output +=` for that node. Before, the compiler wrote the text as a bare string with no `;`. The text was lost, or the generated code had a syntax error." {
+        file "browser/nunjucks-dev.js" {
+            in fn parseRaw {
+                replace { return new nodes.TemplateData(begun.lineno, begun.colno, str); } => {
+                    var output = new nodes.Output(begun.lineno, begun.colno, [new nodes.TemplateData(begun.lineno, begun.colno, str)]);
+                    return output;
+                }
+            }
+        }
+    }
+    step "Two debug examples in comments now show a `raw` block. A stray `;` after the loop in `assertType` is gone. None of this changes behavior." {
+        file "browser/nunjucks-dev.js" {
+            text "{{ foo(1, 2, 3, foo=3) }}" => "{% raw %}hello{% endraw %}"
+            text "// var src = '{% macro foo(x, y, z=3) %}h{% endmacro %}" => "// var src = '{% raw %}hello{% endraw %}"
+            in fn assertType { remove { ; } }
+        }
+    }
+}
+
+step "`nunjucks-min.js` is the minified form of the new `nunjucks.js` and has the same changes of behavior. The minifier also gave new short names to almost all variables, so the whole line differs. Review `nunjucks.js` instead." {
+    file "browser/nunjucks-min.js" {
+        remove { (function(){ var a={}; … })(); }
+        add { (function(){ var e={}; … })(); } unlike { this . compiled | | this }: "the minifier wrote the whole file again with other variable names; the equal fragments use no renamed variable"
+    }
+}

@@ -1,0 +1,340 @@
+step "pluggy now finds hooks by a marker that a decorator sets, not by a prefix of the function name. Each project creates its decorators and its `PluginManager` with one project name. This breaks existing callers: an undecorated function is ignored, also when its name has the old prefix." {
+    step "`HookspecDecorator(project_name)` replaces `hookspec_opts` and marks a hook specification, the function that declares a hook. It stores a dict of `firstresult` and `historic` in the attribute `<project_name>_spec`. Both `@hookspec` and `@hookspec(...)` work. `historic`, the replay of past calls for new plugins, together with `firstresult`, the stop at the first result, still raises `ValueError`." {
+        file "pluggy.py" {
+            add {
+                class HookspecDecorator:
+                    …
+                    def __call__(self, function=None, firstresult=False, historic=False):
+                        …
+                        def setattr_hookspec_opts(func):
+                            if historic and firstresult:
+                                $error
+                            …
+                        …
+            } { move { raise ValueError("cannot have a historic firstresult hook") } to $error }
+            remove fn hookspec_opts
+        }
+    }
+    step "`HookimplDecorator(project_name)` replaces `hookimpl_opts` and marks a hook implementation. It stores all four options, also the false ones, as a dict in `<project_name>_impl`. Before, each true option was its own function attribute, such as `func.tryfirst`. Code that sets those attributes directly now has no effect." {
+        file "pluggy.py" {
+            add class HookimplDecorator
+            remove fn hookimpl_opts
+        }
+    }
+    step "`PluginManager` takes `project_name` in place of `prefix`. The `excludefunc` parameter is gone, so a caller that passes it gets a `TypeError`. A caller that passes a prefix by position gets no error here, but the prefix now acts as the project name." {
+        file "pluggy.py" {
+            in fn __init__ in class PluginManager {
+                replace { prefix, excludefunc=None } => { project_name }
+                replace { self._prefix = prefix } => { self.project_name = project_name }
+                remove { self._excludefunc = excludefunc }
+            }
+        }
+    }
+    step "`register` reads every attribute that `dir(plugin)` lists and keeps those with an implementation marker. Before, it read only names with the prefix. Look twice: a property of a plugin now runs at registration, and an error in it leaves the plugin name registered." {
+        file "pluggy.py" {
+            in fn register in class PluginManager {
+                add { hookimpl_opts = self.parse_hookimpl_opts(plugin, name) } before { if name.startswith(self._prefix): … }
+                replace { name.startswith(self._prefix) } => { hookimpl_opts is not None }
+                remove { if self._excludefunc is not None and self._excludefunc(name): … }
+                comment "register prefix-matching hook specs" => "# register matching hook implementations of the plugin"
+                add comment "# XXX if an error happens we should make sure no state has been\n# changed at point of return" before { self._name2plugin[plugin_name] = plugin }
+            }
+        }
+    }
+    step "`parse_hookimpl_opts` returns the implementation marker of one plugin attribute, or `None`. It ignores a marker that is not a dict, because an object can answer any attribute name." {
+        file "pluggy.py" {
+            add fn parse_hookimpl_opts in class PluginManager
+        }
+    }
+    step "`parse_hookspec_opts` returns the specification marker of one attribute, or `None`. Unlike `parse_hookimpl_opts`, it does not check that the marker is a dict." {
+        file "pluggy.py" {
+            add fn parse_hookspec_opts in class PluginManager
+        }
+    }
+    step "`add_hookspecs` replaces `addhooks` with no alias for the old name. It adds each function with a specification marker and passes the options to the hook. It still raises `ValueError` when it finds none, and the message now names the project." {
+        file "pluggy.py" {
+            rename fn addhooks => add_hookspecs
+            doc fn addhooks
+            in fn addhooks {
+                add { spec_opts = self.parse_hookspec_opts(module_or_class, name) } before { if name.startswith(self._prefix): … }
+                replace { name.startswith(self._prefix) } => { spec_opts is not None }
+                replace { _HookCaller($..a) } => { _HookCaller($..a, spec_opts) }
+                replace { hc.set_specification(module_or_class) } => { hc.set_specification(module_or_class, spec_opts) }
+                replace { "did not find new %r hooks in %r" } => { "did not find any %r hooks in %r" }
+                replace { self._prefix, module_or_class } => { self.project_name, module_or_class }
+            }
+        }
+    }
+    step "The version goes from 0.1.0 to 0.2.0. `__all__` exports the two decorator classes in place of `hookspec_opts` and `hookimpl_opts`, which no longer exist." {
+        file "pluggy.py" {
+            replace { '0.1.0' } => { '0.2.0' }
+            replace { "hookspec_opts", "hookimpl_opts", "PluginValidationError" } => { "PluginValidationError", "HookspecDecorator", "HookimplDecorator" }
+        }
+    }
+}
+
+step "`PluginManager` gets two public queries, and the loader of setuptools entry points uses one of them." {
+    step "`get_hookcallers(plugin)` returns the hooks that a registered plugin implements. The list is empty for a plugin with no hooks. The result is `None` for a plugin that is not registered." {
+        file "pluggy.py" {
+            add fn get_hookcallers in class PluginManager
+        }
+    }
+    step "`is_blocked(name)` is true only for a name that `set_blocked` disabled. `load_setuptools_entrypoints` now skips an entry point when its name has a plugin or is blocked. The one difference is a registered plugin that is false in a condition: it is no longer skipped." {
+        file "pluggy.py" {
+            add fn is_blocked in class PluginManager
+            in fn load_setuptools_entrypoints {
+                replace { ep.name in self._name2plugin } => { self.is_blocked(ep.name) }
+            }
+        }
+    }
+}
+
+step "Internally, a hook now holds `_HookImpl` objects in place of plain functions and a separate plugin list. The call order in a normal hook stays the same. Look twice at `subset_hook_caller`, which can change the order of `trylast` implementations. Look twice also at `call_extra`, which now ignores the options of a decorator." {
+    step "`_HookImpl` keeps one implementation with its plugin, plugin name, argument names, and options. Each option is also an attribute, so the other code reads `hookimpl.tryfirst`. The argument names are computed one time, at creation." {
+        file "pluggy.py" {
+            add class _HookImpl
+        }
+    }
+    step "`register` wraps each marked method in a `_HookImpl` and uses this object for the check, the history replay, and the hook. The check and the replay still run before the hook gets the implementation." {
+        file "pluggy.py" {
+            in fn register in class PluginManager {
+                add { method = getattr(plugin, name) }
+                add { hookimpl = _HookImpl(plugin, plugin_name, method, hookimpl_opts) }
+                replace { self._verify_hook(hook, plugin) } => { self._verify_hook(hook, hookimpl) }
+                replace { hook._maybe_apply_history(getattr(plugin, name)) } => { hook._maybe_apply_history(hookimpl) }
+                move { hookcallers.append(hook) } to after { hook._add_plugin(plugin) }
+                replace { hook._add_plugin(plugin) } => { hook._add_hookimpl(hookimpl) }
+            }
+        }
+    }
+    step "`_add_hookimpl` replaces `_add_method` and places an implementation by the values of its options. The order rules are the same: `trylast` goes to the front of the list, `tryfirst` to the end. `_add_plugin` is gone, because the hook has no plugin list." {
+        file "pluggy.py" {
+            rename fn _add_method => _add_hookimpl
+            in fn _add_method {
+                rename local meth => hookimpl
+                replace { hasattr(meth, 'hookwrapper') } => { hookimpl.hookwrapper }
+                replace { hasattr(meth, 'trylast') } => { hookimpl.trylast }
+                replace { hasattr(meth, 'tryfirst') } => { hookimpl.tryfirst }
+                replace { hasattr(methods[i], "tryfirst") } => { methods[i].tryfirst }
+            }
+            remove fn _add_plugin
+            in fn __init__ in class _HookCaller { remove { self._plugins = [] } }
+        }
+    }
+    step "`_remove_plugin` deletes the first implementation whose plugin equals the given one. It searches the wrappers first, then the other implementations. It raises `ValueError` with the plugin in the text when neither list has one." {
+        file "pluggy.py" {
+            replace fn _remove_plugin
+        }
+    }
+    step "`subset_hook_caller` copies the kept implementations from the two ordered lists, not from the plugins in registration order. Look twice: each `trylast` entry goes to the front again, so two or more of them end in reversed order. No test covers this case." {
+        file "pluggy.py" {
+            in fn subset_hook_caller {
+                replace { _HookCaller($..a) } => { _HookCaller($..a, orig.spec_opts) }
+                replace { for plugin in orig._plugins: $..b } => { for hookimpl in (orig._wrappers + orig._nonwrappers): $..b }
+                add { plugin = hookimpl.plugin } before { if plugin not in plugins_to_remove: … }
+                replace { hc._add_plugin(plugin) } => { hc._add_hookimpl(hookimpl) }
+            }
+        }
+    }
+    step "`call_extra` wraps each extra function in a temporary `_HookImpl` with no plugin and all order options false. Before, options that a decorator had set on such a function took effect. Now they are ignored. An extra hookwrapper, a generator that runs code around the other implementations, only adds its generator to the results and its code does not run." {
+        file "pluggy.py" {
+            in fn call_extra {
+                add { opts = dict(hookwrapper=False, trylast=False, tryfirst=False) } before { self._add_method(method) }
+                add { hookimpl = _HookImpl(None, "<temp>", method, opts) } before { self._add_method(method) }
+                replace { self._add_method(method) } => { self._add_hookimpl(hookimpl) }
+            }
+        }
+    }
+    step "A hook stores the options of its specification in `spec_opts`, and `historic` comes from there. The attribute `firstresult` of the hook is gone. A `_HookCaller` with a specification but no options fails an assertion." {
+        file "pluggy.py" {
+            in class _HookCaller {
+                in fn __init__ {
+                    add { spec_opts=None }
+                    add { assert spec_opts is not None } before { self.set_specification(specmodule_or_class) }
+                    replace { self.set_specification(specmodule_or_class) } => { self.set_specification(specmodule_or_class, spec_opts) }
+                }
+                in fn set_specification {
+                    replace { (self, specmodule_or_class) } => { (self, specmodule_or_class, spec_opts) }
+                    replace { self.firstresult = getattr(specfunc, 'firstresult', False) } => { self.spec_opts = spec_opts }
+                    replace { hasattr(specfunc, "historic") } => { spec_opts.get("historic") }
+                }
+            }
+        }
+    }
+    step "`_MultiCall`, which runs the implementations of one call, takes `_HookImpl` objects and the options dict. It reads the argument names and the wrapper option from each object. The `firstresult` parameter becomes the dict `specopts`, with the shared default `{}` that the class only reads." {
+        file "pluggy.py" {
+            in class _MultiCall {
+                in fn __init__ {
+                    replace { firstresult=False } => { specopts={} }
+                    replace { self.firstresult = firstresult } => { self.specopts = specopts }
+                }
+                in fn execute {
+                    replace { self.firstresult } => { self.specopts.get("firstresult") }
+                    replace { varnames(method) } => { method.argnames }
+                    replace { hasattr(method, "hookwrapper") } => { method.hookwrapper }
+                    rewrite { method(*args) } => { method.function(*args) }
+                }
+            }
+            in fn __init__ in class PluginManager {
+                replace { hook.firstresult } => { hook.spec_opts }
+            }
+        }
+    }
+    step "`_verify_hook` checks a `_HookImpl` against the specification. The two errors stay: a wrapper on a historic hook, and an argument that the specification does not have. `add_hookspecs` runs this check for each implementation that was registered before its specification." {
+        file "pluggy.py" {
+            in fn _verify_hook {
+                rename local plugin => hookimpl
+                remove { method = getattr(plugin, hook.name) }
+                remove { pluginname = self.get_name(plugin) }
+                replace { hasattr(method, "hookwrapper") } => { hookimpl.hookwrapper }
+                rewrite { pluginname } => { hookimpl.plugin_name }
+                replace { varnames(method) } => { hookimpl.argnames }
+                replace { _formatdef(method) } => { _formatdef(hookimpl.function) }
+            }
+            in fn addhooks {
+                replace { for plugin in hc._plugins: $..b } => { for hookfunction in (hc._wrappers + hc._nonwrappers): $..b }
+                replace { self._verify_hook(hc, plugin) } => { self._verify_hook(hc, hookfunction) }
+            }
+        }
+    }
+    step "`check_pending` now looks at each hook whose name does not start with `_`, because there is no prefix. It still raises `PluginValidationError` for an implementation with no specification, unless `optionalhook` is set. A marked hook with a name such as `_run` is never reported." {
+        file "pluggy.py" {
+            in fn check_pending {
+                replace { name.startswith(self._prefix) } => { name[0] != "_" }
+                replace { for plugin in hook._plugins: $..b } => { for hookimpl in (hook._wrappers + hook._nonwrappers): $..b }
+                remove { method = getattr(plugin, hook.name) }
+                replace { getattr(method, "optionalhook", False) } => { hookimpl.optionalhook }
+                replace { (name, plugin) } => { (name, hookimpl.plugin) }
+            }
+        }
+    }
+}
+
+step "The tests use the markers of a project named `example` and check the new objects. The expected call results and call orders stay the same. No test covers a non-dict marker, options in `call_extra`, or several `trylast` hooks in a subset." {
+    step "The tests create `hookspec` and `hookimpl` for the project `example`, and the shared manager uses the same name." {
+        file "test_pluggy.py" {
+            replace { hookimpl_opts, hookspec_opts } => { HookimplDecorator, HookspecDecorator }
+            add { _HookImpl } after { _TagTracer }
+            add { hookspec = HookspecDecorator("example") } after { from pluggy import (_MultiCall, _TagTracer) }
+            add { hookimpl = HookimplDecorator("example") } after { from pluggy import (_MultiCall, _TagTracer) }
+            in fn pm { replace { "he" } => { "example" } }
+        }
+    }
+    step "The specifications and the plugin methods in the tests get a decorator, because a name alone no longer registers them. The functions in the `_MultiCall` tests get one because the tests read its marker. The calls go to `add_hookspecs`." {
+        file "test_pluggy.py" {
+            add { @hookspec }
+            in class TestPluginManager { add { @hookimpl } }
+            in class TestAddMethodOrdering { add { @hookimpl } }
+            in class TestHookRelay { add { @hookimpl } }
+            in class Test_MultiCall {
+                in fn test_call_passing { add { @hookimpl } }
+                in fn test_keyword_args { add { @hookimpl } }
+                in fn test_keyword_args_with_defaultargs { add { @hookimpl } }
+                in fn test_call_subexecute { add { @hookimpl } }
+                in fn test_call_none_is_no_result { add { @hookimpl } }
+                in fn test_hookwrapper { add { @hookimpl } }
+                in fn test_hookwrapper_exception { add { @hookimpl } }
+            }
+            rewrite { hookspec_opts($..a) } => { hookspec($..a) }
+            rewrite { hookimpl_opts($..a) } => { hookimpl($..a) }
+            rename addhooks => add_hookspecs
+            rename fn test_addhooks_nohooks => test_add_hookspecs_nohooks
+        }
+    }
+    step "The `TestHookRelay` tests take the shared `pm` fixture and do not create a manager with the prefix `he`. The `firstresult` test sets the option with the decorator, not with an attribute on the function." {
+        file "test_pluggy.py" {
+            in class TestHookRelay {
+                rewrite { (self) } => { (self, pm) }
+                in fn test_firstresult_definition {
+                    add { @hookspec(firstresult=True) }
+                    remove { hello.firstresult = True }
+                }
+                rewrite { pm = PluginManager("he") } => { }
+            }
+        }
+    }
+    step "New assertions prove that `is_blocked` is true after `set_blocked`, also after a later `unregister` of the name. Another one proves that `get_hookcallers` has one entry for a plugin with one hook." {
+        file "test_pluggy.py" {
+            in fn test_set_blocked {
+                add { assert not pm.is_blocked(name) }
+                add { assert pm.is_blocked(name) }
+                add { assert pm.is_blocked("somename") } after { pm.set_blocked("somename") }
+                add { assert pm.is_blocked("somename") } after { pm.unregister(name="somename") }
+            }
+            in fn test_register_unknown_hooks {
+                replace { pm.register($p) } => { pname = pm.register($p) }
+                add { assert len(pm.get_hookcallers(pm.get_plugin(pname))) == 1 }
+            }
+        }
+    }
+    step "`test_register_dynamic_attr` proves that a plugin whose `__getattr__` returns 42 for public names registers no hooks. `dir` does not list such names, so the test does not reach the check for a marker that is not a dict." {
+        file "test_pluggy.py" {
+            add fn test_register_dynamic_attr
+        }
+    }
+    step "The order tests add `_HookImpl` objects and compare their functions through the new helper `funcs`. The expected orders are the same as before." {
+        file "test_pluggy.py" {
+            in fn wrap in class TestAddMethodOrdering {
+                replace {
+                    if tryfirst:
+                        func.tryfirst = True
+                    if trylast:
+                        func.trylast = True
+                    if hookwrapper:
+                        func.hookwrapper = True
+                } => { hookimpl(tryfirst=tryfirst, trylast=trylast, hookwrapper=hookwrapper)(func) }
+                replace { hc._add_method(func) } => { hc._add_hookimpl(_HookImpl(None, "<temp>", func, func.example_impl)) }
+            }
+            add fn funcs
+            rewrite { hc._nonwrappers } => { self.funcs(hc._nonwrappers) } except in fn test_adding_wrappers_ordering_tryfirst
+            rewrite { hc._wrappers } => { self.funcs(hc._wrappers) }
+        }
+    }
+    step "The option tests read `spec_opts` of the hook and the `example_impl` dict of the function. Look twice at the false case of `test_hookimpl`: it still checks that the function has no attribute such as `tryfirst`. The decorator never sets one now, so this check cannot fail." {
+        file "test_pluggy.py" {
+            rename fn test_hookspec_opts => test_hookspec
+            rename fn test_hookimpl_opts => test_hookimpl
+            in fn test_hookspec_opts {
+                rewrite { pm.hook.$h.firstresult } => { pm.hook.$h.spec_opts["firstresult"] }
+            }
+            in fn test_hookimpl_opts {
+                replace { getattr(he_myhook1, name) } => { he_myhook1.example_impl.get(name) }
+            }
+        }
+    }
+    step "The `_MultiCall` tests, except `test_uses_copy_of_methods`, go through the new helper `MC`, which wraps each decorated function in a `_HookImpl`. Two tests pass a dict as `firstresult`. `MC` puts it into another dict, so the tests pass only because a filled dict counts as true." {
+        file "test_pluggy.py" {
+            add fn MC
+            rewrite { _MultiCall($..a) } => { self.MC($..a) } except in fn test_uses_copy_of_methods, in fn test_call_none_is_no_result
+            in fn test_call_passing { replace { 'x' } => { "x" } }
+            in fn test_tags_call_error {
+                add {
+                    @hookimpl
+                    def f(x):
+                        return x
+                } before { multicall = _MultiCall([lambda x: x], {}) }
+                replace { lambda x: x } => { f }
+            }
+            in fn test_call_none_is_no_result {
+                replace { _MultiCall($m, $k, firstresult=True) } => { self.MC($m, $k, {"firstresult": True}) }
+                replace { _MultiCall($m, $k) } => { self.MC($m, $k, {}) }
+            }
+            in fn test_hookwrapper { replace { firstresult=True } => { {"firstresult": True} } }
+        }
+    }
+}
+
+step "The documentation and the style settings change with no effect on the behavior." {
+    step "The module text of `pluggy.py` now explains specifications, implementations, call order, and the version policy. It advises a dependency such as `pluggy>=0.1.0,<1.0`, but this release already breaks the 0.1.0 API. The text of the class `PluginManager` is not updated: it still describes `addhooks`, the prefix, and `excludefunc`." {
+        file "pluggy.py" { doc file "pluggy.py" }
+    }
+    step "`setup.py` imports `os` and `sys` on separate lines. The pep8 check in `tox.ini` no longer ignores E401, E225, E261, E124, and E302, and it now ignores E127." {
+        file "setup.py" {
+            replace { import os, sys } => {
+                import os
+                import sys
+            }
+        }
+        file "tox.ini" changed "E501 E401 E225 E261 E128 E124 E302" => "E501 E128 E127"
+    }
+}

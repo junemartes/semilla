@@ -1,0 +1,471 @@
+step "New jQuery projects from the `init` template get QUnit 1.4.0 instead of 1.2.0, the library that runs their browser tests. Some tests that passed with 1.2.0 now fail: tests with no assertion, tests that use `equals` or `same`, and tests that pass an environment object." {
+    step "The file headers name version 1.4.0 and the copyright year 2012." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            text "QUnit v1.2.0" => "QUnit v1.4.0"
+            text "(c) 2011 John Resig" => "(c) 2012 John Resig"
+        }
+        file "tasks/init/jquery/root/libs/qunit/qunit.css" changed {
+            replace "v1.2.0" => "v1.4.0"
+            replace "2011" => "2012"
+        }
+    }
+    step "A test that sets no expected count and runs no assertion now fails. Before, it passed with zero assertions. A test that needs none must call `expect(0)`." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { if ( this.expected != null && this.expected != this.assertions.length ) { $..b } } => {
+                if ( this.expected != null && this.expected != this.assertions.length ) {
+                    $..b
+                } else if ( this.expected == null && !this.assertions.length ) {
+                    QUnit.pushFailure( "Expected at least one assertion, but none were run - call expect(0) to accept zero assertions." );
+                }
+            }
+        }
+    }
+    step "`QUnit.equals` and `QUnit.same` no longer compare their arguments. Each call records a failure that names the replacement, `equal` or `deepEqual`. Before, they were aliases of these two functions." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            comment "Backwards compatibility, deprecated" => "// deprecated; still export them to window to provide clear error messages\n// next step: remove entirely"
+            replace { QUnit.equals = QUnit.equal; } => {
+                QUnit.equals = function() {
+                    QUnit.push(false, false, false, "QUnit.equals has been deprecated since 2009 (e88049a0), use QUnit.equal instead");
+                };
+            }
+            replace { QUnit.same = QUnit.deepEqual; } => {
+                QUnit.same = function() {
+                    QUnit.push(false, false, false, "QUnit.same has been deprecated since 2009 (e88049a0), use QUnit.deepEqual instead");
+                };
+            }
+        }
+    }
+    step "`test(name, object, callback)` no longer merges the object into the test environment. The object is now taken as the expected count, so such a test fails with a wrong count. The environment of `module` still works." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { function(name, testName, expected, testEnvironmentArg, async, callback) { $..b } } => { function(name, testName, expected, async, callback) { $..b } }
+            remove { this.testEnvironmentArg = testEnvironmentArg; }
+            remove { if (this.testEnvironmentArg) { … } }
+            replace { var name = $n, testEnvironmentArg; } => { var name = $n; }
+            remove { if ( expected && typeof expected === 'object') { … } }
+            replace { new Test(name, testName, expected, testEnvironmentArg, async, callback) } => { new Test(name, testName, expected, async, callback) }
+        }
+    }
+    step "`ok` and the comparison assertions throw a clear error when no test has started yet. Nothing clears `config.current`, the running test, after a test. So a late assertion still goes to the last test and does not throw." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            in fn ok {
+                add { if (!config.current) { throw new Error("ok() assertion outside test context, was " + sourceFromStacktrace(2)); } } before { a = !!a; }
+            }
+            in fn push {
+                add { if (!config.current) { throw new Error("assertion outside test context, was " + sourceFromStacktrace()); } }
+            }
+        }
+    }
+}
+
+step "More failures now show the source line where they happened. Before, only the comparison assertions did. The line also reaches the `log` callbacks as `source`." {
+    step "The new method `pushFailure` records a failed assertion with a message and an optional source. It does not check that a test is running, so the caller must do that." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            add fn pushFailure
+        }
+    }
+    step "`extractStacktrace` takes the stack reading out of `sourceFromStacktrace`, so that it also works on a caught exception. `offset` selects the stack frame, with 3 as the default. A first line that is only `Error` is dropped, so for a caught `Error` with an empty message, the reported frame is one too far. Safari and PhantomJS now give `sourceURL` and the line, except when the URL ends in `qunit.js`." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            move { if (e.stacktrace) { … } else if (e.stack) { … } else if (e.sourceURL) { … } } => { return extractStacktrace( e, offset ); } to fn extractStacktrace before { function sourceFromStacktrace() { … } } {
+                add { offset = offset || 3; } before { if (e.stacktrace) { … } else if (e.stack) { … } else if (e.sourceURL) { … } }
+                replace { [6] } => { [offset + 3] }
+                replace { return e.stack.split("\n")[4]; } => {
+                    var stack = e.stack.split("\n");
+                    if (/^error$/i.test(stack[0])) {
+                        stack.shift();
+                    }
+                    return stack[offset];
+                }
+                replace { if (e.sourceURL) { } } => {
+                    if (e.sourceURL) {
+                        // Safari, PhantomJS
+                        // hopefully one day Safari provides actual stacktraces
+                        // exclude useless self-reference for generated Error objects
+                        if ( /qunit.js$/.test( e.sourceURL ) ) {
+                            return;
+                        }
+                        // for actual exceptions, this is useful
+                        return e.sourceURL + ":" + e.line;
+                    }
+                }
+            }
+            comment "so far supports only Firefox" => ""
+            replace { function sourceFromStacktrace() { $..b } } => { function sourceFromStacktrace(offset) { $..b } }
+        }
+    }
+    step "A failed `ok` adds the source of its caller to the message. For `raises`, that caller is `raises` in `qunit.js`, not the test. An `ok` with no message still shows `okay` or `failed`." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            in fn ok {
+                rename local a => result
+                replace { escapeInnerText(msg) } => { escapeInnerText(msg || (result ? "okay" : "failed")) }
+                add {
+                    if ( !result ) {
+                        var source = sourceFromStacktrace(2);
+                        if (source) {
+                            details.source = source;
+                            msg += '<table><tr class="test-source"><th>Source: </th><td><pre>' + escapeInnerText(source) + '</pre></td></tr></table>';
+                        }
+                    }
+                } after { msg = escapeInnerText(msg); }
+            }
+        }
+    }
+    step "An exception in `setup`, in the test, or in `teardown` is reported with a frame of its own stack. The message of a died test no longer has the dump of the exception. The helper `fail` is gone, so the exception and the test code no longer go to the console." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            rewrite { QUnit.ok( false, $s + this.testName + ": " + e.message ) } => { QUnit.pushFailure( $s + this.testName + ": " + e.message, extractStacktrace( e, 1 ) ) }
+            remove { fail("Test " + this.testName + " died, exception and test follows", e, this.callback); }
+            replace { QUnit.ok( false, "Died on test #" + (this.assertions.length + 1) + ": " + e.message + " - " + QUnit.jsDump.parse(e) ) } => { QUnit.pushFailure( "Died on test #" + (this.assertions.length + 1) + ": " + e.message, extractStacktrace( e, 1 ) ) }
+            remove fn fail
+        }
+    }
+    step "A wrong assertion count and a changed global variable are reported through `pushFailure` with the same text and no source." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { QUnit.ok( false, "Expected " + $..r ) } => { QUnit.pushFailure( "Expected " + $..r ) }
+            rewrite { ok( false, $m + $g.join(", ") ) } => { QUnit.pushFailure( $m + $g.join(", ") ) }
+        }
+    }
+    step "For an uncaught page error, the file and the line move from the message to the source. The handler calls `QUnit.test`, so it does not need the global `test`. The `qunit` task of grunt skips log entries with the exact message `[object Object], undefined:undefined`. The new message has no file and line, so this filter in `tasks/qunit/qunit.js` no longer matches." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            rewrite { ok( false, message + ", " + file + ":" + line ) } => { QUnit.pushFailure( message, file + ":" + line ) }
+            replace { test( "global failure", $f ) } => { QUnit.test( "global failure", $f ) }
+        }
+    }
+}
+
+step "A passed comparison shows only its message in the report. Before, it also showed a table with the expected value. The values are now dumped and compared as text only for a failure. The `log` callbacks still get `actual` and `expected` in both cases." {
+    file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+        in fn push {
+            replace {
+                expected = $e;
+                actual = $a;
+                var output = message + '<table><tr class="test-expected"><th>Expected: </th><td><pre>' + expected + '</pre></td></tr>';
+                if (actual != expected) { $..d }
+                if (!result) { $..s }
+                output += "</table>";
+            } => {
+                var output = message;
+                if (!result) {
+                    expected = $e;
+                    actual = $a;
+                    output += '<table><tr class="test-expected"><th>Expected: </th><td><pre>' + expected + '</pre></td></tr>';
+                    if (actual != expected) { $..d }
+                    $..s
+                    output += "</table>";
+                }
+            }
+        }
+    }
+}
+
+step "More exceptions now leave QUnit and reach the browser. The `notrycatch` option covers `setup` and `teardown`, and an error in `reset` is never caught." {
+    step "With `notrycatch`, an exception in `setup` is not caught. Before, only the test callback had this behavior. The first snapshot of the global variables is now taken outside the `try`." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            move { if ( !config.pollution ) { saveGlobal(); } } to before { try { … this.testEnvironment.setup.call(this.testEnvironment); } catch(e) { … } }
+            add { if ( config.notrycatch ) { this.testEnvironment.setup.call(this.testEnvironment); return; } }
+        }
+    }
+    step "With `notrycatch`, an exception in `teardown` is not caught either. This path returns before `checkPollution`, so `noglobals` finds no leaked variable when both options are on. Without `notrycatch`, the check now runs even when `teardown` throws." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { try { $a; checkPollution(); } catch(e) { $..c } } => {
+                if ( config.notrycatch ) {
+                    this.testEnvironment.teardown.call(this.testEnvironment);
+                    return;
+                } else {
+                    try { $a; } catch(e) { $..c }
+                }
+                checkPollution();
+            }
+        }
+    }
+    step "An exception in `QUnit.reset` now stops `finish`, the last part of a test, before it calls `testDone`. It also breaks the loop that runs the queued tests. Before, the exception was only written to the console and the run continued." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { try { QUnit.reset(); } catch(e) { fail("reset() failed, following Test " + this.testName + ", exception and reset fn follows", e, QUnit.reset); } } => { QUnit.reset(); }
+        }
+    }
+}
+
+step "QUnit now cleans up the failure records that it keeps in `sessionStorage` to run failed tests first. The `qunit` task of grunt turns `reorder` off, so this matters only for a run in a browser." {
+    step "Storage counts as available only when a write and a removal succeed. Before, the presence of `getItem` was enough, so a later write could throw." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            add { var x = "qunit-test-string"; } before { try { return !!sessionStorage.getItem; } catch(e) { … } }
+            replace { return !!sessionStorage.getItem; } => {
+                sessionStorage.setItem(x, x);
+                sessionStorage.removeItem(x);
+                return true;
+            }
+        }
+    }
+    step "The keys start with `qunit-test-` instead of `qunit-`. This separates them from the key of the \"Hide passed tests\" box. Records under the old prefix are ignored and never removed." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            rewrite { "qunit-" + this.module } => { "qunit-test-" + this.module }
+        }
+    }
+    step "When a run ends with no failure, all `qunit-test-` keys are removed. This includes the records of tests that a filter left out of the run. The loop removes keys while it iterates over the storage." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            in fn done {
+                add { if ( config.reorder && defined.sessionStorage && config.stats.bad === 0 ) { … } }
+            }
+        }
+    }
+}
+
+step "The CommonJS export and the lookup of the global object change. Check pages that define only one of `exports` and `require`." {
+    step "The export now runs at the end of the file, so it also has `config`, `push`, `equiv`, `jsDump`, and `diff`. The property `exports.QUnit` is gone. The new condition uses `||`: a page with `require` but no `exports` throws a `ReferenceError`. A page with only `exports` gets both the globals and the export." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            text "assume we're in CommonJS" => "assume we're in CommonJS - export everything at the end"
+            replace { if ( typeof exports === "undefined" || typeof require === "undefined" ) { $..b } else { extend(exports, QUnit); exports.QUnit = QUnit; } } => { if ( typeof exports === "undefined" || typeof require === "undefined" ) { $..b } }
+            add { if ( typeof exports !== "undefined" || typeof require !== "undefined" ) { $a } } after { QUnit.diff = … } { move { extend(exports, QUnit); } to $a }
+        }
+    }
+    step "The wrapper gets the global object from a function call instead of the top-level `this`. In a CommonJS module, `this` is the exports object and not the global object." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { (function(window) { $..b })(this); } => {
+                (function(window) {
+                    $..b
+                    // get at whatever the global object is, like window in browsers
+                }( (function() {return this;}.call()) ));
+            }
+        }
+    }
+}
+
+step "The HTML report needs less markup and shows test names as plain text." {
+    step "When the page has an element with the id `qunit`, `init` fills it with the header, the banner, the toolbar, and the test list. The title comes from `document.title`. The page of the template has no such element, so it keeps its own markup." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            add { var qunit = id( "qunit" ); }
+            add { if ( qunit ) { … } }
+        }
+    }
+    step "`&`, `<`, and `>` in a test name are escaped, so HTML in a name shows as text. Module names are still inserted as HTML." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { '<span class="test-name">' + testName } => { '<span class="test-name">' + escapeInnerText(testName) }
+        }
+    }
+    step "Each option label in the header stays together on one line. The hidden test fixture gets a size of 1000 by 1000 pixels, which can change the sizes that tests measure in it." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.css" changed {
+            insert "#qunit-header label {\n\tdisplay: inline-block;\n}\n\n" before "#qunit-banner {"
+            insert "\twidth: 1000px;\n\theight: 1000px;\n" after "\tleft: -10000px;\n"
+        }
+    }
+}
+
+step "When `config.autorun` is on, `moduleStart` now also fires for a test in the same module as the test before it. A test that is added after the first run fires `moduleDone` again, so it now has a matching `moduleStart`. When QUnit loads into a complete page, `autorun` is on from the start. Then each queued test of a module repeats `moduleStart`, but `moduleDone` fires one time." {
+    file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+        replace { if (this.module != config.previousModule) { $..b } } => {
+            if (this.module != config.previousModule) {
+                $..b
+            } else if (config.autorun) {
+                runLoggingCallbacks( 'moduleStart', QUnit, {
+                    name: this.module
+                } );
+            }
+        }
+    }
+}
+
+step "`jsDump`, which prints values in failure messages, now sorts the keys of an object. Two equal objects with a different key order print the same text. With `Object.keys`, inherited properties are no longer printed. `deepEqual` still compares them, so a difference there is not visible in the output." {
+    file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+        replace { var ret = [ ]; } => { var ret = [ ], keys, key, val, i; }
+        replace { for ( var key in map ) { var val = map[key]; ret.push( $p ); } } => {
+            if (Object.keys) {
+                keys = Object.keys( map );
+            } else {
+                keys = [];
+                for (key in map) { keys.push( key ); }
+            }
+            keys.sort();
+            for (i = 0; i < keys.length; i++) {
+                key = keys[ i ];
+                val = map[ key ];
+                ret.push( $p );
+            }
+        }
+    }
+}
+
+step "The rest of the code is cleaned up, with no change of behavior for the built-in options and values." {
+    step "The loop over `urlConfig`, the list of URL options, reads each value in its body. It no longer stops at an empty entry. The built-in list has none." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { i < len, val = config.urlConfig[i] } => { i < len }
+            add { $a; } before { config[val] = QUnit.urlParams[val]; } { move { val = config.urlConfig[i] } to $a }
+        }
+    }
+    step "`process`, which runs the queue, names the callback of its timer `next` instead of creating a function inside the loop." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            in fn process {
+                add { function next() { $b } } { move { process( last ); } to $b }
+                replace { function(){ process( last ); } } => { next }
+            }
+        }
+    }
+    step "Functions that run at once have their call inside the parentheses. The results stay the same." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            rewrite { (function() { $..b })() } => { (function() { $..b }()) }
+            replace { QUnit.equiv = function () { $..b }(); } => { QUnit.equiv = (function() { $..b }()); }
+            replace { var callbacks = function () { $..b }(); } => { var callbacks = (function () { $..b }()); }
+            replace { return (function(a, b) { $..b })(args[0], args[1]) && $r; } => { return (function(a, b) { $..b }(args[0], args[1]) && $r); }
+        }
+    }
+    step "Loop variables are declared one time per function in `finish` and in `QUnit.diff`." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            in fn finish {
+                replace { var good = 0, bad = 0, tests = $t; } => { var good = 0, bad = 0, li, i, tests = $t; }
+                rewrite { for ( var i = 0; $c; $u ) $b } => { for ( i = 0; $c; $u ) $b }
+                rewrite { var li = $e; } => { li = $e; }
+            }
+            in stmt { QUnit.diff = … } {
+                add { var i; } after { var os = {}; }
+                add { var i; } after { var str = ""; }
+                rewrite { for (var i = $s; $c; $u) $b } => { for (i = $s; $c; $u) $b }
+                replace { for (var i in ns) $b } => { for (i in ns) $b }
+            }
+        }
+    }
+    step "Comparisons with `0` and `\"\"` are strict, and negated or redundant conditions are simpler. The compared values already have these types." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace { bad == 0 } => { bad === 0 }
+            replace { o == "" } => { o === "" }
+            replace { n == "" } => { n === "" }
+            replace { out.n.length == 0 } => { out.n.length === 0 }
+            replace { !(QUnit.objectType(b) === "array") } => { QUnit.objectType(b) !== "array" }
+            replace { !!(location.protocol === 'file:') } => { location.protocol === 'file:' }
+            replace { if (isNaN(obj)) { $..a } else { return "number"; } } => {
+                if (isNaN(obj)) { $..a }
+                return "number";
+            }
+        }
+    }
+    step "Single statements under `if` and `while` get braces, and constructor calls get `new` and parentheses. The key `arguments` in `jsDump.parsers` is quoted. Semicolons after a function declaration or a block are gone." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            rewrite { ; } => { }
+            rewrite { +new Date } => { +new Date() }
+            rewrite { Array($n) } => { new Array($n) }
+            replace { while ( i-- ) $s:stmt } => { while ( i-- ) { $s } }
+            replace {
+                while ( l-- )
+                    args[l] = String.fromCharCode(97+l);//97 is 'a'
+                return ' ' + args.join(', ') + ' ';
+            } => {
+                while ( l-- ) {
+                    args[l] = String.fromCharCode(97+l);//97 is 'a'
+                }
+                return ' ' + args.join(', ') + ' ';
+            }
+            in fn join { rewrite { if ( $c ) $s:stmt } => { if ( $c ) { $s } } }
+            in fn indent { rewrite { if ( $c ) $s:stmt } => { if ( $c ) { $s } } }
+            replace { if ( name ) ret += ' ' + name; } => { if ( name ) { ret += ' ' + name; } }
+            replace { if ( val ) ret += $v; } => { if ( val ) { ret += $v; } }
+            replace { if ( !l ) return ''; } => { if ( !l ) { return ''; } }
+            replace { if (ns[n[i]] == null) $s:stmt } => { if (ns[n[i]] == null) { $s } }
+            replace { if (os[o[i]] == null) $s:stmt } => { if (os[o[i]] == null) { $s } }
+            replace {
+                for (j = 0; j < parents.length; j++) {
+                    if (parents[j] === a[i])
+                        loop = true; // don't go down the same path
+                                     // twice
+                }
+            } => {
+                for (j = 0; j < parents.length; j++) {
+                    if (parents[j] === a[i]) {
+                        // don't go down the same path twice
+                        loop = true;
+                    }
+                }
+            }
+            replace { arguments: array } => { 'arguments': array }
+        }
+    }
+}
+
+step "Comments change their form and place. No code changes here." {
+    step "In the comparison of regular expressions, each comment now stands above the condition that it describes." {
+        file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+            replace {
+                return QUnit.objectType(b) === "regexp"
+                    && a.source === b.source && // the regex itself
+                    a.global === b.global && // and its modifers
+                    // (gmi) ...
+                    a.ignoreCase === b.ignoreCase
+                    && a.multiline === b.multiline;
+            } => {
+                return QUnit.objectType(b) === "regexp" &&
+                    // the regex itself
+                    a.source === b.source &&
+                    // and its modifers
+                    a.global === b.global &&
+                    // (gmi) ...
+                    a.ignoreCase === b.ignoreCase &&
+                    a.multiline === b.multiline;
+            }
+        }
+    }
+    step "Doc blocks of the API become short `//` comments. The parameter lists of `equal` and `triggerEvent` are dropped, and so is the advice to prefer `equal` over `ok`." {
+      file "tasks/init/jquery/root/libs/qunit/qunit.js" {
+        replace {
+            /**
+             * Specify the number of expected assertions to gurantee that failed test (no assertions are run at all) don't slip through.
+             */
+            expect: $f
+        } => {
+            // Specify the number of expected assertions to gurantee that failed test (no assertions are run at all) don't slip through.
+            expect: $f
+        }
+        replace {
+            /**
+             * Asserts true.
+             * @example ok( "asdfasdf".length > 5, "There must be at least 5 chars" );
+             */
+            ok: $f
+        } => {
+            // Asserts true.
+            // @example ok( "asdfasdf".length > 5, "There must be at least 5 chars" );
+            ok: $f
+        }
+        replace {
+            /**
+             * Checks that the first two arguments are equal, with an optional message.
+             * Prints out both actual and expected values.
+             *
+             * Prefered to ok( actual == expected, message )
+             *
+             * @example equal( format("Received {0} bytes.", 2), "Received 2 bytes." );
+             *
+             * @param Object actual
+             * @param Object expected
+             * @param String message (optional)
+             */
+            equal: $f
+        } => {
+            // Checks that the first two arguments are equal, with an optional message. Prints out both actual and expected values.
+            // @example equal( format("Received {0} bytes.", 2), "Received 2 bytes." );
+            equal: $f
+        }
+        replace {
+            /**
+             * Resets the test setup. Useful for tests that modify the DOM.
+             *
+             * If jQuery is available, uses jQuery's html(), otherwise just innerHTML.
+             */
+            reset: $f
+        } => {
+            // Resets the test setup. Useful for tests that modify the DOM.
+            // If jQuery is available, uses jQuery's html(), otherwise just innerHTML.
+            reset: $f
+        }
+        replace {
+            /**
+             * Trigger an event on an element.
+             *
+             * @example triggerEvent( document.body, "click" );
+             *
+             * @param DOMElement elem
+             * @param String type
+             */
+            triggerEvent: $f
+        } => {
+            // Trigger an event on an element.
+            // @example triggerEvent( document.body, "click" );
+            triggerEvent: $f
+        }
+      }
+    }
+}

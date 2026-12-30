@@ -1,0 +1,158 @@
+step "The new function `running_statistics` yields one `Stats` record for each input value. The record has the size, minimum, median, maximum, and mean of all values so far. With `maxlen=n`, it covers only the last `n` values." {
+    step "`Stats` is a new public dataclass. It is frozen and has slots, so a caller cannot change a field. It is not a tuple: it has no length, index, or iteration." {
+        file "more_itertools/more.py" {
+            add { from dataclasses import dataclass }
+            add { 'Stats' }
+            add class Stats
+        }
+    }
+    step "`running_statistics` splits the input with `tee` and joins the results of four running functions. The size counts up from 1 and stays at `maxlen` when the window is full. A `maxlen` of 0 or less raises `ValueError` at the call, before any iteration. A non-iterable input raises `TypeError` at the call." {
+        file "more_itertools/more.py" {
+            add { running_mean } after { powerset }
+            add { running_median } before { sieve }
+            add { 'running_statistics' }
+            add fn running_statistics
+        }
+    }
+    step "The type stub declares both names. It types each statistic in `Stats` as `float`, but `Decimal` or `Fraction` input gives statistics of that same type." {
+        file "more_itertools/more.pyi" {
+            add { from dataclasses import dataclass }
+            add { 'Stats' }
+            add class Stats
+            add { 'running_statistics' }
+            add fn running_statistics
+        }
+    }
+}
+
+step "The new functions `running_min` and `running_max` yield the smallest or largest value so far. With `maxlen=n`, they look only at the last `n` values. A `maxlen` of 0 or less raises `ValueError` at the call, but a fraction such as 2.5 is not refused." {
+    step "Without `maxlen`, `running_min` is `accumulate` with `min`. With `maxlen`, a deque keeps only the values that can still become the minimum, in increasing order. The first value leaves when it is `maxlen` positions old. Look twice: a `maxlen` of 2.5 raises no error, and the result is then the unbounded minimum." {
+        file "more_itertools/more.py" {
+            add { accumulate }
+            add { 'running_min' }
+            add fn _windowed_running_min
+            add fn running_min
+        }
+    }
+    step "`running_max` is the mirror of `running_min`: `accumulate` with `max`, or a deque in decreasing order. A `maxlen` of 2.5 also raises no error here, and the result is the unbounded maximum." {
+        file "more_itertools/more.py" {
+            add { 'running_max' }
+            add fn _windowed_running_max
+            add fn running_max
+        }
+    }
+    step "The type stub declares both functions for `float`, `Decimal`, and `Fraction`. The result has the type of the input. `_NumberT`, the type variable for these three types, is a copy of the one in `recipes.pyi`." {
+        file "more_itertools/more.pyi" {
+            add { from decimal import Decimal }
+            add { from fractions import Fraction }
+            copy const _NumberT in file "more_itertools/recipes.pyi" to _NumberT in file "more_itertools/more.pyi"
+            add { 'running_min' }
+            add { 'running_max' }
+            add fn running_min
+            add fn running_max
+        }
+    }
+}
+
+step "`running_mean` accepts the new keyword `maxlen` and then yields the mean of only the last `maxlen` values. The default `None` keeps the old result, the mean of all values so far. The windowed mean of floats can collect round-off errors." {
+    step "The function takes `maxlen` and selects the unbounded or the windowed code. A `maxlen` of 0 or less raises `ValueError` at the call. The new docstring also names the supported number types, and it warns about round-off errors for floats." {
+        file "more_itertools/recipes.py" {
+            in fn running_mean {
+                add { * }
+                add { maxlen=None }
+                add { iterator = iter(iterable) } before { return map(…) }
+                wrap { return map(truediv, accumulate(iterable), count(1)) } => {
+                    if maxlen is None:
+                        …
+                }
+                replace { accumulate(iterable) } => { accumulate(iterator) }
+                add {
+                    if maxlen <= 0:
+                        raise ValueError('Window size should be positive')
+                    return _windowed_running_mean(iterator, maxlen)
+                } after { return map(…) }
+            }
+            doc fn running_mean
+        }
+    }
+    step "The windowed code keeps a running sum: it adds each new value and subtracts the value that leaves. Look twice at floats: errors stay in the sum after their value leaves the window. After an `inf` leaves, each later mean is `nan`." {
+        file "more_itertools/recipes.py" { add fn _windowed_running_mean }
+    }
+    step "The type stub has the new keyword. It still does not accept `complex`, which the new docstring lists as supported." {
+        file "more_itertools/recipes.pyi" {
+            in fn running_mean {
+                add { * }
+                add { maxlen: int | None = ... }
+            }
+        }
+    }
+}
+
+step "The tests compare the windowed results with a direct calculation on each window. All four functions must reject `maxlen=0` with `ValueError`. No test covers a non-integer `maxlen`, or a float window with `inf` or round-off errors." {
+    step "The `running_statistics` tests check the first seven records of one example, without a window and with `maxlen=3`. They prove that `Stats` is comparable, hashable, and immutable, and that it is not iterable. Bad arguments must fail at the call. Input of `complex` numbers must raise `TypeError`." {
+        file "tests/test_more.py" {
+            add { median }
+            add class TestRunningStats
+        }
+    }
+    step "The `running_min` and `running_max` tests use 1,000 random integers and windows of 2 to 5. They compare each result with `min` or `max` of the slice from the helper `grow_to_window`. A window of 1 must return the input. A window larger than the data must give the unbounded result." {
+        file "tests/test_more.py" {
+            add { choices }
+            add fn grow_to_window
+            add class TestRunningMin
+            add class TestRunningMax
+        }
+    }
+    step "The `running_mean` tests make the same window checks against `statistics.mean`. A new unbounded case proves that `complex` input works." {
+        file "tests/test_recipes.py" {
+            add fn grow_to_window
+            in class RunningMeanTests {
+                add { ([3 + 4j, 5 - 1j, 4 + 3j], [(3 + 4j), (4 + 1.5j), (4 + 2j)]) }
+                add fn test_maxlen
+            }
+        }
+    }
+}
+
+step "The documents get a \"Statistics\" group for the five running functions. `running_median` moves there from the group of mathematical functions. `running_mean` was in neither list before." {
+    step "The API page lists the five functions. It has no entry for the `Stats` class." {
+        file "docs/api.rst" changed {
+            delete ".. autofunction:: running_median\n"
+            insert "Statistics
+==========
+
+**New itertools**
+
+The tools focus on simple statistics.
+
+----
+
+.. autofunction:: running_min
+.. autofunction:: running_max
+.. autofunction:: running_statistics
+
+----
+
+**Itertools recipes**
+
+.. autofunction:: running_mean
+.. autofunction:: running_median
+
+
+" before "Others\n======\n"
+        }
+    }
+    step "The table in the README gets a row with the same five functions." {
+        file "README.rst" changed {
+            replace "more_itertools.sum_of_squares>`_," => "more_itertools.sum_of_squares>`_ "
+            delete "|                        | `running_median <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_median>`_,                                                                 |\n"
+            insert "| Statistics             | `running_min <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_min>`_,                                                                       |
+|                        | `running_max <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_max>`_,                                                                       |
+|                        | `running_mean <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_mean>`_,                                                                     |
+|                        | `running_median <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_median>`_,                                                                 |
+|                        | `running_statistics <https://more-itertools.readthedocs.io/en/stable/api.html#more_itertools.running_statistics>`_                                                          |
++------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+" before "| Combinatorics "
+        }
+    }
+}

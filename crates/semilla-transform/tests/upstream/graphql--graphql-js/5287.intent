@@ -1,0 +1,117 @@
+step "A host can now pass the hook `beforeCompleteListItem`, which execution calls synchronously before it completes each list item. The hook receives the response path of the item and the resolver info of the field that returned the list. A host can count items across one request and abort through its own signal. Without the hook, items complete as before." {
+    step "`ExecutionHooks` gets the optional member `beforeCompleteListItem(itemPath, info)`. `info.path` is the path of the field, and `itemPath` adds the index of the item to the list path. The type returns `void`, but TypeScript can still accept an async function there, so the executor checks the result at run time." {
+        file "src/execution/ExecutionArgs.ts" {
+            add field beforeCompleteListItem in interface ExecutionHooks
+            add { import type { Path } from '../jsutils/Path.ts'; }
+            in use "../type/definition.ts" { add { GraphQLResolveInfo } }
+        }
+    }
+    step "Each item that execution completes as part of its list, from a synchronous or an asynchronous source, passes through the hook first. A null item counts, and so does each item of an inner list. For a promised item, the hook runs before execution waits for the promise. The rest of the method then completes the value that `observeListItem` returns." {
+        file "src/execution/Executor.ts" {
+            in fn completeMaybePromisedListItemValue {
+                replace { item: unknown } => { rawItem: unknown }
+                add { const item = this.observeListItem(rawItem, itemType, itemPath, info); }
+            }
+        }
+    }
+    step "Items that `@stream` delivers later take the same path. The hook runs when the executor of the item starts, not when a synchronous source is buffered. A buffered item that is discarded before that point never reaches the hook." {
+        file "src/execution/incremental/IncrementalExecutor.ts" {
+            in fn completeStreamItem {
+                replace { item: unknown } => { rawItem: unknown }
+                add { const item = this.observeListItem(rawItem, itemType, itemPath, info); }
+            }
+        }
+    }
+}
+
+step "A failure of the hook becomes an error of that one item. `observeListItem` returns the error in place of the item, and the existing completion code reports it at the item path. Under the usual null propagation, a nullable item becomes null, and a non-null item fails its list or ends its stream. An abort by the host ends the whole execution instead." {
+    step "Three cases fail the item: reading or calling the hook throws, the hook returns a promise, or the host's abort signal is aborted after the call. A returned promise fails the item at once, and `asyncWorkFinished` waits until that promise settles. The discarded item goes to `collectListValue`, which tracks its promises so that a late rejection is handled. Look twice here: when the item is itself a synchronous iterable of a list type, this call reads it to its end. So an abort does not stop the reading of a synchronous list." {
+        file "src/execution/Executor.ts" {
+            add fn observeListItem
+        }
+    }
+    step "`toError` wraps a thrown value that is not an `Error`. This matters because `completeValue` treats only an `Error` instance as a failure." {
+        file "src/execution/Executor.ts" {
+            add { import { toError } from '../jsutils/toError.ts'; }
+        }
+    }
+}
+
+step "The new tests prove when the hook runs, what it receives, and what its failures and an abort do. Null items, promised items, inner lists, streamed rows, and a deferred field in a streamed row each give the expected item path and field path. Without early execution, buffered rows reach the hook only when the client reads the stream, and discarded ones never do. After an abort in the initial result, a synchronous generator is still read to its end, but the hook gets no more calls. An abort during a stream rejects the payload iterator with the host's reason and closes the async source. A throw, a throwing hook getter, and a returned promise each give an error at the item path. `asyncWorkFinished` waits for the discarded item and for the promise that the hook returned. No test covers a non-null item type such as `[Int!]`." {
+    add file "src/execution/__tests__/beforeCompleteListItem-test.ts"
+}
+
+step "Two titles in the hook tests now name `asyncWorkFinished`, because only that hook has its errors ignored. An error of `beforeCompleteListItem` appears in the result. The assertions stay the same." {
+    file "src/execution/__tests__/hooks-test.ts" {
+        text "ignores errors thrown by hooks" => "ignores errors thrown by asyncWorkFinished"
+        text "observes a rejected promise returned by an async hook" => "observes a rejected promise returned by asyncWorkFinished"
+    }
+}
+
+step "The execution hooks page tells hosts when `beforeCompleteListItem` runs, how to limit list items with it, and what its failures do." {
+    step "The page says which items reach the hook, and it shows the item path and `info` for a nested list. It warns that `info` does not tell initial items from streamed ones, so a count per delivery group needs separate tracking." {
+        file "website/pages/docs/execution-hooks.mdx" changed {
+            insert "## `beforeCompleteListItem`
+
+This synchronous hook runs once when execution starts completing a list item.
+It includes null items, promised items, and each dimension of nested lists.
+
+`beforeCompleteListItem(itemPath, info)` receives the indexed response path
+and the same `GraphQLResolveInfo` object passed to the field resolver. For
+`{ matrix: rows }` with a field of type `[[Int]]`, the first inner item has
+the path `matrix.0.0`. Its `info.path` points to `matrix` and its
+`info.fieldName` is `rows`.
+
+Initial and streamed items receive the same field info. A host that counts
+items by delivery group needs to track that context separately. Synchronous
+streams may buffer items earlier. An item discarded before completion never
+reaches the hook.
+
+" before "## `asyncWorkFinished`\n"
+        }
+    }
+    step "An example counts the items of one request and aborts its `AbortController` when the count exceeds 10,000." {
+        file "website/pages/docs/execution-hooks.mdx" changed {
+            insert "A host can keep a counter per request and cancel execution through its signal.
+
+```js
+const controller = new AbortController();
+let items = 0;
+
+await execute({
+  schema,
+  document,
+  abortSignal: controller.signal,
+  hooks: {
+    beforeCompleteListItem() {
+      if (++items > 10_000) {
+        controller.abort(new Error('List item limit exceeded'));
+      }
+    },
+  },
+});
+```
+
+" before "## `asyncWorkFinished`\n"
+        }
+    }
+    step "The page explains that a throw or a returned promise fails one item under the usual nullability rules. Only the abort controller cancels the whole execution. After an abort, discarded finite synchronous lists are drained with no more calls of the hook for their items." {
+        file "website/pages/docs/execution-hooks.mdx" changed {
+            insert "If the hook throws or returns a promise, GraphQL.js reports an error at the
+item path and applies the usual nullability rules. For `[Int]`, the failed
+item becomes null and completion can continue. For `[Int!]`, the list becomes
+null if it is still part of the initial result. If the list is already
+streaming, the error ends that stream.
+
+Execution reports the error immediately. If the hook returned a promise,
+`asyncWorkFinished` waits for that promise to settle.
+
+To cancel the whole execution, use the abort controller.
+During [cleanup](/docs/abort-signals#observing-async-cleanup), GraphQL.js
+drains discarded finite synchronous lists without calling the hook again for
+those items.
+
+" before "## `asyncWorkFinished`\n"
+        }
+    }
+}

@@ -1,0 +1,69 @@
+step "`make test`, which `npm test` calls, now runs the JSHint linter on `lib/` and `test/` before the Mocha tests. A lint error stops the command, so Mocha does not run. Before, only the tests ran. The aim is a formal code style that helps contributors to send better patches." {
+    step "The `test` target calls JSHint first. Both tools now start from `node_modules/.bin/`; before, Mocha started from its own package folder. The lint does not cover `index.js` and `benchmarks/`. The coverage target `test-cov` calls `test`, so a lint error also stops the coverage run." {
+        file "Makefile" changed {
+            replace "@./node_modules/mocha/bin/mocha" => "@./node_modules/.bin/jshint lib/ test/\n\t@./node_modules/.bin/mocha"
+        }
+    }
+    step "JSHint `~2.3.0` becomes a development dependency. An existing checkout needs a new `npm install` before `make test` works." {
+        file "package.json" changed {
+            replace "\"expect.js\" : \"*\"" => "\"expect.js\": \"*\",\n    \"jshint\": \"~2.3.0\""
+        }
+    }
+    step "`.jshintrc` sets the lint rules. `indent` asks for steps of 2 spaces, and `undef` reports each undeclared variable. `eqnull`, `laxbreak`, and `proto` permit `== null`, a line break before an operator, and `__proto__`. `node` and `globals` declare the names of Node.js and four test names: `expect`, `it`, `describe`, and `beforeEach`." {
+        add file ".jshintrc"
+    }
+}
+
+step "The library code changes to follow the lint rules, and its behavior stays the same. Most changed lines in `lib/` only get a new indent, lose trailing spaces, or gain an omitted `;`. The parts below show the only edits to other code." {
+    step "In `val`, a `return;` now separates the `input` case from the `select` case. No input reaches it, because each branch of the inner `switch` on the input type already returns. It shows the reader that `input` does not fall through to `select`." {
+        file "lib/api/attributes.js" {
+            in const val { add { return; } after { switch (this.attr('type')) { … } } }
+        }
+    }
+    step "The style parser `parse` tests for empty text with `!` and not with `'' ==`. Both values are always strings here, so the same inputs return early or are skipped." {
+        file "lib/api/css.js" {
+            in fn parse {
+                replace { '' == styles } => { !styles }
+                replace { '' == parts[0] } => { !parts[0] }
+            }
+        }
+    }
+}
+
+step "The traversing tests declare `text` as a local variable. Before, a `;` after `fruits` ended the `var` list too early, so `text = …` created a global variable. The tests check the same values as before. Except for the two parts below, the changed lines in the `test/api.*.js` files only differ in white space or an omitted `;`." {
+    step "A `,` replaces that `;`, so `text` belongs to the `var` list." {
+        file "test/api.traversing.js" {
+            replace {
+                var expect = $e, $$ = $r, food = $f, fruits = $g;
+                text = $t;
+            } => {
+                var expect = $e, $$ = $r, food = $f, fruits = $g,
+                  text = $t;
+            }
+        }
+    }
+    step "Two assertions on `closest` read the `id` attribute as `.id` and not as `['id']`. They expect the same values." {
+        file "test/api.traversing.js" {
+            rewrite { result[0].attribs['id'] } => { result[0].attribs.id }
+        }
+    }
+}
+
+step "`test/fixtures.js` turns off the indent rule for itself. Its HTML strings are indented by their nesting in the HTML, which is not the code indent that the rule expects." {
+    file "test/fixtures.js" {
+        add comment "/* jshint indent: false */" before { exports.fruits = … }
+    }
+}
+
+step "`package.json` gets a uniform layout. `keywords` has one entry on each line, and no space stands before a `:`. The names, the versions, and the script stay the same." {
+    file "package.json" changed {
+        replace "[\"htmlparser\", \"jquery\", \"selector\", \"scraper\"]" => "[\n    \"htmlparser\",\n    \"jquery\",\n    \"selector\",\n    \"scraper\"\n  ]"
+        replace "\"repository\":   {" => "\"repository\": {"
+        replace "\"cheerio-select\" :" => "\"cheerio-select\":"
+        replace "\"htmlparser2\" :" => "\"htmlparser2\":"
+        replace "\"underscore\" :" => "\"underscore\":"
+        replace "\"entities\" :" => "\"entities\":"
+        replace "\"mocha\" :" => "\"mocha\":"
+        replace "\"test\" :" => "\"test\":"
+    }
+}

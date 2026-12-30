@@ -1,0 +1,249 @@
+step "An LTO object in an archive that the active plugin does not claim no longer stops the link at load time. The linker now reports the error only when the link selects that member. An object outside an archive, or a member with no name in the archive index, still fails at once. No new test covers a selected member or a thin archive." {
+    step "`read_lto_object` returns a stub, a placeholder object without code, for an unclaimed member of a regular or thin archive. Before, each unclaimed file was a fatal error. The file descriptor is closed on this path too." {
+        file "src/lto-unix.cc" {
+            in fn read_lto_object {
+                replace { file.handle = (void *)obj; } => {
+                    file.handle = (void *)obj;
+                    MappedFile *owner = mf->parent ? mf->parent : mf;
+                }
+                replace { if (!claimed) $f; } => { if (!claimed) {
+                    // Archive members are loaded eagerly before symbol reachability is known.
+                    // Keep incompatible archive IR members as lazy placeholders so they only
+                    // become errors if archive resolution actually selects them.
+                    if (mf->parent || mf->thin_parent) {
+                        owner->close_fd();
+                        return new_incompatible_ir_stub(ctx, mf);
+                    }
+                    $f;
+                } }
+                replace { if (mf->parent) mf->parent->close_fd(); else mf->close_fd(); } => { owner->close_fd(); }
+            }
+        }
+    }
+    step "The stub defines each name that the archive index lists for the member, so a strong undefined reference that resolves to one of them selects the stub. Each name becomes a strong, absolute symbol, also when the member defines it as weak or common. A member with no name in the index is still a fatal error at load time, also when nothing refers to it." {
+        file "src/lto-unix.cc" {
+            replace { static ClaimFileHandler *claim_file_hook; } => {
+                template <typename E>
+                static ObjectFile<E> *
+                new_incompatible_ir_stub(Context<E> &ctx, MappedFile *mf) {
+                  std::vector<std::string_view> names = get_archive_member_symbols(ctx, mf);
+                  if (names.empty())
+                    Fatal(ctx) << mf->name << ": incompatible IR archive member has no archive index";
+
+                  ObjectFile<E> *obj = new ObjectFile<E>;
+                  ctx.obj_pool.emplace_back(obj);
+
+                  obj->filename = mf->name;
+                  obj->mf = mf;
+                  obj->archive_name = mf->parent ? mf->parent->name : mf->thin_parent->name;
+                  obj->first_global = 1;
+                  obj->is_incompatible_ir_stub = true;
+                  obj->stub_elf_syms.resize(names.size() + 1);
+                  obj->elf_syms = obj->stub_elf_syms;
+                  obj->symbols.resize(names.size() + 1);
+                  obj->owned_symbols.emplace_back(std::make_unique<Symbol<E>>());
+                  obj->symbols[0] = obj->owned_symbols.back().get();
+                  obj->symbols[0]->file = obj;
+                  obj->symbols[0]->sym_idx = 0;
+
+                  for (i64 i = 0; i < names.size(); i++) {
+                    Symbol<E> *sym = get_symbol(ctx, names[i]);
+                    obj->symbols[i + 1] = sym;
+                    obj->stub_elf_syms[i + 1].st_bind = STB_GLOBAL;
+                    obj->stub_elf_syms[i + 1].st_type = STT_NOTYPE;
+                    obj->stub_elf_syms[i + 1].st_shndx = SHN_ABS;
+                    obj->stub_elf_syms[i + 1].st_visibility = STV_DEFAULT;
+                  }
+                  return obj;
+                }
+                static ClaimFileHandler *claim_file_hook;
+            }
+        }
+    }
+    step "`get_archive_member_symbols` reads the archive index and returns the names whose offset is the header offset of the member. It reads the `/` format with 32-bit numbers and the `/SYM64/` format with 64-bit numbers. An index that is too short is a fatal error. It does not read a BSD `__.SYMDEF` index, so members of such an archive get no names." {
+        file "src/lto-unix.cc" {
+            replace { static std::vector<PluginSymbol> plugin_symbols; } => {
+                static std::vector<PluginSymbol> plugin_symbols;
+
+                static u32 read_be32(const u8 *buf) {
+                  return (u32)buf[0] << 24 | (u32)buf[1] << 16 | (u32)buf[2] << 8 | (u32)buf[3];
+                }
+
+                static u64 read_be64(const u8 *buf) {
+                  return (u64)buf[0] << 56 | (u64)buf[1] << 48 | (u64)buf[2] << 40 |
+                         (u64)buf[3] << 32 | (u64)buf[4] << 24 | (u64)buf[5] << 16 |
+                         (u64)buf[6] << 8 | (u64)buf[7];
+                }
+
+                template <typename E>
+                static std::vector<std::string_view>
+                get_archive_member_symbols(Context<E> &ctx, MappedFile *mf) {
+                  struct ArHdr {
+                    char ar_name[16];
+                    char ar_date[12];
+                    char ar_uid[6];
+                    char ar_gid[6];
+                    char ar_mode[8];
+                    char ar_size[10];
+                    char ar_fmag[2];
+
+                    bool starts_with(std::string_view s) const {
+                      return std::string_view(ar_name, s.size()) == s;
+                    }
+
+                    bool is_symtab() const {
+                      return starts_with("/ ") || starts_with("/SYM64/ ");
+                    }
+                  };
+
+                  MappedFile *archive = mf->parent ? mf->parent : mf->thin_parent;
+                  if (!archive)
+                    return {};
+
+                  u8 *begin = archive->data;
+                  u8 *data = begin + 8;
+                  std::vector<std::string_view> symbols;
+
+                  while (begin + archive->size - data >= 2) {
+                    if ((begin - data) % 2)
+                      data++;
+
+                    ArHdr &hdr = *(ArHdr *)data;
+                    u8 *body = data + sizeof(hdr);
+                    u64 size = atol(hdr.ar_size);
+                    data = body + size;
+
+                    if (!hdr.is_symtab())
+                      continue;
+
+                    bool is_64 = hdr.starts_with("/SYM64/ ");
+                    u64 count_size = is_64 ? 8 : 4;
+                    if (size < count_size)
+                      Fatal(ctx) << archive->name << ": archive symbol table corrupted";
+
+                    u64 num_symbols = is_64 ? read_be64(body) : read_be32(body);
+                    u64 table_size = count_size + num_symbols * count_size;
+                    if (table_size > size)
+                      Fatal(ctx) << archive->name << ": archive symbol table corrupted";
+
+                    const u8 *offsets = body + count_size;
+                    const char *strtab = (char *)(body + table_size);
+                    const char *strtab_end = (char *)(body + size);
+
+                    for (u64 i = 0; i < num_symbols; i++) {
+                      u64 off = is_64 ? read_be64(offsets + i * 8) : read_be32(offsets + i * 4);
+                      const char *name = strtab;
+                      while (strtab < strtab_end && *strtab)
+                        strtab++;
+                      if (strtab == strtab_end)
+                        Fatal(ctx) << archive->name << ": archive symbol table corrupted";
+                      if (off == mf->archive_offset)
+                        symbols.emplace_back(name, strtab - name);
+                      strtab++;
+                    }
+                    return symbols;
+                  }
+
+                  return {};
+                }
+            }
+        }
+    }
+    step "`archive_offset` is the position of the member header in its archive, the value that the index stores. The readers of regular and thin archives both set it." {
+        file "src/mold.h" { in class MappedFile { add {
+            u64 archive_offset = 0;
+        } before { bool is_dependency = true; } } }
+        file "src/archive-file.cc" {
+            in fn read_thin_archive_members {
+                add { u8 *hdr_begin = data; }
+                add { vec.back()->archive_offset = hdr_begin - begin; }
+            }
+            in fn read_fat_archive_members {
+                add { u8 *hdr_begin = data; }
+                add { vec.back()->archive_offset = hdr_begin - begin; }
+            }
+        }
+    }
+    step "`mark_live_objects` runs for each file that the link selects, and it stops with the old \"not claimed by the LTO plugin\" error for a stub. With `--whole-archive`, every member is selected, so an unclaimed member still fails without a reference." {
+        file "src/input-files.cc" {
+            in fn ObjectFile::mark_live_objects {
+                replace { assert(this->is_reachable); } => {
+                    assert(this->is_reachable);
+
+                    if (this->is_incompatible_ir_stub)
+                        Fatal(ctx) << this->filename << ": not claimed by the LTO plugin;"
+                                   << " please make sure you are using the same compiler of the"
+                                   << " same version for all object files";
+                }
+            }
+        }
+    }
+    step "`ObjectFile` gets a flag that marks a stub. It also gets storage for the symbol table of the stub and for its unnamed first symbol." {
+        file "src/mold.h" {
+            in class ObjectFile {
+                replace { bool exclude_libs = false; } => {
+                    std::vector<std::unique_ptr<Symbol<E>>> owned_symbols;
+                    std::vector<ElfSym<E>> stub_elf_syms;
+                    bool exclude_libs = false;
+                }
+                replace { bool is_lto_obj = false; } => {
+                    bool is_lto_obj = false;
+                    bool is_incompatible_ir_stub = false;
+                }
+            }
+        }
+    }
+    step "`new_lto_obj` returns null when `read_lto_object` returns null. No path of `read_lto_object` returns null in this change, so the check has no effect now." {
+        file "src/main.cc" { in fn new_lto_obj { add { if (!file) return nullptr; } } }
+    }
+}
+
+step "A regular object now wins over an LTO input object that has a COMDAT group, a set of sections linked only once, with the same key. Before, the file with the lowest priority number owned the group, also when it was an LTO object. The linker could then discard regular sections that other code still refers to. An object that the LTO backend produces counts as regular, and its low priority number still wins." {
+    step "`resolve_symbols` first lets the reachable regular objects claim their groups. A second loop lets LTO objects claim only the groups that have no owner. The loop handles the LTO objects in parallel, so one can see the claim of another and skip its own. The owner among LTO objects can then depend on thread timing, not on the lowest priority number. When an earlier LTO object and a regular object define the same strong symbol in the group, `check_duplicate_symbols` now reports an error." {
+        file "src/passes.cc" {
+            in fn resolve_symbols {
+                add { tbb::parallel_for_each(ctx.objs, [](ObjectFile<E> *file) {
+                    if (!file->is_reachable)
+                        return;
+                    $loop
+                }); } {
+                    move { for (ComdatGroup *g : file->lto_comdat_groups) … } to $loop {
+                        replace { (g) } => { (g && g->owner == (u32)-1) }
+                        add comment "// LTO plugin symbol tables may not enumerate all section-level helper\n// symbols (e.g. some thunks). If an LTO file wins COMDAT ownership for\n// a key shared with regular object files, section elimination may discard\n// needed regular COMDAT members and create dangling relocations.\n//\n// Therefore, only let IR files claim ownership for COMDAT keys that have\n// no reachable regular-object owner." before { for (…) … }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "With LLVM's plugin, a GCC fat LTO object is now linked as a regular object. Such an object holds both machine code and GCC's LTO data. Before, any plugin made the linker treat it as LTO input, which LLVM's plugin does not claim, so the link failed." {
+    step "`get_file_type` recognizes LLVM's plugin by the text `LLVMgold.` in the plugin path. An LLVM plugin with a different file name still gets the old behavior." {
+        file "src/filetype.cc" {
+            in fn get_file_type {
+                replace { bool has_plugin = $keep1; } => {
+                    // GCC FAT LTO objects can be linked as regular ELF objects. If the active
+                    // plugin is LLVM's, treat them as regular objects so that we can fall back
+                    // to native code instead of routing them through GCC LTO handling.
+                    bool has_gcc_plugin = $keep1 &&
+                        ctx.arg.plugin.find("LLVMgold.") == std::string_view::npos;
+                }
+            }
+        }
+    }
+    step "The flag has the new name `has_gcc_plugin` at each use. `is_gcc_lto_obj` looks for the fat LTO section only when the flag is true. A slim object, which has no machine code, is still LTO input with each plugin." {
+        file "src/filetype.cc" { rename has_plugin => has_gcc_plugin }
+    }
+}
+
+step "Three new test scripts each link and run a program that mixes Clang LTO input with other input. Each script skips when the target is not the host machine or a compiler does not support the required LTO mode." {
+    step "An unreferenced slim GCC LTO object in a regular archive does not stop a Clang LTO link." {
+        add file "test/lto-mixed-gcc-slim-archive.sh"
+    }
+    step "The regular object keeps the section of `keep_me` in group `mix` when an earlier LTO object has the same group. `main` calls `keep_me` from outside the group. The test is for x86-64 only." {
+        add file "test/arch-x86_64-lto-comdat-mixed.sh"
+    }
+    step "A Clang LTO `main` calls `foo` from a fat GCC LTO object given directly on the command line." {
+        add file "test/lto-mixed-gcc-fat.sh"
+    }
+}

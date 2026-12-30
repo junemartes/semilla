@@ -1,0 +1,184 @@
+step "`parseOptions()` keeps the order of the arguments that it does not recognise. It no longer guesses that an unknown option takes a value. This is a breaking change: the result is now `{ operands, unknown }` in place of `{ args, unknown }`. `operands` holds the arguments before the first unknown option, and `unknown` holds that option and what follows it, without the known options." {
+    step "The first unknown option switches the destination `dest` from `operands` to `unknown`, and all later unrecognised arguments go there. Before, only the option and one following value went to `unknown`, and later arguments went back to `args`. Thus `--bug 0 1 2 3` gave `args` `[1, 2, 3]`, and now it gives no operands, so `parse()` reports `--bug` as an error. A subcommand name at any place after an unknown option is not an operand, so the program does not dispatch to it." {
+        file "index.js" {
+            in const parseOptions {
+                replace { var args = [], len = argv.length, literal, option, arg; var unknownOptions = []; } => {
+                    const operands = []; // operands, not options or values
+                    const unknown = []; // first unknown option and remaining unknown args
+                    let literal = false;
+                    let dest = operands;
+                }
+                rewrite { args.push(arg) } => { dest.push(arg) }
+                comment "looks like an option" => "// looks like an option, unknowns from here"
+                replace {
+                    unknownOptions.push(arg);
+
+                    // If the next argument looks like it might be
+                    // an argument for this option, we pass it on.
+                    // If it isn't, then it'll simply be ignored
+                    if ((i + 1) < argv.length && (argv[i + 1][0] !== '-' || argv[i + 1] === '-')) {
+                      unknownOptions.push(argv[++i]);
+                    }
+                    continue;
+                } => { dest = unknown; }
+                replace { { args: args, unknown: unknownOptions } } => { { operands, unknown } }
+            }
+        }
+    }
+    step "A `--` after an unknown option stays in `unknown`, so a later parse by the subcommand still sees where the literal arguments start. A `--` before any unknown option is dropped, as before." {
+        file "index.js" {
+            in const parseOptions {
+                add { if (dest === unknown) dest.push('--'); } after { literal = true; }
+            }
+        }
+    }
+    step "The loop reads each option value into its own block variable and no longer reuses `arg`. The rules for a missing value stay the same for string arguments. The required branch no longer returns after `optionMissingArgument()`, which normally throws or exits the process." {
+        file "index.js" {
+            in const parseOptions {
+                replace { i < len } => { i < argv.length }
+                replace { arg = argv[i]; } => { const arg = argv[i]; }
+                replace { option = $v; } => { const option = $v; }
+                comment "option is defined" => "// recognised option, call listener to assign value with possible custom processing"
+                comment "requires arg" => ""
+                replace {
+                    arg = argv[++i];
+                    if (arg == null) return this.optionMissingArgument(option);
+                    this.emit('option:' + option.name(), arg);
+                } => {
+                    const value = argv[++i];
+                    if (value === undefined) this.optionMissingArgument(option);
+                    this.emit('option:' + option.name(), value);
+                }
+                comment "optional arg" => ""
+                replace {
+                    arg = argv[i + 1];
+                    if (arg == null || (arg[0] === '-' && arg !== '-')) {
+                      arg = null;
+                    } else { $..b }
+                    this.emit('option:' + option.name(), arg);
+                } => {
+                    let value = argv[i + 1];
+                    // do not use a following option as a value
+                    if (value === undefined || (value[0] === '-' && value !== '-')) {
+                      value = null;
+                    } else { $..b }
+                    this.emit('option:' + option.name(), value);
+                }
+            }
+        }
+    }
+    step "The TypeScript type `ParseOptionsResult` renames `args` to `operands`, so typed callers that read `args` fail to compile. The comments in the code and in the typings show the split for four example command lines." {
+        file "typings/index.d.ts" {
+            in interface ParseOptionsResult { replace { args: string[] } => { operands: string[] } }
+            doc fn parseOptions
+        }
+        file "index.js" {
+            text "Parse options from `argv` returning `argv`\n * void of these options.\n *\n * @param {Array} argv\n * @return {{args: Array, unknown: Array}}" => "Parse options from `argv` removing known options,\n * and return argv split into operands and unknown arguments.\n *\n * Examples:\n *\n *    argv => operands, unknown\n *    --known kkk op => [op], []\n *    op --known kkk => [op], []\n *    sub --unknown uuu op => [sub], [--unknown uuu op]\n *    sub -- --unknown uuu op => [sub --unknown uuu op], []\n *\n * @param {String[]} argv\n * @return {{operands: String[], unknown: String[]}}"
+        }
+    }
+}
+
+step "After `parse()`, `program.args` holds all arguments with only the recognised program options removed. This is a breaking change: the list now includes the name of a subcommand with an action handler, and unknown options with what follows them. Look twice at `help <command>` for executable subcommands: the lookup reads `result.args[0]`, which is now `help` and not the target name. Thus it no longer resolves an alias (`help i`) or a custom `executableFile` of the target, and no test covers this." {
+    step "`parse()` joins the operands and the unknown arguments into `args`, and stores a separate copy in `this.args`. Later edits of `args`, for an alias, a default subcommand, or `help`, no longer change `program.args`. The name of an action command now stays first in `this.args`. Thus the first argument of an action command can no longer start an executable subcommand with the same name." {
+        file "index.js" {
+            in const parse {
+                replace { var normalized = $v; } => { const normalized = $v; }
+                replace { var parsed = $v; } => { const parsed = $v; }
+                replace { var args = this.args = parsed.args; } => {
+                    const args = parsed.operands.concat(parsed.unknown);
+                    this.args = args.slice();
+                }
+                replace { this.parseArgs(this.args, parsed.unknown) } => { this.parseArgs(parsed.operands, parsed.unknown) }
+            }
+        }
+    }
+    step "`parseArgs()`, which emits the command events, no longer removes the command name from the list that it receives. A `command:<name>` listener still gets the operands after the name. `command:*` listeners now get the new `operands` and `unknown` lists, which is a breaking change for command lines with unknown options. A program with no handler still accepts `file --bug` without an error, because this function reports unknown options only when there are no operands." {
+        file "index.js" {
+            in const parseArgs {
+                rename args => operands
+                remove { var name; }
+                replace { name = $v; } => { const name = $v; }
+                replace { this.emit('command:' + args.shift(), args, unknown) } => { this.emit('command:' + operands[0], operands.slice(1), unknown) }
+            }
+        }
+    }
+}
+
+step "An action handler receives its arguments in command-line order. With `.allowUnknownOption()`, it now also receives the unknown options, which is a breaking change." {
+    step "The listener appends the operands and unknown arguments of the second parse after the arguments that it already has. Before, it put them in front, so `sub a --sub-flag b` gave `b, a`. An allowed unknown option can now fill a declared parameter, also a required one. No test covers the arguments that the handler receives in this case." {
+        file "index.js" {
+            in const action {
+                replace {
+                    // Leftover arguments need to be pushed back. Fixes issue #56
+                    if (parsed.args.length) args = parsed.args.concat(args);
+                } => { args = args.concat(parsed.operands, parsed.unknown); }
+                comment "If there are still any unknown options" => "// If there are still any unknown options, then we simply die."
+            }
+        }
+    }
+    step "The loop over the declared arguments calls its parameter `expectedArg` instead of `arg`. Its checks for missing and variadic arguments stay the same." {
+        file "index.js" {
+            in const action { rename arg => expectedArg }
+        }
+    }
+}
+
+step "An executable subcommand receives its arguments in the order of the command line. `executeSubCommand()` loses its `unknown` parameter, because `args` already contains the unknown arguments in place. Before, it appended them at the end, so `pm echo 1 2 --dry-run 3 4` passed `1 2 4 --dry-run 3`. The comment above the function still lists `unknown`." {
+    file "index.js" {
+        in const parse {
+            replace { this.executeSubCommand(argv, args, parsed.unknown, $f) } => { this.executeSubCommand(argv, args, $f) }
+        }
+        in const executeSubCommand {
+            replace { function(argv, args, unknown, executableFile) { $..body } } => { function(argv, args, executableFile) { $..body } }
+            remove { args = args.concat(unknown); }
+        }
+    }
+}
+
+step "`optionFor()` finds the option with `Array.find` instead of a loop. It still returns the first match, or `undefined` when no option matches." {
+    file "index.js" {
+        in const optionFor {
+            replace {
+                for (var i = 0, len = this.options.length; i < len; ++i) {
+                  if (this.options[i].is(arg)) {
+                    return this.options[i];
+                  }
+                }
+            } => { return this.options.find(option => option.is(arg)); }
+        }
+    }
+}
+
+step "The tests fix the new split, the content of `program.args`, and the argument order for executables." {
+    step "The new file checks `parseOptions()` directly: known options disappear, and everything from the first unknown option stays in order. It also checks both cases of `--`. The `parse()` tests expect `program.args` to keep the subcommand name and unknown options. The regression tests expect an error for `--bug 0 1 2 3` with no operand before it, and the original order for `pm echo`." {
+        add file "tests/command.parseOptions.test.js"
+    }
+    step "The test for `program.args` with an action handler now expects `['info', 'my-file']`. Before, it expected only `['my-file']`." {
+        file "tests/command.action.test.js" {
+            replace { expect(program.args).toEqual(['my-file']) } => { expect(program.args).toEqual(['info', 'my-file']) }
+        }
+    }
+    step "The skipped file of open issues loses all its tests, and only an empty `describe` remains. The cases for #1032 and #508, and the #1039 case with several arguments, now run in the new test file. The cases for `--bug` alone (#1039), for #561 with declared arguments, and for #1062 are not in the new file. `tests/command.action.test.js` already has a test for the behavior of #1062." {
+        file "tests/openIssues.test.js.skip" changed {
+            delete "const childProcess = require('child_process');\nconst path = require('path');\n"
+            delete "  // https://github.com/tj/commander.js/issues/1039\n  test.skip('#1039: when unknown option then unknown option detected', () => {\n    const program = new commander.Command();\n    program\n      .exitOverride();\n    expect(() => {\n      program.parse(['node', 'text', '--bug']);\n    }).toThrow();\n  });\n\n  test.skip('#1039: when unknown option and multiple arguments then unknown option detected', () => {\n    const program = new commander.Command();\n    program\n      .exitOverride();\n    expect(() => {\n      program.parse(['node', 'text', '--bug', '0', '1', '2', '3']);\n    }).toThrow();\n  });\n\n"
+            move "  // https://github.com/tj/commander.js/issues/1032\n  function createProgram1032() {\n    const program = new commander.Command();\n    program\n      .command('doit [id]')\n      .option('--better', 'do it better')\n      .action((id, cmd) => {\n      });\n    return program;\n  };\n\n" to "tests/command.parseOptions.test.js"
+            delete "  test.skip('#1032: when specify subcommand then args not empty', () => {\n    const program = createProgram1032();\n    program.parse(['node', 'test.js', 'doit', 'myid']);\n    expect(program.args.length).toBeGreaterThan(0);\n  });\n\n  test.skip('#1032: when specify subcommand and option then args not empty', () => {\n    const program = createProgram1032();\n    program.parse(['node', 'test.js', 'doit', '--better', 'myid']);\n    expect(program.args.length).toBeGreaterThan(0);\n  });\n\n"
+            delete "  // https://github.com/tj/commander.js/issues/561\n  test.skip('#561: when specify argument and unknown option then error', () => {\n    const program = new commander.Command();\n    program\n      .exitOverride()\n      .option('-x, --x-flag', 'A flag')\n      .arguments('<file>');\n\n    expect(() => {\n      program.parse(['node', 'test', '--NONSENSE', '1', '2', '3']);\n    }).toThrow();\n  });\n\n"
+            delete "  // https://github.com/tj/commander.js/issues/508\n  test.skip('#508: when arguments to executable include option flags then argument order preserved', (done) => {\n    const pm = path.join(__dirname, 'fixtures/pm');\n    childProcess.execFile('node', [pm, 'echo', '1', '2', '--dry-run', '3', '4', '5', '6'], function(_error, stdout, stderr) {\n      expect(stdout).toBe(\"[ '1', '2', '--dry-run', '3', '4', '5', '6' ]\\n\");\n      done();\n    });\n  });\n\n"
+            delete "  // https://github.com/tj/commander.js/pull/1062\n  test.skip('#1062 when .action on program with subcommands and no program argument then program action called', () => {\n    const actionMock = jest.fn();\n    const program = new commander.Command();\n    program\n      .arguments('[file]')\n      .action(actionMock);\n    program\n      .command('subcommand');\n\n    program.parse(['node', 'test']);\n\n    expect(actionMock).toHaveBeenCalledWith(undefined, program);\n  });\n"
+        }
+    }
+}
+
+step "The README describes the new content of `program.args`. The Chinese README does not change." {
+    step "The text says that `program.args` holds what the program options do not consume. It no longer says that a variadic argument is an array inside `program.args`, because the action handler now works on its own list." {
+        file "Readme.md" changed {
+            replace "consumed by the options as the" => "consumed by the program options in the"
+            delete " (And this also applies to `program.args`.)"
+        }
+    }
+    step "The example for an unknown command prints only the first entry of `program.args`. Before, it joined all entries. The new line has one `]` too many, so the copied example is a syntax error." {
+        file "Readme.md" changed "program.args.join(' '));" => "program.args[0]]);"
+    }
+}

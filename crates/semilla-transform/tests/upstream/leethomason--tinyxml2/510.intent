@@ -1,0 +1,250 @@
+step "A document that fails to parse now reports the line of the error. The new `XMLDocument::GetErrorLineNum()` returns it, and `PrintError` prints it. Errors that have no position in the XML report line 0. The public `SetError` needs a fourth argument, so outside callers with three arguments no longer compile." {
+    step "`SetError` stores the new `lineNum` argument in `_errorLineNum`, and `GetErrorLineNum()` returns this field. `ClearError` sets it to 0. The `XMLDocument` constructor does not initialize the field. `GetErrorLineNum()` on a new document thus reads an indeterminate value until the first `SetError`, `Clear`, load, or parse." {
+        file "tinyxml2.h" {
+            in class XMLDocument {
+                replace { void SetError( XMLError error, const char* str1, const char* str2 ); } => { void SetError( XMLError error, const char* str1, const char* str2, int lineNum ); }
+                replace { SetError(XML_SUCCESS, 0, 0) } => { SetError(XML_SUCCESS, 0, 0, 0) }
+                replace { const char* GetErrorStr2() const { $..b } } => {
+                    const char* GetErrorStr2() const {
+                        $..b
+                    }
+                    /// Return the line where the error occured, or zero if unknown.
+                    int GetErrorLineNum() const
+                    {
+                        return _errorLineNum;
+                    }
+                }
+                replace { mutable StrPair _errorStr2; } => {
+                    mutable StrPair _errorStr2;
+                    int _errorLineNum;
+                }
+            }
+        }
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::SetError {
+                add { int lineNum }
+                add { _errorLineNum = lineNum; }
+            }
+        }
+    }
+    step "`PrintError` appends ` line=%d` to its output on stdout. A program that parses this text sees a changed format." {
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::PrintError {
+                replace { "XMLDocument error id=%d '%s' str1=%s str2=%s\n" } => { "XMLDocument error id=%d '%s' str1=%s str2=%s line=%d\n" }
+                replace { printf( $format, $id, $name, buf1, buf2 ) } => { printf( $format, $id, $name, buf1, buf2, _errorLineNum ) }
+            }
+        }
+    }
+    step "The errors of `LoadFile` and `SaveFile` for a file that cannot be opened or read report line 0. An empty document also reports line 0, even when the input has blank lines." {
+        file "tinyxml2.cpp" {
+            rewrite { SetError( $code, $str, 0 ) } => { SetError( $code, $str, 0, 0 ) }
+        }
+    }
+    step "A failure inside a text, CDATA section, comment, declaration, unknown node, or element tag reports the line where that node starts. It does not report the line where the parser stopped. For text, the start is the first character that is not white space." {
+        file "tinyxml2.cpp" {
+            rewrite { _document->SetError( $code, $str1, $str2 ) } => { _document->SetError( $code, $str1, $str2, _parseLineNum ) } where $code != { XML_ERROR_PARSING_ATTRIBUTE } except in fn XMLNode::ParseDeep
+        }
+    }
+    step "A malformed or duplicate attribute reports the line where the name of that attribute starts. The line is copied to `attrLineNum` first, because `DeleteAttribute` frees the attribute before the `SetError` call." {
+        file "tinyxml2.cpp" {
+            in fn XMLElement::ParseAttributes {
+                add { int attrLineNum = attrib->_parseLineNum; }
+                replace { _document->SetError( XML_ERROR_PARSING_ATTRIBUTE, start, p ) } => { _document->SetError( XML_ERROR_PARSING_ATTRIBUTE, start, p, attrLineNum ) }
+            }
+        }
+    }
+    step "The errors that `XMLNode::ParseDeep` finds after a child returns report the start line of that child. For a mismatched end tag this is the line of the opening tag, not of the wrong end tag. `initialLineNum` keeps the line because one path deletes the child before it sets the error." {
+        file "tinyxml2.cpp" {
+            in fn XMLNode::ParseDeep {
+                add { int initialLineNum = node->_parseLineNum; }
+                rewrite { _document->SetError( $code, $str, 0 ) } => { _document->SetError( $code, $str, 0, initialLineNum ) }
+            }
+        }
+    }
+}
+
+step "Each parsed node and each parsed attribute now has a `GetLineNum()` method. An application that validates the document itself can thus name a line in its own messages. The line is recorded for `Parse` on a string too, although the new API comments name only files." {
+    step "`XMLNode` keeps the line in `_parseLineNum`, which starts at 0. A node that the application creates therefore returns 0." {
+        file "tinyxml2.h" {
+            in class XMLNode {
+                replace { void SetValue( const char* val, bool staticMem=false ); } => {
+                    void SetValue( const char* val, bool staticMem=false );
+                    /// Gets the line number the node is in, if the document was parsed from a file.
+                    int GetLineNum() const { return _parseLineNum; }
+                }
+                replace { mutable StrPair _value; } => {
+                    mutable StrPair _value;
+                    int _parseLineNum;
+                }
+            }
+        }
+        file "tinyxml2.cpp" {
+            in fn XMLNode::XMLNode { add { _parseLineNum( 0 ) } }
+        }
+    }
+    step "`Identify`, which creates each parsed node, records the current line after it skips the leading white space. A text node thus gets the line of its first visible character. `Parse` gives the document itself line 1, also when blank lines come first." {
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::Identify { add { returnNode->_parseLineNum = _parseCurLineNum; } }
+            add { _parseLineNum = 1; }
+        }
+    }
+    step "`ParseAttributes` records the line where the attribute name starts. The `XMLAttribute` constructor does not initialize `_parseLineNum`. `GetLineNum()` thus returns an indeterminate value for an attribute that `SetAttribute` creates, and no test covers this case." {
+        file "tinyxml2.h" {
+            in class XMLAttribute {
+                replace { const char* Value() const; } => {
+                    const char* Value() const;
+                    /// Gets the line number the attribute is in, if the document was parsed from a file.
+                    int GetLineNum() const { return _parseLineNum; }
+                }
+                replace { mutable StrPair _value; } => {
+                    mutable StrPair _value;
+                    int _parseLineNum;
+                }
+            }
+        }
+        file "tinyxml2.cpp" {
+            in fn XMLElement::ParseAttributes { add { attrib->_parseLineNum = _document->_parseCurLineNum; } }
+        }
+    }
+}
+
+step "The parser counts lines in one counter of the document, `_parseCurLineNum`, while it moves through the text. Only `\\n` counts, so CRLF is one line end. A file with only CR line ends stays on line 1." {
+    step "`Parse` sets the counter to 1 and counts the blank lines before the first node. It passes the address of the counter to `ParseDeep`." {
+        file "tinyxml2.h" {
+            in class XMLDocument {
+                replace { char* _charBuffer; } => {
+                    char* _charBuffer;
+                    int _parseCurLineNum;
+                }
+            }
+        }
+        file "tinyxml2.cpp" {
+            add { _parseCurLineNum = 1; }
+            replace { p = XMLUtil::SkipWhiteSpace( p ); p = const_cast<char*>( … ); } => { p = XMLUtil::SkipWhiteSpace( p, &_parseCurLineNum ); p = const_cast<char*>( … ); }
+            replace { ParseDeep(p, 0 ) } => { ParseDeep(p, 0, &_parseCurLineNum ) }
+        }
+    }
+    step "`Identify` counts the white space before a node. For a text node it moves the pointer back to include that white space. It then also restores the counter from `startLine`, so `ParseText` does not count those lines twice." {
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::Identify {
+                add { int const startLine = _parseCurLineNum; }
+                replace { XMLUtil::SkipWhiteSpace( p ) } => { XMLUtil::SkipWhiteSpace( p, &_parseCurLineNum ) }
+                add { _parseCurLineNum = startLine; }
+            }
+        }
+    }
+    step "`XMLUtil::SkipWhiteSpace` adds 1 to the counter for each `\\n` that it skips. A null pointer turns the count off. Both overloads are public and have no default for the new argument, so outside callers must pass it." {
+        file "tinyxml2.h" {
+            in class XMLUtil {
+                replace { static const char* SkipWhiteSpace( const char* p ) { $..b } } => {
+                    static const char* SkipWhiteSpace( const char* p, int* curLineNumPtr ) {
+                        $..b
+                    }
+                }
+                replace { while( IsWhiteSpace(*p) ) { ++p; } } => {
+                    while( IsWhiteSpace(*p) ) {
+                        if (curLineNumPtr && *p == '\n') {
+                            ++(*curLineNumPtr);
+                        }
+                        ++p;
+                    }
+                }
+                replace { static char* SkipWhiteSpace( char* p ) { $..b } } => {
+                    static char* SkipWhiteSpace( char* p, int* curLineNumPtr ) {
+                        $..b
+                    }
+                }
+                replace { SkipWhiteSpace( const_cast<const char*>(p) ) } => { SkipWhiteSpace( const_cast<const char*>(p), curLineNumPtr ) }
+            }
+        }
+    }
+    step "`StrPair::CollapseWhitespace` passes a null pointer. It runs on text that the parser has already counted." {
+        file "tinyxml2.cpp" {
+            in fn StrPair::CollapseWhitespace { rewrite { XMLUtil::SkipWhiteSpace( $p ) } => { XMLUtil::SkipWhiteSpace( $p, 0 ) } }
+        }
+    }
+    step "`StrPair::ParseText` counts each `\\n` before the end tag, so line ends inside text, comments, and attribute values count. Unlike `SkipWhiteSpace`, it needs a pointer that is not null, and only a `TIXMLASSERT` checks this." {
+        file "tinyxml2.h" {
+            in class StrPair { replace { char* ParseText( char* in, const char* endTag, int strFlags ); } => { char* ParseText( char* in, const char* endTag, int strFlags, int* curLineNumPtr ); } }
+        }
+        file "tinyxml2.cpp" {
+            in fn StrPair::ParseText {
+                add { int* curLineNumPtr }
+                add { TIXMLASSERT(curLineNumPtr); }
+                replace { if ( *p == endChar && $c ) { $..b } } => { if ( *p == endChar && $c ) { $..b } else if (*p == '\n') { ++(*curLineNumPtr); } }
+            }
+        }
+    }
+    step "All `ParseDeep` functions and `ParseAttributes` take the counter as `curLineNumPtr`. They pass it to `SkipWhiteSpace`, `ParseText`, and the nested parse calls." {
+        file "tinyxml2.h" {
+            in class XMLNode { replace { virtual char* ParseDeep( char*, StrPair* ); } => { virtual char* ParseDeep( char*, StrPair*, int* ); } }
+            rewrite { char* ParseDeep( char*, StrPair* endTag ); } => { char* ParseDeep( char*, StrPair* endTag, int* curLineNumPtr ); }
+            replace { char* ParseDeep( char* p, StrPair* endTag ); } => { char* ParseDeep( char* p, StrPair* endTag, int* curLineNumPtr ); }
+            replace { char* ParseDeep( char* p, bool processEntities ); } => { char* ParseDeep( char* p, bool processEntities, int* curLineNumPtr ); }
+            replace { char* ParseAttributes( char* p ); } => { char* ParseAttributes( char* p, int* curLineNumPtr ); }
+        }
+        file "tinyxml2.cpp" {
+            rewrite { $c::ParseDeep( char* p, StrPair* ) } => { $c::ParseDeep( char* p, StrPair*, int* curLineNumPtr ) }
+            replace { XMLNode::ParseDeep( char* p, StrPair* parentEnd ) } => { XMLNode::ParseDeep( char* p, StrPair* parentEnd, int* curLineNumPtr ) }
+            replace { XMLElement::ParseDeep( char* p, StrPair* strPair ) } => { XMLElement::ParseDeep( char* p, StrPair* strPair, int* curLineNumPtr ) }
+            replace { XMLAttribute::ParseDeep( char* p, bool processEntities ) } => { XMLAttribute::ParseDeep( char* p, bool processEntities, int* curLineNumPtr ) }
+            replace { XMLElement::ParseAttributes( char* p ) } => { XMLElement::ParseAttributes( char* p, int* curLineNumPtr ) }
+            rewrite { _value.ParseText( p, $end, $flags ) } => { _value.ParseText( p, $end, $flags, curLineNumPtr ) }
+            in fn XMLAttribute::ParseDeep { rewrite { XMLUtil::SkipWhiteSpace( p ) } => { XMLUtil::SkipWhiteSpace( p, curLineNumPtr ) } }
+            in fn XMLElement::ParseAttributes {
+                replace { XMLUtil::SkipWhiteSpace( p ) } => { XMLUtil::SkipWhiteSpace( p, curLineNumPtr ) }
+                replace { attrib->ParseDeep( p, _document->ProcessEntities() ) } => { attrib->ParseDeep( p, _document->ProcessEntities(), curLineNumPtr ) }
+            }
+            in fn XMLElement::ParseDeep {
+                replace { XMLUtil::SkipWhiteSpace( p ) } => { XMLUtil::SkipWhiteSpace( p, curLineNumPtr ) }
+                replace { ParseAttributes( p ) } => { ParseAttributes( p, curLineNumPtr ) }
+                replace { XMLNode::ParseDeep( p, strPair ) } => { XMLNode::ParseDeep( p, strPair, curLineNumPtr ) }
+            }
+            in fn XMLNode::ParseDeep { replace { node->ParseDeep( p, &endTag ) } => { node->ParseDeep( p, &endTag, curLineNumPtr ) } }
+        }
+    }
+}
+
+step "The new static `XMLDocument::ErrorIDToName` gives the name of any `XMLError` without a document that holds this error. `ErrorName()` calls it with the current error and returns the same names as before." {
+    file "tinyxml2.h" {
+        in class XMLDocument {
+            replace { const char* ErrorName() const; } => {
+                const char* ErrorName() const;
+                static const char* ErrorIDToName(XMLError errorID);
+            }
+        }
+    }
+    file "tinyxml2.cpp" {
+        move { TIXMLASSERT( _errorID >= 0 && _errorID < XML_ERROR_COUNT ); … return errorName; } => { return ErrorIDToName(_errorID); } to fn XMLDocument::ErrorIDToName {
+            rewrite { _errorID } => { errorID }
+        }
+    }
+}
+
+step "The tests check the exact line of parse errors, nodes, and attributes. They do not check the new `PrintError` output, line 0 for file errors, or the line of a duplicate attribute. They also do not check `GetLineNum()` for a node or an attribute that the application creates." {
+    step "Eleven malformed strings check the error code and `GetErrorLineNum()`, for example line 2 for the opening tag of a mismatched element. Three valid documents check `GetLineNum()` of the document, each node, and each attribute. For these, the local visitor `TestUtil` writes one letter for the kind and two digits for the line. The test compares the result with one expected string. The first document has attributes on two lines and text that spans lines. The second mixes CRLF and LF, and expects line 1 for the document although a blank line comes first. The third loads `resources/utf8test.xml` through `LoadFile`." {
+        file "xmltest.cpp" {
+            add { { struct TestUtil: XMLVisitor … } }
+        }
+    }
+    step "New `XMLTest` overloads for `XMLError` and `bool` print the error name, or `true` and `false`, for expected and found values. Existing checks with these types now use them in place of the template." {
+        file "xmltest.cpp" {
+            add { bool XMLTest(const char* testString, XMLError expected, XMLError found, bool echo = true, bool extraNL = false) { … } }
+            add { bool XMLTest(const char* testString, bool expected, bool found, bool echo = true, bool extraNL = false) { … } }
+        }
+    }
+    step "The loop that asks for the name of each error passes line 0 to the longer `SetError`." {
+        file "xmltest.cpp" {
+            replace { doc.SetError( (XMLError)i, 0, 0 ) } => { doc.SetError( (XMLError)i, 0, 0, 0 ) }
+        }
+    }
+}
+
+step "The readme describes the line numbers in a new section, Error Reporting. It no longer lists the location of parsing errors as an advantage of TinyXML-1 over TinyXML-2. The section promises a line number for any error in a document that cannot be parsed, but an empty document reports line 0." {
+    file "readme.md" changed {
+        delete "1.  Can report the location of parsing errors.\n"
+        replace "2.  Support for some" => "1.  Support for some"
+        replace "3.  Very mature" => "2.  Very mature"
+        insert "#### Error Reporting\n\nTinyXML-2 reports the line number of any errors in an XML document that\ncannot be parsed correctly. In addition, all nodes (elements, declarations,\ntext, comments etc.) and attributes have a line number recorded as they are parsed.\nThis allows an application that performs additional validation of the parsed\nXML document (e.g. application-implemented DTD validation) to report\nline number information in it's errors.\n\n" before "### Entities\n"
+    }
+}

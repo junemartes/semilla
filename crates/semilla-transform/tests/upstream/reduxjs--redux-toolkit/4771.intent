@@ -1,0 +1,295 @@
+step "The selector of an infinite query endpoint now returns six status flags. They tell if a next or a previous page exists, if it loads now, and if its request failed. Before, the selector returned only the general request flags. The flags also reach the hooks and the awaited result of `initiate`, because both read this selector." {
+    file "packages/toolkit/src/query/core/buildSelectors.ts" {
+        step "`InfiniteQueryResultFlags` declares the six flags as required booleans. The result type of the selector now includes them." {
+            add type InfiniteQueryResultFlags
+            replace { InfiniteQuerySubState<Definition> & RequestStatusFlags } => { InfiniteQuerySubState<Definition> & RequestStatusFlags & InfiniteQueryResultFlags }
+        }
+        step "`withInfiniteQueryResultFlags` computes the flags from the cache entry. A fetching flag needs the status `pending`, and an error flag needs the status `rejected`. Both also need the matching `direction`, which is the page direction of the last request. A first load with no direction sets none of these four flags. A first load that is started with `direction: 'forward'` does set `isFetchingNextPage`." {
+            in fn buildInfiniteQuerySelector {
+                add { const { infiniteQueryOptions } = endpointDefinition }
+                add fn withInfiniteQueryResultFlags
+                replace { createSelector(finalSelectQuerySubState, withRequestFlags) } => { createSelector(finalSelectQuerySubState, withInfiniteQueryResultFlags) }
+            }
+        }
+        step "`hasNextPage` and `hasPreviousPage` are true when the page param callback of the endpoint returns a value other than `null` or `undefined`. Both are false while the entry has no data. `hasPreviousPage` is also false when the endpoint has no `getPreviousPageParam`. The selector now runs these user callbacks, so the selector throws when one of them throws." {
+            add fn getHasNextPage
+            add fn getHasPreviousPage
+        }
+        step "The imports bring in the two page param helpers and the types for the new code." {
+            add { import { getNextPageParam, getPreviousPageParam } from './buildThunks' }
+            in use "./apiState" {
+                add { InfiniteData } before { InfiniteQuerySubState }
+                add { InfiniteQueryConfigOptions } before { InfiniteQuerySubState }
+            }
+        }
+    }
+}
+
+step "The reducer now stores the direction of each infinite query request in the cache entry. Before, it wrote `direction` only when the entry already had `param` and `direction`. A new entry has neither field, so the direction was never stored." {
+    file "packages/toolkit/src/query/core/buildSlice.ts" {
+        step "The pending reducer checks the endpoint definition instead of the fields of the entry. `initiate` always passes the key `direction`, so a refetch without a direction resets the old value to `undefined`. The reducer no longer copies `param`." {
+            replace {
+                // TODO: Awful - fix this most likely by just moving it to its own slice that only works on InfQuery's
+                if (
+                    'param' in substate &&
+                    'direction' in substate &&
+                    'param' in arg &&
+                    'direction' in arg
+                ) {
+                    substate.param = arg.param
+                    substate.direction = arg.direction as 'forward' | 'backward' | undefined
+                }
+            } => {
+                const endpointDefinition = definitions[meta.arg.endpointName]
+
+                if (isInfiniteQueryDefinition(endpointDefinition) && 'direction' in arg) {
+                    ;(substate as InfiniteQuerySubState<any>).direction =
+                        arg.direction as InfiniteQueryDirection
+                }
+            }
+        }
+        step "The import from `endpointDefinitions` now also loads a runtime value, `isInfiniteQueryDefinition`. The other names stay type imports, each with its own `type` mark." {
+            replace {
+                import type { AssertTagTypes, DefinitionType, EndpointDefinitions, FullTagDescription, QueryArgFrom, QueryDefinition, ResultTypeFrom } from '../endpointDefinitions'
+            } => {
+                import { isInfiniteQueryDefinition, type AssertTagTypes, type DefinitionType, type EndpointDefinitions, type FullTagDescription, type QueryArgFrom, type QueryDefinition, type ResultTypeFrom } from '../endpointDefinitions'
+            }
+            in use "./apiState" { add { InfiniteQueryDirection } }
+        }
+    }
+}
+
+step "The infinite query hooks take the page flags from the selector and no longer compute two of them. Before, those two were always false because no direction was stored, and `hasNextPage` and `hasPreviousPage` were never set. Look twice at a change of the argument: `data` can still hold the pages of the previous argument. The flags describe the new entry, so `hasNextPage` is false until that entry has data." {
+    file "packages/toolkit/src/query/react/buildHooks.ts" {
+        in fn infiniteQueryStatePreSelector {
+            remove { const isFetchingNextPage = … }
+            remove { const isFetchingPreviousPage = … }
+            remove { isFetchingNextPage, isFetchingPreviousPage, }
+        }
+    }
+}
+
+step "The public types of infinite queries change to match the code. A TypeScript caller can see different types for the selector argument, the cache entry, and the fetch functions of the hook." {
+    step "The selector of an infinite query endpoint now takes `InfiniteQueryArgFrom`, which reads the argument type from an infinite query definition. The message says that the pull request fixes a type mismatch with these selectors." {
+        file "packages/toolkit/src/query/core/buildSelectors.ts" {
+            in type InfiniteQueryResultSelectorFactory {
+                replace { QueryArgFrom<Definition> } => { InfiniteQueryArgFrom<Definition> }
+            }
+            in use "../endpointDefinitions" { add { InfiniteQueryArgFrom } }
+        }
+    }
+    step "The cache entry types lose the page flags and `param`. The entry of a normal query also loses `direction`. An infinite query entry keeps only `direction` as its extra field, because the selector computes the flags and the store does not hold them." {
+        file "packages/toolkit/src/query/core/apiState.ts" {
+            in type BaseQuerySubState {
+                remove { hasNextPage?: boolean }
+                remove { hasPreviousPage?: boolean }
+                remove { direction?: 'forward' | 'backward' }
+                remove { param?: QueryArgFrom<D> }
+            }
+            in type InfiniteQuerySubState {
+                remove { hasNextPage?: boolean }
+                remove { hasPreviousPage?: boolean }
+                remove { isFetchingNextPage?: boolean }
+                remove { isFetchingPreviousPage?: boolean }
+                remove { param?: PageParamFrom<D> }
+            }
+        }
+    }
+    step "`fetchNextPage` and `fetchPreviousPage` move from the state type to the return type of `useInfiniteQuery`. They stay in the type when the caller uses `selectFromResult`, and the state that `selectFromResult` receives no longer lists them. Their result type is the action result itself, not a promise of it. Look twice at what stays: the hook state type declares the two `has` flags and the two fetching flags as the literal `false`. Their values can now be `true`, and the type does not declare the two error flags." {
+        file "packages/toolkit/src/query/react/buildHooks.ts" {
+            in type UseInfiniteQueryStateBaseResult {
+                remove { fetchNextPage: () => Promise<InfiniteQueryActionCreatorResult<D>> }
+                remove { fetchPreviousPage: () => Promise<InfiniteQueryActionCreatorResult<D>> }
+            }
+            in type UseInfiniteQuery {
+                replace { UseInfiniteQueryHookResult<D, R> } => {
+                    UseInfiniteQueryHookResult<D, R> & {
+                        fetchNextPage: () => InfiniteQueryActionCreatorResult<D>
+                        fetchPreviousPage: () => InfiniteQueryActionCreatorResult<D>
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The type `InfiniteQueryDirection` now names the union `'forward' | 'backward'`. The accepted values stay the same." {
+    step "`apiState.ts` exports the type. `buildInitiate.ts`, `buildThunks.ts`, and `buildHooks.ts` import it." {
+        file "packages/toolkit/src/query/core/apiState.ts" { add type InfiniteQueryDirection }
+        file "packages/toolkit/src/query/core/buildInitiate.ts" { in use "./apiState" { add { InfiniteQueryDirection } } }
+        file "packages/toolkit/src/query/core/buildThunks.ts" { in use "./apiState" { add { InfiniteQueryDirection } } }
+        file "packages/toolkit/src/query/react/buildHooks.ts" { add { import { InfiniteQueryDirection } from '../core/apiState' } }
+    }
+    step "The cache entry, the options of `initiate`, the thunk argument, and the hook trigger type use the name. The trigger function inside `buildInfiniteQueryHooks` still spells out the union." {
+        file "packages/toolkit/src/query/core/apiState.ts", "packages/toolkit/src/query/core/buildInitiate.ts", "packages/toolkit/src/query/core/buildThunks.ts", "packages/toolkit/src/query/react/buildHooks.ts" {
+            rewrite { 'forward' | 'backward' } => { InfiniteQueryDirection } except in fn buildInfiniteQueryHooks, in type BaseQuerySubState
+        }
+    }
+}
+
+step "`getNextPageParam` and `getPreviousPageParam` move out of `buildThunks` to the top level of the file and become exports. The selectors can then use the same helpers as the page requests. Their code stays the same." {
+    file "packages/toolkit/src/query/core/buildThunks.ts" {
+        move { function getNextPageParam(…): unknown | undefined { … } } to before { export function calculateProvidedByThunk(…) … } { add { export } }
+        move { function getPreviousPageParam(…): unknown | undefined { … } } to before { export function calculateProvidedByThunk(…) … } { add { export } }
+    }
+}
+
+step "Three `useRef` calls in the infinite query hooks now pass `undefined` as the initial value. The message gives the React 19 types as the reason. The refs start as `undefined`, as before." {
+    file "packages/toolkit/src/query/react/buildHooks.ts" {
+        in fn buildInfiniteQueryHooks {
+            replace { useRef<SubscriptionSelectors>() } => { useRef<SubscriptionSelectors | undefined>(undefined) }
+            replace { useRef<InfiniteQueryActionCreatorResult<any>>() } => { useRef<InfiniteQueryActionCreatorResult<any> | undefined>(undefined) }
+            replace { useRef<any>() } => { useRef<any>(undefined) }
+        }
+    }
+}
+
+step "The tests now check all six flags on the selector result, both while a page loads and after it arrives. No test makes a request fail, so the two error flags are only checked as `false`. No test reads the flags from the hook result." {
+    step "The core test `Basic infinite query behavior` checks the flags in the store during each request and on the awaited result after it." {
+        file "packages/toolkit/src/query/tests/infiniteQueries.test.ts" {
+            step "The helpers expect each flag to be `false` unless the test names it. `checkResultData` also requires the status `fulfilled`. Before, four of the six page checks were skipped without a failure when the request did not succeed." {
+                add { import type { InfiniteQueryActionCreatorResult } from '@reduxjs/toolkit/query/react' }
+                add { import type { InfiniteQueryResultFlags } from '../core/buildSelectors' }
+                add { const checkFlags = … } before { const res1 = … }
+                add { const checkEntryFlags = … } before { const res1 = … }
+                add { type InfiniteQueryResult = Awaited<InfiniteQueryActionCreatorResult<any>> } before { const res1 = … }
+                add { const checkResultData = … } before { const res1 = … }
+            }
+            step "The entry `fire` starts at page 0. Its first load sets no flag, and then `hasNextPage` is true. A forward request sets `isFetchingNextPage` while it runs. A backward request sets `isFetchingPreviousPage` although no previous page exists, and the pages stay the same." {
+                add { checkEntryFlags('fire', {}) } after { const res1 = … }
+                remove { expect(entry1InitialLoad.status).toBe(QueryStatus.fulfilled) }
+                replace {
+                    if (entry1InitialLoad.status === QueryStatus.fulfilled) {
+                        expect(entry1InitialLoad.data.pages).toEqual([
+                            $a,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry1InitialLoad, [$a])
+                    checkFlags(entry1InitialLoad, { hasNextPage: true })
+                }
+                replace { const entry1SecondPage = await $d } => {
+                    const res2 = $d
+                    checkEntryFlags('fire', { hasNextPage: true, isFetchingNextPage: true })
+                    const entry1SecondPage = await res2
+                }
+                remove { expect(entry1SecondPage.status).toBe(QueryStatus.fulfilled) }
+                replace {
+                    if (entry1SecondPage.status === QueryStatus.fulfilled) {
+                        expect(entry1SecondPage.data.pages).toEqual([
+                            $a,
+                            $b,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry1SecondPage, [$a, $b])
+                    checkFlags(entry1SecondPage, { hasNextPage: true })
+                }
+                replace { const entry1PrevPageMissing = await $d } => {
+                    const res3 = $d
+                    checkEntryFlags('fire', { hasNextPage: true, isFetchingPreviousPage: true })
+                    const entry1PrevPageMissing = await res3
+                }
+                replace {
+                    if (entry1PrevPageMissing.status === QueryStatus.fulfilled) {
+                        expect(entry1PrevPageMissing.data.pages).toEqual([
+                            $a,
+                            $b,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry1PrevPageMissing, [$a, $b])
+                    checkFlags(entry1PrevPageMissing, { hasNextPage: true })
+                }
+            }
+            step "The entry `water` starts at page 3, so a previous page exists. After each load, `hasNextPage` and `hasPreviousPage` are both true. Each page request sets only the fetching flag of its own direction." {
+                replace { const entry2InitialLoad = await $d } => {
+                    const res4 = $d
+                    checkEntryFlags('water', {})
+                    const entry2InitialLoad = await res4
+                }
+                replace {
+                    if (entry2InitialLoad.status === QueryStatus.fulfilled) {
+                        expect(entry2InitialLoad.data.pages).toEqual([
+                            $a,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry2InitialLoad, [$a])
+                    checkFlags(entry2InitialLoad, { hasNextPage: true, hasPreviousPage: true })
+                }
+                replace { const entry2NextPage = await $d } => {
+                    const res5 = $d
+                    checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true, isFetchingNextPage: true })
+                    const entry2NextPage = await res5
+                }
+                replace {
+                    if (entry2NextPage.status === QueryStatus.fulfilled) {
+                        expect(entry2NextPage.data.pages).toEqual([
+                            $a,
+                            $b,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry2NextPage, [$a, $b])
+                    checkFlags(entry2NextPage, { hasNextPage: true, hasPreviousPage: true })
+                }
+                replace { const entry2PrevPage = await $d } => {
+                    const res6 = $d
+                    checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true, isFetchingPreviousPage: true })
+                    const entry2PrevPage = await res6
+                }
+                replace {
+                    if (entry2PrevPage.status === QueryStatus.fulfilled) {
+                        expect(entry2PrevPage.data.pages).toEqual([
+                            $a,
+                            $b,
+                            $c,
+                        ])
+                    }
+                } => {
+                    checkResultData(entry2PrevPage, [$a, $b, $c])
+                    checkFlags(entry2PrevPage, { hasNextPage: true, hasPreviousPage: true })
+                }
+            }
+            step "The old comments that count the pages, a note about the type of `arg`, and a disabled log line go away. No check depends on them." {
+                comment "one page, one entry" => ""
+                comment "two pages, one entry each" => ""
+                comment "three pages, one entry each" => ""
+                comment "Should be `arg: string`" => ""
+                comment "console.log('Value: ', util.inspect(entry1InitialLoad, { depth: Infinity }))" => ""
+            }
+        }
+    }
+    step "The hook test clicks the page buttons of a component and checks the same flags through the selector. It covers a change of the argument from `fire` to `water`, where the new entry starts with all flags `false`." {
+        file "packages/toolkit/src/query/tests/buildHooks.test.tsx" {
+            add { import type { InfiniteQueryResultFlags } from '../core/buildSelectors' }
+            add { const checkEntryFlags = … } before { const checkPageRows = … }
+            add { checkEntryFlags('fire', {}) } after { const utils = render(<PokemonList />, { wrapper: storeRef.wrapper })
+                checkNumQueries(1) }
+            add { checkEntryFlags('fire', { hasNextPage: true }) } after { checkPageRows(getCurrentRender().withinDOM, 'fire', [0]) }
+            add { checkEntryFlags('fire', { hasNextPage: true, isFetchingNextPage: true }) } after { fireEvent.click(screen.getByTestId('nextPage'), {}) }
+            add { checkEntryFlags('fire', { hasNextPage: true }) } after { checkPageRows(getCurrentRender().withinDOM, 'fire', [0, 1]) }
+            add { checkEntryFlags('water', {}) } after { utils.rerender(<PokemonList arg="water" initialPageParam={3} />) }
+            add { checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true }) } after { checkPageRows(getCurrentRender().withinDOM, 'water', [3]) }
+            add { checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true, isFetchingNextPage: true }) } before { await waitForFetch()
+                checkPageRows(getCurrentRender().withinDOM, 'water', [3, 4]) }
+            add { checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true }) } after { checkPageRows(getCurrentRender().withinDOM, 'water', [3, 4]) }
+            add { checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true, isFetchingPreviousPage: true }) } after { fireEvent.click(screen.getByTestId('prevPage')) }
+            add { checkEntryFlags('water', { hasNextPage: true, hasPreviousPage: true }) } after { checkPageRows(getCurrentRender().withinDOM, 'water', [2, 3, 4]) }
+        }
+    }
+}
+
+step "`errors.json` gets the codes 40 and 41 for two errors that `createApi` already throws. One is for a `maxPages` below 1, and the other is for `maxPages` without `getPreviousPageParam`." {
+    file "errors.json" changed {
+        insert ",\n  \"40\": \"maxPages for endpoint '' must be a number greater than 0\",\n  \"41\": \"getPreviousPageParam for endpoint '' must be a function if maxPages is used\"" after "without specifying \\\\`overrideExisting: true\\\\`\""
+    }
+}
+
+step "Two old comments about action metadata leave the parameter types of `writeFulfilledCacheEntry`. The code there stays the same." {
+    file "packages/toolkit/src/query/core/buildSlice.ts" {
+        comment "requestStatus: 'fulfilled'" => ""
+        comment "RTK_autoBatch: true" => ""
+    }
+}

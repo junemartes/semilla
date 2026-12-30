@@ -1,0 +1,83 @@
+step "A user can now add custom HTTP headers to each request of the common HTTP client with the new `http_headers` setting. The name avoids a clash with the simple `headers` maps of the blackbox exporter and the Prometheus remote client. Look twice at relative header files: the load checks them before it knows the configuration directory. The JSON form also differs from the YAML form." {
+    step "`HTTPClientConfig.HTTPHeaders` holds the setting, and nil means no custom headers. The tag has no `omitempty`. A marshalled configuration without custom headers therefore now contains `http_headers: null`." {
+        file "config/http_config.go" {
+            in struct HTTPClientConfig { add field HTTPHeaders }
+        }
+    }
+    step "`Headers` maps a header name to a `Header`, which lists plain `values`, `secrets`, and `files` that contain a value. Marshalling hides `secrets` as `<secret>` by default, but it shows `values` in clear text. In YAML the header names stand directly under `http_headers`. Go's `encoding/json` ignores `inline`, so JSON needs an extra `Headers` key, and names directly under `http_headers` are silently dropped." {
+        add file "config/headers.go"
+        file "config/headers.go" {
+            add struct Headers
+            add struct Header
+        }
+    }
+    step "The configuration directory is stored in `Headers.dir`, and the file paths themselves stay as written. Each read joins the directory with a relative path. A nil `Headers` is accepted, so `HTTPClientConfig.SetDirectory` needs no check." {
+        file "config/headers.go" { add fn SetDirectory }
+        file "config/http_config.go" {
+            in fn HTTPClientConfig.SetDirectory { add { c.HTTPHeaders.SetDirectory(dir) } }
+        }
+    }
+    step "A configuration now fails to load when it sets a reserved header, in any letter case, or names a header file that cannot be read. `reservedHeaders` lists names such as `Authorization`, `Host`, `User-Agent`, and the SigV4 headers. Look twice: unmarshalling calls `Validate` before `SetDirectory`, so `dir` is still empty. A relative file is then checked against the working directory of the process, and a valid configuration can fail." {
+        file "config/headers.go" {
+            add var reservedHeaders
+            add fn Validate
+        }
+        file "config/http_config.go" {
+            in fn HTTPClientConfig.Validate { add { if c.HTTPHeaders != nil { … } } }
+        }
+    }
+    step "`headersRoundTripper` adds the values, then the secrets, then the file contents to a clone of the request. It uses `Add`, so a header that the caller already set keeps its value and gets more. It reads and trims each file for every request, and an unreadable file makes the request fail. Look twice: `cloneRequest` shares the value slices, so `Add` can write into spare capacity of a slice of the caller." {
+        file "config/headers.go" {
+            add struct headersRoundTripper
+            add fn RoundTrip
+        }
+    }
+    step "`CloseIdleConnections` passes the call to the wrapped transport when that transport supports it. It works like the same method of the authorization layer, so idle connections can still be closed through the new layer." {
+        file "config/http_config.go" {
+            in fn authorizationCredentialsRoundTripper.CloseIdleConnections {
+                copy fn CloseIdleConnections to CloseIdleConnections in file "config/headers.go" {
+                    replace { authorizationCredentialsRoundTripper } => { headersRoundTripper }
+                    replace { rt.rt } => { rt.next }
+                    doc fn CloseIdleConnections
+                }
+            }
+        }
+    }
+    step "`NewRoundTripperFromConfig` puts the headers layer around the authentication layers, so it runs before them. Requests for an OAuth2 token use a separate transport and do not get these headers. `NewHeadersRoundTripper` returns `next` unchanged for an empty map, but it panics on a nil `config`. The caller here checks for nil." {
+        file "config/headers.go" { add fn NewHeadersRoundTripper }
+        file "config/http_config.go" {
+            in fn NewRoundTripperFromConfig { add { if cfg.HTTPHeaders != nil { … } } }
+        }
+    }
+}
+
+step "The exported type `Header`, the map for `proxy_connect_header`, is now `ProxyHeader`. This breaks Go code that uses `config.Header` as a map, because that name now means the new struct of `http_headers`. The YAML and JSON keys and the method `HTTPHeader` stay the same. The existing tests keep their expected values." {
+    rename type Header => ProxyHeader
+}
+
+step "The tests prove that all three sources reach the server and that a reserved header is refused. No test covers an unreadable file, the JSON form, or marshalling. The good test files also hide the directory problem, because their header files have the same path before and after `SetDirectory`." {
+    step "`TestHeaders` loads one header from each source and checks that the server receives `value1`, `value2`, and `value3`." {
+        file "config/http_config_test.go" { add fn TestHeaders }
+        add file "config/testdata/http.conf.headers.good.yaml"
+        add file "config/testdata/headers-file"
+    }
+    step "`TestMultipleHeaders` checks that three values per header arrive in the configured order, with values before secrets. Two of its files end with blank lines or a space, so it also proves the trim." {
+        file "config/http_config_test.go" { add fn TestMultipleHeaders }
+        add file "config/testdata/http.conf.headers-multiple.good.yaml"
+        add file "config/testdata/headers-file-a"
+        add file "config/testdata/headers-file-b"
+        add file "config/testdata/headers-file-c"
+    }
+    step "`TestInvalidHTTPConfigs` now expects `setting header \"User-Agent\" is not allowed` for the key `user-Agent`, which proves that letter case does not matter. When a bad configuration loads without an error, the failure now names the file." {
+        file "config/http_config_test.go" {
+            in var invalidHTTPClientConfigs { add { { httpClientConfigFile: "testdata/http.conf.headers-reserved.bad.yaml", … } } }
+            in fn TestInvalidHTTPConfigs {
+                replace { t.Error("Expected error with config but got none") } => { t.Errorf("Expected error with config %q but got none", ee.httpClientConfigFile) }
+            }
+        }
+        add file "config/testdata/http.conf.headers-reserved.bad.yaml"
+    }
+    step "`TestReservedHeaders` checks that each key of `reservedHeaders` is in canonical form, because `Validate` looks up the canonical name. Its failure text wrongly says that the keys should be lowercase." {
+        add file "config/headers_test.go"
+    }
+}

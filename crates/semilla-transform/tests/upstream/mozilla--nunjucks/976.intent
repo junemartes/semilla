@@ -1,0 +1,90 @@
+step "After `installJinjaCompat()`, a template can use a Python slice such as `arr[1:7:2]`, and the lookup returns a new array. Before, the colon caused a template error, and without the compat mode it still does. Look twice at the limits: some slices loop forever, return an extra `undefined`, or lose items. The install also fails now in the slim browser build." {
+    file "src/jinja-compat.js" {
+        in fn installCompat {
+            step "The install now also reads the compiler, the parser, the node classes and the lexer from the nunjucks instance. The slim bundle, which runs only precompiled templates, replaces these modules with empty ones. There `Compiler` is undefined, so `Compiler.prototype` throws a TypeError and `installJinjaCompat()` fails. Before, the install needed only `runtime` and `lib`." {
+                add { var Compiler = this.compiler.Compiler; } after { var lib = this.lib; }
+                add { var Parser = this.parser.Parser; } after { var lib = this.lib; }
+                add { var nodes = this.nodes; } after { var lib = this.lib; }
+                add { var lexer = this.lexer; } after { var lib = this.lib; }
+            }
+            step "`Slice` is a new syntax tree node with the fields `start`, `stop` and `step`. An omitted `start` or `stop` is the literal `null`, and an omitted `step` is `1`." {
+                add { var Slice = nodes.Node.extend('Slice', { … }); }
+            }
+            step "The parser reads a slice only after the original `parseAggregate` fails. That method reads bracket, parenthesis and brace expressions, so code that parsed before gives the same tree." {
+                step "`getTokensState` copies the position of the lexer. The parser uses it to go back to the opening token, and to restore the position of the first error before it throws that error again." {
+                    add fn getTokensState
+                }
+                step "The second read takes up to three fields with colons between them, and a fourth field is an error. With no `[` or no colon, it throws the original error again. A bad token in this read throws its own error instead. For `[1, 2 3]`, the error is now `unexpected token: ,` and no longer the missing comma before `3`. The read is also too tolerant: it accepts `arr[1 2:3]` as `arr[1:2:3]`." {
+                    add { var orig_Parser_parseAggregate = Parser.prototype.parseAggregate; } after { var orig_contextOrFrameLookup = runtime.contextOrFrameLookup; }
+                    add { Parser.prototype.parseAggregate = function() { … }; }
+                }
+            }
+            step "The compiler writes a `Slice` as three expressions with commas between them. A lookup with a slice thus calls `runtime.memberLookup` with four arguments: the object, `start`, `stop` and `step`. The new `assertType` lets a `Slice` pass each type check of the compiler. A slice outside a lookup is no error: `{% set x = [1:2] %}` gives the array `[1, 2, 1]`." {
+                add { var orig_Compiler_assertType = Compiler.prototype.assertType; } after { var orig_contextOrFrameLookup = runtime.contextOrFrameLookup; }
+                add { Compiler.prototype.assertType = function(node) { … }; }
+                add { Compiler.prototype.compileSlice = function(node, frame) { … }; }
+            }
+            step "`sliceLookup` collects the items in a new array. Negative bounds count from the end, and a negative step goes backward. With a step of 0 (`arr[::0]`) or an undefined `start` or `step`, the loop never ends and the render hangs. The end check is `i > obj.length`, not `>=`, so `arr[0:10]` on eight items adds one `undefined` element. `arr[-10:]` on eight items gives an empty array, but Python gives all eight." {
+                add fn sliceLookup
+            }
+            step "`memberLookup` treats a call with exactly four arguments as a slice and passes it to `sliceLookup`. Every other lookup works as before. `sliceLookup` does not test the type of the object. A slice of a string thus gives an array of characters." {
+                add { if (arguments.length === 4) { return sliceLookup.apply(this, arguments); } } before { obj = obj || {}; }
+            }
+        }
+    }
+    step "The parser module now exports the `Parser` class, because the compat mode replaces a method on its prototype." {
+        file "src/parser.js" {
+            add { Parser: Parser }
+        }
+    }
+}
+
+step "`installJinjaCompat()` now returns a function that undoes the install. Before, it returned `undefined`. The message says that the tests need this, and the API documents do not mention it. The other changed lines of `src/jinja-compat.js` only go from two to four spaces of indent." {
+    file "src/jinja-compat.js" {
+        in fn installCompat {
+            step "`uninstall` puts back the four functions that the install replaced: two of the runtime, one of the compiler and one of the parser. It leaves `Compiler.prototype.compileSlice` in place." {
+                add fn uninstall
+                add { return uninstall; } after { runtime.memberLookup = function(obj, val, autoescape) { … }; }
+            }
+            step "The install saves the original `memberLookup` together with the other originals, before it replaces any function. The saved value is the same as before." {
+                move { var orig_memberLookup = runtime.memberLookup; } to after { var orig_contextOrFrameLookup = runtime.contextOrFrameLookup; }
+            }
+        }
+    }
+}
+
+step "The first tests of the compat mode prove the slice results for an array of eight letters. They run in Node only: the browser test page does not load the new file. The changed test helper also breaks the existing tests on that page that use it." {
+    step "Thirteen tests loop over a slice and compare the joined letters. They cover `start`, `stop` and `step` alone and in combinations, negative values, and an expression as a bound (`arr[n:n+3]`). No test covers a bound outside the array, a step of 0, a syntax error or a slice of a string." {
+        add file "tests/jinja-compat.js"
+    }
+    file "tests/util.js" {
+        step "`jinjaEqual` installs the compat mode, runs the usual `equal` check, and uninstalls the mode in a `finally`. A failed check thus does not leave the mode on for the other tests." {
+            add fn jinjaEqual
+            add { module.exports.jinjaEqual = jinjaEqual; }
+            add { jinjaEqual: jinjaEqual }
+        }
+        step "In Node, the helper takes `Environment`, `Template` and the loader from `index.js`, which also provides `installJinjaCompat`. In a browser, the new local `nunjucks` hides the global of the same name, and no code sets it. There `nunjucks.WebLoader` throws a TypeError, so the helper no longer loads on the browser test page." {
+            replace { var Environment, $..rest; } => { var nunjucks, Environment, $..rest; }
+            remove { Environment = require('../src/environment').Environment; }
+            remove { Template = require('../src/environment').Template; }
+            add { nunjucks = require('../index.js'); } before { Loader = require('../src/node-loaders').FileSystemLoader; }
+            replace { require('../src/node-loaders').FileSystemLoader } => { nunjucks.FileSystemLoader }
+            move { Environment = nunjucks.Environment; Template = nunjucks.Template; } to before { var numAsyncs; }
+        }
+    }
+}
+
+step "The documents announce slices as a part of the compat mode. They name none of the limits." {
+    step "The English and French API pages add the slice syntax to the list of what `installJinjaCompat` enables." {
+        file "docs/api.md" changed "values, as well as augmenting arrays and objects with Python-style\nmethods. [Check" => "values, allows use of Python slice syntax, and augments arrays and\nobjects with Python-style methods.\n[Check"
+        file "docs/fr/api.md" changed "de JS, ainsi cela se rapproche des tableaux et des objets pour les méthodes avec un style\nPython. [Vérifiez" => "de JS. En plus, cela se rapproche des tableaux et des objets pour les méthodes\navec un style Python et permet également l'utilisation de la syntaxe \"slice\" Python.\n[Vérifiez"
+    }
+    step "The changelog lists the feature under the unreleased version." {
+        file "CHANGELOG.md" changed {
+            insert "* Add support for python-style array slices with Jinja compat enabled. Thanks\n  Frankie Dintino.\n" after "issues/937)\n"
+        }
+    }
+    step "The contribution guide no longer names Python slices as syntax that the project does not aim for. It now says that the project does not aim for all language specific syntax." {
+        file "CONTRIBUTING.md" changed "parity of language specific syntax like Python's splice notation `{{ foo[start:end:step] }}`." => "parity of all language specific syntax."
+    }
+}

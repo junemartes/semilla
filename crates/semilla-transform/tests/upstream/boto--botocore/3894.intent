@@ -1,0 +1,463 @@
+step "When a service rejects credentials, a refresh that returns the same access key now counts as a failed refresh. Before, it counted as a success, so each rejected request could contact the source again. Now the SDK waits for a backoff before the next attempt, and the rejected credentials keep signing requests until a refresh succeeds. An invalidation also shortens a long backoff to at most 90 seconds. An invalidation during a running refresh is now recorded, not ignored." {
+    file "botocore/credentials.py" {
+        step "`_invalidated_access_key` holds the access key that a service rejected. `_protected_refresh` compares it with the key of each valid response. An equal key starts the refresh backoff, and a different key clears the record." {
+            in fn _init_refresh_failure_state in class _ResilientRefreshableCredentials {
+                add { self._invalidated_access_key = None } after { self._bypass_provider_cache = bypass_provider_cache }
+            }
+            in fn _protected_refresh in class _ResilientRefreshableCredentials {
+                add { if (self._invalidated_access_key is not None and …): … }
+                add { self._invalidated_access_key = None }
+            }
+        }
+        step "An invalidation that finds the refresh lock held no longer does nothing. If the key is the current one, it records the key and invalidates the provider cache, without a wait for the lock. It does not change the expiration time. A record made after the running refresh compared the keys has no effect on that refresh." {
+            in fn _invalidate in class _ResilientRefreshableCredentials {
+                comment "If the lock is already held" => ""
+                in stmt { if not self._refresh_lock.acquire(False): … } {
+                    add { if self._access_key == access_key: … } before { return }
+                }
+            }
+        }
+        step "If the running refresh then fails or returns an unusable response, `_apply_pending_invalidation` sets the expiration of the rejected credentials to now. The backoff is then 60 to 90 seconds, not up to 10 minutes. A non-recoverable error is raised before this call, so it leaves the expiration unchanged." {
+            add fn _apply_pending_invalidation in class _ResilientRefreshableCredentials
+            add fn _credentials_rejected in class _ResilientRefreshableCredentials
+            in fn _handle_refresh_exception in class _ResilientRefreshableCredentials {
+                add { self._apply_pending_invalidation() }
+            }
+            in fn _handle_invalid_refresh_response in class _ResilientRefreshableCredentials {
+                add { self._apply_pending_invalidation() }
+            }
+        }
+        step "An invalidation that gets the lock now records the rejected key and shortens a long active backoff. If more than 90 seconds remain, `_cap_refresh_backoff` replaces them with a random 60 to 90 seconds from now. A shorter backoff stays as it is. The invalidation still does not start a refresh during the backoff." {
+            add fn _cap_refresh_backoff in class _ResilientRefreshableCredentials
+            in fn _invalidate in class _ResilientRefreshableCredentials {
+                move { self._time_fetcher() } => { now } to let now
+                add { self._invalidated_access_key = access_key … self._cap_refresh_backoff(now) } after { self._expiry_time = self._time_fetcher() }
+            }
+        }
+        step "Both paths of `_invalidate` now call `_invalidate_cached_provider_credentials`, which holds the old code for the provider cache. An error from the provider cache is still only logged at debug level." {
+            in class _ResilientRefreshableCredentials {
+                move { if self._invalidate_provider_cache is not None: … } => { self._invalidate_cached_provider_credentials(access_key) } to fn _invalidate_cached_provider_credentials {
+                    replace { if self._invalidate_provider_cache is not None: $..body } => {
+                        if self._invalidate_provider_cache is None:
+                            return
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "An expired SSO token that cannot be refreshed no longer raises while the cached role credentials are usable. Requests keep the cached credentials, and the refresh backs off. The error is raised when the credentials expire, when a service rejected them, or when none are cached. An active backoff delays the error, because no refresh runs until the backoff ends." {
+    step "The new marker class `RefreshNonRecoverableWhenCredentialsExpiredError` selects this behavior. `TokenRetrievalError` now has this marker in place of `RefreshNonRecoverableError`. An `isinstance` test for the old marker no longer matches `TokenRetrievalError`." {
+        file "botocore/exceptions.py" {
+            in class RefreshNonRecoverableError { remove { pass } }
+            add class RefreshNonRecoverableWhenCredentialsExpiredError
+            in class TokenRetrievalError { replace { RefreshNonRecoverableError } => { RefreshNonRecoverableWhenCredentialsExpiredError } }
+        }
+    }
+    step "The refresh code tests the new marker before `RefreshNonRecoverableError`, because one exception can have both. With the new marker, an error is non-recoverable only if the credentials are expired or rejected." {
+        file "botocore/credentials.py" {
+            in use botocore.exceptions { add { RefreshNonRecoverableWhenCredentialsExpiredError } }
+            in fn _is_nonrecoverable_refresh_error {
+                add { if isinstance(error, RefreshNonRecoverableWhenCredentialsExpiredError): … }
+            }
+        }
+    }
+    step "A legacy SSO profile has no `sso_session`, so its token cannot be refreshed. An expired token there now raises `_ExpiredLegacySSOTokenError`, a subclass of `UnauthorizedSSOTokenError` with the same message, and logs the cause at info level. If `GetRoleCredentials` rejects the token, the plain `UnauthorizedSSOTokenError` is still raised at once." {
+        file "botocore/credentials.py" {
+            add class _ExpiredLegacySSOTokenError
+            in fn _get_credentials in class SSOCredentialFetcher {
+                in stmt { if remaining <= 0: … } {
+                    add { logger.info(…) } before { raise UnauthorizedSSOTokenError() }
+                    replace { UnauthorizedSSOTokenError } => { _ExpiredLegacySSOTokenError }
+                }
+            }
+        }
+    }
+}
+
+step "A malformed SSO or Login token file now raises the token load error of its provider. Before, many of these files raised a bare `KeyError` or `TypeError`, and a refresh backed off as if the failure were temporary. Now a refresh raises the error at once, also while the cached credentials are still valid." {
+    step "`SSOTokenLoader` raises `SSOTokenLoadError` if the file is not valid JSON or if `expiresAt` cannot be parsed. A missing `accessToken` or `expiresAt` gives the same error as before. An `expiresAt` that is already a `datetime` stays valid. Legacy SSO profiles and profiles with an `sso_session` both use this loader." {
+        file "botocore/utils.py" {
+            in fn __call__ in class SSOTokenLoader {
+                wrap { token = self._cache[cache_key] } => {
+                    try:
+                        # The cache raises KeyError when the file isn't valid JSON. Reading
+                        # and parsing the expiration fails on a malformed token.
+                        …
+                        expires_at = token['expiresAt']
+                        if not isinstance(expires_at, datetime.datetime):
+                            dateutil.parser.parse(expires_at)
+                        valid = 'accessToken' in token
+                    except (KeyError, TypeError, ValueError, OverflowError):
+                        valid = False
+                }
+                replace { 'accessToken' not in token or 'expiresAt' not in token } => { not valid }
+            }
+        }
+    }
+    step "`LoginCredentialFetcher._load_token` now rejects a file that is not valid JSON and a token that is not a dict. It also rejects a token with a credential field or an expiration that cannot be read. The message tells the user to run `aws login`. The first load raises `LoginTokenLoadError`, and a refresh raises its non-recoverable subclass `LoginInvalidCachedTokenError`." {
+        file "botocore/credentials.py" {
+            in class LoginCredentialFetcher {
+                add field _MALFORMED_TOKEN_MESSAGE
+                in fn _load_token {
+                    wrap { token = self._token_loader.load_token(self._session_name) } => {
+                        try:
+                            …
+                        except KeyError:
+                            # The cache raises KeyError when the file isn't valid JSON.
+                            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+                    }
+                    add { if not isinstance(token, dict): … }
+                    add {
+                        try:
+                            _parse_if_needed(…)
+                        except (KeyError, TypeError, ValueError, OverflowError):
+                            …
+                    } before { return token }
+                }
+            }
+        }
+    }
+    step "A Login `dpopKey`, the private key that signs the refresh request, gets the same treatment. A refresh now raises the non-recoverable `LoginInvalidCachedTokenError` if the text of the key does not load. `_load_private_key` also catches the `RuntimeError` that the CRT library raises for data that is not a key. A `dpopKey` that is not a string, such as `null`, still raises an `AttributeError`, and the refresh backs off. Only a refresh checks the key, so the first load still accepts a bad one." {
+        file "botocore/credentials.py" {
+            in class LoginCredentialFetcher {
+                in fn refresh_credentials {
+                    replace { self._load_private_key(token) } => { self._load_private_key(token, LoginInvalidCachedTokenError) }
+                }
+                in fn _load_private_key {
+                    add { error_cls=LoginTokenLoadError }
+                    rewrite { LoginTokenLoadError($..a) } => { error_cls($..a) }
+                    replace { except ValueError as e: $..b } => {
+                        # CRT raises RuntimeError for data that decodes but isn't a key.
+                        except (ValueError, RuntimeError) as e:
+                            $..b
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`LoginProvider.load` now caches a token load error for 1 to 5 seconds. Before, each retry read the token file again. During this time the same exception object is raised again, even if the user has just signed in." {
+    file "botocore/credentials.py" {
+        step "`LoginProvider` keeps the error and its end time on the provider object. It caches only `LoginTokenLoadError`, and it checks the cache after it finds `login_session` in the profile." {
+            in class LoginProvider {
+                add field _cached_load_error
+                add field _cached_load_error_expires_at
+                in fn load {
+                    add { if (self._cached_load_error is not None and …): … }
+                    wrap { cached_credentials = fetcher.load_cached_credentials() } => {
+                        try:
+                            …
+                        except LoginTokenLoadError as e:
+                            self._cache_load_error(e)
+                            raise
+                    }
+                }
+                add fn _cache_load_error
+            }
+        }
+        step "The random time of 1 to 5 seconds moves to the module function `_nonrecoverable_error_cache_ttl`, which the provider and the credentials object share. The two class attributes with the limits are gone. The time for the credentials object does not change." {
+            in class _ResilientRefreshableCredentials {
+                remove field _nonrecoverable_error_cache_min_ttl
+                remove field _nonrecoverable_error_cache_max_ttl
+                in fn _cache_nonrecoverable_error {
+                    remove { cache_ttl = … }
+                    replace { seconds=cache_ttl } => { seconds=_nonrecoverable_error_cache_ttl() }
+                }
+            }
+            add {
+                def _nonrecoverable_error_cache_ttl():
+                    return $ttl
+            } {
+                move { random.uniform(self._nonrecoverable_error_cache_min_ttl, self._nonrecoverable_error_cache_max_ttl) } to $ttl {
+                    replace { self._nonrecoverable_error_cache_min_ttl } => { 1 }
+                    replace { self._nonrecoverable_error_cache_max_ttl } => { 5 }
+                }
+            }
+        }
+    }
+}
+
+step "A container or SSO response with no expiration now raises a `CredentialRetrievalError` that names the missing field. A null expiration from IMDS, the EC2 instance metadata service, does the same on the first load. Before, these responses raised a bare `KeyError` or `TypeError`." {
+    file "botocore/credentials.py" {
+        step "`_require_expiration` returns the value, or raises the error if the value is `None`. The container and SSO providers call it for an absent or a null field, on the first load and on each refresh." {
+            add fn _require_expiration
+            in fn _create_fetcher in class ContainerProvider {
+                replace { response['Expiration'] } => { _require_expiration(response.get('Expiration'), self.METHOD, 'Expiration') }
+            }
+            in fn _get_credentials in class SSOCredentialFetcher {
+                replace { credentials['expiration'] } => { _require_expiration(credentials.get('expiration'), SSOProvider.METHOD, 'expiration') }
+            }
+        }
+        step "The IMDS provider makes this check only on the first load and only for a null value. A response without the `Expiration` field is still skipped, so the credential chain continues." {
+            in fn load in class InstanceMetadataProvider {
+                add { _require_expiration(metadata['expiry_time'], self.METHOD, 'Expiration') }
+            }
+        }
+    }
+}
+
+step "The warning for a failed IMDS refresh now gives the cause, such as `HTTP 500` or the IMDS error code and message. Before, it listed only the missing credential fields. The first load still skips the provider when IMDS returns no credentials." {
+    step "`_IMDSCredentialsUnavailable` is an empty dict with a `reason`, so checks such as `if not credentials` still work. The internal fetch method returns it for each failure that gave a plain `{}` before. The reason names missing fields but not their values." {
+        file "botocore/utils.py" {
+            add class _IMDSCredentialsUnavailable
+            in fn _retrieve_iam_role_credentials {
+                replace {
+                    if 'Code' in credentials and 'Message' in credentials:
+                        $log
+                    return {}
+                } => {
+                    if 'Code' in credentials and 'Message' in credentials:
+                        $log
+                        return _IMDSCredentialsUnavailable(
+                            f"IMDS returned {credentials['Code']}: "
+                            f"{credentials['Message']}"
+                        )
+                    missing = [
+                        field
+                        for field in self._REQUIRED_CREDENTIAL_FIELDS
+                        if field not in credentials
+                    ]
+                    return _IMDSCredentialsUnavailable(
+                        f"IMDS response did not contain: {', '.join(missing)}"
+                    )
+                }
+                replace {
+                    try:
+                        $..body
+                    except self._RETRIES_EXCEEDED_ERROR_CLS:
+                        $..retries
+                    except BadIMDSRequestError as e:
+                        $..bad
+                    return {}
+                } => {
+                    try:
+                        $..body
+                    except self._RETRIES_EXCEEDED_ERROR_CLS as e:
+                        $..retries
+                        reason = f'IMDS request failed after {self._num_attempts} attempts'
+                        last_failure = getattr(e, 'last_failure', None)
+                        if last_failure:
+                            reason += f', last failure: {last_failure}'
+                        return _IMDSCredentialsUnavailable(reason)
+                    except BadIMDSRequestError as e:
+                        $..bad
+                        return _IMDSCredentialsUnavailable('IMDS rejected the request')
+                }
+            }
+        }
+    }
+    step "`_get_request` remembers why the last attempt failed and puts the text on the exception as `last_failure`. The text is the HTTP status or the text of the connection error. For a 200 response it says that the body was empty or invalid." {
+        file "botocore/utils.py" {
+            in fn _get_request {
+                add { last_failure = None }
+                add { last_failure = f'HTTP {response.status_code}' … if response.status_code == 200: … }
+                add { last_failure = str(e) }
+                replace { raise $new_error } => {
+                    error = $new_error
+                    # Attach the last failure so callers can report why the request failed.
+                    error.last_failure = last_failure
+                    raise error
+                }
+            }
+        }
+    }
+    step "The public method `retrieve_iam_role_credentials` still returns a plain `{}` when there are no credentials, so its callers do not see the new class." {
+        file "botocore/utils.py" {
+            in fn retrieve_iam_role_credentials {
+                replace {
+                    if credentials:
+                        $evaluate
+                } => {
+                    if not credentials:
+                        return {}
+                    $evaluate
+                }
+            }
+        }
+    }
+    step "The refresh callback of the provider turns the reason into a `CredentialRetrievalError`, which starts the backoff and appears in the warning. A fetcher with an overridden or patched `retrieve_iam_role_credentials` is still called directly." {
+        file "botocore/credentials.py" {
+            in class InstanceMetadataProvider {
+                add fn _get_refresh_callback
+                in fn load {
+                    replace { refresh_using=retrieve_credentials } => { refresh_using=self._get_refresh_callback(retrieve_credentials) }
+                }
+            }
+        }
+    }
+}
+
+step "The warning for a failed refresh has new wording. It now says that a refresh \"will be attempted again after\" the backoff. A log filter on the old text no longer matches. No unit test checks the new text." {
+    file "botocore/credentials.py" {
+        in fn _enter_refresh_backoff {
+            replace { "cached credentials and retry refresh after %.0f seconds." } => { "cached credentials. A refresh of these credentials will be " "attempted again after %.0f seconds." }
+        }
+    }
+}
+
+step "The tests for invalidation prove that a rejected key in a response causes a backoff, and that a later refresh with a new key succeeds. They also cover an invalidation while another thread refreshes." {
+    step "The shared lifecycle case invalidates a key and lets the source return it again. The next call does not contact the source, and a refresh after 80 seconds succeeds. The harness gets a `sameCredentials` response for this case." {
+        file "tests/unit/credential_refresh/credential-refresh-tests.json" changed {
+            insert "  {\n    \"id\": \"invalidate-refresh-returns-rejected-akid-fails\",\n    \"documentation\": \"After Invalidate, a refresh that returns the rejected access key ID is a recoverable refresh failure: the cached credentials are kept and the refresh backoff applies.\",\n    \"given\": { \"cachedCredentials\": \"valid\", \"accessKeyId\": \"AKID-1\", \"refreshBackoffSeconds\": 75 },\n    \"steps\": [\n      { \"type\": \"invalidate\", \"rejectedAccessKeyId\": \"AKID-1\" },\n      {\n        \"type\": \"getCredentials\",\n        \"response\": \"sameCredentials\",\n        \"documentation\": \"The source returns the rejected access key ID again, so the refresh fails and the SDK applies the refresh backoff.\",\n        \"expected\": { \"result\": \"cachedCredentials\", \"sourceContacted\": true, \"rateLimited\": false }\n      },\n      {\n        \"type\": \"getCredentials\",\n        \"documentation\": \"The refresh backoff is active, so the SDK does not contact the credential source.\",\n        \"expected\": { \"result\": \"cachedCredentials\", \"sourceContacted\": false, \"rateLimited\": true }\n      },\n      {\n        \"type\": \"advanceTime\",\n        \"seconds\": 80\n      },\n      {\n        \"type\": \"getCredentials\",\n        \"response\": \"freshCredentials\",\n        \"documentation\": \"The refresh backoff has elapsed, so the SDK contacts the credential source and the refresh succeeds.\",\n        \"expected\": { \"result\": \"newCredentials\", \"sourceContacted\": true, \"rateLimited\": false }\n      }\n    ]\n  },\n" before "\n  {\n    \"id\": \"failed-refresh-backoff-blocks-until-elapsed\""
+        }
+        file "tests/unit/test_credentials.py" {
+            in class CredentialRefreshLifecycleHarness {
+                add fn _same_credentials_response
+                in fn _build_refresh_response { add { if response_type == 'sameCredentials': … } }
+            }
+        }
+    }
+    step "With no other refresh in progress, an invalidation cuts a backoff of 600 seconds to 75 seconds. A response with the rejected key keeps the old credentials, and no second call reaches the source during the backoff." {
+        file "tests/unit/test_credentials.py" {
+            in class TestInvalidate {
+                add fn test_invalidate_caps_long_refresh_backoff
+                add fn test_refresh_returning_rejected_key_enters_backoff
+            }
+        }
+    }
+    step "With the lock held, the test now expects a recorded key and one call to invalidate the provider cache. Before, it expected no call. Two new tests invalidate during a refresh that returns the same key or fails. Both expect the credentials to be expired and a backoff of at most 90 seconds." {
+        file "tests/unit/test_credentials.py" {
+            in class TestInvalidate {
+                rename fn test_refresh_lock_held_skips_invalidation => test_refresh_lock_held_records_rejected_key
+                in fn test_refresh_lock_held_skips_invalidation {
+                    add { assert creds._invalidated_access_key == 'ORIGINAL-ACCESS' }
+                    replace { invalidate_provider_cache.assert_not_called() } => { invalidate_provider_cache.assert_called_once_with('ORIGINAL-ACCESS') }
+                }
+                add fn test_invalidate_during_refresh_rejects_same_key
+                add fn test_invalidate_during_failed_refresh_expires_credentials
+            }
+        }
+    }
+}
+
+step "The SSO tests now expect an expired token to be recoverable while the role credentials are valid. Each test runs with `TokenRetrievalError` and with `_ExpiredLegacySSOTokenError`." {
+    file "tests/unit/test_credentials.py" {
+        step "The old test expected the error with 30 seconds of lifetime left. It now expects the cached credentials and only one call to the source." {
+            add const _SSO_EXPIRED_TOKEN_ERRORS
+            in class TestNonRecoverableRefresh {
+                rename fn test_sso_expired_token_refresh_failure_is_nonrecoverable => test_sso_expired_token_is_recoverable_while_credentials_valid
+                in fn test_sso_expired_token_refresh_failure_is_nonrecoverable {
+                    add { @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS) }
+                    replace { patched_jitter } => { error }
+                    comment "The SSO token provider raises this" => "# The SSO token has expired and could not be refreshed. While the\n# cached role credentials are still valid, keep using them and back off."
+                    replace {
+                        TokenRetrievalError(
+                            provider='sso',
+                            error_msg='Token has expired and refresh failed',
+                        )
+                    } => { error }
+                    replace {
+                        with pytest.raises(TokenRetrievalError):
+                            creds.get_frozen_credentials()
+                        with pytest.raises(TokenRetrievalError):
+                            creds.get_frozen_credentials()
+                    } => {
+                        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+                        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+                    }
+                }
+            }
+        }
+        step "The error still reaches the caller when the credentials are expired, when none are cached, and after an invalidation. The last test invalidates while the refresh runs in another thread." {
+            in class TestNonRecoverableRefresh {
+                add fn test_sso_expired_token_is_nonrecoverable_once_credentials_expire
+                add fn test_sso_expired_token_is_nonrecoverable_without_cached_credentials
+            }
+            in class TestInvalidate {
+                add fn test_sso_expired_token_after_invalidate_is_nonrecoverable
+                add fn test_sso_expired_token_after_invalidate_during_refresh_is_nonrecoverable
+            }
+        }
+    }
+}
+
+step "The token tests prove that malformed SSO and Login tokens raise the load errors, and that the Login provider caches its error." {
+    step "`SSOTokenLoader` raises `SSOTokenLoadError` for a list, for an `expiresAt` of the wrong type or format, and for a file that is not JSON. It still accepts a `datetime` expiration." {
+        file "tests/unit/test_utils.py" {
+            in class TestSSOTokenLoader {
+                add fn test_malformed_cached_token_raises_load_error
+                add fn test_cached_token_that_is_not_valid_json_raises_load_error
+                add fn test_can_load_token_with_datetime_expiration
+            }
+        }
+    }
+    step "Four malformed Login tokens and a file that is not JSON raise the load error on the first load and the non-recoverable error on a refresh. Two bad `dpopKey` values also raise it on a refresh. For the malformed tokens and keys, no client is created. One test proves that the error is raised while the credentials are still valid." {
+        file "tests/unit/test_credentials.py" {
+            add fn _valid_login_token
+            add fn _malformed_login_token
+            add const _MALFORMED_LOGIN_TOKEN_CASES
+            add fn _login_fetcher
+            add fn test_login_malformed_cached_token_raises_load_error
+            add fn test_login_malformed_cached_token_is_nonrecoverable_on_refresh
+            add fn test_login_cached_token_that_is_not_valid_json
+            add fn test_login_malformed_dpop_key_is_nonrecoverable_on_refresh
+            add fn test_login_malformed_cached_token_raises_while_credentials_valid
+        }
+    }
+    step "The provider raises the same error object again after a valid token is written. It loads the token when the cache time of 3 seconds ends." {
+        file "tests/unit/test_credentials.py" { add fn test_login_provider_caches_token_load_error }
+    }
+    step "The access denied test now uses a token with all credential fields, because the new check rejects its old token." {
+        file "tests/unit/test_credentials.py" {
+            in fn test_login_credential_fetcher_access_denied_errors {
+                replace { 'accessToken': {'expiresAt': '2020-01-01T00:00:00Z'} } => {
+                    'accessToken': {
+                        'accessKeyId': 'AKIDEXAMPLE',
+                        'secretAccessKey': 'secret',
+                        'sessionToken': 'session',
+                        'accountId': '012345678901',
+                        'expiresAt': '2020-01-01T00:00:00Z',
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The expiration tests prove that the error names the missing field. The container and SSO tests cover an absent and a null field, and the IMDS test covers a null field. The SSO test also proves that the failed response is not cached." {
+    file "tests/unit/test_credentials.py" {
+        in class TestInstanceMetadataProvider { add fn test_null_expiration_raises_error_naming_field }
+        in class TestContainerProvider { add fn test_missing_expiration_raises_error_naming_field }
+        in class TestSSOCredentialFetcher { add fn test_missing_expiration_raises_error_naming_field }
+    }
+}
+
+step "The IMDS tests prove that the cause of a failure reaches the refresh error." {
+    step "The fetcher tests check the reason for an HTTP 500, for an IMDS error code, and for a missing `Token`. The reason contains no response body and no secret key. The public method still returns a plain dict." {
+        file "tests/unit/test_utils.py" {
+            in class TestInstanceMetadataFetcher {
+                add fn test_failed_credentials_request_keeps_last_failure
+                add fn test_error_response_keeps_code_and_message
+                add fn test_incomplete_response_names_fields_without_values
+                add fn test_public_retrieve_returns_plain_dict_when_empty
+            }
+        }
+    }
+    step "The refresh callback raises `CredentialRetrievalError` with the reason. It returns an empty result unchanged if there is no reason." {
+        file "tests/unit/test_credentials.py" {
+            in class TestInstanceMetadataProvider {
+                add fn test_refresh_reports_why_imds_returned_no_credentials
+                add fn test_refresh_returns_empty_result_without_a_reason
+            }
+        }
+    }
+}
+
+step "The Login region test now expects the old cached credentials after its fake send error, not the error itself. The refresh treats that error as recoverable. The old refresh code did the same, so this step corrects the test and shows no new behavior." {
+    file "tests/unit/test_credentials.py" {
+        in fn test_login_refresh_request_targets_sign_in_region {
+            replace {
+                with pytest.raises(_CapturedLoginRefresh):
+                    $get
+            } => {
+                # The refresh error is recoverable, so the cached credentials are kept.
+                frozen = $get
+                assert frozen.access_key == 'old-akid'
+            }
+        }
+    }
+}

@@ -1,0 +1,251 @@
+step "A choice `A / B` now skips an alternative when the next input byte cannot start it. Before, the parser tried the alternatives in order without a look at that byte. The possible first bytes, the First-Set, are computed one time, when the parser loads the grammar text. Look twice at two risks: some error messages change or disappear, and an alternative that starts with a class such as `[0-Z]i` can now fail." {
+    step "`PrioritizedChoice::parse_core` skips an alternative only when input remains, both `any_char` and `can_be_empty` are false, and its First-Set lacks the byte `*s`. A choice with no `first_sets_`, such as one in a parser built without a grammar text, still tries each alternative. A skipped rule does not run its `enter` and `leave` handlers, its trace, or its custom `error_message`." {
+        file "peglib.h" {
+            in class PrioritizedChoice {
+                in fn parse_core {
+                    add { if (n > 0 && id < first_sets_.size()) { … } }
+                }
+                replace { bool for_label_ = false; } => {
+                    bool for_label_ = false;
+                    std::vector<FirstSet> first_sets_;
+                }
+            }
+        }
+    }
+    step "`FirstSet` describes the start of one alternative: the possible bytes, `can_be_empty`, and `any_char` for a start that nobody can predict. Its first literal or first token rule goes into the error report when the alternative is skipped. An alternative with neither records nothing. Thus `S <- [0-9]+ / [a-z]+` on `ABC` fails without a call of the logger, which got a syntax error before." {
+        file "peglib.h" {
+            replace { $..before <any>; $include $..after } => { $..before <any>; $include <bitset>; #include $..after }
+            replace { class PrioritizedChoice : public Ope { $..choice }; } => {
+                struct FirstSet {
+                  // First-Set: set of possible first bytes for an expression.
+                  // Used by PrioritizedChoice to skip alternatives that cannot match.
+                  std::bitset<256> chars;    // byte values that can appear as the first byte
+                  bool can_be_empty = false; // true if the expression can match empty string
+                  bool any_char = false;     // true if any character can appear (cannot filter)
+                  const char *first_literal = nullptr; // first literal for error reporting
+                  const Definition *first_rule =
+                      nullptr; // first token rule for error reporting
+
+                  void merge(const FirstSet &other) {
+                    chars |= other.chars;
+                    if (other.can_be_empty) { can_be_empty = true; }
+                    if (other.any_char) { any_char = true; }
+                    // Note: first_literal/first_rule are NOT merged — per-alternative
+                  }
+                };
+
+                class PrioritizedChoice : public Ope {
+                  $..choice
+                };
+            }
+        }
+    }
+    step "`ComputeFirstSet` is a visitor that collects the `FirstSet` of one expression. A sequence adds its elements up to the first one that cannot be empty. Predicates and the cut operator count as empty. A negated or non-ASCII class, `.`, a user parser, and a back reference set `any_char`, so the parser always tries them. One case is wrong: a class that ignores case, such as `[0-Z]i`, matches `_`, because `in_range` compares the lower-case limits. The computed set lacks `_`, so a choice now skips that alternative and can reject input that it accepted before. No test covers this case." {
+        file "peglib.h" {
+            add struct ComputeFirstSet
+        }
+    }
+    step "`ComputeFirstSet` follows a reference into its rule, and `refs_` stops a cycle. A macro parameter has no linked rule, so it sets `any_char`. The innermost token rule gives the name for the error report. With `NUM <- < DIGIT+ >` and `DIGIT <- [0-9]`, a skipped `NUM` is reported as `DIGIT`, but before as `NUM`." {
+        file "peglib.h" {
+            replace { inline void ReferenceChecker::visit(Reference &ope) { $..check } } => {
+                inline void ReferenceChecker::visit(Reference &ope) {
+                  $..check
+                }
+
+                inline void ComputeFirstSet::visit(Reference &ope) {
+                  if (!ope.rule_) {
+                    // Macro parameter reference — can't predict what it will match
+                    result_.any_char = true;
+                    return;
+                  }
+                  if (refs_.count(ope.name_)) { return; }
+                  refs_.insert(ope.name_);
+                  ope.rule_->accept(*this);
+                  if (!result_.first_rule && ope.rule_->is_token()) {
+                    result_.first_rule = ope.rule_;
+                  }
+                  refs_.erase(ope.name_);
+                }
+            }
+        }
+    }
+    step "`ComputeFirstSet` reads the private keys of `Trie`, the word table of a dictionary, and the private ranges of `CharacterClass`. Both classes make it a friend." {
+        file "peglib.h" {
+            in class Trie {
+                replace { size_t size() const { … } } => {
+                    size_t size() const { … }
+
+                    friend struct ComputeFirstSet;
+                }
+            }
+            in class CharacterClass {
+                replace { void accept(Visitor &v) override; } => {
+                    void accept(Visitor &v) override;
+
+                    friend struct ComputeFirstSet;
+                }
+            }
+        }
+    }
+    step "`SetupFirstSets` is a visitor that fills `first_sets_` for each choice that it reaches. It does not visit the arguments of a macro call, so a choice written there gets no filter. `refs_` holds only the rules on the current path. A rule that several paths reach is therefore computed again for each path, which can make the load of a large grammar slow." {
+        file "peglib.h" {
+            add struct SetupFirstSets before { static const char *WHITESPACE_DEFINITION_NAME = "%whitespace"; }
+            replace { inline void LinkReferences::visit(Reference &ope) { $..link } } => {
+                inline void SetupFirstSets::visit(Reference &ope) {
+                  if (!ope.rule_ || refs_.count(ope.name_)) { return; }
+                  refs_.insert(ope.name_);
+                  ope.rule_->accept(*this);
+                  refs_.erase(ope.name_);
+                }
+
+                inline void LinkReferences::visit(Reference &ope) {
+                  $..link
+                }
+            }
+        }
+    }
+    step "`perform_core`, which builds a parser from the grammar text, runs `SetupFirstSets` on each rule as its last action. At that point the references are linked, and the whitespace and precedence changes to the rules are done." {
+        file "peglib.h" {
+            in fn perform_core {
+                add { for (auto &x : grammar) { SetupFirstSets vis; … } }
+            }
+        }
+    }
+}
+
+step "A successful rule match no longer uses `dynamic_cast` to find the kind of its operator. `Holder::parse_core`, which runs one rule, reads two flags on the operator instead. The result stays the same: the choice number is kept for a choice or a dictionary, also inside a token boundary, and is reset to 0 for the others." {
+    step "`Ope`, the base class of all operators, gets the public flags `is_token_boundary` and `is_choice_like`. Both are false by default." {
+        file "peglib.h" {
+            in class Ope {
+                replace { virtual void accept(Visitor &v) = 0; } => {
+                    virtual void accept(Visitor &v) = 0;
+
+                    bool is_token_boundary = false;
+                    bool is_choice_like = false;
+                }
+            }
+        }
+    }
+    step "Each constructor of `PrioritizedChoice` and `Dictionary` sets `is_choice_like`. The constructor of `TokenBoundary` sets `is_token_boundary`." {
+        file "peglib.h" {
+            in class PrioritizedChoice {
+                replace {
+                    template <typename... Args>
+                    PrioritizedChoice(bool for_label, const Args &...args)
+                        : opes_{static_cast<std::shared_ptr<Ope>>(args)...},
+                          for_label_(for_label) {}
+                } => {
+                    template <typename... Args>
+                    PrioritizedChoice(bool for_label, const Args &...args)
+                        : opes_{static_cast<std::shared_ptr<Ope>>(args)...},
+                          for_label_(for_label) {
+                        is_choice_like = true;
+                    }
+                }
+                replace {
+                    PrioritizedChoice(const std::vector<std::shared_ptr<Ope>> &opes)
+                        : opes_(opes) {}
+                } => {
+                    PrioritizedChoice(const std::vector<std::shared_ptr<Ope>> &opes)
+                        : opes_(opes) {
+                        is_choice_like = true;
+                    }
+                }
+                replace {
+                    PrioritizedChoice(std::vector<std::shared_ptr<Ope>> &&opes) : opes_(opes) {}
+                } => {
+                    PrioritizedChoice(std::vector<std::shared_ptr<Ope>> &&opes) : opes_(opes) {
+                        is_choice_like = true;
+                    }
+                }
+            }
+            in class Dictionary {
+                replace {
+                    Dictionary(const std::vector<std::string> &v, bool ignore_case)
+                        : trie_(v, ignore_case) {}
+                } => {
+                    Dictionary(const std::vector<std::string> &v, bool ignore_case)
+                        : trie_(v, ignore_case) {
+                        is_choice_like = true;
+                    }
+                }
+            }
+            in class TokenBoundary {
+                replace {
+                    TokenBoundary(const std::shared_ptr<Ope> &ope) : ope_(ope) {}
+                } => {
+                    TokenBoundary(const std::shared_ptr<Ope> &ope) : ope_(ope) {
+                        is_token_boundary = true;
+                    }
+                }
+            }
+        }
+    }
+    step "`Holder::parse_core` tests the flags. The `static_cast` to `TokenBoundary` is safe only because no other class sets `is_token_boundary`." {
+        file "peglib.h" {
+            in fn Holder::parse_core {
+                replace {
+                    {
+                        auto tok_ptr = dynamic_cast<const peg::TokenBoundary *>(ope_ptr);
+                        if (tok_ptr) { ope_ptr = tok_ptr->ope_.get(); }
+                    }
+                } => {
+                    if (ope_ptr->is_token_boundary) {
+                        ope_ptr = static_cast<const peg::TokenBoundary *>(ope_ptr)->ope_.get();
+                    }
+                }
+                replace {
+                    !dynamic_cast<const peg::PrioritizedChoice *>(ope_ptr) &&
+                    !dynamic_cast<const peg::Dictionary *>(ope_ptr)
+                } => { !ope_ptr->is_choice_like }
+            }
+        }
+    }
+}
+
+step "New tests check that the filter keeps the accepted input of small grammars and names skipped alternatives in the error message." {
+    step "The parse tests cover literals with and without case, character classes, `.`, a recursive grammar, a macro with precedence, and packrat parsing. Three tests check that the message still names the skipped literals and token rules. `Can_be_empty_not_skipped` and `Dictionary_operator` use grammars with no `/`, so they never reach the filter. No new test has an alternative that can match the empty string. No new test checks a custom `error_message`, a handler, or the logger for alternatives with no literal and no token rule." {
+        add file "test/test_first_set.cc"
+    }
+    step "The test program `peglib-test-main` now also builds `test_first_set.cc`." {
+        file "test/CMakeLists.txt" changed { insert " test_first_set.cc" after "test3.cc" }
+    }
+}
+
+step "The benchmark program finds the two `big.sql` results for its PEG/YACC ratio by name, not by the positions 3 and 6. It prints the ratio only when both medians are more than 0." {
+    file "benchmark/benchmark.cc" {
+        in fn main {
+            step "`find_result` returns the median of the result with the given name, or 0 when no result has it. Only the code under `HAS_PG_QUERY` calls it." {
+                comment "// Print ratio for big.sql" => ""
+                add { auto find_result = [&](const string &name) -> double { … }; }
+            }
+            step "The ratio uses the names `PEG: big.sql (~1MB)` and `YACC: big.sql (~1MB)`. A different name in the benchmark calls would silently remove the ratio line." {
+                replace { results[3].median() } => { find_result("PEG: big.sql (~1MB)") }
+                replace { results[6].median() } => { find_result("YACC: big.sql (~1MB)") }
+                wrap { cout << endl << "  Ratio (big.sql): PEG/YACC = " << …; } => { if (peg_big > 0 && yacc_big > 0) { … } }
+            }
+        }
+    }
+}
+
+step "The benchmark README now reports that the two optimizations reduce the time for `big.sql` from 7.4 to 3.4 times the YACC time. The figure for the grammar load is gone, although the load now does the extra First-Set work." {
+    step "The baseline section keeps only the PEG/YACC ratios, without the times. The sentence about 7–10x moves above the table." {
+        file "benchmark/README.md" changed {
+            replace ":" => "." after "(Release build), 10 iterations"
+            insert "cpp-peglib is approximately **7–10x slower** than the YACC parser, consistent with the findings reported in the DuckDB article.\n\n| Benchmark | PEG/YACC |\n|---|---|\n| TPC-H Q1 (544 B) | 9.9x slower |\n| all TPC-H (14 KB) | 7.8x slower |\n| big.sql (1.2 MB) | 7.3x slower |\n\n" before "```\nSummary:\n"
+        }
+    }
+    step "Two new sections explain the First-Set filter and the flags in `Holder`, each with its ratios. The second table includes both optimizations." {
+        file "benchmark/README.md" changed {
+            insert "## First-Set Optimization\n\nThe First-Set optimization precomputes the set of possible first bytes for each `PrioritizedChoice` alternative at grammar compilation time. At parse time, alternatives whose First-Set does not include the current input byte are skipped without attempting them.\n\n| Benchmark | PEG/YACC |\n|---|---|\n| TPC-H Q1 (544 B) | 5.9x slower |\n| all TPC-H (14 KB) | 4.6x slower |\n| big.sql (1.2 MB) | 4.6x slower |\n\n" before "```\nSummary:\n"
+            insert "## Devirtualization of `dynamic_cast` in Holder\n\n`Holder::parse_core` previously used 2–3 `dynamic_cast` calls per rule match to check whether the inner operator is a `TokenBoundary`, `PrioritizedChoice`, or `Dictionary`. These RTTI lookups accounted for ~27% of parse time in profiling. Replacing them with boolean flags (`is_token_boundary`, `is_choice_like`) on the `Ope` base class eliminates the RTTI overhead entirely.\n\n| Benchmark | PEG/YACC |\n|---|---|\n| TPC-H Q1 (544 B) | 4.2x slower |\n| all TPC-H (14 KB) | 3.4x slower |\n| big.sql (1.2 MB) | 3.4x slower |\n\n" before "```\nSummary:\n"
+        }
+    }
+    step "A summary compares the four PEG configurations with YACC on `big.sql`, as a table and as a bar chart. It replaces the old program output and the old table of times. The First-Set row does not agree with itself: 135.8 ms against 30.7 ms is 4.4x, not 4.6x." {
+        file "benchmark/README.md" changed {
+            insert "## Summary (big.sql, ~1.2 MB)\n\nAll optimizations measured on Apple M2 Max, macOS, AppleClang 17, `-O3` (Release build), 30 iterations.\n\n| Configuration | Median | PEG/YACC |\n|---|---|---|\n| YACC (libpg_query) | 30.7 ms | 1.0x |\n| PEG (no optimizations) | 228.4 ms | 7.4x |\n| PEG + Devirt | 190.9 ms | 6.2x |\n| PEG + First-Set | 135.8 ms | 4.6x |\n| PEG (all optimizations) | 105.1 ms | 3.4x |\n\n" before "```\nSummary:\n"
+            replace "Summary:\n  PEG: grammar load        median:      3.539 ms\n  PEG: TPC-H Q1            median:      0.138 ms\n  PEG: all TPC-H           median:      2.880 ms\n  PEG: big.sql (~1MB)      median:    228.433 ms\n  YACC: TPC-H Q1           median:      0.014 ms\n  YACC: all TPC-H          median:      0.368 ms\n  YACC: big.sql (~1MB)     median:     31.130 ms\n" => "YACC                    |████                                        30.7 ms (1.0x)\nPEG (all optimizations) |██████████████                             105.1 ms (3.4x)\nPEG + First-Set         |█████████████████                          135.8 ms (4.6x)\nPEG + Devirt            |████████████████████████                   190.9 ms (6.2x)\nPEG (no optimizations)  |█████████████████████████████              228.4 ms (7.4x)\n"
+            replace "| Benchmark | cpp-peglib (PEG) | PostgreSQL YACC | Ratio |\n|---|---|---|---|\n| TPC-H Q1 (544 B) | 0.138 ms | 0.014 ms | 9.9x |\n| all TPC-H (14 KB) | 2.880 ms | 0.368 ms | 7.8x |\n| big.sql (1.2 MB) | 228.4 ms | 31.1 ms | 7.3x |\n\ncpp-peglib is approximately **7–10x slower** than the YACC parser, consistent with the findings reported in the DuckDB article.\n" => "With all optimizations applied, the gap to YACC has been reduced from **7.4x to 3.4x**.\n"
+        }
+    }
+}

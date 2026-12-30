@@ -1,0 +1,153 @@
+step "`executeCommandToReplica` now prefers a replica and uses a primary when the client knows no replica. Before, a command without keys threw `NoSuchElementException`. A keyed command threw `NullPointerException` when `readOnlyForRedisClusterReplicas` was off, which is the default. The client tracks replicas only when this option is on. The fallback covers only an unknown replica: a known replica that is unreachable still gives a connection error to the retry loop." {
+    step "A command without keys, such as `INFO`, has an empty slot set, so the old `slots.iterator().next()` threw. `getReplicaConnection` now sends it to `getAnyReplicaConnection`, which picks a random recorded replica. With no recorded replica, it calls `getConnection()`, which returns a primary that answers a ping. This path never renews the slot cache, also when the client tracks replicas but the cluster has none." {
+        file "src/main/java/redis/clients/jedis/providers/ClusterConnectionProvider.java" {
+            replace {
+                int slot = $first;
+                return slot >= 0 ? getReplicaConnectionFromSlot(slot) : getConnection();
+            } => {
+                if (slots.isEmpty()) {
+                    return getAnyReplicaConnection(); // a keyless command can run on any replica
+                }
+                return getReplicaConnectionFromSlot($first);
+            }
+            doc fn getReplicaConnection
+            add fn getAnyReplicaConnection
+        }
+    }
+    step "For a keyed command, a `null` pool list means that the client does not track replicas. `getReplicaConnectionFromSlot` then returns the connection of the slot's primary at once, because a renewal cannot find a replica. An empty list still causes one `renewSlotCache()` and a second lookup, then the fallback to the primary. Thus a slot that has no replica costs a renewal on each such call, as before." {
+        file "src/main/java/redis/clients/jedis/providers/ClusterConnectionProvider.java" {
+            in fn getReplicaConnectionFromSlot {
+                add {
+                    if (connectionPools == null) {
+                        // This client records no replica, so renewing the slot cache cannot produce one.
+                        return getConnectionFromSlot(slot);
+                    }
+                }
+                replace {
+                    $before
+                    if (connectionPools != null && $filled) { $..pick }
+                    renewSlotCache();
+                } => {
+                    $before
+                    if ($filled) { $..pick }
+                    renewSlotCache();
+                }
+            }
+            doc fn getReplicaConnectionFromSlot
+        }
+    }
+    step "The provider reads the replicas through two package-private methods that only delegate to the slot cache. The new unit tests replace these methods with stubs." {
+        file "src/main/java/redis/clients/jedis/providers/ClusterConnectionProvider.java" {
+            add fn getReplicaNodes
+            add fn getSlotReplicaPools
+            in fn getReplicaConnectionFromSlot {
+                rewrite { cache.getSlotReplicaPools(slot) } => { getSlotReplicaPools(slot) }
+            }
+        }
+    }
+}
+
+step "`ClusterConnectionProvider.getConnection(CommandArguments)` returns a connection to any reachable primary for a command without keys. Before, it threw `NoSuchElementException`. The old check `slot >= 0` was meant for this case, but the exception came first. `ClusterCommandExecutor.executeCommand` sends keyless commands through a different resolver, so this fix matters for code that calls the provider directly." {
+    file "src/main/java/redis/clients/jedis/providers/ClusterConnectionProvider.java" {
+        replace {
+            int slot = $first;
+            return slot >= 0 ? getConnectionFromSlot(slot) : getConnection();
+        } => {
+            if (slots.isEmpty()) {
+                return getConnection(); // keyless: any primary
+            }
+            return getConnectionFromSlot($first);
+        }
+    }
+}
+
+step "`JedisClusterInfoCache`, the client's map of slots to node pools, now tells apart a client that tracks no replicas and a slot with no known replica. It also offers all recorded replicas as one map. `getSlotReplicaPools` is public, so its changed results can affect outside callers." {
+    step "Without replica tracking, `getSlotReplicaPools` returns `null` instead of a `NullPointerException`. With tracking, a slot with no recorded replica gives an empty list, where it gave `null` before. A caller that tests only for `null` to detect a missing replica now takes the wrong branch." {
+        file "src/main/java/redis/clients/jedis/JedisClusterInfoCache.java" {
+            in fn getSlotReplicaPools {
+                replace { return replicaNodesBySlot[slot]; } => {
+                    if (replicaNodesBySlot == null) {
+                        return null;
+                    }
+                    List<ConnectionPool> replicaPools = replicaNodesBySlot[slot];
+                    return replicaPools == null ? Collections.emptyList() : replicaPools;
+                }
+            }
+            doc fn getSlotReplicaPools
+        }
+    }
+    step "`replicaNodesCache` holds the pool of each replica under its node key. `assignSlotsToReplicaNode` fills it, and each reset of the slots clears it, so a replica that left the topology disappears at the next renewal. The new public method `getReplicaNodes` returns a copy under the read lock. The map is empty for a client that does not track replicas." {
+        file "src/main/java/redis/clients/jedis/JedisClusterInfoCache.java" {
+            add field replicaNodesCache
+            in fn assignSlotsToReplicaNode { add { replicaNodesCache.put(getNodeKey(targetNode), targetPool); } }
+            in fn resetReplicaSlots { add { replicaNodesCache.clear(); } }
+            add fn getReplicaNodes
+        }
+    }
+}
+
+step "The internal resolver that `executeCommandToReplica` uses gets a name that fits the fallback: `ReplicaOnly…` becomes `ReplicaPreferred…`. No renamed name is visible outside its package. The resolver still only calls `getReplicaConnection`, so the new routing comes from the provider." {
+    step "The class, its file, its factory method, and the field of `ClusterCommandExecutor` take the new name. The executor still follows redirections for these commands." {
+        file "src/main/java/redis/clients/jedis/executors/ReplicaOnlyConnectionResolver.java" => "src/main/java/redis/clients/jedis/executors/ReplicaPreferredConnectionResolver.java"
+        rename ReplicaOnlyConnectionResolver => ReplicaPreferredConnectionResolver
+        rename createReplicaOnlyResolver => createReplicaPreferredResolver
+        rename replicaOnlyConnectionResolver => replicaPreferredConnectionResolver
+    }
+    step "The internal comments now describe a preference for replicas. The old text of the resolver promised that a command always runs on a replica." {
+        file "src/main/java/redis/clients/jedis/executors/ReplicaOnlyConnectionResolver.java" { doc class ReplicaOnlyConnectionResolver }
+        file "src/main/java/redis/clients/jedis/executors/ConnectionResolverFactory.java" { doc fn createReplicaOnlyResolver }
+        file "src/main/java/redis/clients/jedis/executors/ClusterCommandExecutor.java" { text "used to enforce command execution on replicas" => "that prefers replicas and falls back to a primary" }
+        file "src/main/java/redis/clients/jedis/executors/ConnectionResolver.java" { doc interface ConnectionResolver }
+    }
+}
+
+step "The tests prove the routing of keyless and keyed commands, both fallbacks to a primary, and the new results of the slot cache. No new test covers a slot that still has no replica after the renewal, or a known replica that is unreachable." {
+    step "`ClusterConnectionProviderTest` runs the real routing methods on a mocked provider. A keyless command gets any primary from `getConnection` and a recorded replica from `getReplicaConnection`. A keyed command goes to the lookup for its own slot. The old code also passes these two keyed tests, although the message says that each new test fails without its fix. The two fallbacks for a client without recorded replicas must not call `renewSlotCache`. An empty replica list must call it once and then use the replica that appears." {
+        add file "src/test/java/redis/clients/jedis/providers/ClusterConnectionProviderTest.java"
+    }
+    step "`ClusterReplicaRoutingIT` needs a live cluster, the endpoint `cluster-stable`. With tracking on, `INFO replication` through `executeCommandToReplica` reports `role:slave`. With tracking off, it reports `role:master`, and a keyed `GET` returns the value that the client wrote. No test here sends a keyed command with tracking on." {
+        add file "src/test/java/redis/clients/jedis/providers/ClusterReplicaRoutingIT.java"
+    }
+    step "New tests of `JedisClusterInfoCache` check the pool list and the replica map. Without tracking, they expect `null` and an empty map, although the topology has a replica. With tracking, a cluster of only primaries gives an empty list. A replica that leaves the topology must also leave `getReplicaNodes`." {
+        file "src/test/java/redis/clients/jedis/JedisClusterInfoCacheTest.java" {
+            add fn replicaLookupsAreEmptyWhenReplicaTrackingIsDisabled
+            add fn replicaPoolsOfAnUnknownSlotAreEmptyWhenReplicaTrackingIsEnabled
+            add fn replicaNodesFollowTheDiscoveredTopology
+            add { import static org.hamcrest.Matchers.anEmptyMap; }
+            add { import static org.hamcrest.Matchers.empty; }
+        }
+    }
+    step "The existing helper `assertNoReplicasAvailable` expected `null` for a slot without replicas. It now expects an empty list, because its callers track replicas." {
+        file "src/test/java/redis/clients/jedis/JedisClusterInfoCacheTest.java" {
+            in fn assertNoReplicasAvailable {
+                replace { assertNull(caheReplicaNodePools); } => { assertThat(caheReplicaNodePools, empty()); }
+                add comment "// the client records replicas, so an unknown slot is an empty list and not a null" before { List<ConnectionPool> caheReplicaNodePools = …; }
+            }
+        }
+    }
+}
+
+step "The public documentation now states the preference for a replica, the fallback, and the option that turns on replica tracking. It also says that the command goes to one node, without request and response policies." {
+    step "The Javadoc of `executeCommandToReplica` gives this contract on both cluster clients. The text on the executor does not name the option." {
+        file "src/main/java/redis/clients/jedis/RedisClusterClient.java" { doc fn executeCommandToReplica }
+        file "src/main/java/redis/clients/jedis/JedisCluster.java" { doc fn executeCommandToReplica }
+        file "src/main/java/redis/clients/jedis/executors/ClusterCommandExecutor.java" { doc fn executeCommandToReplica }
+    }
+    step "The Javadoc of `readOnlyForRedisClusterReplicas` now says what the option enables: replica reads through `executeCommandToReplica`. It warns that every connection sends `READONLY` and that regular keyed commands still go to primaries. The behavior and the default `false` of the option do not change." {
+        file "src/main/java/redis/clients/jedis/JedisClientConfig.java" { doc fn isReadOnlyForRedisClusterReplicas }
+        file "src/main/java/redis/clients/jedis/DefaultJedisClientConfig.java" { doc fn readOnlyForRedisClusterReplicas in class Builder }
+    }
+    step "The 8.2.0 release note announces the two fixed exceptions and says that keyless commands ran on a primary in 7.x. With tracking on, they now run on a replica. The note says that any command threw `NullPointerException` with the default option. That is not exact: in the old code, a keyless command threw `NoSuchElementException` first." {
+        file "docs/release-notes/8.2.0.md" changed {
+            insert "### `executeCommandToReplica` prefers a replica and falls back to a primary ([#4719](https://github.com/redis/jedis/pull/4719))\n\n`RedisClusterClient.executeCommandToReplica` threw `NoSuchElementException` for a command without\nkeys, and `NullPointerException` for any command on a client that leaves\n`readOnlyForRedisClusterReplicas` at its default. Both cases now run:\n\n- With `readOnlyForRedisClusterReplicas` enabled, a keyed command runs on a replica of the key's\n  slot and a keyless command on any replica. A primary is used when no replica is known.\n- Without it, the command runs on a primary.\n\nThe command is sent to a single node; request and response policies are not applied.\n\n**Action required:** none. In 7.x a keyless command passed to `executeCommandToReplica` ran on a\nprimary; with `readOnlyForRedisClusterReplicas` enabled it now runs on a replica.\n\n" before "## Deprecations"
+        }
+    }
+    step "The component overview replaces its two short claims of replica support with the exact conditions. Its call trees now show the random primary for a keyless command and the fallback of `getReplicaConnection`." {
+        file "docs/redis-client-components-overview.md" changed {
+            replace "- Replica connection support\n" => "- Replica-preferred execution through `executeCommandToReplica` (single node, request policies not applied)\n" after "- Retry logic with cluster topology awareness\n"
+            replace "- Replica connection support\n" => "- Replica connections, tracked only when `readOnlyForRedisClusterReplicas` is enabled\n" after "- Automatic topology refresh\n"
+            replace "  └─ getConnectionFromSlot(slot) → pool for that slot's primary node\n" => "  ├─ getConnectionFromSlot(slot) → pool for that slot's primary node\n  └─ Keyless command → random primary node\n"
+            replace "  └─ Get connection to replica for read operations\n" => "  ├─ Replica of the key's slot, or any replica for a keyless command\n  └─ Falls back to a primary when no replica is known\n"
+        }
+    }
+}

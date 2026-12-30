@@ -1,0 +1,164 @@
+step "`event_base_loop` now calls user callbacks at two new points of each iteration. \"Prepare\" watchers run just before the backend polls for I/O. \"Check\" watchers run just after the poll and before any timeout or active event is processed. This lets a program embed a different event loop in libevent, or measure polling and handler time." {
+    file "event.c" {
+        in fn event_base_loop {
+            step "The loop calls each prepare watcher in list order and gives it `tv_p`, the timeout of the coming poll. The loop computes `tv_p` before the callbacks and does not compute it again. So if a prepare callback adds a shorter timer, activates an event, or calls `event_base_loopbreak`, the poll can still wait for the old timeout. An iteration that exits because no events remain calls no watcher." {
+                add { struct evwatch_prepare_cb_info prepare_info; }
+                add {
+                    EVBASE_RELEASE_LOCK(base, th_base_lock);
+                    prepare_info.timeout = tv_p;
+                    TAILQ_FOREACH(watcher, &base->watchers[EVWATCH_PREPARE], next)
+                        (*watcher->callback.prepare)(watcher, &prepare_info, watcher->arg);
+                    EVBASE_ACQUIRE_LOCK(base, th_base_lock);
+                } after { event_queue_make_later_events_active(base); }
+            }
+            step "The loop calls each check watcher after it updates the cached time. When `dispatch` returns -1, the loop exits first, so a prepare call can have no matching check call. `check_info` has only a placeholder member, and the loop never initializes it." {
+                add { struct evwatch_check_cb_info check_info; }
+                add {
+                    EVBASE_RELEASE_LOCK(base, th_base_lock);
+                    TAILQ_FOREACH(watcher, &base->watchers[EVWATCH_CHECK], next)
+                        (*watcher->callback.check)(watcher, &check_info, watcher->arg);
+                    EVBASE_ACQUIRE_LOCK(base, th_base_lock);
+                } after { update_time_cache(base); }
+            }
+            step "The loop releases the base lock during both walks, so a callback can call libevent without a recursive lock. It does this in each iteration that polls, even when no watcher exists. Look twice here: the walk itself also has no lock. A callback that frees its own watcher makes `TAILQ_FOREACH` read freed memory for the next element. A different thread that adds or frees a watcher during a walk is a race." {
+                add { struct evwatch *watcher; }
+                text "as we invoke user callbacks" => "as we invoke watchers and user callbacks"
+            }
+        }
+    }
+}
+
+step "The new public header `event2/watch.h` and its implementation `watch.c` let a program register, query, and free watchers. A watcher is an opaque `struct evwatch` that belongs to one `event_base`." {
+    step "The header declares the two callback types and five exported functions. Each callback receives its watcher, an opaque info struct, and the user argument. Watchers of one type run in the order of registration. The comment of `evwatch_prepare_get_timeout` says that no value is set in `EVLOOP_NONBLOCK` mode. The code does not keep this claim: the loop then passes a zero timeout, and the function returns 1." {
+        add file "include/event2/watch.h"
+    }
+    file "watch.c" {
+        step "`evwatch_new` allocates a watcher and appends it to the list of its type under the base lock. It returns NULL when the allocation fails, which the header does not document." {
+            add fn evwatch_new
+        }
+        step "`evwatch_prepare_new` and `evwatch_check_new` put the typed callback in a union and pass the matching type to `evwatch_new`." {
+            add fn evwatch_prepare_new
+            add fn evwatch_check_new
+        }
+        step "`evwatch_free` removes the watcher from its list under the base lock, then frees it. The caller must not use it after `event_base_free`, because that call already frees all remaining watchers." {
+            add fn evwatch_free
+        }
+        step "`evwatch_prepare_get_timeout` copies the poll timeout and returns 1. When no timer is pending and the poll can block without limit, it returns 0 and does not write to `timeout`. When events are already active, it returns 1 with a zero timeout." {
+            add fn evwatch_prepare_get_timeout
+        }
+    }
+    step "The rest of `watch.c` is the license, the includes, and `evwatch_base`, which returns the base of a watcher." {
+        add file "watch.c"
+    }
+}
+
+step "Each `event_base` now owns one list of watchers for each type, from its creation until `event_base_free`." {
+    file "event-internal.h" {
+        step "The two info structs are private, so later versions can add members without a change of the callback signature. The prepare info points to the poll timeout. The check info has only an unused pointer, because some compilers refuse an empty struct." {
+            add { struct evwatch_prepare_cb_info … struct evwatch_check_cb_info } before { struct event_base { … } }
+        }
+        step "`struct evwatch` holds the list links, the base, the type, the callback, and the user argument. The type is the index into `watchers`, the new array of lists in `struct event_base`. `EVWATCH_MAX` is the number of types." {
+            add { #define EVWATCH_PREPARE 0 … TAILQ_HEAD(evwatch_list, evwatch); } before { struct event_base { … } }
+            in struct event_base {
+                replace { once_events; } => {
+                    once_events;
+
+                    /** "Prepare" and "check" watchers. */
+                    struct evwatch_list watchers[EVWATCH_MAX];
+                }
+            }
+        }
+        step "The internal header includes the public one for the callback types." {
+            add { #include "event2/watch.h" }
+        }
+    }
+    file "event.c" {
+        step "`event_base_new_with_config` makes the lists empty as its last action." {
+            add { #include "event2/watch.h" }
+            in fn event_base_new_with_config {
+                add {
+                    for (i = 0; i < EVWATCH_MAX; ++i)
+                        TAILQ_INIT(&base->watchers[i]);
+                }
+            }
+        }
+        step "`event_base_free_` removes and frees each watcher that the user did not free. This also applies to `event_base_free_nofinalize`. A pointer to such a watcher is invalid after the call." {
+            in fn event_base_free_ {
+                add { struct evwatch *watcher; }
+                add { for (i = 0; i < EVWATCH_MAX; ++i) { … } }
+            }
+        }
+    }
+}
+
+step "The builds with CMake and with Automake compile `watch.c` into the core library and install `event2/watch.h` as a public header." {
+    file "CMakeLists.txt" changed {
+        insert "    include/event2/watch.h\n" after "    include/event2/event_struct.h\n"
+        insert "    watch.c\n" after "    evutil_time.c\n"
+    }
+    file "Makefile.am" changed { insert "\twatch.c\t\t\t\t\t\\\n" after "\tevutil_time.c\t\t\t\t\\\n" }
+    file "include/include.am" changed { insert "\tinclude/event2/watch.h \\\n" after "\tinclude/event2/event_struct.h \\\n" }
+}
+
+step "The new tests in the `watch/` group prove the order of the callbacks, the effect of `evwatch_free`, and the result of a failed allocation. No test adds or frees a watcher inside a callback, uses a second thread, or makes `dispatch` fail." {
+    file "test/regress_watch.c" {
+        step "`test_callback_ordering` runs the loop two times, each time with a one-second timer. It proves that watchers of one type run in the order of registration, and that prepare runs before check. After `evwatch_free` on the second watcher of each type, only the first ones still run. The reported timeout must be between 995 and 1005 ms, so a slow machine can fail this test. The first watchers stay registered, so a memory checker can show that `event_base_free` frees them." {
+            add { static void prepare_callback_1 … static void test_callback_ordering }
+        }
+        step "`test_timeout_unavailable` is meant to prove that `evwatch_prepare_get_timeout` returns 0 and writes nothing when no timer exists. It adds no event to the base, so the loop exits before it calls the prepare watcher. The assertions in `prepare_callback_3` never run, and the test passes without a check of this case." {
+            add { static void prepare_callback_3 … static void test_timeout_unavailable }
+        }
+        step "`test_malloc_failure` installs an allocator that always fails. It proves that `evwatch_prepare_new` and `evwatch_check_new` then return NULL. Builds without replaceable memory functions leave this test out." {
+            add { static void * bad_malloc … static void test_malloc_failure(void *ptr) { … } #endif }
+        }
+    }
+    step "The rest of the test file holds the counters and times that the callbacks share, and the table of the three tests. Each test runs in its own process with a new base." {
+        add file "test/regress_watch.c"
+    }
+    step "The regression program runs the table as the group `watch/`, and both builds compile the new file into it." {
+        file "test/regress.h" { add { extern struct testcase_t watch_testcases[]; } }
+        file "test/regress_main.c" { add { { "watch/", watch_testcases } } }
+        file "test/include.am" changed { insert "\ttest/regress_watch.c\t\t\t\t\\\n" after "\ttest/regress_util.c\t\t\t\t\\\n" }
+        file "CMakeLists.txt" changed { insert "                 test/regress_watch.c\n" after "                 test/regress_util.c\n" }
+    }
+}
+
+step "The new sample program `watch-timing` shows how watchers can monitor a server. Each second it prints the median and the 95th percentile of the handler time and of the polling delay." {
+    file "sample/watch-timing.c" {
+        step "`on_prepare` records the time since the last check as the handler time. `on_check` records how much longer the poll took than its timeout, and drops negative values. `on_prepare` ignores the result of `evwatch_prepare_get_timeout`, so without a timeout it would keep the previous value." {
+            add fn on_prepare
+            add fn on_check
+        }
+        step "`histogram_update` adds an observation to a histogram with a fixed number of bins. When all bins are in use, it merges the two bins with the closest centers. An insertion gap in the array keeps the number of moved bins small." {
+            add fn histogram_update
+        }
+        step "`histogram_query` estimates a quantile by interpolation between adjacent bins. It has a bug in the last slice: it writes the maximum to `lhs_bin.centroid`, not to `rhs_bin.centroid`. High quantiles in that slice are therefore interpolated from the maximum back to the last bin. When the insertion gap is at index 0, the query also reads the stale bin there." {
+            add fn histogram_query
+        }
+        step "`main` registers both watchers, a persistent one-second timer that prints the values, and a SIGINT handler that stops the loop. It does not check the results of the two watcher registrations. It leaves the watchers to `event_base_free`." {
+            add fn on_timeout
+            add fn on_sigint
+            add fn main
+        }
+    }
+    step "The rest of the sample holds the histogram type, its allocation and release, and the shared state. `histogram_new` does not check its allocations. The file comment warns that the histogram is almost untested and not for production code." {
+        add file "sample/watch-timing.c"
+    }
+    step "Both builds compile the sample and link it with the math library, which `histogram_query` needs for `sqrt`. CMake does not link that library on Windows. Git ignores the built program." {
+        file "CMakeLists.txt" changed {
+            replace "        time-test)" => "        time-test\n        watch-timing)"
+            insert "    if (NOT WIN32)\n        target_link_libraries(watch-timing m)\n    endif()\n" after "        add_sample_prog(OFF ${SAMPLE} sample/${SAMPLE}.c)\n    endforeach()\n"
+        }
+        file "sample/include.am" changed {
+            replace "\tsample/time-test\n" => "\tsample/time-test\t\t\t\t\\\n\tsample/watch-timing\n"
+            insert "sample_watch_timing_SOURCES = sample/watch-timing.c\nsample_watch_timing_LDADD = $(LIBEVENT_GC_SECTIONS) libevent.la -lm\n" at end
+        }
+        file ".gitignore" changed { insert "/sample/watch-timing\n" after "/sample/event-test\n" }
+    }
+}
+
+step "The release notes for 2.2 announce the prepare and check watchers. They name two uses: to embed the event loop of a different library, and to monitor handler time and kernel scheduling delay. They point to `event2/watch.h` and to the sample." {
+    file "whatsnew-2.2.txt" changed {
+        insert "\n\n* \"Prepare\" and \"check\" watchers\n\nLibevent now has a new mechanism for hooking into the event loop: \"prepare\" and\n\"check\" watchers.  A \"prepare\" watcher is a callback that fires immediately\nbefore polling for I/O. A \"check\" watcher is a callback that fires immediately\nafter polling and before processing any active events. This may be useful for\nembedding other libraries' event loops (e.g. UI toolkits) into libevent's. It's\nalso useful for monitoring server performance. For example, if you measure the\ntime between \"prepare\" and \"check,\" that is the polling duration; the difference\nbetween the expected and actual polling duration provides an indication of\nkernel scheduling delay. And if you measure the time between \"check\" and the\nnext \"prepare\" (in the next iteration of the event loop), that is a good\napproximation of the amount of time handling events; this provides a convenient\nway to monitor whether any event handlers are blocking or otherwise performing\nheavy computation.\n\nThe watcher API is defined in <event2/watch.h>. A concrete example of how\nwatchers can help monitor server performance is available in\n\"sample/watch-timing.c\".\n" at end
+    }
+}

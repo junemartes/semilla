@@ -1,0 +1,144 @@
+step "WebGL vector layers now evaluate a style filter on the CPU and leave excluded features out of the WebGL buffers. Before, every style processed every feature, and only the fragment shader discarded the excluded ones. A filter that uses variables, map state, or an operator without CPU support still runs only in the shader. Look twice at hit detection and at user projections, because the filtered copy of the features changes both." {
+    step "`VectorStyleRenderer`, which builds and draws the buffers of one style, takes the filter as a new optional last argument. `featureFilter_` holds the compiled predicate. It stays `null` when there is no filter or when the filter cannot run on the CPU." {
+        file "src/ol/render/webgl/VectorStyleRenderer.js" {
+            in fn constructor {
+                add { filter } after { enableHitDetection }
+                add { this.featureFilter_ = null; }
+                add { if (filter) { this.featureFilter_ = this.computeFeatureFilter(filter); } }
+            }
+            doc fn constructor
+        }
+    }
+    step "`computeFeatureFilter` compiles the filter to a function of one feature, which reads its properties, id, and geometry type. It returns `null` when the compilation throws, and the error is swallowed without a log. It also returns `null` when the filter reads a variable or map state. `zoom` and `time` have no CPU support, so they already fail to compile. The `mapState` check therefore decides only for `resolution`." {
+        file "src/ol/render/webgl/VectorStyleRenderer.js" {
+            replace { import { create as createTransform, … } from '../../transform.js'; } => {
+                import {buildExpression, newEvaluationContext} from '../../expr/cpu.js';
+                import { BooleanType, computeGeometryType, newParsingContext } from '../../expr/expression.js';
+                import { create as createTransform, … } from '../../transform.js';
+            }
+            add fn computeFeatureFilter
+        }
+    }
+    step "`generateBuffers` filters the batch first and builds the render instructions from the copy. When no feature passes, it now resolves to `null` and sends nothing to the worker. A renderer without a CPU filter uses the original batch as before, also when that batch is empty. The message says that the filter slows vector tile processing a little, but makes styles with dozens of rules render much faster." {
+        file "src/ol/render/webgl/VectorStyleRenderer.js" {
+            in fn generateBuffers {
+                add { let filteredBatch = geometryBatch; } before { const renderInstructions = …; }
+                add { if (this.featureFilter_) { … } } before { const renderInstructions = …; }
+                replace { this.generateRenderInstructions_(geometryBatch, transform) } => { this.generateRenderInstructions_(filteredBatch, transform) }
+            }
+            doc fn generateBuffers
+        }
+    }
+    step "`MixedGeometryBatch`, the store of the geometries to render, gets `filter`. It adds each accepted feature to a new batch, and the original does not change. The new batch numbers its refs, the hit detection ids, again from 1. `VectorLayer` still looks up a hit ref in the original batch, so a hit can return the wrong feature after an exclusion. `filter` also passes no projection transform, so with a user projection the copy holds untransformed coordinates." {
+        file "src/ol/render/webgl/MixedGeometryBatch.js" {
+            add fn filter
+        }
+    }
+    step "`isEmpty` tells `generateBuffers` that a filtered batch has no feature. It tests the highest ref given since the last `clear`, which `removeFeature` does not lower. It is thus correct for a fresh filtered batch, but false for a batch that lost all its features through `removeFeature`." {
+        file "src/ol/render/webgl/MixedGeometryBatch.js" {
+            add fn isEmpty
+        }
+    }
+}
+
+step "Both WebGL vector renderers pass the filter of each style to its `VectorStyleRenderer`. The vector tile layer now skips `null` buffers when it draws, and the vector layer skips them when it is disposed. The shader still receives the same filter, so a filter that the CPU cannot apply keeps its effect." {
+    step "The vector layer and the vector tile layer pass `style.filter`, or `null` for a style without a filter. Custom shaders normally have no `filter` key, so they get no CPU filter." {
+        file "src/ol/renderer/webgl/VectorLayer.js" {
+            in fn createRenderers_ { add { 'filter' in style ? style.filter : null } }
+        }
+        file "src/ol/renderer/webgl/VectorTileLayer.js" {
+            in fn createRenderers_ { add { 'filter' in style ? style.filter : null } }
+        }
+    }
+    step "`renderTile` skips a style whose buffers are missing for the tile. Without this check, a tile where the filter excludes every feature would throw in `render`. No test covers this path." {
+        file "src/ol/renderer/webgl/VectorTileLayer.js" {
+            in fn renderTile { add { if (!buffers) { continue; } } }
+        }
+    }
+    step "`disposeInternal` of the vector layer skips `null` buffers. The draw loop of this layer already had such a check." {
+        file "src/ol/renderer/webgl/VectorLayer.js" {
+            in fn disposeInternal { wrap { this.disposeBuffers(buffers); } => { if (buffers) { … } } }
+        }
+    }
+}
+
+step "A vector tile now releases its buffers from the cache of the WebGL helper when it is disposed. Before, `TileGeometry`, the WebGL form of one vector tile, left them there. The new code does not accept the `null` that `generateBuffers` can now return." {
+    step "`disposeInternal` calls `disposeBuffers` for each style and then the base cleanup. It has no `null` check, unlike the vector layer. If a filter excluded every feature of the tile, `disposeBuffers` receives `null` and throws a `TypeError`, so the base cleanup does not run. No test covers this case." {
+        file "src/ol/webgl/TileGeometry.js" {
+            add fn disposeInternal
+        }
+    }
+    step "`disposeBuffers` deletes the point, line string, and polygon buffers of one style. It skips a geometry type that the style does not draw. The mask buffer of the tile is not released here." {
+        file "src/ol/webgl/TileGeometry.js" {
+            add fn disposeBuffers
+        }
+    }
+}
+
+step "The expression parser records in `ParsingContext.mapState` that an expression uses `resolution`, `zoom`, or `time`. The flag starts as `false`, and the parsed result of these operators does not change. The CPU filter needs it to refuse a filter whose result can change between frames." {
+    step "The new field `mapState` starts as `false` in each new parsing context." {
+        file "src/ol/expr/expression.js" {
+            in fn newParsingContext { add { mapState: false } }
+            text "The style uses the feature geometry type." => "The style uses the feature geometry type.\n * @property {boolean} mapState The style uses the map state (view state or time elapsed)."
+        }
+    }
+    step "The validator `usesMapState` sets the flag, and the parsers of the three operators run it before their check for no arguments." {
+        file "src/ol/expr/expression.js" {
+            add fn usesMapState
+            rewrite { [Ops.$op]: createCallExpressionParser(withNoArgs) } => { [Ops.$op]: createCallExpressionParser(usesMapState, withNoArgs) } where $op in { Resolution, Zoom, Time }
+        }
+    }
+}
+
+step "Three small cleanups keep the behavior the same." {
+    step "`disposeBuffers` of the vector layer uses one local function for the three geometry types in place of three equal `filter` and `forEach` chains. It still skips empty entries." {
+        file "src/ol/renderer/webgl/VectorLayer.js" {
+            in fn disposeBuffers {
+                add { const disposeBuffersOfType = …; } before { if (buffers.pointBuffers) { … } }
+                rewrite { buffers.$type.filter(Boolean).forEach((buffer) => this.helper.deleteBuffer(buffer)) } => { disposeBuffersOfType(buffers.$type) }
+            }
+        }
+    }
+    step "`removeFeature` initializes `entry` directly with the result for the point batch." {
+        file "src/ol/render/webgl/MixedGeometryBatch.js" {
+            in fn removeFeature {
+                replace { let entry; entry = $cleared || entry; } => { let entry = $cleared; }
+            }
+        }
+    }
+    step "One comment now says that the ref pool holds freed references. A new comment explains that the shader filter stays for filters that cannot be evaluated beforehand." {
+        file "src/ol/render/webgl/MixedGeometryBatch.js" { text "array of returned references" => "array of freed up references" }
+        file "src/ol/webgl/styleparser.js" {
+            add comment "// note that the style filter may have already been applied earlier when building the rendering instructions
+  // this is still needed in case a filter cannot be evaluated statically beforehand (e.g. depending on time)" before { if (filter) { … } }
+        }
+    }
+}
+
+step "The tests prove the CPU filter, the skipped CPU filter after a failed compilation, and the release of tile buffers. They do not cover hit detection after an exclusion, a user projection, or the disposal of a tile with `null` buffers." {
+    step "`VectorStyleRenderer` filters the batch once for a property filter, and it resolves to `null` when nothing passes. It does not call `filter` for a `zoom` or a `line-metric` filter. Both of these fail to compile on the CPU, so no test proves that the `mapState` or the variables check refuses a filter." {
+        file "test/browser/spec/ol/render/webgl/VectorStyleRenderer.test.js" {
+            add { describe('applying a style filter', …) }
+        }
+    }
+    step "`MixedGeometryBatch.filter` keeps the two accepted points of four. It leaves all three inner batches empty when the callback always returns `false`." {
+        file "test/browser/spec/ol/render/webgl/MixedGeometryBatch.test.js" {
+            add { describe('#filter', …) }
+        }
+    }
+    step "The vector layer passes the filter of the first rule as the last argument. For the `else` rule, a misplaced bracket gives the last four expected values to `expect` and not to `calledWith`. The test thus proves only the first argument for that rule." {
+        file "test/browser/spec/ol/renderer/webgl/VectorLayer.test.js" {
+            add { describe('style with filters', …) }
+        }
+    }
+    step "The disposal of a tile with two styles calls `deleteBuffer` for all eight buffers." {
+        file "test/browser/spec/ol/webgl/TileGeometry.test.js" {
+            add { describe('#dispose', …) }
+        }
+    }
+    step "The parser sets `mapState` to `true` for `zoom`, `resolution`, and `time`." {
+        file "test/node/ol/expr/expression.test.js" {
+            add { it('parses an expression relying on map state', …) }
+        }
+    }
+}

@@ -1,0 +1,168 @@
+step "Range sliders get a new JavaScript plugin, `Range`, that draws a filled track and can add a value bubble and tick marks. It starts on every `.form-range` at page load. The pull request text describes an opt-in `data-bs-range` attribute, a `ticks` option, and the property `--bs-range-value`, but the code has none of them. CSS cannot read the value of an input, so the plugin publishes its position between `min` and `max` as the custom property `--bs-range-fill`." {
+    step "`Range` wraps a `.form-range` element and reads the first `.form-range-input` inside it. At start and on each `input` or `change` event, it writes the value as a ratio from 0 to 1 to `--bs-range-fill`. Each of these updates also fires the bubbling event `changed.bs.range` on the input, so listeners get one event at start too. With no input inside, the constructor stops early, but a later call of `update()` throws a `TypeError`. The bubble is an `<output>` with the tooltip classes, and it stays visible all the time. Ticks come from the `<datalist>` that the `list` attribute names, and values outside the limits move to the nearest end. The plugin reads the datalist only once, so `update()` does not move the ticks after a change of `min` or `max`. `dispose()` removes the listeners, the bubble, and the ticks, but it leaves the last `--bs-range-fill` on the wrapper." {
+        file "js/src/range.js" { add class Range }
+    }
+    step "`bubble` is off by default, and a bare `data-bs-bubble` attribute turns it on. `formatter` changes the text of the bubble only. The comment here also promises it for tick labels, but `_createTicks` writes the `label` of the option unchanged." {
+        file "js/src/range.js" {
+            add const Default
+            add const DefaultType
+        }
+    }
+    step "At `DOMContentLoaded`, the plugin creates an instance for each `.form-range` in the document. A wrapper that a page inserts later needs a call from its own code." {
+        file "js/src/range.js" {
+            add { EventHandler.on(document, EVENT_DOM_CONTENT_LOADED, …) }
+        }
+    }
+    step "The rest of the file holds the imports, the class names, and the event names. The `input` event has no `.bs.range` suffix, because `EventHandler`, the event helper of Bootstrap, does not list it as a native event. `dispose()` removes the listeners of the input one by one, because the base class clears only the events of the wrapper." {
+        add file "js/src/range.js"
+    }
+    step "The package entry exports the plugin, so callers can import `Range` from the package." {
+        file "js/index.js" { add { export { default as Range } from './src/range.js' } }
+    }
+}
+
+step "This is a breaking change of the markup: `.form-range` is now a wrapper, and the `<input>` takes the new class `.form-range-input`. An old `<input class=\"form-range\">` loses its track and thumb styles, and the plugin does nothing for it. The message wrongly says that the input is not wrapped and that plain `.form-range` inputs stay unaffected. The styles draw the fill and place the bubble from the ratio that the plugin writes." {
+    step "The wrapper keeps the design tokens (the CSS variables of the component) and becomes the positioned parent. The input and the added elements inherit the tokens from it. All rules for the thumb, the track, focus, and the disabled state now apply to `.form-range-input`." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "    position: relative;\n    display: block;\n    width: 100%;\n  }\n\n  .form-range-input {\n    display: block;\n" after "    @include tokens($range-tokens);\n\n"
+        }
+    }
+    step "The track shows `--range-track-fill-bg`, the primary color by default, from its left edge up to the ratio. The source reads `--range-fill`, and the CSS build adds the `bs-` prefix that the plugin uses. Without the plugin the ratio is 0, so the track has no fill. The gradient always starts at the left, and there is no rule for right-to-left pages." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "    --range-track-fill-bg: var(--primary-base),\n" before "    --range-thumb-width: 1rem,\n"
+            insert "  // Fill (progress) up to the thumb. The Range plugin keeps `--range-fill` (0–1) in sync.\n" before "  background-color: var(--range-track-bg);\n"
+            insert "  background-image:\n    linear-gradient(\n      to right,\n      var(--range-track-fill-bg) calc(var(--range-fill, 0) * 100%),\n      transparent calc(var(--range-fill, 0) * 100%)\n    );\n" after "  background-color: var(--range-track-bg);\n"
+        }
+    }
+    step "A disabled input fills its track with the gray `--range-track-disabled-bg` in place of the primary color." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "    --range-track-disabled-bg: color-mix(in oklch, var(--bg-4), var(--fg-3)),\n" before "    --range-thumb-width: 1rem,\n"
+            insert "\n      &::-webkit-slider-runnable-track {\n        --range-track-fill-bg: var(--range-track-disabled-bg);\n      }\n\n      &::-moz-range-track {\n        --range-track-fill-bg: var(--range-track-disabled-bg);\n      }\n" after "      &::-moz-range-thumb {\n        background-color: var(--range-thumb-disabled-bg);\n      }\n"
+        }
+    }
+    step "The bubble sits above the input and follows the center of the thumb. Its colors and shape come from the tooltip styles, so a custom build must include `_tooltip.scss`. The position uses `left`, so it also has no right-to-left form." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "\n  // Value bubble: reuses the tooltip styles (`.tooltip` markup) so we don't duplicate the\n  // pill and arrow. We only add the static positioning the Tooltip plugin would normally do.\n  .form-range-bubble {\n    position: absolute;\n    bottom: 100%;\n    left: calc((var(--range-thumb-width) * .5) + var(--range-fill, 0) * (100% - var(--range-thumb-width)));\n    margin-bottom: var(--tooltip-arrow-height);\n    pointer-events: none;\n    transform: translateX(-50%);\n\n    .tooltip-arrow {\n      position: absolute;\n      bottom: calc(-1 * var(--tooltip-arrow-height));\n      left: 50%;\n      transform: translateX(-50%);\n    }\n  }\n" after "        background-color: var(--range-thumb-disabled-bg);\n      }\n    }\n  }\n"
+        }
+    }
+    step "The ticks are a grid below the input, and the plugin sets its columns to the gaps between the values. Each tick has zero width, so a long label cannot move the others. The first and last labels extend inward from their grid lines, and the others are centered. Look twice at the inset: it is a quarter of the thumb width, but the thumb center stops at half, so end ticks are slightly off." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "    --range-tick-width: var(--border-width),\n    --range-tick-height: .5rem,\n    --range-tick-bg: var(--border-color),\n" after "    --range-thumb-transition: var(--range-thumb-transition-property) var(--range-thumb-transition-timing),\n"
+            insert "\n  // Tick marks generated from the linked <datalist>. Plugin builds `grid-template-columns`\n  // from the gaps between values so each tick lands on a grid line (handles uneven values).\n  // Track is inset by 1/4th of the thumb width to keep alignment.\n  .form-range-ticks {\n    display: grid;\n    padding-inline: calc(var(--range-thumb-width) * .25);\n  }\n\n  .form-range-tick {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    justify-self: start;\n    // Zero-width items so labels never widen their `fr` column; the tick line and label\n    // overflow centered on the grid line via `align-items`.\n    width: 0;\n\n    &::before {\n      width: var(--range-tick-width);\n      height: var(--range-tick-height);\n      content: \"\";\n      background-color: var(--range-tick-bg);\n    }\n\n    &:first-child {\n      align-items: flex-start;\n    }\n\n    &:last-child {\n      align-items: flex-end;\n    }\n  }\n\n  .form-range-tick-label {\n    margin-top: .125rem;\n    font-size: var(--font-size-sm);\n    color: var(--fg-2);\n    white-space: nowrap;\n  }\n" after "        background-color: var(--range-thumb-disabled-bg);\n      }\n    }\n  }\n"
+        }
+    }
+}
+
+step "The range track loses its inset shadow, because the token `--range-track-box-shadow` is gone. The `range-track` mixin still reads that token with no fallback, so `box-shadow` computes to `none`. The message and the migration guide do not mention this. A project that sets the token itself still gets its shadow." {
+    file "scss/forms/_form-range.scss" changed {
+        delete "    --range-track-box-shadow: var(--box-shadow-inset),\n"
+    }
+}
+
+step "Validation follows the new markup, but one case stops working. `.is-valid` and `.is-invalid` now go on `.form-range-input`, and the feedback stays after the wrapper. With browser validation (`data-bs-validate`), a range in the state `:user-invalid` or `:user-valid` still colors its thumb. Its feedback text no longer appears." {
+    step "The thumb color and the focus ring for each state now apply to `.form-range-input`." {
+        file "scss/forms/_validation.scss" changed {
+            replace "  // Range — .form-range IS the <input>, so the mixin applies directly.\n  .form-range {\n" => "  // Range — the validation class lives on .form-range-input, while feedback sits outside\n  // the .form-range wrapper, so we use :has() to toggle it.\n  .form-range-input {\n"
+        }
+    }
+    step "A `:has()` rule on the wrapper shows the feedback or tooltip that follows it. It tests only the `.is-*` classes. The removed sibling rule was inside the state mixin, which also covered the `:user-*` states. Other wrapped controls, such as `.chip-input`, have separate `:user-*` rules, but the range gets none." {
+        file "scss/forms/_validation.scss" changed {
+            delete "\n      ~ .#{$state}-feedback,\n      ~ .#{$state}-tooltip { display: block; }\n"
+            insert "  .form-range:has(.form-range-input.is-#{$state}) {\n    ~ .#{$state}-feedback,\n    ~ .#{$state}-tooltip { display: block; }\n  }\n\n" before "  // Input group — feedback lives outside the input-group in the parent\n"
+        }
+    }
+}
+
+step "The new unit tests prove the fill, the bubble, the ticks, the event, and the life cycle of `Range`. No test covers the start at page load, the validation styles, or `formatter` on tick labels." {
+    step "The fill is `0.5` for value 50 of 0 to 100, `0.25` for value 50 of 0 to 200, and follows an `input` event. The bubble is absent by default, appears with `data-bs-bubble`, and shows `50%` with a custom `formatter`. Datalist values 0, 10, and 100 give three ticks, the columns `0fr 0.1fr 0.9fr 0fr`, and labels only where the option has one. `changed.bs.range` carries the number 90 after an `input` event. A wrapper with no input creates an instance whose `_input` is `null`. `dispose()` removes the instance and the bubble. The tests do not call `update()`, send a `change` event, or use option values outside the limits. They also do not check that `dispose()` removes the ticks." {
+        add file "js/tests/unit/range.spec.js"
+    }
+}
+
+step "The size limits of the four JavaScript bundles rise by 1 to 1.5 kB, because each bundle now contains `Range`. The CSS limits stay the same." {
+    step "`bootstrap.bundle.js` goes to 82.5 kB, `bootstrap.bundle.min.js` to 53.25 kB, `bootstrap.js` to 53.75 kB, and `bootstrap.min.js` to 31.25 kB." {
+        file ".bundlewatch.config.json" changed {
+            replace "81.0 kB" => "82.5 kB"
+            replace "52.25 kB" => "53.25 kB" after "bootstrap.bundle.min.js\",\n      \"maxSize\": \""
+            replace "52.25 kB" => "53.75 kB" after "bootstrap.js\",\n      \"maxSize\": \""
+            replace "30.25 kB" => "31.25 kB"
+        }
+    }
+}
+
+step "The documents present the range as a component that needs JavaScript, and every `.form-range` example uses the wrapper. The options and event tables of the range page do not fully match the code." {
+    step "The introduction of the range page no longer says that a filled track is unsupported. It explains the wrapper, `--bs-range-fill`, and the automatic start, and the page metadata marks JavaScript as required." {
+        file "site/src/content/docs/forms/range.mdx" changed {
+            replace " and built-in customization." => " with a filled track, value bubble, and tick marks." after "consistent cross-browser styling"
+            insert "js: required\n" after "css_layer: forms\n"
+            replace "Create custom `<input type=\"range\">` controls with `.form-range`. The track (the background) and thumb (the value) are both styled to appear the same across browsers. As only Firefox supports “filling” their track from the left or right of the thumb as a means to visually indicate progress, we do not currently support it.\n" => "The native `<input type=\"range\">` is hard to style and can’t show a filled track in a consistent, cross-browser way using CSS alone—only Firefox offers `::-moz-range-progress`, and CSS can’t read an input’s value. So our range is a small **JavaScript component**: wrap an `<input class=\"form-range-input\">` in `.form-range` and the plugin keeps a `--bs-range-fill` custom property (0–1) in sync, which the CSS uses to draw the fill, the value bubble, and tick marks.\n\nThe `.form-range` wrapper owns the component’s tokens, so the input and any decorations inherit them. Every `.form-range` on the page is initialized automatically.\n"
+        }
+    }
+    step "The existing examples on the range page put the input in the wrapper. The form field example also turns on the value bubble." {
+        file "site/src/content/docs/forms/range.mdx" changed {
+            replace "<input type=\"range\" class=\"form-range\" id=\"range1\">" => "<div class=\"form-range\">\n    <input type=\"range\" class=\"form-range-input\" id=\"range1\">\n  </div>"
+            replace "attribute on an input" => "attribute on the input"
+            replace "<input type=\"range\" class=\"form-range\" id=\"disabledRange\" disabled>" => "<div class=\"form-range\">\n    <input type=\"range\" class=\"form-range-input\" id=\"disabledRange\" disabled>\n  </div>"
+            replace "<input type=\"range\" class=\"form-range\" min=\"0\" max=\"5\" id=\"range2\">" => "<div class=\"form-range\">\n    <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"5\" id=\"range2\">\n  </div>"
+            replace "<input type=\"range\" class=\"form-range\" min=\"0\" max=\"5\" step=\"0.5\" id=\"range3\">" => "<div class=\"form-range\">\n    <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"5\" step=\"0.5\" id=\"range3\">\n  </div>"
+            replace "Wrap a `.form-range`" => "Wrap the `.form-range`"
+            replace "    <input type=\"range\" class=\"form-range\" id=\"rangeField\">\n" => "    <div class=\"form-range\" data-bs-bubble>\n      <input type=\"range\" class=\"form-range-input\" id=\"rangeField\">\n    </div>\n"
+        }
+    }
+    step "Two new sections show the value bubble with `data-bs-bubble` and the ticks with a linked `<datalist>`." {
+        file "site/src/content/docs/forms/range.mdx" changed {
+            insert "## Value bubble\n\nAdd `data-bs-bubble` to the wrapper to show a value bubble that follows the thumb. The bubble reuses our [tooltip](/docs/[[config:docs_version]]/components/tooltips/) styles.\n\n<Example code={`<label for=\"rangeBubble\" class=\"form-label\">Brightness</label>\n<div class=\"form-range\" data-bs-bubble>\n    <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"100\" value=\"60\" id=\"rangeBubble\">\n  </div>`} />\n\n## Tick marks\n\nLink a `<datalist>` to the input with the `list` attribute and the plugin renders a tick mark for each `<option>`, positioned at its value (even when the values are unevenly spaced). An `<option>`’s `label` is shown beneath its tick.\n\n<Example code={`<label for=\"rangeTicks\" class=\"form-label\">Temperature</label>\n<div class=\"form-range\">\n    <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"100\" step=\"25\" value=\"50\" list=\"rangeTicksList\" id=\"rangeTicks\">\n  </div>\n  <datalist id=\"rangeTicksList\">\n    <option value=\"0\" label=\"Cold\"></option>\n    <option value=\"25\"></option>\n    <option value=\"50\" label=\"Mild\"></option>\n    <option value=\"75\"></option>\n    <option value=\"100\" label=\"Hot\"></option>\n  </datalist>`} />\n\n" before "## With form field\n"
+        }
+    }
+    step "A usage reference replaces the example script that copied the value into an `<output>`. It lists the data attributes, the two options, the methods, and the event. The options table says that `formatter` sets the tick label text, which the code does not do. The event table names only `input` and `change`, but the event also fires at start and on `update()`." {
+        file "site/src/content/docs/forms/range.mdx" changed {
+            replace "## Output value\n\nThe value of the range input can be shown using the `output` element and a bit of JavaScript.\n\n<Example code={`<label for=\"range4\" class=\"form-label\">Example range</label>\n  <input type=\"range\" class=\"form-range\" min=\"0\" max=\"100\" value=\"50\" id=\"range4\">\n  <output for=\"range4\" id=\"rangeValue\" aria-hidden=\"true\"></output>\n\n  <script>\n    // This is an example script, please modify as needed\n    const rangeInput = document.getElementById('range4');\n    const rangeOutput = document.getElementById('rangeValue');\n\n    // Set initial value\n    rangeOutput.textContent = rangeInput.value;\n\n    rangeInput.addEventListener('input', function() {\n      rangeOutput.textContent = this.value;\n    });\n  </script>`} />\n" => "## Usage\n\nEvery `.form-range` is initialized automatically on page load—the component is JavaScript-driven, so the fill won’t render without the plugin.\n\n### Via data attributes\n\n<BsTable>\n| Attribute | Description |\n| --- | --- |\n| `data-bs-bubble` | Add to the `.form-range` wrapper to show a [value bubble](#value-bubble). |\n| `list` (on the input) + `<datalist>` | Renders [tick marks](#tick-marks) from the datalist options. |\n</BsTable>\n\n```html\n<div class=\"form-range\" data-bs-bubble>\n  <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"100\" value=\"40\">\n</div>\n```\n\n### Via JavaScript\n\n```js\nconst element = document.querySelector('.form-range')\nconst range = new bootstrap.Range(element, {\n  bubble: true,\n  formatter: value => `${value}%`\n})\n```\n\n### Options\n\n<BsTable>\n| Name | Type | Default | Description |\n| --- | --- | --- | --- |\n| `bubble` | boolean | `false` | Show a value bubble above the thumb. |\n| `formatter` | function | `null` | `(value) => string` used for the bubble and tick label text. |\n</BsTable>\n\n### Methods\n\n<BsTable>\n| Method | Description |\n| --- | --- |\n| `update()` | Recompute the fill from the input’s current value. Useful after setting the value programmatically. |\n| `dispose()` | Destroys the instance and removes the bubble and tick marks it created. |\n| `getInstance()` | Static method to get the instance associated with a `.form-range` element. |\n| `getOrCreateInstance()` | Static method to get the instance, or create one if it doesn’t exist. |\n</BsTable>\n\n### Events\n\n<BsTable>\n| Event | Description |\n| --- | --- |\n| `changed.bs.range` | Fired on the input when the value updates (on `input` and `change`). The event’s `value` property holds the current numeric value. |\n</BsTable>\n\n```js\nconst input = document.querySelector('.form-range-input')\n\ninput.addEventListener('changed.bs.range', event => {\n  console.log('Value:', event.value)\n})\n```\n"
+        }
+    }
+    step "The paragraph on the Sass mixins is shorter and keeps its warning about separate rules for WebKit and Firefox." {
+        file "site/src/content/docs/forms/range.mdx" changed {
+            replace "Two mixins are used to style the range input to generate vendor-specific styles for the range’s track and thumb elements. Please be aware that selectors for pseudo-elements in WebKit and Firefox browsers cannot" => "Two mixins generate the vendor-specific styles for the range’s track and thumb. Note that selectors for pseudo-elements in WebKit and Firefox cannot"
+        }
+    }
+    step "The validation page lists `.form-range-input` as the class that takes the state. Its invalid example puts the feedback after the wrapper, where the new `:has()` rule finds it." {
+        file "site/src/content/docs/forms/validation.mdx" changed {
+            replace "- `.form-range` range inputs" => "- `.form-range-input` range inputs"
+            replace "      <input type=\"range\" class=\"form-range is-invalid\" id=\"validationRange\" min=\"0\" max=\"5\" required aria-describedby=\"validationRangeFeedback\">\n" => "      <div class=\"form-range\">\n        <input type=\"range\" class=\"form-range-input is-invalid\" id=\"validationRange\" min=\"0\" max=\"5\" required aria-describedby=\"validationRangeFeedback\">\n      </div>\n"
+        }
+    }
+    step "The migration guide tells users to move `.form-range` to a wrapper and the validation classes to `.form-range-input`. It also lists `Range` with the new plugins." {
+        file "site/src/content/docs/guides/migration.mdx" changed {
+            insert "- **Range is now a JavaScript component.** The native range can’t draw a filled track cross-browser in CSS alone, so `.form-range` is JS-driven.\n  - `.form-range` is now a **wrapper** element; the `<input type=\"range\">` takes `.form-range-input` (previously `.form-range` went directly on the input). The wrapper owns the component’s tokens, so the input and decorations inherit them. Every `.form-range` is initialized automatically.\n  - Draws a filled track by default, plus an optional value bubble (`data-bs-bubble`, which reuses the tooltip styles) and tick marks generated from a linked `<datalist>`.\n  - The fill amount is exposed as `--bs-range-fill` (`0`–`1`), kept in sync by the plugin; the fill color token is `--range-track-fill-bg`.\n  - Validation classes (`.is-invalid` / `.is-valid`) now go on `.form-range-input`.\n" before "- **Added new Combobox form component.**"
+            insert "- **Range** — `Range` JavaScript plugin that turns `.form-range` into a styled slider with a filled track, optional value bubble, and `<datalist>` tick marks, with a `changed.bs.range` event.\n" before "- **Toggler** — `Toggler` JavaScript plugin"
+        }
+    }
+    step "The two ranges of the cheatsheet example page use the wrapper." {
+        file "site/src/assets/examples/cheatsheet/index.astro" changed {
+            replace "            <input type=\"range\" class=\"form-range\" min=\"0\" max=\"5\" step=\"0.5\" id=\"customRange3\">\n" => "            <div class=\"form-range\">\n              <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"5\" step=\"0.5\" id=\"customRange3\">\n            </div>\n"
+            replace "              <input type=\"range\" class=\"form-range\" min=\"0\" max=\"5\" step=\"0.5\" id=\"disabledRange\">\n" => "              <div class=\"form-range\">\n                <input type=\"range\" class=\"form-range-input\" min=\"0\" max=\"5\" step=\"0.5\" id=\"disabledRange\">\n              </div>\n"
+        }
+    }
+    step "The sidebar data marks the Range page as added in 6.0.0." {
+        file "site/data/sidebar.yml" changed {
+            insert "      meta:\n        - added: 6.0.0\n" after "    - title: Range\n"
+        }
+    }
+}
+
+step "Comments in the range styles change with no effect on the CSS." {
+    step "Five short notes go away: two open questions about transparent colors, and three notes on padding, separate pseudo-element rules, and WebKit." {
+        file "scss/forms/_form-range.scss" changed {
+            delete " // Why?"
+            delete " // Firefox specific?"
+            delete " // Need to reset padding"
+            delete "      // Pseudo-elements must be split across multiple rulesets to have an effect.\n"
+            delete " // Webkit specific"
+        }
+    }
+    step "Two directives turn off the Stylelint rule `custom-property-no-missing-var-function` for the token map only." {
+        file "scss/forms/_form-range.scss" changed {
+            insert "// stylelint-disable custom-property-no-missing-var-function\n" before "$range-tokens: () !default;\n"
+            insert "// stylelint-enable custom-property-no-missing-var-function\n" after "// scss-docs-end range-tokens\n"
+        }
+    }
+}

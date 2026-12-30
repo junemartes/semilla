@@ -1,0 +1,22 @@
+step "The new unstable module `Spy` in `effect/testing` records function calls and Effect runs separately, so a test can check retries and interruption. `Spy.make` wraps a function. `Spy.effect` wraps an Effect, or a function that returns one, and also records each run with its `Exit`. Tests can read the history, clear it, or wait for a matching record." {
+    step "`Spy.make` returns a `Proxy` that forwards the receiver, arguments, return value and thrown error. It records a call only when the call returns or throws, so a nested call comes before its outer call. An async function is recorded as a success that holds its promise, even when that promise rejects later. `Spy.effect` wraps the given Effect, or the Effect of each call, and records each run at its start with `exit: undefined` until it ends. The `await…` functions check the existing history first, have no time limit, and die with a `TypeError` when the value is not a spy. A matched waiter yields before it resumes, so the caller of the spy continues first. A predicate that throws kills only the waiting fiber. `clear` empties the arrays that `calls` and `runs` returned and drops runs in progress, while pending waits continue on the new history." {
+        add file "packages/effect/src/testing/Spy.ts"
+    }
+    step "Tests import the module as `Spy` from `effect/testing`. The export is marked unstable, since 4.2.2." {
+        file "packages/effect/src/testing/index.ts" {
+            add { export * as Spy from "./Spy.ts" }
+        }
+    }
+}
+
+step "The runtime tests prove that a spied method keeps its receiver, return value and thrown error. One call with two retries gives one call record and three runs, and an interrupted run gets an interrupt-only exit. Waits match old and new records, continue after `clear`, and accept a timeout. The caller of a spy continues before the waiter, and a predicate that throws does not affect the spied call. No runtime test covers a nested call, an async function, or a value that is not a spy." {
+    add file "packages/effect/test/testing/Spy.test.ts"
+}
+
+step "The type tests prove that `make` and `effect` keep generic signatures, and that `Store.of` infers the parameter of an inline spy. `runs` rejects a spy from `make`, and `calls` rejects a spied Effect. A predicate gets the recorded types, and a refinement narrows the result of `awaitCall` and `awaitExit`." {
+    add file "packages/effect/typetest/testing/Spy.tst.ts"
+}
+
+step "The changeset announces `Spy` in a patch release of `effect`, for recording, inspecting and waiting for calls and Effect executions." {
+    add file ".changeset/effect-testing-spy.md"
+}

@@ -1,0 +1,91 @@
+step "Applications can now show a map from an OGC API – Maps service as one untiled image, with the new source `ol/source/OGCMap`. The class follows `ImageWMS`, the existing source for single WMS images. It requests a new image when the view leaves the loaded extent or needs an image of another resolution. Without a `url`, it requests nothing and reports no error." {
+    step "The new module documents the constructor options. The defaults are `hidpi: true`, `interpolate: true`, `ratio: 1.5`, and the view projection. No request parameter is required, and there is no `serverType` option." {
+        add file "src/ol/source/OGCMap.js"
+    }
+    step "`OGCMap` is a copy of `ImageWMS` without `getFeatureInfoUrl`, `getLegendUrl`, and the server type. `setUrl` and `setParams` discard the loader, the function that requests an image. `updateParams` keeps the loader, because the loader reads the same `params_` object at each request. Look twice at the `load` callback, which is the same as in `ImageWMS`. It uses `this.image` at load time, not the image wrapper that started the load. If `changed()` runs after the source creates the wrapper and before its load starts, `this.image` can be null. That load then ends in the error state." {
+        copy class ImageWMS in file "src/ol/source/ImageWMS.js" to OGCMap in file "src/ol/source/OGCMap.js" {
+            text "Source for WMS servers" => "Source for OGC Maps servers"
+            text "ImageWMS options" => "OGCMapOptions options"
+            text "this WMS source" => "this OGC Maps source"
+            remove { this.serverType_ = options.serverType; }
+            remove fn getFeatureInfoUrl
+            remove fn getLegendUrl
+            in fn getImageInternal { remove { serverType: this.serverType_ } }
+        }
+    }
+}
+step "The new module `ol/source/ogcMapUtil` builds the request URL and loads the image. Its functions are copies of the WMS functions in `ol/source/wms`, with OGC parameter names and no WMS version logic. `createLoader` is also public API, so a caller can use it without the `OGCMap` class." {
+    step "The new module documents the loader options. `createLoader` uses EPSG:3857 when the caller gives no projection." {
+        add file "src/ol/source/ogcMapUtil.js"
+    }
+    step "`getRequestUrl` sets `width`, `height`, `crs`, `bbox-crs`, and `bbox`, and replaces user parameters with these names. Both CRS parameters get the projection code, for example `EPSG:4326`. The `bbox` puts north before east when the axis orientation of the projection starts with `ne`. WMS does this only from version 1.3; here it has no other condition." {
+        copy fn getRequestUrl in file "src/ol/source/wms.js" to getRequestUrl in file "src/ol/source/ogcMapUtil.js" {
+            text "WMS params" => "OGC Map params"
+            replace { params['WIDTH'] } => { params['width'] }
+            replace { params['HEIGHT'] } => { params['height'] }
+            remove { const v13 = …; }
+            replace { params[v13 ? 'CRS' : 'SRS'] } => { params['crs'] }
+            add { params['bbox-crs'] = projection.getCode(); } after { params[v13 ? 'CRS' : 'SRS'] = projection.getCode(); }
+            replace { v13 && axisOrientation.startsWith('ne') } => { axisOrientation.startsWith('ne') }
+            replace { params['BBOX'] } => { params['bbox'] }
+        }
+    }
+    step "`getImageSrc` sends `mm-per-pixel` as 0.28 divided by the pixel ratio when that ratio is not 1. This replaces a user value of `mm-per-pixel`. The WMS function instead selects a vendor parameter by server type and throws for an unknown type. The function copies the parameters first, so the object of the caller does not change." {
+        copy fn getImageSrc in file "src/ol/source/wms.js" to getImageSrc in file "src/ol/source/ogcMapUtil.js" {
+            text "WMS service url" => "OGC Map service url"
+            text "WMS params" => "OGC Map params"
+            text "\n@param {import(\"./wms.js\").ServerType} serverType The type of the remote WMS server." => ""
+            remove { serverType }
+            replace { { REQUEST: 'GetMap' } } => { {} }
+            replace { pixelRatio != 1 } => { pixelRatio !== 1 }
+            replace {
+                switch (serverType) {
+                  case 'geoserver':
+                    const dpi = (90 * pixelRatio + 0.5) | 0;
+                    if ('FORMAT_OPTIONS' in params) {
+                      params['FORMAT_OPTIONS'] += ';dpi:' + dpi;
+                    } else {
+                      params['FORMAT_OPTIONS'] = 'dpi:' + dpi;
+                    }
+                    break;
+                  case 'mapserver':
+                    params['MAP_RESOLUTION'] = 90 * pixelRatio;
+                    break;
+                  case 'carmentaserver':
+                  case 'qgis':
+                    params['DPI'] = 90 * pixelRatio;
+                    break;
+                  default:
+                    throw new Error('Unknown `serverType` configured');
+                }
+            } => { params['mm-per-pixel'] = 0.28 / pixelRatio; }
+            inline let src
+        }
+    }
+    step "`createLoader` returns the function that requests one image. HiDPI requests work with no server type, whereas the WMS loader falls back to pixel ratio 1 without one. With `hidpi: false`, the loader requests the image at pixel ratio 1. The loader sets no image format, so the server chooses one unless `params` names it." {
+        copy fn createLoader in file "src/ol/source/wms.js" to createLoader in file "src/ol/source/ogcMapUtil.js" {
+            text "WMS images" => "OGC Map images"
+            replace { pixelRatio != 1 && (!hidpi || options.serverType === undefined) } => { pixelRatio !== 1 && !hidpi }
+            replace { getRequestParams(options.params, 'GetMap') } => { options.params }
+            in let src { remove { options.serverType } }
+        }
+    }
+}
+step "The browser tests check the requests and the image reuse of `OGCMap`. No test covers `hidpi: false`, `crossOrigin`, `setUrl`, a missing `url`, or a direct call of `createLoader`." {
+    step "The tests follow those of `ImageWMS`. They prove that `setParams` and `updateParams` leave the options of the caller unchanged, and that the next load uses the parameters from `setParams`. The URL tests check integer sizes, the `ratio` margin, both CRS parameters, and the `bbox` order for EPSG:4326, EPSG:3857, and CRS:84. At pixel ratio 2, the size doubles and `mm-per-pixel` is 0.14. Equal or similar extents return the same image, and `refresh` causes one new load. With a source in EPSG:4326 and a view in EPSG:3857, a view centered at longitude 361 loads one wrapped extent. It loads nothing when one of the two projections is not global. The reprojection tests use the path `/ogciapi/map`, a misspelling with no effect, because their load function sends no request." {
+        add file "test/browser/spec/ol/source/OGCMap.test.js"
+    }
+    step "The Karma test server answers `/ogcapi/map` with a blank PNG, so these tests need no real map service." {
+        file "test/browser/karma.config.cjs" { add { '/ogcapi/map': '/base/spec/ol/data/blank.png' } }
+    }
+}
+step "The new example page \"OGC Maps\" shows the `blueMarble` collection from the public server `maps.gnosis.earth`. It passes only a `url` to `OGCMap`, so it uses each default of the source. The page needs that external server to show a map." {
+    add file "examples/ogc-maps.js"
+    add file "examples/ogc-maps.html"
+}
+step "The strict TypeScript configuration names `OGCMap.js` and `ogcMapUtil.js` in its `exclude` list. The strict configuration therefore does not select the two new modules for its type check. `ImageWMS.js` and `wms.js` are already in the same list." {
+    file "config/tsconfig-strict.json" changed {
+        insert "    \"../src/ol/source/OGCMap.js\",\n" before "    \"../src/ol/source/OGCMapTile.js\",\n"
+        insert "    \"../src/ol/source/ogcMapUtil.js\",\n" before "    \"../src/ol/source/ogcTileUtil.js\",\n"
+    }
+}

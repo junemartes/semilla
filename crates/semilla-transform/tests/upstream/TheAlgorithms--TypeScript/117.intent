@@ -1,0 +1,20 @@
+step "Callers can now keep values in a `MaxHeap` or a `MinHeap` and take out the largest or the smallest value with `extract`. Look twice at `MinHeap`: `extract` can put `undefined` into the heap when a node has only a left child. Both heaps also treat stored falsy values, such as `0`, as missing in some places." {
+    step "`Heap<T>` is the abstract base class, which stores the tree in an array. A subclass supplies the order through `isRightlyPlaced` and `getChildIndexToSwap`. The constructor inserts the elements one by one, and `insert` moves each new value up until its parent is rightly placed. `extract` returns the root, puts the last value in its place, and moves that value down. On an empty heap it returns `undefined`, although its type is `T`. `sinkDown` stops when both child values are falsy, so a child `0` can stay below a parent that it should replace. The public `check` throws an `Error` when a child breaks the order. It skips each falsy value and everything below it, so it can miss a broken heap." {
+        add file "data_structures/heap/heap.ts"
+    }
+    step "`MaxHeap` accepts a parent that is larger than or equal to its child, and it swaps with the larger child. A missing child counts as `-Infinity`, so a numeric left child without a sibling is chosen correctly. A stored `0` also counts as `-Infinity`, so a negative sibling is chosen before it. `T` has no constraint, so callers can also store strings. A lone left child that is a non-numeric string loses to the missing right child, and `extract` then puts `undefined` into the heap." {
+        add file "data_structures/heap/max_heap.ts"
+    }
+    step "`MinHeap` accepts a parent that is smaller than or equal to its child, and it should swap with the smaller child. It also uses `-Infinity` for a missing child, which makes the missing child the smallest. When only a left child exists and it is not falsy, `sinkDown` therefore swaps the parent with the empty right position. For example, `extract` on `[1, 2, 3]` returns 1 and leaves `[undefined, 2, 3]`. The next `extract` returns `undefined`, and `check` reports no error because the root is falsy." {
+        add file "data_structures/heap/min_heap.ts"
+    }
+}
+
+step "The tests build each heap from the same 14 positive numbers and run `check` after the build, one `extract`, and one `insert`. The cases share one heap, so they depend on their order. No test covers an empty heap, a falsy value, or repeated extraction. The one `extract` leaves 13 values, where no node has only a left child, so the `MinHeap` defect stays hidden." {
+    step "For `MaxHeap`, the first `extract` must return 81. The insertion of 61 is checked only through `check`, not by its position or the size." {
+        add file "data_structures/heap/test/max_heap.test.ts"
+    }
+    step "For `MinHeap`, the first `extract` must return 1. The insertion of 24 is also checked only through `check`." {
+        add file "data_structures/heap/test/min_heap.test.ts"
+    }
+}

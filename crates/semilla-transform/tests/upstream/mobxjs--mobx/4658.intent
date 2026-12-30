@@ -1,0 +1,124 @@
+step "A 2022.3 `@observable accessor` field now gets its `ObservableValue`, the object that stores and tracks one field, on its first use. Before, the constructor of each instance made one for every decorated field. Wide classes with few used fields save memory and construction time, but a class that uses all fields does the same work later. Look twice at a write that comes before the initializer of the field: it can now throw." {
+    step "The accessor `init` calls `registerLazy`, which stores a factory in `lazyObservableKeys_` and makes no `ObservableValue`. The default enhancer, which converts a plain initial object to an observable one, now also waits for the first use. So a change to the raw initial object between construction and first use is now visible in the store. No test covers this difference." {
+        file "packages/mobx/src/types/observableannotation.ts" {
+            in fn decorate_20223_ {
+                replace { function initializeObservable(target, value) { $..b } } => { function registerLazy(target: any, value: any): ObservableObjectAdministration { $..b } }
+                add comment "// Defer ObservableValue construction until first access. The factory is\n// materialised by ObservableObjectAdministration on demand, so unused\n// fields on wide classes never pay the per-instance allocation cost." before { function initializeObservable(target, value) { … } }
+                replace { const observable = $made } => { ;(adm.lazyObservableKeys_ ??= new Map()).set(name, () => $made) }
+                replace {
+                    adm.values_.set(name, observable)
+                    initializedObjects.add(target)
+                } => { return adm }
+                replace { if (!initializedObjects.has(this)) { initializeObservable(this, value) } return value } => { registerLazy(this, value)
+                    return value }
+            }
+        }
+        file "packages/mobx/src/types/observableobject.ts" {
+            add field lazyObservableKeys_ in class ObservableObjectAdministration
+        }
+    }
+    step "`get` and `set` now test for the administration (`this[$mobx]`, the MobX state of the instance), not for the single field in a `WeakSet`. A subclass field that a base constructor writes shows the risk. If the administration exists, for example from a base field, `set` finds no entry for the field and throws a `TypeError`. Before, that write succeeded and the later `init` kept the written value; no test covers this case." {
+        file "packages/mobx/src/types/observableannotation.ts" {
+            in fn decorate_20223_ {
+                remove { const initializedObjects = new WeakSet() }
+                replace {
+                    if (!initializedObjects.has(this)) { initializeObservable(this, $v) }
+                    return this[$$mobx].getObservablePropValue_(name)
+                } => {
+                    const adm: ObservableObjectAdministration = this[$$mobx] ?? registerLazy(this, $v)
+                    return adm.getObservablePropValue_(name)
+                }
+                replace {
+                    if (!initializedObjects.has(this)) { initializeObservable(this, value) }
+                    return this[$$mobx].setObservablePropValue_(name, value)
+                } => {
+                    const adm: ObservableObjectAdministration = this[$$mobx] ?? registerLazy(this, value)
+                    return adm.setObservablePropValue_(name, value)
+                }
+            }
+        }
+    }
+    step "The check of the decorator kind moves to an early return. A kind other than `accessor` still returns `undefined`, as before." {
+        file "packages/mobx/src/types/observableannotation.ts" {
+            in fn decorate_20223_ {
+                add { if (kind !== "accessor") { return } } after { const { kind, name } = context }
+                replace { if (kind == "accessor") { $..b } return } => { $..b }
+            }
+        }
+    }
+    step "`materializeLazyObservable_` removes the factory of a key, runs it, and puts the new `ObservableValue` into `values_`, the map of the created fields. It returns `undefined` for a key with no factory. It drops the map when the last factory is gone." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            add fn materializeLazyObservable_
+        }
+    }
+    step "The property read and the property write look in `values_` first, then in the unused `@computed` getters, then in the unused `@observable` fields. After the first use, one map lookup is enough, as before." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            rewrite { $v ?? this.materializeLazyComputed_(key) } => { $v ?? this.materializeLazyComputed_(key) ?? this.materializeLazyObservable_(key) }
+            text "Lazy computeds (rare)" => "Lazy entries (rare)"
+        }
+    }
+}
+
+step "The public functions that look up a field by name also accept a field that nobody used yet." {
+    step "`getAtom` creates the `ObservableValue` of an unused field. Without this, `observe(o, \"count\", …)` before the first read would fail with error 27." {
+        file "packages/mobx/src/types/type-utils.ts" {
+            replace { $v ?? adm.materializeLazyComputed_(property) } => { $v ?? adm.materializeLazyComputed_(property) ?? adm.materializeLazyObservable_(property) }
+        }
+    }
+    step "`isObservableProp` still returns `true` for an unused field, because it also looks in `lazyObservableKeys_`. The check does not create the `ObservableValue`." {
+        file "packages/mobx/src/api/isobservable.ts" {
+            replace { return adm.values_.has(property) || $c } => { return (adm.values_.has(property) || $c || !!adm.lazyObservableKeys_?.has(property)) }
+        }
+    }
+}
+
+step "`materializeLazyComputed_` now drops `lazyComputedKeys_`, the map of unused `@computed` getters, when its last factory is gone. Before, an instance kept the empty map after the first use of all its getters. The readers of the map already accept `undefined`." {
+    file "packages/mobx/src/types/observableobject.ts" {
+        in fn materializeLazyComputed_ {
+            add { if (this.lazyComputedKeys_!.size === 0) { this.lazyComputedKeys_ = undefined } } after { this.lazyComputedKeys_!.delete(key) }
+        }
+    }
+}
+
+step "The decorator tests now prove when an `@observable accessor` field gets its `ObservableValue`. They do not cover a write before the initializer of the field." {
+    step "After construction, both fields of a class report as observable but have only a factory. A read of one field creates its `ObservableValue` and leaves the other field lazy." {
+        file "packages/mobx/__tests__/decorators_20223/stage3-decorators.ts" {
+            add { test("4616 - @observable accessor should be lazy", …) }
+        }
+    }
+    step "An `observe` call or a write also creates the `ObservableValue` of an unused field. The observer gets the values 5 and 7 of the two later writes. A field whose first use is a write of 42 then reads as 42." {
+        file "packages/mobx/__tests__/decorators_20223/stage3-decorators.ts" {
+            add { test("4616 - observe on @observable accessor before first read materialises it", …) }
+            add { test("4616 - set on @observable accessor before first read materialises it", …) }
+        }
+    }
+    step "An `autorun` whose first run reads an unused field subscribes to it. It sees 0, 1, and 2." {
+        file "packages/mobx/__tests__/decorators_20223/stage3-decorators.ts" {
+            add { test("4616 - autorun reacts to @observable accessor that is lazy on entry", …) }
+        }
+    }
+    step "The multiple inheritance test read only `values_`, which is now empty for a new instance. It now joins the keys of `values_` and `lazyObservableKeys_`. It sorts them, so it no longer checks their order." {
+        file "packages/mobx/__tests__/decorators_20223/stage3-decorators.ts" {
+            replace { const obsvKeys = [...($admin as ObservableArrayAdministration).values_.keys()] } => {
+                const adm = $admin as any
+                // @observable accessor is lazy (#4616 follow-up), so unread fields live in
+                // `lazyObservableKeys_` until first read. Union with `values_` to see them all.
+                const obsvKeys = [...adm.values_.keys(), ...(adm.lazyObservableKeys_?.keys() ?? [])].sort()
+            }
+        }
+    }
+}
+
+step "`npm run perf-decorator` now also measures the cost of `@observable accessor` fields. It has no pass limit, so a slow result does not fail the command." {
+    step "The new benchmark makes 50,000 instances of classes with 10 fields from the built development bundle in `dist`. It prints the heap growth and the times for construction, first read, repeated reads, and a write. Five scenarios vary how many fields the constructor assigns and how many fields the code reads. Each scenario has one warmup and three timed runs. No scenario reads all 10 fields of a class that keeps its defaults, although the pull request reports a `FULL` row. The script measures only the current build, so a comparison with the eager code needs a second checkout." {
+        add file "packages/mobx/__tests__/perf/lazy-observable-decorator.ts"
+    }
+    step "The benchmark `tsconfig` compiles the new file. The npm script runs it after the `@computed` benchmark, and only if that one succeeds." {
+        file "packages/mobx/__tests__/perf/tsconfig.decorator.json" changed { insert ", \"./lazy-observable-decorator.ts\"" after "\"./lazy-computed-decorator.ts\"" }
+        file "packages/mobx/package.json" changed { insert " && node --expose-gc ./__tests__/perf/compiled/lazy-observable-decorator.js" after "compiled/lazy-computed-decorator.js" }
+    }
+}
+
+step "The release note announces a minor version of `mobx` with lazy `@observable accessor` fields. It claims about 82 % less construction heap and 86 % less construction time for sparse access. The numbers in the pull request text give only about 47 % and 48 %, so check the claim before the release." {
+    add file ".changeset/lazy-observable-decorator.md"
+}

@@ -1,0 +1,188 @@
+step "The library can now validate an action parameter with class-validator before the controller method runs. A parameter that breaks a rule gives a 400 error, and the method does not run. Validation is off by default. Look twice at the `async` change, because it also affects applications that do not validate." {
+    file "src/ParamHandler.ts" {
+        step "`parseValue` converts the raw value as before, but keeps the result in `parsedValue` so that a check can follow. Either `validate` on the parameter or `enableValidation` on the driver, the adapter for Express or Koa, starts validation. So a local `validate: false` cannot switch off the global setting. With `useClassTransformer: false`, the validator gets a plain object, so the rules of the class do not apply. Each rejection of the validator becomes a `BadRequestError` with the validation errors in `details`. Values with the format number, string, or boolean do not reach this method, so they are never validated." {
+            in fn parseValue {
+                rename local parseValue => valueObject
+                add { let parsedValue: any; } before { if (!(value instanceof paramMetadata.format) && …) { … } else { … } }
+                rewrite { return $v; } => { parsedValue = $v; }
+                add { if (paramMetadata.validate || this.driver.enableValidation) { … } else { … } } after { if (!(value instanceof paramMetadata.format) && …) { … } else { … } }
+            }
+        }
+        step "`parseValue` is now `async`, so it returns a promise also when validation is off. Invalid JSON now rejects that promise, and `driver.handleError` answers with 400. Before, the error was thrown out of `handleAction` and did not reach `driver.handleError`. A `transform` function of a parameter would now receive the promise, but no decorator of the library sets `transform`." {
+            in fn parseValue { add { async } }
+            in fn parseValue { comment "console.log(er);" => "" }
+        }
+        step "The file imports the validator and the 400 error. `validateOrReject` gets the local name `validate`. The other imports only change their order." {
+            add { import {ValidationError, validateOrReject as validate} from "class-validator"; }
+            add { import {BadRequestError} from "./error/http/BadRequestError"; }
+            move { import {plainToClass} from "class-transformer"; } to before { import {ActionCallbackOptions} from "./ActionCallbackOptions"; }
+            move { import {ParamMetadata} from "./metadata/ParamMetadata"; } to after { import {ParameterRequiredError} from "./error/ParameterRequiredError"; }
+            move { import {ParamTypes} from "./metadata/types/ParamTypes"; } to after { import {ParameterRequiredError} from "./error/ParameterRequiredError"; }
+        }
+    }
+    step "class-validator becomes a runtime dependency, so each user of the library installs it. The version range of class-transformer stays the same, and only its line moves." {
+        file "package.json" changed {
+            insert "    \"class-transformer\": \"~0.1.3\",\n    \"class-validator\": \"^0.6.8\",\n" before "    \"cookie\": "
+            replace "\"reflect-metadata\": \"^0.1.3\",\n    \"class-transformer\": \"~0.1.3\"\n" => "\"reflect-metadata\": \"^0.1.3\"\n"
+        }
+    }
+}
+
+step "The server options get `enableValidation` and `validationOptions` for all parameters. Only `enableValidation` works. No code copies the global `validationOptions` to the driver, so the validator ignores them." {
+    step "The public options interface declares both settings as optional. `validationOptions` has the type of class-validator." {
+        file "src/RoutingControllersOptions.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field enableValidation
+            add field validationOptions
+        }
+    }
+    step "`createExecutor` configures the driver, which is the adapter for Express or Koa. It copies `enableValidation` and uses `false` when the option is missing. It has no such line for `validationOptions`." {
+        file "src/index.ts" {
+            in fn createExecutor { add { if (options.enableValidation !== undefined) { … } else { … } } }
+        }
+    }
+    step "The `Driver` interface and `BaseDriver` declare both settings, and `ParamHandler` reads them there. `driver.validationOptions` stays `undefined` unless other code sets it." {
+        file "src/driver/Driver.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field enableValidation
+            add field validationOptions
+        }
+        file "src/driver/BaseDriver.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field enableValidation
+            add field validationOptions
+        }
+    }
+}
+
+step "One parameter can turn on validation with `validate: true` and can pass its own `validationOptions`. This works for `@QueryParam`, `@HeaderParam`, `@CookieParam`, `@Body`, and `@BodyParam`. `@Param`, `@Session`, and `@State` take no such options, so only the global setting can validate them." {
+    step "`ParamOptions` is the options object of these decorators. It declares both settings as optional." {
+        file "src/decorator/options/ParamOptions.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field validate
+            add field validationOptions
+        }
+    }
+    step "Each of the five decorators stores both settings with the parameter. They are `undefined` when the caller gives no options." {
+        file "src/decorator/params.ts" {
+            rewrite { classTransformOptions: options ? options.classTransformOptions : undefined } => {
+                classTransformOptions: options ? options.classTransformOptions : undefined,
+                validate: options ? options.validate : undefined,
+                validationOptions: options ? options.validationOptions : undefined
+            }
+        }
+    }
+    step "`ParamMetadataArgs` holds what a decorator recorded, and `ParamMetadata` is what `ParamHandler` reads. Both get the two settings, and the constructor copies them when they are set." {
+        file "src/metadata/args/ParamMetadataArgs.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field validate
+            add field validationOptions
+        }
+        file "src/metadata/ParamMetadata.ts" {
+            add { import {ValidationOptions} from "class-validator"; }
+            add field validate after { classTransformOptions: ClassTransformOptions; }
+            add field validationOptions after { classTransformOptions: ClassTransformOptions; }
+            in fn constructor {
+                add { if (args.validate !== undefined) this.validate = args.validate; }
+                add { if (args.validationOptions) this.validationOptions = args.validationOptions; }
+            }
+        }
+    }
+}
+
+step "In the Koa driver, an error without `httpCode` now sets `response.status` to 500. Before, this branch set only `context.status`, and a TODO comment stood in place of the second line. The branch for errors with `httpCode` already sets both. Koa forwards `context.status` to `response.status`, so the client should see no difference." {
+    file "src/driver/KoaDriver.ts" {
+        in fn handleError {
+            add { response.status = 500; }
+            comment "TODO: FIX response.status(500);" => ""
+        }
+    }
+}
+
+step "The `type` property of the parameter metadata now has the type `ParamType`, the union of the allowed strings. Before, it had the type `ParamTypes`, the class that holds these strings as static constants. The values at run time stay the same." {
+    file "src/metadata/args/ParamMetadataArgs.ts" {
+        rename ParamTypes => ParamType
+        move { import {ParamTypes} from "../types/ParamTypes"; } to after { import {ClassTransformOptions} from "class-transformer"; }
+    }
+    file "src/metadata/ParamMetadata.ts" { rename ParamTypes => ParamType }
+}
+
+step "New tests send a JSON query parameter to an Express server and a Koa server. Its class requires a `keyword` of 5 to 15 characters. With no options, the short keyword `Um` still gives 200. With `enableValidation: true` or a local `validate: true`, `Um` gives 400 and the method does not run. With global validation, the valid keyword `Umedi` gives 200, and the method receives a `UserFilter` instance. No test covers `validationOptions`, the `details` of the error, or a decorator other than `@QueryParam`." {
+    add file "test/functional/class-validator-options.spec.ts"
+}
+
+step "The documents announce the feature as version 0.6.10. The README promises a global `validationOptions` that the code ignores." {
+    step "A new README section explains the global option, the local option, and the 400 response. It says that a global `validationOptions` works, but the code ignores it. It also lists `@Param` among the supported decorators, but `@Param` accepts no options, so only the global switch works there. The new link `[9]` points to class-validator." {
+        file "README.md" changed {
+            insert "## Auto validating action params\r
+\r
+Sometimes parsing a json object into instance of some class is not enough. \r
+E.g. `class-transformer` doesn't check whether the property's types are correct, so you can get runtime error if you rely on TypeScript type safe. Also you may want to validate the object to check e.g. whether the password string is long enough or entered e-mail is correct.\r
+\r
+It can be done easily thanks to integration with [class-validator][9]. All you need to do is simply specify a `enableValidation: true` option on application bootstrap:\r
+```typescript\r
+import \"reflect-metadata\";\r
+import { createExpressServer } from \"routing-controllers\";\r
+\r
+createExpressServer({\r
+    enableValidation: true\r
+}).listen(3000);\r
+```\r
+\r
+If you don't want to turn on the validation globally for every parameter, you can do this locally by setting `validate: true` option in parameter decorator options object:\r
+```typescript\r
+@Post(\"/login/\")\r
+login(@Body({ validate: true }) user: User) {\r
+```\r
+\r
+Now you need to define the class which type will be used in controller method params. Decorate the properties with appropriate validation decorators.\r
+```typescript\r
+export class User {\r
+\r
+    @IsEmail()\r
+    email: string;\r
+\r
+    @MinLength(6)\r
+    password: string;\r
+\r
+}\r
+```\r
+If you haven't used class-validator yet, you can learn how to use the decorators and handle more complex object validation [here][9].\r
+\r
+Now, if you have specified a class type, your action params will be not only an instance of that class (with the data sent by a user) but they will be validated too, so you don't have to worry about eg. incorrect e-mail or too short password and manual checks every property in controller method body.\r
+```typescript\r
+@Controller()\r
+export class UserController {\r
+\r
+    @Post(\"/login/\")\r
+    login(@Body() user: User) {\r
+        console.log(`${user.email} is for 100% sure a valid e-mail adress!`);\r
+        console.log(`${user.password.length} is for 100% sure 6 chars or more!`);\r
+    }\r
+\r
+}\r
+```\r
+If the param doesn't satisfy the requirements defined by class-validator decorators, an error will be throwed and captured by routing-controller, so the client will receive 400 Bad Request and JSON with nice detailed [Validation errors](https://github.com/pleerock/class-validator#validation-errors) array.\r
+\r
+If you need special options for validation (groups, skiping missing properties, etc.) or transforming (groups, excluding prefixes, versions, etc.) you can pass them as global config as `validationOptions ` in createExpressServer method or as a local setting for method parameter - `@Body({validationOptions: localOptions})`.\r
+\r
+This technique works not only with `@Body` but also with `@Param`, `@QueryParam`, `@BodyParam` and other decorators.\r
+This behaviour is **disabled** by default. If you want to enable it, you need to do it explicitly eg. by passing `enableValidation: true` to createExpressServer method.\r
+\r
+" before "## Default error handling\r\n"
+            insert "\r\n[9]: https://github.com/pleerock/class-validator\r\n" at end
+        }
+    }
+    step "The README section about class-transformer loses two unused imports in its example. One line break in its first sentence also goes away." {
+        file "README.md" changed {
+            replace "object of some class,\r\ninstead of" => "object of some class, instead of"
+            replace "{createExpressServer, useContainer, loadControllers}" => "{createExpressServer}"
+        }
+    }
+    step "The package version goes from 0.6.9 to 0.6.10, and the release notes get an entry for it. The entry names `class-transform-validator`, but the code uses class-validator and class-transformer directly." {
+        file "package.json" changed "\"version\": \"0.6.9\"" => "\"version\": \"0.6.10\""
+        file "doc/release-notes.md" changed {
+            insert "**0.6.10**\n\n* added integration with `class-transform-validator` for deserialization and auto validation request parameters\n\n" before "**0.6.2**\n"
+        }
+    }
+}

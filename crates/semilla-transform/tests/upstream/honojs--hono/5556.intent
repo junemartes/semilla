@@ -1,0 +1,306 @@
+step "`RegExpRouter` now runs every wildcard middleware that covers a route, in registration order. Before, it tested regular expressions built from route strings, and it missed middleware such as `/v1/*/*` on `/v1/:a/:b`. Coverage now compares node keys: the pattern strings and characters along a path's branch in the trie, the tree that builds the matcher." {
+    step "`covers` decides whether each request of a target route also matches a wildcard route. All keys before the final wildcard must be equal, so `:a`, `:a{[^/]+}`, and a middle `*` that is a whole segment count as the same. A final `/*` also needs the target to end there or to continue with `/`. One exception exists: `/x*/*` covers `/x`, because `x*` can take nothing." {
+        file "src/router/reg-exp-router/router.ts" {
+            add fn endsWithWildcard
+            add fn covers
+            in use "./node" {
+                remove { LABEL_REG_EXP_STR }
+                add { PREFIXED_WILDCARD_REG_EXP_STR } after { PATH_ERROR }
+            }
+        }
+        file "src/router/reg-exp-router/node.ts" {
+            add { export } before { const PREFIXED_WILDCARD_REG_EXP_STR = '[^/]*' }
+        }
+    }
+    step "The trie records the keys of each path during the insert. `paths` now also holds static paths, with handler index -1, so `covers` can compare their keys. The pattern `a` and the character `a` have the same key, so `/prefix/:x{a}/*` now covers the static route `/prefix/a/static`. `Node.insert` receives -1 directly in place of the `isStatic` flag." {
+        file "src/router/reg-exp-router/node.ts" {
+            in fn insert {
+                replace { isStatic: boolean } => { keys: string[] }
+                add { keys.push(regexpStr) } before { nextNode = node.#children[regexpStr] }
+                add { keys.push(token) } before { nextNode = node.#children[token] }
+                replace { isStatic ? -1 : index } => { index }
+            }
+        }
+        file "src/router/reg-exp-router/trie.ts" {
+            comment "dynamic path -> [handler index" => "// path -> [handler index (-1 for a static path), param assoc, node keys along the branch]"
+            replace { [number, ParamAssocArray] } => { [number, ParamAssocArray, string[]] }
+            in fn insert {
+                add { const keys: string[] = [] } before { if (isStatic) { … } }
+                replace { this.#root.insert($chars, 0, $..rest, true) } => { this.#root.insert($chars, -1, $..rest, keys) }
+                add { this.paths[path] = [-1, [], keys] }
+                replace { this.#root.insert(tokens, $..rest, false) } => { this.#root.insert(tokens, $..rest, keys) }
+                replace { [this.#index++, paramAssoc] } => { [this.#index++, paramAssoc, keys] }
+            }
+        }
+    }
+    step "`add` now only appends the handler to one list for each method and inserts an unknown path into the trie. The separate middleware and route tables are gone. A method that appears for the first time still starts with a copy of the `ALL` handlers and paths. An `ALL` handler still goes to each known method." {
+        file "src/router/reg-exp-router/router.ts" {
+            in class RegExpRouter {
+                replace { #middleware?: Record<string, Record<string, HandlerWithMetadata<T>[]>> } => {
+                    // method -> handlers in registration order; a method starts with a copy of ALL's
+                    #handlers?: Record<string, HandlerWithMetadata<T>[]>
+                }
+                remove { #routes?: Record<string, Record<string, HandlerWithMetadata<T>[]>> }
+            }
+            in fn constructor {
+                replace { this.#middleware = { [METHOD_NAME_ALL]: createNullObject() } } => { this.#handlers = { [METHOD_NAME_ALL]: [] } }
+                remove { this.#routes = { [METHOD_NAME_ALL]: createNullObject() } }
+            }
+            in fn add {
+                replace { const middleware = this.#middleware } => { const handlers = this.#handlers }
+                remove { const routes = this.#routes! }
+                replace { !middleware } => { !handlers }
+                add { const tries = this.#tries! } before { if (!middleware[method]) { … } }
+                replace { !middleware[method] } => { !handlers[method] }
+                replace { this.#tries![method] = new Trie() } => { tries[method] = new Trie() }
+                replace {
+                    for (const handlerMap of [middleware, routes]) {
+                        handlerMap[method] = createNullObject()
+                        for (const p in handlerMap[METHOD_NAME_ALL]) {
+                            handlerMap[method][p] = [...handlerMap[METHOD_NAME_ALL][p]]
+                            $keep
+                        }
+                    }
+                } => {
+                    handlers[method] = [...handlers[METHOD_NAME_ALL]]
+                    for (const p in tries[METHOD_NAME_ALL].paths) {
+                        $keep
+                    }
+                }
+                replace { Object.keys(middleware) } => { Object.keys(handlers) }
+                remove { if (/\*$/.test(path)) { … } }
+                replace { !routes[m][path] } => { !tries[m].paths[path] }
+                remove { routes[m][path] = findMiddleware(middleware[m], path) || findMiddleware(middleware[METHOD_NAME_ALL], path) || [] }
+                replace { routes[m][path].push($entry) } => { handlers[m].push($entry) }
+            }
+        }
+    }
+    step "Each handler gets one `[handler, params]` entry, and all routes that it covers share this entry. Before, each route had its own copy. A parameter index now comes from the nodes of the handler's own path. Before, it came from the parameter at the same position in the route." {
+        file "src/router/reg-exp-router/router.ts" {
+            in fn #buildMatcher {
+                replace { const middleware = this.#middleware![method] } => { const handlers = this.#handlers![method] }
+                remove { const routes = this.#routes![method] }
+                add {
+                    // path -> indexes into `handlers`
+                    const own: Record<string, number[]> = createNullObject()
+                }
+                add { const entries: HandlerData<T> = … }
+            }
+        }
+    }
+    step "`#buildMatcher` now computes coverage when it builds the matcher, not in `add`. For each path it joins the path's own handlers with those of each covering wildcard, then sorts them by registration index. A static route now also stores the captures that its handlers use, cut after the last used one. If no handler uses a capture, it keeps the shared empty list." {
+        file "src/router/reg-exp-router/router.ts" {
+            in fn #buildMatcher {
+                add { const wildcards = Object.keys(own).filter((p) => endsWithWildcard(trie.paths[p][2])) }
+                replace {
+                    for (const r of [middleware, routes]) {
+                        for (const path in r) {
+                            const handlers = r[path]
+                            const pathData = trie.paths[path]
+                            if (!pathData) {
+                                staticMap[path] = [handlers.map(([h]) => [h, createNullObject()]), emptyParam]
+                                continue
+                            }
+                            handlerData[pathData[0]] = handlers.map(([h, handlerPath]) => [
+                                h,
+                                trie.paths[handlerPath][1].reduceRight((map, [key], i) => {
+                                    map[key] = paramReplacementMap[pathData[1][i][1]]
+                                    return map
+                                }, createNullObject()),
+                            ])
+                        }
+                    }
+                } => {
+                    for (const path in trie.paths) {
+                        const [index, , keys] = trie.paths[path]
+                        const indexes = [...own[path]]
+                        for (const p of wildcards) {
+                            if (p !== path && covers(trie.paths[p][2], keys)) {
+                                indexes.push(...own[p])
+                            }
+                        }
+                        const data: HandlerData<T> = indexes.sort((a, b) => a - b).map((i) => entries[i])
+                        if (index === -1) {
+                            // A static path can share literal nodes with parameter middleware such as /:id{a}/*.
+                            // Keep only the captures its handlers reference, as a plain array.
+                            const last = Math.max(-1, ...data.flatMap(([, map]) => Object.values(map)))
+                            staticMap[path] = [data, last === -1 ? emptyParam : path.match(regexp)!.slice(0, last + 1)]
+                        } else {
+                            handlerData[index] = data
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The coverage test on route strings goes away, with its module-level cache of regular expressions. `findMiddleware` copied the handlers of only the longest matching middleware path, so `/:a/b/*` was lost when `/:aaaaaaa/*` also matched." {
+        file "src/router/reg-exp-router/router.ts" {
+            remove { let wildcardRegExpCache: Record<string, RegExp> = createNullObject() }
+            remove fn buildWildcardRegExp
+            remove fn findMiddleware
+            in fn buildAllMatchers {
+                replace { this.#routes! } => { this.#handlers! }
+                replace { this.#middleware = this.#routes = this.#tries = undefined } => { this.#handlers = this.#tries = undefined }
+                remove { wildcardRegExpCache = createNullObject() }
+            }
+        }
+    }
+}
+
+step "With `/x/a*` and `/x/a/*` registered, a request for `/x/a/q` now gets both handlers in `RegExpRouter`. Before, it got only the handler of `/x/a*`. The matcher regular expression now tries the narrower `/*` first, and `/x/a*` covers that branch." {
+    step "`compareKey` sorts the alternatives of the matcher. It now puts `/*` before a final `*`, the reverse of the old order." {
+        file "src/router/reg-exp-router/node.ts" {
+            in fn compareKey {
+                replace { b === TAIL_WILDCARD_REG_EXP_STR ? -1 : 1 } => { b === ONLY_WILDCARD_REG_EXP_STR ? -1 : 1 }
+                comment "the only wildcard precedes the tail wildcard" => "// wildcard: the tail wildcard precedes the only wildcard, which matches a superset of it"
+            }
+        }
+    }
+    step "The old test is removed because it required `/a*` first for both registration orders. Now the route that was registered first comes first." {
+        file "src/router/reg-exp-router/router.test.ts" {
+            remove { it('Should prioritize the only wildcard over the tail wildcard regardless of the order', () => { … }) }
+        }
+    }
+}
+
+step "`PreparedRegExpRouter`, which loads a matcher built ahead of time, now keeps the captures of parameter middleware on static routes. For `/prefix/:x{a}/*` on `/prefix/a/static`, the middleware receives `x` as `a`. `RegExpRouter` stores these captures with the static route when it builds the matcher." {
+    step "A method that appears for the first time copies the captures of each static route from `ALL`. With the old empty list, the index of `x` would point to no value." {
+        file "src/router/reg-exp-router/prepared-router.ts" {
+            replace { [$handlers, emptyParam] } => { [$handlers, all[2][key][1]] }
+            replace { import { match, emptyParam } from './matcher' } => { import { match } from './matcher' }
+        }
+    }
+    step "`serializeInitParams` writes an unmatched capture as `undefined`. `JSON.stringify` alone would turn it into `null` inside the array." {
+        file "src/router/reg-exp-router/prepared-router.ts" {
+            replace { value instanceof RegExp ? `##${value.toString()}##` : value } => { value instanceof RegExp || value === undefined ? `##${value}##` : value }
+            comment "Embed the regular expression as a result" => "// Embed regular expressions and undefined captures as JavaScript, which JSON cannot express."
+        }
+    }
+}
+
+step "`TrieRouter` now matches a final `/*` with nothing after a wildcard segment: `/x*/*` matches `/x`, and `/foo/*/*` matches `/foo/x`. It also stops running a handler twice when a request segment is literally a pattern such as `x*`." {
+    step "On the last request segment, a matching wildcard node also adds the handlers of its `*` child. A standalone `*` still needs a non-empty segment, so `/foo/*/*` does not match `/foo/`." {
+        file "src/router/trie-router/node.ts" {
+            in stmt { if (pattern !== '*' || part !== '') } {
+                add { if (isLast && child.#children['*']) { … } } before { child.#params = params }
+            }
+        }
+    }
+    step "The literal lookup now ignores every pattern node, and only the pattern loop handles them. Before, both followed a prefixed wildcard, so `/x*/y*/*` ran its handler twice for the request `/x*/y/z`." {
+        file "src/router/trie-router/node.ts" {
+            in fn search {
+                comment "A pattern node is also stored in" => "// Pattern nodes are also stored in `#children`; leave them to the pattern loop\n// below even when the request segment is literally their key."
+                replace {
+                    if (nextNode) {
+                        nextNode.#params = node.#params
+                        if (isLast) {
+                            // '/hello/*' => match '/hello'. The loop makes this push itself when an array
+                            // pattern matches, and never for a string one.
+                            if (nextNode.#children['*'] && !Array.isArray(nextNode.#pattern)) { $..tail }
+                            // The loop matches any pattern node whose pattern accepts the part.
+                            if ($static) { $..own }
+                        } else if (nextNode.#pattern !== '*' && !Array.isArray(nextNode.#pattern)) {
+                            // The loop descends through `*` and parameters itself, but not through a
+                            // prefixed wildcard.
+                            tempNodes.push(nextNode)
+                        }
+                    }
+                } => {
+                    if (nextNode && $static) {
+                        nextNode.#params = node.#params
+                        if (isLast) {
+                            // '/hello/*' => match '/hello'.
+                            if (nextNode.#children['*']) { $..tail }
+                            $..own
+                        } else {
+                            tempNodes.push(nextNode)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`LinearRouter`, which tests each route in turn, gets the same rules for empty wildcards. `/x*/*` now matches `/x`, and `/foo/*/*` matches `/foo/x`. `/foo/*/*` no longer matches `/foo//bar/baz`. A `*` in the middle of a segment is now a literal character, so `/x*y` matches the path `/x*y`." {
+    file "src/router/linear-router/router.ts" {
+        step "Only a `*` before `/` or at the end of the route is a wildcard. The route is split before its final wildcard is removed, so the first `*` of `/x**` also stays literal. No test covers `/x**`." {
+            replace { /\*/ } => { /\*(?=\/|$)/ }
+            replace { const parts = (endsWithStar ? routePath.slice(0, endsWithSlashStar ? -2 : -1) : routePath).split(splitByStarRe) } => {
+                // Split before removing the tail wildcard so a preceding literal `*` stays literal.
+                const parts = routePath.split(splitByStarRe)
+            }
+            add { if (endsWithStar) { … } } after { const parts = (endsWithStar ? … : routePath).split(splitByStarRe) }
+        }
+        step "A standalone `*` in the middle of a route now also rejects an empty segment before `/`, not only at the end of the path. Without a later `/`, a wildcard takes the rest of the path. The route parts after it then decide the match. Before, a missing `/` always rejected the route." {
+            replace {
+                const index = path.indexOf('/', standalone ? pos + 1 : pos)
+                if (index === -1) { $..c }
+                pos = index
+            } => {
+                if (standalone && (pos === path.length || path.charCodeAt(pos) === 47)) { $..c }
+                const index = path.indexOf('/', pos)
+                pos = index === -1 ? path.length : index
+            }
+        }
+    }
+}
+
+step "`buildInitParams` finds duplicate indexes with `includes` in place of `findIndex`, with the same result. A new comment says why it merges parameter maps: an optional parameter registers one path for each expansion." {
+    file "src/router/reg-exp-router/prepared-router.ts" {
+        replace { relocateMap[path][0][0].findIndex((j) => j === i) === -1 } => { !relocateMap[path][0][0].includes(i) }
+        replace { relocateMap[path][0][0].findIndex((v) => v === value) === -1 } => { !relocateMap[path][0][0].includes(value) }
+        add comment "// an optional parameter registers one path per expansion, with different maps" before { relocateMap[path][0][1] = { … } }
+    }
+}
+
+step "The shared router tests now check wildcard coverage for each router. Most of the new suites use both registration orders, and `GET` and `ALL` middleware. Router-specific tests check literal asterisks and prepared captures." {
+    step "The table of wildcard cases checks that `/x*/*` matches `/x`. It also checks that `/foo/*/*` needs a non-empty segment: it rejects `/foo/` and `/foo//bar/baz`, and it accepts `/foo/x` and `/foo/x/`." {
+        file "src/router/common.case.test.ts" {
+            add { ['/x*/*', '/x', true], … ['/foo/*/*', '/foo/x/y/z', true] }
+        }
+    }
+    step "A request segment that is literally `x*` or `y*` gives one result for one route. Two overlapping routes with the same handler still give two results." {
+        file "src/router/common.case.test.ts" {
+            add { it.each(['/x*/y', '/x*/y/z', '/x*/y*'])(…) }
+            add { it('Should preserve repeated handlers on overlapping wildcard routes', () => { … }) }
+        }
+    }
+    step "These suites check exact handlers and parameters when wildcards meet parameters: `/v1/*/*` with `/v1/:a/:b`, `/v1/:a/*` with `/v1/*/b`, and two overlapping wildcard routes. They also check a parameter with the pattern `[^/]+`, and two middleware paths where neither contains the other." {
+        file "src/router/common.case.test.ts" {
+            add { describe.each<[string, string, string, Params, Params]>([…])(…) }
+            add { describe('Overlapping wildcard routes', () => { … }) }
+            add { describe('Parameter middleware with a wildcard route', () => { … }) }
+            add { describe('Middleware paths that do not nest', () => { … }) }
+            add { describe('Parameter pattern identical to the label pattern', () => { … }) }
+        }
+    }
+    step "These suites check static routes and shared ends. `/prefix/:x{a}/*` gives `x` to `/prefix/a/static`, `/p/x*/*` applies to `/p/x`, and `/x/a*` and `/x/a/*` both apply to `/x/a/q`." {
+        file "src/router/common.case.test.ts" {
+            add { describe.each<[string, string, Params]>([…])(…) }
+            add { describe('Prefixed wildcard route with its prefix as a static route', () => { … }) }
+            add { describe('Wildcard routes that end at the same segment', () => { … }) }
+        }
+    }
+    step "A router can now skip a whole suite by its name, not only one test. `LinearRouter` skips two of the new suites, because it does not support a parameter together with a middle `*`." {
+        file "src/router/common.case.test.ts" {
+            replace { s.tests.includes(name) } => { s.tests.some((t) => name === t || name.startsWith(`${t} > `)) }
+        }
+        file "src/router/linear-router/router.test.ts" {
+            add { 'Wildcard route /v1/*/:id/* with a parameter route' }
+            add { 'Wildcard route /v1/:first/*/:last/* with a parameter route' }
+        }
+    }
+    step "`LinearRouter` matches the path `/x*y` with the routes `/x*y` and `/x*y/*`." {
+        file "src/router/linear-router/router.test.ts" {
+            add { describe('Literal asterisks', () => { … }) }
+        }
+    }
+    step "`PreparedRegExpRouter` returns the capture `a` for middleware on a static path. The tests also fix the exact built parameters, and they check that `undefined` captures survive serialization." {
+        file "src/router/reg-exp-router/prepared-router.test.ts" {
+            add { it('should capture parameters of middleware on a static path', () => { … }) }
+            add { it('should build init params with a static path under parameter middleware', () => { … }) }
+            add { it('should preserve undefined captures in a static path stash', () => { … }) }
+        }
+    }
+}

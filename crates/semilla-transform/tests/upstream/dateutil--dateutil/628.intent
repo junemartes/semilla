@@ -1,0 +1,82 @@
+step "`tz.gettz(name)` now returns the same object each time for the same name, until `tz.gettz.cache_clear()` runs. Before, each call did the search again and usually built a new zone. A call with no name and a `tzlocal` result are never cached, because `tzlocal` depends on the environment at construction. Python compares and subtracts datetimes that share one zone object by wall time, so results across a clock change can differ from before." {
+    file "dateutil/tz/tz.py" {
+        step "`__call__` holds one lock during the full search, so parallel calls wait for each other. It does not cache a call with name `None` or a `tzlocal` or `tzwinlocal` result. Look twice at `gettz('')`: it also reads the `TZ` variable, but a zone that it finds is cached. A later change of `TZ` then has no effect on that call. An unknown name gives `None`, and each later call searches again. `cache_clear` empties only this cache, so a zone from `tzstr` or from the bundled zone file stays the same object after it. The new public `gettz.nocache` does the old search without this cache, and no test calls it directly." {
+            add {
+                def __get_gettz():
+                    …
+                    class GettzFunc(object):
+                        …
+                        @staticmethod
+                        def nocache(name=None):
+                            """A non-cached version of gettz"""
+                            $..body
+                    return GettzFunc()
+            } {
+                move {
+                    tz = None
+                    if not name: …
+                    …
+                    return tz
+                } to $body
+            }
+            remove fn gettz
+        }
+        step "The module calls the factory function `__get_gettz` once and binds the result to the public name `gettz`. Then it deletes the factory. `gettz` is now a callable object, not a function." {
+            add { gettz = __get_gettz() }
+            add { del __get_gettz }
+        }
+    }
+}
+
+step "`tz.tzstr` now returns the same object for the same string and the same `posix_offset`. Before, each call built a new object. A repeated call with a deprecated format string no longer gives `DeprecatedTzFormatWarning`, because only the construction parses the string. This cache has no limit and no function that clears it." {
+    step "`_TzStrFactory` is the metaclass that keeps the `tzstr` objects by `(s, posix_offset)`. `GMT+3` with `posix_offset=True` and with `posix_offset=False` are thus two objects. An invalid string still raises `ValueError` on each call, and nothing is cached for it." {
+        file "dateutil/tz/_factories.py" { add class _TzStrFactory }
+    }
+    step "`tzstr` takes `_TzStrFactory` as its metaclass, so the call `tzstr(…)` goes through the cache." {
+        file "dateutil/tz/tz.py" {
+            add { from ._factories import _TzStrFactory }
+            add { @six.add_metaclass(_TzStrFactory) } before { class tzstr(tzrange): … }
+        }
+    }
+}
+
+step "`tz.tzoffset.instance(…)` and `tz.tzstr.instance(…)` are new constructors that always return a new object. They do not read or fill the cache." {
+    file "dateutil/tz/_factories.py" {
+        step "The new base metaclass `_TzFactory` defines `instance`, which calls `type.__call__` directly." {
+            add class _TzFactory
+        }
+        step "`_TzOffsetFactory`, the existing cache of `tzoffset`, now inherits from `_TzFactory`. On a cache miss it builds the object with `cls.instance`. The result of `tzoffset(…)` stays the same." {
+            replace { class _TzOffsetFactory(type): $..body } => { class _TzOffsetFactory(_TzFactory): $..body }
+            replace { type.__call__(cls, name, offset) } => { cls.instance(name, offset) }
+        }
+    }
+}
+
+step "The tests prove which calls return one shared object and which calls return a new one." {
+    file "dateutil/test/test_tz.py" {
+        step "Two `gettz` calls for `America/New_York` give one object, and a call after `cache_clear` gives a different one. Two `gettz()` calls give two objects. The `cache_clear` test is an expected failure on Windows, with the reason that `zoneinfo` has a separate cache. No test covers `gettz('')`, an unknown name, or parallel calls." {
+            add fn testGettzCacheTzFile
+            add fn testGettzCacheTzLocal
+            add fn test_gettz_cache_clear
+        }
+        step "Equal `tzstr` arguments give one object, and a different string or `posix_offset` gives another. Two `tzstr.instance` calls give separate objects that are equal to the cached one." {
+            add fn testTzStrSingleton
+            add fn testTzStrSingletonPosix
+            add fn testTzStrInstance
+        }
+        step "`tzoffset` gives one object for equal arguments, also when one offset is a `timedelta` and the other is the same number of seconds. Two `tzoffset.instance` calls give two objects." {
+            add fn testTzOffsetInstance
+            add fn testTzOffsetSingletonDifferent
+            add fn test_tzoffset_singleton
+        }
+        step "`test_valid_dateutil_format` now builds its zone with `tzstr.instance`. It expects a deprecation warning, and a cached object would give none." {
+            in fn test_valid_dateutil_format {
+                replace { tz.tzstr(tz_str) } => { tz.tzstr.instance(tz_str) }
+            }
+        }
+        step "The new pytest markers `tzoffset` and `gettz` select the existing test classes of `tz.tzoffset` and `tz.gettz`." {
+            add { @pytest.mark.tzoffset } before { class TzOffsetTest(unittest.TestCase): … }
+            add { @pytest.mark.gettz } before { class GettzTest(unittest.TestCase, TzFoldMixin): … }
+        }
+    }
+}

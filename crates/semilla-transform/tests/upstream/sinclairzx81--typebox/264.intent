@@ -1,0 +1,240 @@
+step "`additionalProperties` of an object type can now be a schema, and each property that `properties` does not name must match it. Before, `TypeCompiler.Compile` threw for such a type, and `Value.Check` accepted extra properties of any type. At runtime, `true`, `false`, and `undefined` work as before. Look twice at the compiler: it checks the wrong object when such a type is the type of a named property." {
+    step "`TypeGuard.TObject` accepts a schema as well as a boolean or `undefined`. `TypeCompiler.Compile` runs this guard first, so it no longer throws `TypeGuardInvalidTypeError` for such a type. Other values, such as `1` or `'true'`, still fail. The new helper declares the predicate `value is boolean | undefined`, which is wrong for a schema." {
+        file "src/guard/guard.ts" {
+            add fn IsOptionalSchema
+            in fn TObject {
+                replace { IsOptionalBoolean(schema.additionalProperties) } => { (IsOptionalBoolean(schema.additionalProperties) || IsOptionalSchema(schema.additionalProperties)) }
+            }
+        }
+    }
+    step "`Value.Check` returns `false` at the first extra property whose value does not match the schema. This test runs before the tests of the named properties." {
+        file "src/value/check.ts" {
+            in fn Object {
+                add { if (typeof schema.additionalProperties === 'object') { … } }
+            }
+        }
+    }
+    step "The compiled check tests each key: it is a named property, or its value matches the schema. The generated code always reads `value[key]`, also when the object under test is `value.a`. So an object type in a named property, with no `$id`, reads its extra properties from the outer object. For the property `a: Type.Object({}, { additionalProperties: Type.String() })`, the compiled check rejects `{ a: { z: 'hello' } }`, but `Value.Check` accepts it." {
+        file "src/compiler/compiler.ts" {
+            in fn Object {
+                add { if (TypeGuard.TSchema(schema.additionalProperties)) { … } }
+            }
+        }
+    }
+    step "The error iterator visits each extra property with the schema and reports the errors at `path/key`. The errors have the type of the failed schema, for example a string error, and not `ObjectAdditionalProperties`. They come after the errors for missing required properties and before the errors of the named properties." {
+        file "src/errors/errors.ts" {
+            in fn Object {
+                add { if (typeof schema.additionalProperties === 'object') { … } }
+            }
+        }
+    }
+    step "`Value.Cast` now keeps the extra properties of an invalid object and casts each one to the schema. Before, a cast that had to rebuild the object dropped them. It still drops them when `additionalProperties` is `true` or absent." {
+        file "src/value/cast.ts" {
+            in fn Object {
+                add { if (typeof schema.additionalProperties === 'object') { … } }
+            }
+        }
+    }
+}
+
+step "The static types carry the kind of `additionalProperties` in a new type argument `A`, which defaults to `undefined`. The default breaks callers that type-check today. `Type.Partial`, `Pick`, `Omit`, `Intersect`, and `Record` still take plain `ObjectOptions`, so the option `{ additionalProperties: false }` is now a type error there. An object type with a boolean or a schema as `additionalProperties` does not fit a plain `TObject` parameter, such as the first one of `Type.Partial`." {
+    step "`TAdditionalProperties` names the allowed values: `undefined`, a schema, or a boolean. `ObjectOptions` takes one of them as `A`, and its `additionalProperties` has the type `A` instead of `boolean`." {
+        file "src/typebox.ts" {
+            add type TAdditionalProperties
+            replace { export interface ObjectOptions extends SchemaOptions { $..b } } => { export interface ObjectOptions<A extends TAdditionalProperties = undefined> extends SchemaOptions { $..b } }
+            in interface ObjectOptions { replace { boolean } => { A } }
+        }
+    }
+    step "With a schema as `A`, the inferred type is the named properties intersected with `Record<string, …>` of the schema type. For all other `A` the inferred type stays the same. Code can assign an extra property of the schema type. But a plain object literal does not fit the intersection when a named property has a different type. `Static<A, ['params']>` passes the literal tuple `['params']` and not `this['params']`, so a recursive reference in the schema gets a wrong type." {
+        file "src/typebox.ts" {
+            in interface TObject {
+                add { A extends TAdditionalProperties = undefined }
+                replace { ObjectOptions } => { ObjectOptions<A> }
+                replace { PropertiesReduce<T, this['params']> } => { A extends TSchema ? PropertiesReduce<T, this['params']> & Record<string, Static<A, ['params']>> : PropertiesReduce<T, this['params']> }
+                add { additionalProperties?: A }
+            }
+        }
+    }
+    step "`Type.Object` infers `A` from its options and returns `TObject<T, A>`. Its body does not change." {
+        file "src/typebox.ts" {
+            in fn Object in class TypeBuilder {
+                add { A extends TAdditionalProperties = undefined }
+                replace { ObjectOptions } => { ObjectOptions<A> }
+                replace { TObject<T> } => { TObject<T, A> }
+            }
+        }
+    }
+}
+
+step "The JSON Schema generator in `codegen` throws `NonExpressable`, its error class for TypeScript syntax that JSON Schema cannot express, in four more cases." {
+    step "A conditional type now stops the generation. Before, the generator wrote the four parts as malformed text with an unmatched `)`." {
+        file "codegen/jsonschema.ts" {
+            in fn ConditionalTypeNode {
+                replace {
+                    const checkType = Collect(node.checkType)
+                    const extendsType = Collect(node.extendsType)
+                    const trueType = Collect(node.trueType)
+                    const falseType = Collect(node.falseType)
+                    yield `${checkType} ${extendsType}, ${trueType}, ${falseType})`
+                } => { throw new NonExpressable('ConditionalTypeNode') }
+            }
+        }
+    }
+    step "The branches for `keyof`, `undefined`, and `void` threw a plain `Error` before, so the class and the message change. A type such as `keyof T` does not reach its branch, because `TypeOperatorNode` throws first. The error for `void` names `KeyOfKeyword`, which is the wrong keyword." {
+        file "codegen/jsonschema.ts" {
+            replace { Error('JsonSchemaCodeGen: keyof cannot be expressed as json schema') } => { new NonExpressable('KeyOfKeyword') }
+            replace { Error('JsonSchemaCodeGen: undefined cannot be expressed as json schema') } => { new NonExpressable('UndefinedKeyword') }
+            replace { Error('JsonSchemaCodeGen: void cannot be expressed as json schema') } => { new NonExpressable('KeyOfKeyword') }
+        }
+    }
+}
+
+step "The tests cover a schema in `additionalProperties` at the top level of an object type. None of them puts such a type inside a named property, where the compiled check is wrong. No static test covers the new type errors for a boolean `additionalProperties`." {
+    step "For a string, an array, and an object schema, a matching extra property `z` passes and `z: 3` fails. The compiler tests also require that `Value.Check` agrees on the valid value and that the invalid value gives at least one error. The schema tests run the same cases through Ajv, a separate JSON Schema validator." {
+        file "test/runtime/compiler/object.ts" {
+            add { it('Should validate schema additional properties of string', …) }
+            add { it('Should validate schema additional properties of array', …) }
+            add { it('Should validate schema additional properties of object', …) }
+        }
+        file "test/runtime/schema/object.ts" {
+            add { it('Should validate schema additional properties of string', …) }
+            add { it('Should validate schema additional properties of array', …) }
+            add { it('Should validate schema additional properties of object', …) }
+        }
+        file "test/runtime/value/check/object.ts" {
+            add { it('Should validate schema additional properties of string', …) }
+            add { it('Should validate schema additional properties of array', …) }
+            add { it('Should validate schema additional properties of object', …) }
+        }
+    }
+    step "The guard rejects `additionalProperties: 1` and accepts `Type.String()`. The two test titles say the opposite of what the tests assert." {
+        file "test/runtime/guard/object.ts" {
+            add { it('should guard for TObject with invalid additional properties', …) }
+            add { it('should not guard for TObject with valid additional properties schema', …) }
+        }
+    }
+    step "A cast replaces the extra value `true` with the default object `{ a: 0, b: 0 }`. It completes `{ b: 1 }` to `{ a: 0, b: 1 }` and keeps the valid `b`." {
+        file "test/runtime/value/cast/object.ts" {
+            add { it('Should upcast and create invalid additional properties', …) }
+            add { it('Should upcast and preserve additional properties', …) }
+        }
+    }
+    step "The static test compiles only if `Static` lets code assign a boolean to the extra property `D` beside the number properties. It has no `Expect` on the inferred type, and its comment says that the type breaks the usual assignment checks." {
+        file "test/static/object.ts" {
+            in use "@sinclair/typebox" { add { Static } after { Type } }
+            add { { const T = Type.Object({ … }, { … }) … } }
+        }
+    }
+}
+
+step "The release is version 0.24.49, with a changelog entry and new benchmark numbers." {
+    step "The package version goes from 0.24.48 to 0.24.49." {
+        file "package.json" changed "0.24.48" => "0.24.49"
+    }
+    step "The changelog calls the support for a schema in `additionalProperties` preliminary. It also announces the `codegen` module, which exists before this change." {
+        file "changelog.md" changed {
+            insert "## [0.24.49](https://www.npmjs.com/package/@sinclair/typebox/v/0.24.49)\n\nUpdates:\n- [264](https://github.com/sinclairzx81/typebox/pull/264) TypeBox now provides preliminary support for non-boolean `additionalProperties`. This allows existing `TObject` schemas to be augmented with additional properties of a known type.\n\nAdditional:\n\n- TypeBox provides an additional reference `codegen` module for generating raw JSON Schema from TypeScript types via the TS compiler API. This generator may be used in future tooling.\n\n" at start
+        }
+    }
+    step "The readme has the results of a new benchmark run. In the compile table, the advantage over Ajv, a different validator, is lower in 21 of 23 rows. In the validation table, `TypeCompiler` needs 98 ms instead of 183 ms for `Recursive` and 1167 ms instead of 2813 ms for `Array_Recursive`. The compiler and value modules each grow by 2 kb, or by 1 kb minified." {
+        file "readme.md" changed {
+            replace "│           Number │    2000    │ '    384 ms' │ '      9 ms' │ '   42.67 x' │
+│           String │    2000    │ '    322 ms' │ '      8 ms' │ '   40.25 x' │
+│          Boolean │    2000    │ '    310 ms' │ '      6 ms' │ '   51.67 x' │
+│             Null │    2000    │ '    271 ms' │ '      6 ms' │ '   45.17 x' │
+│            RegEx │    2000    │ '    491 ms' │ '     12 ms' │ '   40.92 x' │
+│          ObjectA │    2000    │ '   2935 ms' │ '     44 ms' │ '   66.70 x' │
+│          ObjectB │    2000    │ '   3076 ms' │ '     30 ms' │ '  102.53 x' │
+│            Tuple │    2000    │ '   1274 ms' │ '     22 ms' │ '   57.91 x' │
+│            Union │    2000    │ '   1281 ms' │ '     22 ms' │ '   58.23 x' │
+│          Vector4 │    2000    │ '   1602 ms' │ '     17 ms' │ '   94.24 x' │
+│          Matrix4 │    2000    │ '    959 ms' │ '     10 ms' │ '   95.90 x' │
+│   Literal_String │    2000    │ '    337 ms' │ '      6 ms' │ '   56.17 x' │
+│   Literal_Number │    2000    │ '    376 ms' │ '      5 ms' │ '   75.20 x' │
+│  Literal_Boolean │    2000    │ '    370 ms' │ '      5 ms' │ '   74.00 x' │
+│     Array_Number │    2000    │ '    733 ms' │ '      9 ms' │ '   81.44 x' │
+│     Array_String │    2000    │ '    764 ms' │ '     10 ms' │ '   76.40 x' │
+│    Array_Boolean │    2000    │ '    818 ms' │ '      6 ms' │ '  136.33 x' │
+│    Array_ObjectA │    2000    │ '   3744 ms' │ '     35 ms' │ '  106.97 x' │
+│    Array_ObjectB │    2000    │ '   3893 ms' │ '     34 ms' │ '  114.50 x' │
+│      Array_Tuple │    2000    │ '   2229 ms' │ '     16 ms' │ '  139.31 x' │
+│      Array_Union │    2000    │ '   1705 ms' │ '     18 ms' │ '   94.72 x' │
+│    Array_Vector4 │    2000    │ '   2261 ms' │ '     17 ms' │ '  133.00 x' │
+│    Array_Matrix4 │    2000    │ '   1574 ms' │ '     14 ms' │ '  112.43 x' │" => "│           Number │    2000    │ '    428 ms' │ '     12 ms' │ '   35.67 x' │
+│           String │    2000    │ '    337 ms' │ '     12 ms' │ '   28.08 x' │
+│          Boolean │    2000    │ '    317 ms' │ '     11 ms' │ '   28.82 x' │
+│             Null │    2000    │ '    274 ms' │ '     10 ms' │ '   27.40 x' │
+│            RegEx │    2000    │ '    500 ms' │ '     18 ms' │ '   27.78 x' │
+│          ObjectA │    2000    │ '   2717 ms' │ '     49 ms' │ '   55.45 x' │
+│          ObjectB │    2000    │ '   2854 ms' │ '     37 ms' │ '   77.14 x' │
+│            Tuple │    2000    │ '   1224 ms' │ '     21 ms' │ '   58.29 x' │
+│            Union │    2000    │ '   1266 ms' │ '     23 ms' │ '   55.04 x' │
+│          Vector4 │    2000    │ '   1513 ms' │ '     19 ms' │ '   79.63 x' │
+│          Matrix4 │    2000    │ '    841 ms' │ '     12 ms' │ '   70.08 x' │
+│   Literal_String │    2000    │ '    327 ms' │ '      8 ms' │ '   40.88 x' │
+│   Literal_Number │    2000    │ '    358 ms' │ '      6 ms' │ '   59.67 x' │
+│  Literal_Boolean │    2000    │ '    355 ms' │ '      5 ms' │ '   71.00 x' │
+│     Array_Number │    2000    │ '    685 ms' │ '      7 ms' │ '   97.86 x' │
+│     Array_String │    2000    │ '    716 ms' │ '     11 ms' │ '   65.09 x' │
+│    Array_Boolean │    2000    │ '    732 ms' │ '      6 ms' │ '  122.00 x' │
+│    Array_ObjectA │    2000    │ '   3503 ms' │ '     34 ms' │ '  103.03 x' │
+│    Array_ObjectB │    2000    │ '   3626 ms' │ '     38 ms' │ '   95.42 x' │
+│      Array_Tuple │    2000    │ '   2095 ms' │ '     21 ms' │ '   99.76 x' │
+│      Array_Union │    2000    │ '   1577 ms' │ '     22 ms' │ '   71.68 x' │
+│    Array_Vector4 │    2000    │ '   2172 ms' │ '     17 ms' │ '  127.76 x' │
+│    Array_Matrix4 │    2000    │ '   1468 ms' │ '     19 ms' │ '   77.26 x' │"
+            replace "│           Number │  1000000   │ '     37 ms' │ '      5 ms' │ '      5 ms' │ '    1.00 x' │
+│           String │  1000000   │ '     31 ms' │ '     24 ms' │ '     13 ms' │ '    1.85 x' │
+│          Boolean │  1000000   │ '     25 ms' │ '     25 ms' │ '     11 ms' │ '    2.27 x' │
+│             Null │  1000000   │ '     32 ms' │ '     26 ms' │ '     10 ms' │ '    2.60 x' │
+│            RegEx │  1000000   │ '    170 ms' │ '     48 ms' │ '     35 ms' │ '    1.37 x' │
+│          ObjectA │  1000000   │ '    564 ms' │ '     36 ms' │ '     23 ms' │ '    1.57 x' │
+│          ObjectB │  1000000   │ '   1000 ms' │ '     56 ms' │ '     40 ms' │ '    1.40 x' │
+│            Tuple │  1000000   │ '    125 ms' │ '     27 ms' │ '     13 ms' │ '    2.08 x' │
+│            Union │  1000000   │ '    316 ms' │ '     27 ms' │ '     14 ms' │ '    1.93 x' │
+│        Recursive │  1000000   │ '   3308 ms' │ '    415 ms' │ '    183 ms' │ '    2.27 x' │
+│          Vector4 │  1000000   │ '    135 ms' │ '     27 ms' │ '     12 ms' │ '    2.25 x' │
+│          Matrix4 │  1000000   │ '    658 ms' │ '     44 ms' │ '     30 ms' │ '    1.47 x' │
+│   Literal_String │  1000000   │ '     48 ms' │ '     26 ms' │ '     10 ms' │ '    2.60 x' │
+│   Literal_Number │  1000000   │ '     49 ms' │ '     31 ms' │ '      9 ms' │ '    3.44 x' │
+│  Literal_Boolean │  1000000   │ '     47 ms' │ '     28 ms' │ '     10 ms' │ '    2.80 x' │
+│     Array_Number │  1000000   │ '    418 ms' │ '     38 ms' │ '     17 ms' │ '    2.24 x' │
+│     Array_String │  1000000   │ '    466 ms' │ '     35 ms' │ '     22 ms' │ '    1.59 x' │
+│    Array_Boolean │  1000000   │ '    403 ms' │ '     41 ms' │ '     24 ms' │ '    1.71 x' │
+│    Array_ObjectA │  1000000   │ '  13596 ms' │ '   2861 ms' │ '   1759 ms' │ '    1.63 x' │
+│    Array_ObjectB │  1000000   │ '  15767 ms' │ '   2798 ms' │ '   1991 ms' │ '    1.41 x' │
+│      Array_Tuple │  1000000   │ '   1666 ms' │ '    103 ms' │ '     73 ms' │ '    1.41 x' │
+│      Array_Union │  1000000   │ '   4738 ms' │ '    229 ms' │ '     87 ms' │ '    2.63 x' │
+│  Array_Recursive │  1000000   │ '  56371 ms' │ '   7315 ms' │ '   2813 ms' │ '    2.60 x' │
+│    Array_Vector4 │  1000000   │ '   2180 ms' │ '    106 ms' │ '     53 ms' │ '    2.00 x' │
+│    Array_Matrix4 │  1000000   │ '  11795 ms' │ '    384 ms' │ '    313 ms' │ '    1.23 x' │" => "│           Number │  1000000   │ '     24 ms' │ '      9 ms' │ '      6 ms' │ '    1.50 x' │
+│           String │  1000000   │ '     23 ms' │ '     19 ms' │ '     12 ms' │ '    1.58 x' │
+│          Boolean │  1000000   │ '     24 ms' │ '     19 ms' │ '     10 ms' │ '    1.90 x' │
+│             Null │  1000000   │ '     23 ms' │ '     18 ms' │ '      9 ms' │ '    2.00 x' │
+│            RegEx │  1000000   │ '    164 ms' │ '     46 ms' │ '     38 ms' │ '    1.21 x' │
+│          ObjectA │  1000000   │ '    548 ms' │ '     36 ms' │ '     22 ms' │ '    1.64 x' │
+│          ObjectB │  1000000   │ '   1118 ms' │ '     51 ms' │ '     38 ms' │ '    1.34 x' │
+│            Tuple │  1000000   │ '    136 ms' │ '     25 ms' │ '     14 ms' │ '    1.79 x' │
+│            Union │  1000000   │ '    338 ms' │ '     27 ms' │ '     16 ms' │ '    1.69 x' │
+│        Recursive │  1000000   │ '   3251 ms' │ '    416 ms' │ '     98 ms' │ '    4.24 x' │
+│          Vector4 │  1000000   │ '    146 ms' │ '     23 ms' │ '     12 ms' │ '    1.92 x' │
+│          Matrix4 │  1000000   │ '    584 ms' │ '     40 ms' │ '     25 ms' │ '    1.60 x' │
+│   Literal_String │  1000000   │ '     46 ms' │ '     19 ms' │ '     10 ms' │ '    1.90 x' │
+│   Literal_Number │  1000000   │ '     46 ms' │ '     20 ms' │ '     10 ms' │ '    2.00 x' │
+│  Literal_Boolean │  1000000   │ '     47 ms' │ '     21 ms' │ '     10 ms' │ '    2.10 x' │
+│     Array_Number │  1000000   │ '    456 ms' │ '     31 ms' │ '     19 ms' │ '    1.63 x' │
+│     Array_String │  1000000   │ '    489 ms' │ '     40 ms' │ '     25 ms' │ '    1.60 x' │
+│    Array_Boolean │  1000000   │ '    458 ms' │ '     35 ms' │ '     27 ms' │ '    1.30 x' │
+│    Array_ObjectA │  1000000   │ '  13559 ms' │ '   2568 ms' │ '   1564 ms' │ '    1.64 x' │
+│    Array_ObjectB │  1000000   │ '  15863 ms' │ '   2744 ms' │ '   2060 ms' │ '    1.33 x' │
+│      Array_Tuple │  1000000   │ '   1694 ms' │ '     96 ms' │ '     63 ms' │ '    1.52 x' │
+│      Array_Union │  1000000   │ '   4736 ms' │ '    229 ms' │ '     86 ms' │ '    2.66 x' │
+│  Array_Recursive │  1000000   │ '  53804 ms' │ '   6744 ms' │ '   1167 ms' │ '    5.78 x' │
+│    Array_Vector4 │  1000000   │ '   2244 ms' │ '     99 ms' │ '     46 ms' │ '    2.15 x' │
+│    Array_Matrix4 │  1000000   │ '  11966 ms' │ '    378 ms' │ '    229 ms' │ '    1.65 x' │"
+            replace "'   49 kb' │ '   24 kb'" => "'   51 kb' │ '   25 kb'"
+            replace "2.07 x" => "2.08 x"
+            replace "'   72 kb' │ '   33 kb'" => "'   74 kb' │ '   34 kb'"
+        }
+    }
+}

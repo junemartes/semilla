@@ -1,0 +1,140 @@
+step "`pip-compile` and `pip-sync` now take default option values from the `[tool.pip-tools]` table of a TOML file. They read the file that `--config` names, or else `.pip-tools.toml` or `pyproject.toml` in the current directory. An option on the command line still wins over the file. When a config file is found, the header that `pip-compile` writes also changes: it now contains the config path." {
+    step "`pip-compile` gets the `--config` option. `is_eager=True` runs its callback before the other options, so they can read the new defaults. The argument `src_files` is not eager, so the callback does not see it yet. The automatic search therefore uses only the current directory, not the directory of the input files." {
+        file "piptools/scripts/compile.py" {
+            add { @click.option("--config", type=click.Path(…), …) } after { @click.option("--unsafe-package", …) }
+            add { from pathlib import Path }
+            in use "..locations"{ add { CONFIG_FILE_NAME } }
+            in use "..utils"{ add { override_defaults_from_config_file } }
+        }
+    }
+    step "`config` holds the path that the callback returns, also for a `pyproject.toml` with no `[tool.pip-tools]` table. `COMPILE_EXCLUDE_OPTIONS` does not list `--config`, so the header of the output file now gets `--config=<path>`. For a file that the search finds, this path is absolute, so it can differ between machines. `pip-compile` also prints the path on stderr, unless `--quiet` lowers the verbosity." {
+        file "piptools/scripts/compile.py" {
+            in fn cli {
+                add { config: Path | None }
+                add { if config: … }
+            }
+        }
+    }
+    step "`pip-sync` gets the same `--config` option with the same callback. Its `src_files` argument is not eager either, so its automatic search also uses only the current directory." {
+        file "piptools/scripts/sync.py" {
+            add { @click.option("--config", type=click.Path(…), …) } after { @click.option("--pip-args", …) }
+            in fn cli { add { config: Path | None } }
+            add { from pathlib import Path }
+            add { from ..locations import CONFIG_FILE_NAME }
+            in use "..utils"{ add { override_defaults_from_config_file } }
+        }
+    }
+    step "`pip-sync` prints the path of the config file under the same conditions. The line comes after the checks of the input files, so a run that these checks stop does not print it." {
+        file "piptools/scripts/sync.py" {
+            in fn cli { add { if config: … } }
+        }
+    }
+}
+
+step "New functions in `piptools/utils.py` find the config file, read it, and give its values to Click as defaults. A file that cannot be read or parsed stops the command with an error. An unknown key gives no error and has no effect." {
+    step "`override_defaults_from_config_file` is the callback of `--config`. It uses the given path, or else the result of `select_config_file`. It returns `None` and changes nothing when there is no file." {
+        file "piptools/utils.py" {
+            add fn override_defaults_from_config_file
+        }
+    }
+    step "`_assign_config_to_cli_context` merges the values into `default_map`, the Click table of default values. A value from the file replaces an entry that is already there." {
+        file "piptools/utils.py" {
+            add fn _assign_config_to_cli_context
+        }
+    }
+    step "`select_config_file` checks the directory of each source file in order, or the current directory when it gets no source file. In each directory `.pip-tools.toml` comes before `pyproject.toml`. The first file that exists wins, even when it has no `[tool.pip-tools]` table." {
+        file "piptools/utils.py" {
+            add fn select_config_file
+        }
+        file "piptools/locations.py" {
+            add const CONFIG_FILE_NAME
+        }
+        file "piptools/utils.py" {
+            add { from piptools.locations import CONFIG_FILE_NAME }
+            add { from pathlib import Path }
+        }
+    }
+    step "`get_click_dest_for_option` turns a key such as `upgrade-package` into the parameter name that Click uses, here `upgrade_packages`. The map holds four names that differ from the Click default, but not `pip-args`, which `pip-compile` stores as `pip_args_str`. So `pip-compile` silently ignores `pip-args` from the file, while `pip-sync` uses it." {
+        file "piptools/utils.py" {
+            add const NON_STANDARD_OPTION_DEST_MAP
+            add fn get_click_dest_for_option
+        }
+    }
+    step "`parse_config_file` reads the `[tool.pip-tools]` table and converts its keys. An `OSError` or a parse error becomes `click.FileError`. An option in `MULTIPLE_VALUE_OPTIONS` that is not a list raises `click.BadOptionUsage`. For the key `extra`, that error names `extras`, not the key that the user wrote." {
+        file "piptools/utils.py" {
+            add const MULTIPLE_VALUE_OPTIONS
+            add fn parse_config_file
+            add { import functools }
+        }
+    }
+    step "The TOML parser is `tomllib` of the standard library on Python 3.11 and later. Older versions use the package `tomli`, which is a new runtime dependency for them." {
+        file "piptools/utils.py" {
+            add {
+                if sys.version_info >= (3, 11):
+                    import tomllib
+                else:
+                    import tomli as tomllib
+            }
+            add { import sys }
+        }
+        file "pyproject.toml" changed {
+            insert "  \"tomli; python_version < '3.11'\",\n" after "  \"pip >= 22.2\",\n"
+        }
+    }
+}
+
+step "The new tests call the callback directly with a `compile` context and set `src_files` by hand. So they do not show that the search fails to see `src_files` in a real command. No test runs `pip-compile` or `pip-sync` with a `[tool.pip-tools]` table." {
+    step "The fixture `make_config_file` writes a TOML file with one option under `[tool.pip-tools]`. The file goes into a directory with the name of that option. `tomli-w`, a new test dependency, writes the TOML." {
+        file "tests/conftest.py" {
+            add fn make_config_file
+            add { from pathlib import Path }
+            add { from typing import Any }
+            add { import tomli_w }
+            add { from piptools.locations import CONFIG_FILE_NAME }
+        }
+        file "pyproject.toml" changed {
+            insert "  \"tomli-w\",\n" after "  \"pytest-xdist\",\n"
+        }
+    }
+    step "For 38 options of the two commands, the value from the file must be in `default_map` under the converted name. The test gets that name from `get_click_dest_for_option` itself. So the `pip-args` case passes although `pip-compile` ignores the key." {
+        file "tests/test_utils.py" {
+            add fn test_callback_config_file_defaults
+            add { from click import BadOptionUsage, Context, FileError }
+            in use piptools.utils {
+                add { get_click_dest_for_option }
+                add { override_defaults_from_config_file }
+            }
+        }
+    }
+    step "A string for one of the six options with many values must raise `BadOptionUsage` with `must be a list`." {
+        file "tests/test_utils.py" {
+            add fn test_callback_config_file_defaults_multi_value_options
+        }
+    }
+    step "A file with a duplicate key must raise `FileError` with `Could not parse`. An explicit path that cannot be opened must raise `FileError` with `Could not read`." {
+        file "tests/test_utils.py" {
+            add fn test_callback_config_file_defaults_bad_toml
+            add fn test_callback_config_file_defaults_unreadable_toml
+            add { from pathlib import Path }
+        }
+    }
+    step "With both files in one directory, the callback must return `.pip-tools.toml` and use its value." {
+        file "tests/test_utils.py" {
+            add fn test_callback_config_file_defaults_precedence
+        }
+    }
+}
+
+step "The README explains the config files, the search order, `--config`, and the list form for options that can occur more than once. It says that the search uses the directory of the requirements input files. The commands do not do this: they search only the current directory." {
+    file "README.md" changed {
+        insert "You can define project-level defaults for `pip-compile` and `pip-sync` by\nwriting them to a configuration file in the same directory as your requirements\ninput files (or the current working directory if piping input from stdin).\nBy default, both `pip-compile` and `pip-sync` will look first\nfor a `.pip-tools.toml` file and then in your `pyproject.toml`. You can\nalso specify an alternate TOML configuration file with the `--config` option.\n\nFor example, to by default generate `pip` hashes in the resulting\nrequirements file output, you can specify in a configuration file\n\n```toml\n[tool.pip-tools]\ngenerate-hashes = true\n\n```\n\nOptions to `pip-compile` and `pip-sync` that may be used more than once\nmust be defined as lists in a configuration file, even if they only have one\nvalue.\n\n" after "### Configuration\n\n"
+    }
+}
+
+step "In `get_required_pip_specification`, the coverage comment `# pragma: no branch` moves from the first line of the `next(…)` call to its last line. The code of the function stays the same." {
+    file "piptools/utils.py" {
+        in fn get_required_pip_specification {
+            move comment "pragma: no branch" to after { requirement = next(…) }
+        }
+    }
+}

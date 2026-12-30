@@ -1,0 +1,299 @@
+step "A reporter, the internal observer of a comparison, now follows the walk through the value tree. `Equal` calls `PushStep` when it enters a node, `Report` for a result, and `PopStep` when it leaves. Before, the reporter got one `Report` call per comparison, with both values and the full path. The interface stays internal, so no exported name changes." {
+    step "`reporter` changes from an interface type to a function that wraps an implementation into an `Option`. An implementation no longer has to be an `Option` itself. The comments promise exactly one `Report` for each leaf, but the code does not keep this. An empty struct, or a non-nil empty slice or map, gets a push and a pop with no `Report`." {
+        file "cmp/options.go" {
+            remove interface reporter
+            add fn reporter
+            add { type reporterOption struct{ reporterIface } }
+            add interface reporterIface
+            add fn reporterOption.filter unlike fn filter: "the stub that the Option interface needs for the new type; the one of visibleStructs stays"
+        }
+    }
+    step "`Report` now receives only one flag: `reportEqual`, `reportUnequal`, or `reportIgnore`. The values and the path must come from the earlier `PushStep` calls." {
+        file "cmp/options.go" {
+            add type reportFlags
+            add { const ( _ reportFlags = (1 << iota) / 2 … ) }
+        }
+    }
+    step "`state`, the data of one running comparison, now holds a list of reporters. A second reporter is appended; before, it caused the panic \"difference reporter already registered\"." {
+        file "cmp/compare.go" {
+            in struct state {
+                replace { reporter reporter } => { reporters []reporterOption }
+                comment "Optional reporter used for difference formatting" => "// Optional reporters"
+            }
+            in fn processOption {
+                replace {
+                    case reporter:
+                        if s.reporter != nil {
+                            panic("difference reporter already registered")
+                        }
+                        s.reporter = opt
+                } => {
+                    case reporterOption:
+                        s.reporters = append(s.reporters, opt)
+                }
+            }
+        }
+    }
+    step "`statelessCompare`, the trial comparison that must leave no trace, clears the whole list and restores it afterwards. Trial comparisons therefore still send nothing to a reporter." {
+        file "cmp/compare.go" {
+            in fn statelessCompare {
+                rename field reporter => reporters
+                rename local oldReporter => oldReporters
+                text "Remove reporter to" => "Remove reporters to"
+            }
+        }
+    }
+    step "`pushStep` and `popStep` change the current path and tell each reporter about it. `report` still counts the result, then sends the equal or unequal flag to each reporter." {
+        file "cmp/compare.go" {
+            add fn pushStep
+            add fn popStep unlike { s . curPath . pop ( … ) }: "the new shared helper; the removed pop closed the one step around the whole slice"
+            in fn report {
+                replace { (eq bool, vx, vy reflect.Value) } => { (eq bool) }
+                replace {
+                    if s.reporter != nil {
+                        s.reporter.Report(vx, vy, eq, s.curPath)
+                    }
+                } => {
+                    for _, r := range s.reporters {
+                        if eq {
+                            r.Report(reportEqual)
+                        } else {
+                            r.Report(reportUnequal)
+                        }
+                    }
+                }
+            }
+            doc fn report
+        }
+    }
+    step "The callers of `report` pass only the result. The two values are already known from the last `pushStep`." {
+        file "cmp/compare.go", "cmp/options.go" {
+            rewrite { s.report($eq, vx, vy) } => { s.report($eq) }
+        }
+        file "cmp/compare.go" {
+            comment "Possible for path to be empty" => ""
+        }
+    }
+}
+
+step "An ignored node now reaches the reporter as `reportIgnore`; before, `Ignore` did nothing at all. The result counts stay untouched, so ignored nodes still do not affect equality. One exception: `compareSlice` reports an ignored slice element as equal, because its trial comparison finds no difference." {
+    file "cmp/options.go" {
+        in fn ignore.apply {
+            replace { _ *state } => { s *state }
+            replace { return } => { s.reportIgnore() }
+        }
+    }
+    file "cmp/compare.go" {
+        add fn reportIgnore
+    }
+}
+
+step "`Equal` now always pushes a root step before it compares, also when the inputs have different types or one is nil. `Diff` then prints `root:` for such inputs, where it printed an empty path. Look twice: options can now apply to two root values of different types, which the message does not mention." {
+    step "When the types differ or an input is nil, `Equal` wraps each valid input in an `interface{}`. Two non-nil inputs of different types then pass the type check in `compareAny` and reach the options. A filtered `Ignore`, or a filtered `Comparer` on `interface{}`, can now make them equal. Before, the result was always false, and no test covers this change." {
+        file "cmp/compare.go" {
+            in fn Equal {
+                add {
+                    vx := reflect.ValueOf(x)
+                    …
+                    if !vx.IsValid() || !vy.IsValid() || vx.Type() != vy.Type() { … } else { … }
+                } before { s := newState(opts) }
+            }
+        }
+    }
+    step "The root step moves from `compareAny` to `Equal`, which pushes it with the two root values. `compareAny` created it only after the checks for nil and for different types, so those reports had an empty path." {
+        file "cmp/compare.go" {
+            in fn Equal {
+                add { s.pushStep($root, vx, vy) } before { s.compareAny(…) } {
+                    file "cmp/compare.go" { in fn compareAny { move { &pathStep{typ: t} } to $root } }
+                }
+                replace { s.compareAny(reflect.ValueOf(x), reflect.ValueOf(y)) } => { s.compareAny(vx, vy) }
+                add { s.popStep() } after { s.compareAny(…) }
+            }
+            in fn compareAny {
+                remove { if len(s.curPath) == 0 { … } }
+            }
+        }
+    }
+}
+
+step "Each descent into a child now pushes the step together with the two child values, and pops it right after the child. The path that filters and panic messages see stays the same below the root." {
+    step "Pointers and interfaces take the element values first, then push them. When two interfaces hold different types, the reporter now has the interface values, not the values inside them." {
+        file "cmp/compare.go" {
+            in fn compareAny {
+                replace {
+                    s.curPath.push(&indirect{$..type})
+                    defer s.curPath.pop()
+                    s.compareAny(vx.Elem(), vy.Elem())
+                } => {
+                    vx, vy = vx.Elem(), vy.Elem()
+                    s.pushStep(&indirect{$..type}, vx, vy)
+                    s.compareAny(vx, vy)
+                    s.popStep()
+                }
+                replace {
+                    if vx.Elem().Type() != vy.Elem().Type() {
+                        s.report(false, vx.Elem(), vy.Elem())
+                        return
+                    }
+                    s.curPath.push(&typeAssertion{pathStep{vx.Elem().Type()}})
+                    defer s.curPath.pop()
+                    s.compareAny(vx.Elem(), vy.Elem())
+                } => {
+                    vx, vy = vx.Elem(), vy.Elem()
+                    if vx.Type() != vy.Type() {
+                        s.report(false)
+                        return
+                    }
+                    s.pushStep(&typeAssertion{pathStep{vx.Type()}}, vx, vy)
+                    s.compareAny(vx, vy)
+                    s.popStep()
+                }
+            }
+        }
+    }
+    step "A struct pushes one step per field, not one step around the whole loop. Look twice at unexported fields under `AllowUnexported`: the push happens before `compareAny` makes the values accessible. When such a field itself is reported as different, `Diff` can no longer call a `String` method of its type. It prints the raw value, and no test covers this." {
+        file "cmp/compare.go" {
+            in fn compareStruct {
+                remove { s.curPath.push(step) }
+                remove { defer s.curPath.pop() }
+                replace {
+                    vvx := vx.Field(i)
+                    vvy := vy.Field(i)
+                } => { vvx, vvy := vx.Field(i), vy.Field(i) }
+                wrap { s.compareAny(vvx, vvy) } => {
+                    s.pushStep(step, vvx, vvy)
+                    …
+                    s.popStep()
+                }
+            }
+        }
+    }
+    step "While `compareSlice` searches for the edit script, the list of kept, changed, added, and removed elements, it changes only the path. Reporters see nothing of this search. A slice of primitives with many differences is still reported whole, and needs no pop first because no element step is open." {
+        file "cmp/compare.go" {
+            in fn compareSlice {
+                move { s.curPath.push(step) } to before { return s.statelessCompare(…) }
+                replace { return s.statelessCompare($..elems) } => {
+                    ret := s.statelessCompare($..elems)
+                    s.curPath.pop()
+                    return ret
+                } unlike { s . curPath . pop ( … ) }: "it closes the step of one trial comparison; the removed pop closed the step around the whole slice"
+                in stmt { if isPrimitive && … } { remove { s.curPath.pop() } }
+            }
+        }
+    }
+    step "The replay of the edit script pushes one step per element. An element that exists on one side only is paired with the invalid value `nothing`. An equal element gets one equal report, and the reporter does not see its children." {
+        file "cmp/compare.go" {
+            in fn compareSlice {
+                replace { s.report(false, vx.Index(ix), nothing) } => {
+                    vvx := vx.Index(ix)
+                    s.pushStep(step, vvx, nothing)
+                    s.report(false)
+                    s.popStep()
+                }
+                replace { s.report(false, nothing, vy.Index(iy)) } => {
+                    vvy := vy.Index(iy)
+                    s.pushStep(step, nothing, vvy)
+                    s.report(false)
+                    s.popStep()
+                }
+                replace {
+                    if e == diff.Identity {
+                        s.report(true, vx.Index(ix), vy.Index(iy))
+                    } else {
+                        s.compareAny(vx.Index(ix), vy.Index(iy))
+                    }
+                } => {
+                    vvx, vvy := vx.Index(ix), vy.Index(iy)
+                    s.pushStep(step, vvx, vvy)
+                    if e == diff.Identity {
+                        s.report(true)
+                    } else {
+                        s.compareAny(vvx, vvy)
+                    }
+                    s.popStep()
+                }
+                replace {
+                    s.curPath.pop()
+                    return
+                } => { return }
+            }
+        }
+    }
+    step "A map pushes one step per key. For a key that only one map has, the value from the other map is invalid, so the push already shows the missing side." {
+        file "cmp/compare.go" {
+            in fn compareMap {
+                remove { s.curPath.push(step) }
+                remove { defer s.curPath.pop() }
+                replace {
+                    vvx := vx.MapIndex(k)
+                    vvy := vy.MapIndex(k)
+                } => {
+                    vvx, vvy := vx.MapIndex(k), vy.MapIndex(k)
+                    s.pushStep(step, vvx, vvy)
+                }
+                replace { s.report(false, vvx, nothing) } => { s.report(false) }
+                replace { s.report(false, nothing, vvy) } => { s.report(false) }
+                add { s.popStep() } after { switch { … } }
+            }
+        }
+    }
+    step "A transformer runs before its step is pushed to the reporters, because the push needs the transformed values. The step is on the path during the two calls, so the dynamic checks still see the updated path." {
+        file "cmp/options.go" {
+            in fn transformer.apply {
+                replace { s.curPath.push(&transform{$..fields}) } => {
+                    step := &transform{$..fields}
+                    s.curPath.push(step)
+                }
+                remove { defer s.curPath.pop() }
+                replace {
+                    vx = s.callTRFunc(tr.fnc, vx)
+                    vy = s.callTRFunc(tr.fnc, vy)
+                    s.compareAny(vx, vy)
+                } => {
+                    vvx := s.callTRFunc(tr.fnc, vx)
+                    vvy := s.callTRFunc(tr.fnc, vy)
+                    s.curPath.pop()
+                    s.pushStep(step, vvx, vvy)
+                    s.compareAny(vvx, vvy)
+                    s.popStep()
+                } unlike { s . curPath . pop ( … ) }: "it ends the path change for the two transformer calls; the removed pop is the one of compareSlice"
+            }
+        }
+    }
+}
+
+step "`defaultReporter`, which builds the text of `Diff`, now rebuilds the path and the values from the calls. The text format and the limits of 4096 bytes and 256 lines stay the same. Its file is now `cmp/report.go`." {
+    step "`PushStep` and `PopStep` keep a stack of path steps and value pairs. `Report` ignores equal and ignored nodes, and passes the pair on top of the stack to `report` for an unequal node." {
+        file "cmp/reporter.go" => "cmp/report.go" {
+            in struct defaultReporter {
+                add { curPath Path }
+                add { curVals [][2]reflect.Value }
+            }
+            add fn PushStep before { func (r *defaultReporter) Report(…) { … } }
+            add fn Report before { func (r *defaultReporter) Report(…) { … } }
+            add fn PopStep before { func (r *defaultReporter) Report(…) { … } }
+        }
+    }
+    step "The old `Report` method becomes the private `report`, which counts and formats a difference. It loses the `eq` parameter because its caller already filters equal nodes." {
+        file "cmp/reporter.go" => "cmp/report.go" {
+            rename fn Report => report
+            in old fn Report {
+                remove { eq bool }
+                remove { if eq { … } }
+            }
+            remove { var _ reporter = (*defaultReporter)(nil) }
+        }
+    }
+    step "`Diff` wraps its reporter with the new `reporter` function." {
+        file "cmp/compare.go" {
+            in fn Diff { replace { Options{$given, r} } => { Options{$given, reporter(r)} } }
+        }
+    }
+}
+
+step "Two `TestDiff` cases compare a value with nil and now expect the path `root:` in place of an empty path. No test checks the order of the push and pop calls, the ignore flag, or an option that makes root values of different types equal." {
+    file "cmp/compare_test.go" {
+        text "\n:\n\t-: &<nil>" => "\nroot:\n\t-: &<nil>"
+        text ":\\n\\t-: []*testprotos" => "root:\\n\\t-: []*testprotos"
+    }
+}

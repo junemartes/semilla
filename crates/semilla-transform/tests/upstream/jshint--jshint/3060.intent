@@ -1,0 +1,191 @@
+step "JSHint can now lint code as ECMAScript 2016 (ES7): `esversion` accepts `7` and `2016`. Before, a `jshint esversion: 7` comment got E002 (\"Bad option value.\"). The strict ES6 check, which ignores the `moz` option, now also accepts later versions. The documentation of `esversion` in `src/options.js` still lists only 3, 5, and 6." {
+    step "A `jshint esversion` comment accepts `7` and `2016`, and both store version 7. A year is now translated by subtracting 2009, so `2015` still stores 6. This translation exists only for comments. A configuration object with `esversion: 2015` keeps the number 2015, so it now also enables the ES7 features." {
+        file "src/jshint.js" {
+            in fn doOption {
+                replace { case "6": $..b } => { case "6": case "7": $..b }
+                replace { case "2015": $m:stmt state.option.esversion = 6; $..b } => {
+                    case "2015":
+                    case "2016":
+                        $m
+                        // Translate specification publication year to version number.
+                        state.option.esversion = +val - 2009;
+                        $..b
+                }
+            }
+        }
+    }
+    step "`inES7` is the new test for ES7 features. It is true from version 7, and the `moz` option does not enable it." {
+        file "src/state.js" { add fn inES7 }
+    }
+    step "`inES6(true)` ignores the `moz` option, and now accepts each version from 6. Before, it accepted only exactly 6. A configured `esversion: 7` therefore got \"only available in ES6\" warnings for arrow functions and `new.target`. `inES6()` without the argument gives the same result as before." {
+        file "src/state.js" {
+            in fn inES6 {
+                replace { if (strict) { return this.esVersion === 6; } } => { if (!strict && this.option.moz) { return true; } }
+                replace { this.option.moz || this.esVersion >= 6 } => { this.esVersion >= 6 }
+            }
+            doc fn inES6
+        }
+    }
+    step "`inES5` loses its `strict` parameter, which no caller passed. Its result for the existing callers stays the same." {
+        file "src/state.js" {
+            in fn inES5 {
+                remove { strict }
+                remove { if (strict) { … } }
+            }
+            doc fn inES5
+        }
+    }
+}
+
+step "JSHint parses the exponentiation operators `**` and `**=`. Below ES7 they give warning W119, which asks for `esversion: 7`. Before, the lexer read `**` as two `*` tokens, and the parser reported a syntax error in each version. The change also alters the results for some `delete` and `typeof` expressions without `**`." {
+    step "The lexer returns `**` and `**=` as single tokens in each language version. The version check is in the parser." {
+        file "src/lex.js" {
+            in fn scanPunctuator {
+                replace { if (ch1 === ch2 && ("+-<>&|".indexOf(ch1) >= 0)) { $..b } } => {
+                    if (ch1 === ch2 && ("+-<>&|*".indexOf(ch1) >= 0)) {
+                        if (ch1 === "*" && ch3 === "=") {
+                            return {
+                                type: Token.Punctuator,
+                                value: ch1 + ch2 + ch3
+                            };
+                        }
+                        $..b
+                    }
+                }
+                comment "2-character punctuators: <= >=" => "// 2-character punctuators: ++ -- << >> && || **"
+                add comment "// <= >= != += -= *= %= &= |= ^= /=" before { if ("<>=!+-*%&|^/".indexOf(ch1) >= 0) { … } }
+            }
+        }
+    }
+    step "`**` binds tighter than `*`, and it is right-associative: `rbp`, the binding power for its right operand, is 140, and its left one is 150. A unary expression without parentheses on the left, such as `-2 ** 3`, gives error E024. `(-2) ** 3` and `++x ** y` are valid." {
+        file "src/jshint.js" {
+            add { infix("**", function(left, that) { … }, 150); } after { infix("&&", "and", 50); }
+            add { state.syntax["**"].rbp = 140; } before { bitwise("|", "bitor", 70); }
+            add fn beginsUnaryExpression
+        }
+    }
+    step "`**=` parses like the other compound assignments, and an invalid target such as `0 **= x` gives \"Bad assignment.\". `checkCondAssignment` does not list `**=`. So `if (x **= 2)` gets no W084 warning, although `if (x *= 2)` does." {
+        file "src/jshint.js" {
+            add { assignop("**=", function(left, that) { … }, 20); } after { assignop("%=", "assignmod", 20); }
+        }
+    }
+    step "`delete` and `typeof` now mark their token as unary, so that `**` can reject them as a bare left operand. As a side effect, `x instanceof typeof y` now reports E060, because that check rejects unary operands. No test covers this." {
+        file "src/jshint.js" {
+            in stmt { prefix("delete", …) … } { add { this.arity = "unary"; } before { var p = expression(10); } }
+            replace { prefix("typeof", (function() { $..b })) } => { prefix("typeof", function() { this.arity = "unary"; $..b }) }
+        }
+    }
+    step "`delete` now takes only a unary operand (binding power 150, before 10). Before, `delete a.b || c` was read as `delete (a.b || c)` and got W051 (\"Variables should not be deleted.\"). Now the operand is `a.b`, without that warning. No test covers this case." {
+        file "src/jshint.js" {
+            replace { var p = expression(10); } => { var p = expression(150); }
+        }
+    }
+}
+
+step "From ES7, a function with a non-simple parameter list gives the new error E062 when its body has a `\"use strict\"` directive. A list is non-simple when it has a default value, a rest parameter, or destructuring. ES6 code gets no error." {
+    step "`directives` reports E062 only when the function is not already in strict mode. The specification text quoted in the comment has no such exception. So a redundant directive inside strict code or a class body gets no E062." {
+        file "src/jshint.js" {
+            in fn directives { add { if (directive === "use strict" && state.inES7() && !state.isStrict() && !state.funct["(global)"] && state.funct["(hasSimpleParams)"] === false) { … } } }
+        }
+        file "src/messages.js" { add { E062: "Functions defined outside of strict mode with non-simple parameter lists may not " + "enable strict mode." } }
+    }
+    step "`functionparams` also returns `isSimple`. A single arrow parameter without parentheses is always simple." {
+        file "src/jshint.js" {
+            in fn functionparams {
+                add { var hasDestructuring = false; }
+                add { hasDestructuring = true; }
+                add { isSimple: true }
+                replace { { arity: arity, params: paramsIds } } => { { arity: arity, params: paramsIds, isSimple: !hasDestructuring && !pastRest && !pastDefault } }
+            }
+            doc fn functionparams
+        }
+    }
+    step "`doFunction` keeps the result on the function record as `(hasSimpleParams)`, where `directives` reads it. An empty parameter list counts as simple." {
+        file "src/jshint.js" {
+            in fn doFunction {
+                add { state.funct["(hasSimpleParams)"] = paramsInfo.isSimple; }
+                add { state.funct["(hasSimpleParams)"] = true; }
+            }
+        }
+    }
+}
+
+step "The `singleGroups` option, which warns about unnecessary parentheses (W126), knows the precedence of `**`. It keeps `(2 ** 3) ** 4` and `(-2) ** 3`, and it warns about `2 ** (3 ** 4)`. The new comparison also adds a false warning for some comma groups." {
+    step "Each symbol made by `symbol` gets `rbp`, equal to its left binding power `lbp` by default. `yield` lowers both to 25, so its groups are judged as before." {
+        file "src/jshint.js" {
+            in fn symbol {
+                add {
+                    // Symbols that accept a right-hand side do so with a binding power
+                    // that is commonly identical to their left-binding power. (This value
+                    // is relevant when determining if the grouping operator is necessary
+                    // to override the precedence of surrounding operators.) Because the
+                    // exponentiation operator's left-binding power and right-binding power
+                    // are distinct, the values must be encoded separately.
+                    rbp: p
+                }
+            }
+            replace { x.lbp = $v; } => { x.lbp = x.rbp = $v; }
+        }
+    }
+    step "The check of the operator after the group now compares with the `rbp` of the last expression, not its `lbp`. Plain identifiers have `lbp: 0` but no `rbp`, so the comparison is false for them. A statement such as `(a, b).c();` therefore now gets W126, although its parentheses are necessary. No test covers this." {
+        file "src/jshint.js" {
+            replace { last.lbp } => { last.rbp }
+        }
+    }
+    step "Parentheses around a unary expression directly before `**` count as necessary, because the code is an error without them." {
+        file "src/jshint.js" {
+            replace { (ret.id === "{" && preceeding.id === "=>") } => {
+                (ret.id === "{" && preceeding.id === "=>") ||
+                // Used to cover a unary expression as the left-hand side of the
+                // exponentiation operator
+                (beginsUnaryExpression(ret) && state.tokens.next.id === "**")
+            }
+        }
+    }
+}
+
+step "The unit tests cover the operators, the parentheses check, the strict mode error, and the new version values." {
+    step "The operator tests prove the W119 warning below ES7, the line break warning before `**`, and the precedence on both sides. They also prove the errors for invalid `**=` code. The first `**=` run is named \"esversion: 6\" but uses version 5. The run \"whitespace 2\" repeats \"whitespace 1\", so `x ** = x` on one line has no test." {
+        file "tests/unit/parser.js" {
+            add { exports.exponentiation = {}; }
+            add { exports.exponentiation.esversion = function (test) { … }; }
+            add { exports.exponentiation.whitespace = function (test) { … }; }
+            add { exports.exponentiation.leftPrecedence = function (test) { … }; }
+            add { exports.exponentiation.rightPrecedence = function (test) { … }; }
+            add { exports.exponentiation.compundAssignment = function (test) { … }; }
+        }
+    }
+    step "The `singleGroups` tests check which parentheses are necessary when `**` meets update, unary, multiplicative, additive, and other `**` expressions." {
+        file "tests/unit/options.js" { add { singleGroups.exponentiation = function (test) { … }; } }
+    }
+    step "The strict mode tests expect E062 in ES7 for object and array destructuring, a rest parameter, and a default value. They expect no E062 in ES6, in code that is already strict, or when only a nested function has the directive." {
+        file "tests/unit/parser.js" { add { exports["non-simple parameter list strict transition"] = function (test) { … }; } }
+    }
+    step "The version tests accept the comment values `7` and `2016`. ES6 syntax, arrow functions, and `new.target` give the same results under ES7 as under ES6. Array comprehensions still get the warning that asks for the `moz` option." {
+        file "tests/unit/options.js" {
+            replace { "// jshint esversion: 2015" } => { "// jshint esversion: 2015", "// jshint esversion: 7", "// jshint esversion: 2016" }
+            add { TestRun(test, "ES6 syntax as ES7").test(es6code, { esversion: 7 }); }
+            add { TestRun(test, "array comprehensions - esversion: 7") … .test(arrayComprehension, { esversion: 7 }); }
+        }
+        file "tests/unit/parser.js" {
+            add { run.test(code, { undef: true, esversion: 2016 }); }
+            add { TestRun(test, "ES7").test(code, { esversion: 7 }); }
+            add { TestRun(test, "must be in function scope") … .test(code2, { esversion: 2016 }); }
+        }
+    }
+}
+
+step "The Test262 run, which checks JSHint against the official ECMAScript test suite, now lints each file as version 7. It removes 36 files from the list of expected failures: 27 for exponentiation and 9 for `\"use strict\"` with non-simple parameters." {
+    file "tests/test262/test.js" { replace { esversion: 6 } => { esversion: 7 } }
+    file "tests/test262/expectations.txt" changed {
+        delete "language/expressions/exponentiation/applying-the-exp-operator_A1.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A11.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A12.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A13.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A14.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A15.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A16.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A17.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A18.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A19.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A2.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A20.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A21.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A22.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A23.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A3.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A4.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A5.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A6.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A7.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A8.js\nlanguage/expressions/exponentiation/applying-the-exp-operator_A9.js\nlanguage/expressions/exponentiation/exp-assignment-operator.js\nlanguage/expressions/exponentiation/exp-operator-evaluation-order.js\nlanguage/expressions/exponentiation/exp-operator-precedence-unary-expression-semantics.js\nlanguage/expressions/exponentiation/exp-operator-precedence-update-expression-semantics.js\nlanguage/expressions/exponentiation/exp-operator.js\n"
+        delete "language/expressions/function/use-strict-with-non-simple-param.js\n"
+        delete "language/expressions/generators/use-strict-with-non-simple-param.js\n"
+        delete "language/expressions/object/method-definition/early-errors-object-method-NSPL-with-USD.js\n"
+        delete "language/expressions/object/method-definition/generator-use-strict-with-non-simple-param.js\n"
+        delete "language/expressions/object/method-definition/setter-use-strict-with-non-simple-param.js\nlanguage/expressions/object/method-definition/use-strict-with-non-simple-param.js\n"
+        delete "language/expressions/arrow-function/syntax/early-errors/use-strict-with-non-simple-param.js\n"
+        delete "language/statements/generators/use-strict-with-non-simple-param.js\n"
+        delete "language/statements/function/use-strict-with-non-simple-param.js\n"
+    }
+}

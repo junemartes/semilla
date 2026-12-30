@@ -1,0 +1,44 @@
+step "When the OpenSSL backend fails to send the TLS close notify with a terminal error, `ossl_shutdown` now ends the shutdown at once. Before, it only handled `SSL_ERROR_WANT_WRITE` and went on to `SSL_read()`, which OpenSSL prohibits after `SSL_ERROR_SSL` or `SSL_ERROR_SYSCALL`. The caller still gets `CURLE_OK`, now always with `*done` set to TRUE, so only the trace shows the error. Look twice at the `SSL_read()` loop before the send: a terminal error there still does not prevent the `SSL_shutdown()` call." {
+    file "lib/vtls/openssl.c" {
+        in fn ossl_shutdown {
+            step "A negative result of `SSL_shutdown()` is terminal unless its class from `SSL_get_error()` is `SSL_ERROR_WANT_WRITE` or `SSL_ERROR_WANT_READ`. This includes more classes than the two that the message names. The code traces the class, the first queued OpenSSL error, and the socket errno, then sets `*done` and skips the read loop. `SSL_ERROR_WANT_READ` and a return of 0 still continue to the read loop." {
+                add {
+                    if(rc < 0) {
+                        err = $class;
+                        $blocked
+                        if(err != SSL_ERROR_WANT_READ) {
+                            VERBOSE(unsigned long sslerr = ERR_get_error());
+                            CURL_TRC_CF(data, cf,
+                                        "SSL shutdown, ignore send error: %s (%s), errno %d",
+                                        SSL_ERROR_to_str(err),
+                                        (sslerr ? ossl_strerror(sslerr, buf, sizeof(buf)) :
+                                         "no OpenSSL error"),
+                                        SOCKERRNO);
+                            *done = TRUE;
+                            goto out;
+                        }
+                    }
+                } after { if(rc == 1) { … } } {
+                    move { if(SSL_get_error(octx->ssl, rc) == SSL_ERROR_WANT_WRITE) { … } } to $blocked
+                    move { SSL_get_error(octx->ssl, rc) } to $class
+                }
+            }
+            step "The check for a blocked send is now inside the `rc < 0` branch, so it runs only for a negative result. A return of 0 no longer causes a call to `SSL_get_error()`. A blocked send still sets `io_need` to send and returns with `*done` FALSE." {
+                replace { SSL_get_error(octx->ssl, rc) == SSL_ERROR_WANT_WRITE } => { err == SSL_ERROR_WANT_WRITE }
+            }
+        }
+    }
+}
+
+step "The new unit test 2641 proves that a failed close notify write ends the shutdown with no later `SSL_read()`. It covers one terminal error only. No assertion covers a return of 0, `SSL_ERROR_WANT_READ`, or `SSL_ERROR_WANT_WRITE` from `SSL_shutdown()`." {
+    step "The test connects a real client and a real server `SSL` object through an in-memory BIO pair, where a BIO is the I/O layer of OpenSSL. A filter BIO on the client side forwards all traffic during the handshake. After the handshake, the filter fails each write with -1, `EPIPE`, and no retry flag. The test then calls the `shut_down` entry of the backend directly, with a connection filter that it builds by hand. It expects `CURLE_OK`, `done` set to TRUE, a failed write, and the new trace line. The trace line `SSL shutdown read ->` must not occur, which shows that the read loop did not run. The test detects both paths by the trace text, so a change of these messages can break or weaken it. Without OpenSSL or verbose strings, the function returns `CURLE_OK` and tests nothing." {
+        add file "tests/unit/unit2641.c"
+    }
+    step "The test case file runs the unit test only in a build with unit tests, OpenSSL, and verbose strings. It passes `test-localhost.pem` as the argument, which the test server uses as both certificate and private key." {
+        add file "tests/data/test2641"
+    }
+    step "The two lists add the C file to the unit test build and the case file to `TESTCASES`." {
+        file "tests/unit/Makefile.inc" changed { insert "  unit2641.c \\\n" after "  unit2640.c \\\n" }
+        file "tests/data/Makefile.am" changed { insert "  test2641 \\\n" after "  test2640 \\\n" }
+    }
+}

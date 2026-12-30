@@ -1,0 +1,226 @@
+step "After a failed `Invoke`, the DOT graph that `Visualize` writes now shows which constructors and values did not build. The nodes of the first failure report are red as the root cause, and those of each later report are orange. Before, the graph had no trace of a failure. The container never clears these marks, so they accumulate over all `Invoke` calls." {
+    step "`Graph.Failed` holds the failed values in two lists. A report goes to `RootCauses` when that list is empty, and to `TransitiveFailures` otherwise. No code compares the causes, so an unrelated failure in a later `Invoke` is also listed as transitive. `AddMissingNodes` puts all missing types of one report in the same list." {
+        file "internal/dot/graph.go" {
+            add struct FailedNodes
+            in struct Graph { add { Failed *FailedNodes } after { Groups map[groupKey]*Group } }
+            in fn NewGraph { add { Failed: &FailedNodes{} } after { Groups: make(map[groupKey]*Group) } }
+            add fn AddMissingNodes
+            add fn failNode
+            add fn addRootCause
+            add fn addTransitiveFailure
+        }
+    }
+    step "`FailNodes` and `FailGroupNodes` also set an `ErrorType` on the failed constructor. For a value group (values under one group name), `FailGroupNodes` marks the group and lists only the results that this constructor gives to it. It looks up the constructor by a numeric id and reads its results before it checks that the id is known, so an unknown id panics. When a root-cause constructor fails again in a later `Invoke`, its `ErrorType` changes to transitive." {
+        file "internal/dot/graph.go" {
+            add type ErrorType
+            add { const ( noError ErrorType = iota; rootCause; transitiveFailure ) }
+            in struct Ctor { add { ErrorType ErrorType } }
+            in struct Group { add { ErrorType ErrorType } }
+            add fn FailNodes
+            add fn FailGroupNodes
+        }
+    }
+    step "The code that resolves dependencies reports each failure before it returns the error. The deepest dependency fails first, so its report comes before the reports of the constructors that need it. The reports cover a missing type, a failed constructor of a single value, and a failed constructor of a value group. An error that the invoked function itself returns is not reported. When an optional parameter ignores missing dependencies of its constructor, those types are already reported, so a successful `Invoke` can leave red nodes." {
+        file "param.go" {
+            in fn paramSingle.Build {
+                add { c.addMissingNodes(ps.DotParam()) }
+                add { c.failNodes(ps.DotParam(), n.ID()) }
+            }
+            in fn paramGroupedSlice.Build { add { c.failGroupNodes(pt.Group, pt.Type.Elem(), n.ID()) } }
+        }
+        file "dig.go" {
+            in fn shallowCheckDependencies {
+                add { var addMissingNodes []*dot.Param }
+                add { addMissingNodes = append(addMissingNodes, ps.DotParam()...) }
+                add { c.addMissingNodes(addMissingNodes) }
+            }
+        }
+    }
+    step "The `containerStore` interface gets three report methods, and `Container` passes them on to its DOT graph. `addMissingNodes` and `failNodes` first convert each parameter to a `dot.Result` for the same node, because the graph lists failures as results." {
+        file "dig.go" {
+            in interface containerStore {
+                add { failGroupNodes(name string, t reflect.Type, id dot.CtorID) }
+                add { failNodes(params []*dot.Param, id dot.CtorID) }
+                add { addMissingNodes(params []*dot.Param) }
+            }
+            add fn Container.addMissingNodes
+            add fn Container.failNodes
+            add fn Container.failGroupNodes
+        }
+    }
+    step "The template colors the box of a failed constructor and writes one color line for each failed value. The red lines come after the orange ones, so red is the last color of a value that is in both lists. Other results of a failed constructor get no color when no report names them." {
+        file "internal/dot/graph.go" { add fn Color }
+        file "dig.go" {
+            text "{{range .Results}}\n\t\t\t\t{{-" => "{{- with .ErrorType}}color={{.Color}};{{end}}\n\t\t\t{{range .Results}}\n\t\t\t\t{{-"
+            text "{{end}}\n}" => "{{end}}\n\t{{range .Failed.TransitiveFailures}}\n\t\t{{- quote .String}} [color=orange];\n\t{{end -}}\n\t{{range .Failed.RootCauses}}\n\t\t{{- quote .String}} [color=red];\n\t{{end}}\n}"
+        }
+    }
+}
+
+step "In the DOT output, the node of a constructor is now `constructor_N`, where N is its position in the graph. The function name becomes the label. Before, the function name was the node name, so two constructors with the same function name shared one node." {
+    file "dig.go" {
+        text "{{quote .Name}} [shape=plaintext];" => "constructor_{{$index}} [shape=plaintext label={{quote .Name}}];"
+        text "{{- quote $ctor.Name}}" => "constructor_{{$index}}"
+    }
+}
+
+step "The graph writes value groups in the order of their creation. `Groups` changes from a map to a slice, and the map stays as the private `groupMap` for the lookup by type and name. `getGroup` adds each new group to both." {
+    file "internal/dot/graph.go", "internal/dot/graph_test.go" { rename field Groups => groupMap }
+    file "internal/dot/graph.go" {
+        in struct Graph { add { Groups []*Group } before { Groups map[groupKey]*Group } }
+        in fn getGroup { add { dg.Groups = append(dg.Groups, g) } after { dg.Groups[k] = g } }
+    }
+}
+
+step "Each constructor gets a numeric id, so that the container can tell the graph which one failed. The id is the code pointer of the function, which is not always unique. Closures from one function literal share it, and then the graph marks the constructor that was provided last." {
+    step "`newNode` takes the id from `reflect.Value.Pointer`. The `provider` interface exposes it as `ID()`, and `newDotCtor` copies it to the graph constructor." {
+        file "dig.go" {
+            in interface provider { add { ID() dot.CtorID } }
+            in struct node { add { id dot.CtorID } }
+            in fn newNode {
+                replace { ctype := reflect.TypeOf(ctor) } => {
+                    cval := reflect.ValueOf(ctor)
+                    ctype := cval.Type()
+                    cptr := cval.Pointer()
+                }
+                add { id: dot.CtorID(cptr) }
+            }
+            add fn node.ID
+            in fn newDotCtor { add { ID: n.id } }
+        }
+    }
+    step "`AddCtor` stores each constructor in `ctorMap` under its id, and a second constructor with the same id replaces the first in this map. `addToGroup` also receives the id but does not use it." {
+        file "internal/dot/graph.go" {
+            add type CtorID
+            in struct Ctor { add { ID CtorID } }
+            in struct Graph { add { ctorMap map[CtorID]*Ctor } after { Ctors []*Ctor } }
+            in fn NewGraph { add { ctorMap: make(map[CtorID]*Ctor) } before { Groups: make(map[groupKey]*Group) } }
+            in fn AddCtor {
+                replace { dg.addToGroup(result) } => { dg.addToGroup(result, c.ID) }
+                add { dg.ctorMap[c.ID] = c }
+            }
+            in fn addToGroup { add { id CtorID } }
+        }
+    }
+}
+
+step "`Attributes` of a result and of a group now returns the full DOT attribute list. Before, it returned only the second line of the label, and the template wrote the rest." {
+    step "The template writes the returned text between the brackets. For a result, the text is the label with the type and the name or group, as before." {
+        file "dig.go" {
+            text "[shape=diamond label=<{{.Type}}{{.Attributes}}>]" => "[{{.Attributes}}]"
+            text "[label=<{{.Type}}{{.Attributes}}>]" => "[{{.Attributes}}]"
+        }
+        file "internal/dot/graph.go" {
+            in fn Result.Attributes {
+                replace { return fmt.Sprintf(`<BR /><FONT POINT-SIZE="10">Name: %v</FONT>`, r.Name) } => { return fmt.Sprintf(`label=<%v<BR /><FONT POINT-SIZE="10">Name: %v</FONT>>`, r.Type, r.Name) }
+                replace { return fmt.Sprintf(`<BR /><FONT POINT-SIZE="10">Group: %v</FONT>`, r.Group) } => { return fmt.Sprintf(`label=<%v<BR /><FONT POINT-SIZE="10">Group: %v</FONT>>`, r.Type, r.Group) }
+                replace { return "" } => { return fmt.Sprintf(`label=<%v>`, r.Type) }
+            }
+            doc fn Result.Attributes
+        }
+    }
+    step "A group returns its diamond shape and its label. When the group has failed, the list also has the color, red or orange." {
+        file "internal/dot/graph.go" {
+            in fn Group.Attributes {
+                replace { return fmt.Sprintf(`<BR /><FONT POINT-SIZE="10">Group: %v</FONT>`, g.Name) } => {
+                    attr := fmt.Sprintf(`shape=diamond label=<%v<BR /><FONT POINT-SIZE="10">Group: %v</FONT>>`, g.Type, g.Name)
+                    if g.ErrorType != noError {
+                        attr += " color=" + g.ErrorType.Color()
+                    }
+                    return attr
+                }
+            }
+            doc fn Group.Attributes
+        }
+    }
+    step "`Param.Attributes` goes away with its test. The template never called it, because it writes a parameter only as the end of an edge." {
+        file "internal/dot/graph.go" { remove fn Param.Attributes }
+        file "internal/dot/graph_test.go" { remove { t.Run("param attributes", …) } }
+    }
+}
+
+step "In the `dot` package, `Node` now stands before `Param` and `Result`, which embed it. The type itself does not change." {
+    file "internal/dot/graph.go" { move { type Node struct { … } } to after { type Ctor struct { … } } }
+}
+
+step "The tests check the red and orange marks at three levels: the graph, the container, and the DOT text. No test checks the marks after a second `Invoke`, after an ignored failure of an optional parameter, or for two constructors with one id." {
+    step "In the `dot` package, `TestFailNodes` proves that the first report is a root cause and the second is transitive. It checks this for missing types, failed constructors, and failed groups. `TestColor` fixes the color of each `ErrorType`, with black for no error." {
+        file "internal/dot/graph_test.go" {
+            add fn TestFailNodes
+            add fn TestColor
+        }
+    }
+    step "The other `dot` tests now expect an empty `ctorMap` and `Failed` in a new graph, and an entry in `ctorMap` after `AddCtor`. The attribute tests expect the full list, with the color for the two failed groups." {
+        file "internal/dot/graph_test.go" {
+            in fn TestNewGraph {
+                add { assert.Equal(t, make(map[CtorID]*Ctor), g.ctorMap) } after { assert.Equal(t, make(map[groupKey]*Group), g.Groups) }
+                add { assert.Equal(t, &FailedNodes{}, g.Failed) } before { assert.Equal(t, "*dot.Graph", …) }
+            }
+            in fn TestAddCtor {
+                replace { c := &Ctor{}; params := $p; results := $r } => { c := &Ctor{ID: 123}; params := $p; results := $r }
+                add { assert.Equal(t, map[CtorID]*Ctor{123: c}, dg.ctorMap) }
+                replace { c := &Ctor{}; params := $p; k := $k } => { c := &Ctor{ID: 1234}; params := $p; k := $k }
+                replace { &Group{ Type: type3.Elem(), Name: "foo", } } => { NewGroup(k) }
+                in let c0 { add { ID: 1234 } }
+                in let c1 { add { ID: 5678 } }
+            }
+            in fn TestStringerAndAttribute {
+                add { g2 := &Group{Type: reflect.TypeOf(t2{}), Name: "group2", ErrorType: rootCause} }
+                add { g3 := &Group{Type: reflect.TypeOf(t3{}), Name: "group3", ErrorType: transitiveFailure} }
+                in stmt { assert.Equal(t, "", r1.Attributes()) } { replace { "" } => { `label=<dot.t1>` } }
+                in stmt { assert.Equal(t, `<BR /><FONT POINT-SIZE="10">Name: bar</FONT>`, r2.Attributes()) } {
+                    replace { `<BR /><FONT POINT-SIZE="10">Name: bar</FONT>` } => { `label=<dot.t2<BR /><FONT POINT-SIZE="10">Name: bar</FONT>>` }
+                }
+                replace { `<BR /><FONT POINT-SIZE="10">Group: foo</FONT>` } => { `label=<dot.t3<BR /><FONT POINT-SIZE="10">Group: foo</FONT>>` }
+                replace { `<BR /><FONT POINT-SIZE="10">Group: group1</FONT>` } => { `shape=diamond label=<dot.t1<BR /><FONT POINT-SIZE="10">Group: group1</FONT>>` }
+                add { assert.Equal(t, `shape=diamond label=<dot.t2<BR /><FONT POINT-SIZE="10">Group: group2</FONT>> color=red`, g2.Attributes()) } after { assert.Equal(t, `<BR /><FONT POINT-SIZE="10">Group: group1</FONT>`, g1.Attributes()) }
+                add { assert.Equal(t, `shape=diamond label=<dot.t3<BR /><FONT POINT-SIZE="10">Group: group3</FONT>> color=orange`, g3.Attributes()) } after { assert.Equal(t, `<BR /><FONT POINT-SIZE="10">Group: group1</FONT>`, g1.Attributes()) }
+            }
+        }
+    }
+    step "In the `dig` package, `TestFailNodes` proves the same order of root cause and transitive failure through the three `Container` methods. `TestNewDotCtor` checks that the graph constructor gets the id of its node." {
+        file "dig_test.go" {
+            add fn TestFailNodes
+            in fn TestNewDotCtor { add { assert.Equal(t, n.id, ctor.ID) } }
+        }
+    }
+    step "Two new `TestVisualize` cases compare the DOT text after a failed `Invoke`. In `error.dot`, the constructor that returns an error is red with its group `g1`, and the two constructors that depend on it are orange. In `missing.dot`, the three types that nobody provides are red, and the constructor that needs them is orange with its result." {
+        file "dig_test.go" {
+            in fn TestVisualize {
+                add { t.Run("constructor fails with an error", …) }
+                add { t.Run("missing types", …) }
+            }
+        }
+        add file "testdata/error.dot"
+        add file "testdata/missing.dot"
+    }
+    step "The expected DOT files without a failure now have the `constructor_N` nodes with a label, and the edges start at these nodes. The new template also writes more blank lines, which the comparison includes. No color appears in these files." {
+        file "testdata/empty.dot" changed { insert "\n\t" before "\n}" }
+        file "testdata/simple.dot" changed {
+            replace "\"TestVisualize.func2.1\" [shape=plaintext]" => "constructor_0 [shape=plaintext label=\"TestVisualize.func2.1\"]"
+            replace "\"TestVisualize.func2.2\" [shape=plaintext]" => "constructor_1 [shape=plaintext label=\"TestVisualize.func2.2\"]"
+            replace "\"TestVisualize.func2.2\"" => "\n\t\t\tconstructor_1" before " -> \"dig.t1\""
+            replace "\"TestVisualize.func2.2\"" => "\n\t\t\tconstructor_1" before " -> \"dig.t2\""
+            insert "\n\t" before "\n}"
+        }
+        file "testdata/named.dot" changed {
+            replace "\"TestVisualize.func3.1\" [shape=plaintext]" => "constructor_0 [shape=plaintext label=\"TestVisualize.func3.1\"]"
+            replace "\"TestVisualize.func3.2\" [shape=plaintext]" => "constructor_1 [shape=plaintext label=\"TestVisualize.func3.2\"]"
+            replace "\"TestVisualize.func3.1\"" => "\n\t\t\tconstructor_0" before " -> "
+            insert "\n\t" before "\n}"
+        }
+        file "testdata/optional.dot" changed {
+            replace "\"TestVisualize.func4.1\" [shape=plaintext]" => "constructor_0 [shape=plaintext label=\"TestVisualize.func4.1\"]"
+            replace "\"TestVisualize.func4.2\" [shape=plaintext]" => "constructor_1 [shape=plaintext label=\"TestVisualize.func4.2\"]"
+            replace "\"TestVisualize.func4.2\"" => "\n\t\t\tconstructor_1" before " -> "
+            insert "\n\t" before "\n}"
+        }
+        file "testdata/grouped.dot" changed {
+            replace "\"TestVisualize.func5.1\" [shape=plaintext]" => "constructor_0 [shape=plaintext label=\"TestVisualize.func5.1\"]"
+            replace "\"TestVisualize.func5.2\" [shape=plaintext]" => "constructor_1 [shape=plaintext label=\"TestVisualize.func5.2\"]"
+            replace "\"TestVisualize.func5.3\" [shape=plaintext]" => "constructor_2 [shape=plaintext label=\"TestVisualize.func5.3\"]"
+            replace "\"TestVisualize.func5.3\"" => "\n\t\t\tconstructor_2" before " -> "
+            insert "\n\t" before "\n}"
+        }
+    }
+}

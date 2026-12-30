@@ -1,0 +1,698 @@
+step "The server now walks only the databases that exist, not all `server.dbnum` configured ones. Databases are created on first use, so most entries of `server.db` can be NULL. `countKeysInSlot`, which `CLUSTER SLOT-STATS` calls per slot, read all of them for every slot. The risk is that a database missing from the new list is invisible to every converted loop." {
+    step "`server.created_db_ids` lists the ids of all non-NULL entries of `server.db`, in ascending order. It starts empty at startup, before database 0 is created." {
+        file "src/server.h" {
+            in struct valkeyServer {
+                replace {
+                    int dbnum;                                   /* Total number of initialized DBs */
+                    int supervised;
+                } => {
+                    int dbnum;                                   /* Total number of initialized DBs */
+                    int *created_db_ids;                         /* Ids of non-NULL server.db[] entries, ascending */
+                    int created_db_count;                        /* Number of entries in created_db_ids */
+                    int created_db_capacity;                     /* Allocated length of created_db_ids */
+                    int supervised;
+                }
+            }
+        }
+        file "src/server.c" {
+            in fn initServer {
+                add { server.created_db_ids = NULL; } after { server.db = zcalloc(sizeof(serverDb *) * server.dbnum); }
+                add { server.created_db_count = 0; }
+                add { server.created_db_capacity = 0; }
+            }
+        }
+    }
+    step "`trackCreatedDatabase` inserts an id at its sorted position. The array has room for 16 ids at first and doubles when it is full, but never exceeds `dbnum` entries. A duplicate id or a full list stops the server with an assertion. `createDatabaseIfNeeded` calls it for each database that it creates." {
+        file "src/server.h" {
+            add { void trackCreatedDatabase(int id); }
+        }
+        file "src/server.c" {
+            add fn trackCreatedDatabase
+            in fn createDatabaseIfNeeded { add { trackCreatedDatabase(id); } }
+        }
+    }
+    step "`forEachCreatedDb` visits the listed databases in ascending id order. The loop body can create a database, for example through a module callback. The loop continues at the first id above the last visited one, so an insertion cannot repeat or skip an existing database. A database created during the loop is visited only when its id is greater than the current one." {
+        file "src/server.h" {
+            add fn createdDbIndexAfter
+            add macro forEachCreatedDb
+        }
+    }
+    step "RDB loading fills either `server.db` or a temporary array. `createDatabaseInArrayIfNeeded` creates the missing database in both cases, but tracks it only for `server.db`." {
+        file "src/server.h" {
+            add { serverDb *createDatabaseInArrayIfNeeded(serverDb **dbarray, int id); }
+        }
+        file "src/server.c" { add fn createDatabaseInArrayIfNeeded }
+        file "src/rdb.c" {
+            in fn rdbLoadRioInternal {
+                replace {
+                    if (rdb_loading_ctx->dbarray[0] == NULL) {
+                        rdb_loading_ctx->dbarray[0] = createDatabase(0);
+                    }
+                    serverDb *db = rdb_loading_ctx->dbarray[0];
+                } => {
+                    serverDb *db = createDatabaseInArrayIfNeeded(rdb_loading_ctx->dbarray, 0);
+                }
+                replace {
+                    if (rdb_loading_ctx->dbarray[dbid] == NULL) {
+                        rdb_loading_ctx->dbarray[dbid] = createDatabase(dbid);
+                    }
+                    db = rdb_loading_ctx->dbarray[dbid];
+                } => {
+                    db = createDatabaseInArrayIfNeeded(rdb_loading_ctx->dbarray, dbid);
+                }
+            }
+        }
+    }
+    step "`swapMainDbWithTempDb` puts a dataset loaded by a diskless replica sync in place of the main one. A database that only the new dataset has is now also tracked when the swap creates it in `server.db`." {
+        file "src/db.c" {
+            in fn swapMainDbWithTempDb {
+                replace { server.db[i] = createDatabase(i); } => { createDatabaseIfNeeded(i); }
+            }
+        }
+    }
+    step "`countKeysInSlot` adds the counts of the created databases only. The sum is the same, because a NULL database counted as 0 before." {
+        file "src/cluster.c" {
+            in fn countKeysInSlot {
+                replace {
+                    for (int i = 0; i < server.dbnum; i++) {
+                        result += server.db[i] ? countKeysInSlotForDb(slot, server.db[i]) : 0;
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        result += countKeysInSlotForDb(slot, db);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "When more than one database holds keys, `CLUSTER SLOT-STATS` with `SLOTSRANGE` or `ORDERBY key-count` counts all needed slots in one pass per database. Before, it visited every database again for each slot. The reply keeps its values and order. `ORDERBY` on another metric still counts keys per slot, only for the slots in the reply." {
+    step "`collectKeyCounts` fills an array with the key count of each slot that this shard owns, summed over databases. It groups owned slots into contiguous ranges, then reads each database's slots in sequence. Slots that the shard does not own stay at 0." {
+        file "src/cluster_slot_stats.c" {
+            add type slotKeyCounts
+            add type slotStatsRange
+            add fn collectKeyCounts
+        }
+    }
+    step "The array is built only when `multipleDbsHaveKeys` finds a second database with keys. Keys in slots that are being imported count too, because `kvstoreSize` leaves them out and the per-slot count includes them. No new test covers a slot import." {
+        file "src/cluster_slot_stats.c" {
+            add fn dbHasSlotKeys
+            add fn multipleDbsHaveKeys
+        }
+    }
+    step "`getSlotKeyCount` reads the array, or calls `countKeysInSlot` when there is no array. The code comment calls that fallback a single lookup. In fact it visits every created database, also the empty ones, for each slot." {
+        file "src/cluster_slot_stats.c" {
+            add fn getSlotKeyCount
+            in fn getSlotStat {
+                add { const slotKeyCounts *key_counts }
+                replace { countKeysInSlot(slot) } => { getSlotKeyCount(key_counts, slot) }
+            }
+            in fn addReplySlotStat {
+                add { const slotKeyCounts *key_counts }
+                replace { countKeysInSlot(slot) } => { getSlotKeyCount(key_counts, slot) }
+            }
+        }
+    }
+    step "The `SLOTSRANGE` reply builds the array for the requested range and frees it after the reply." {
+        file "src/cluster_slot_stats.c" {
+            in fn addReplySlotsRange {
+                add { slotKeyCounts key_counts = {0}; }
+                add { if (multipleDbsHaveKeys()) collectKeyCounts(&key_counts, assigned_slots, startslot, endslot); }
+                replace { addReplySlotStat(c, slot) } => { addReplySlotStat(c, slot, &key_counts) }
+                add { zfree(key_counts.counts); } after { for (int slot = startslot; …; …) { … } }
+            }
+        }
+    }
+    step "The `ORDERBY` reply now marks the owned slots once, and the sort reads those marks. It builds the array for all 16384 slots only when the metric is `key-count`. The sort and the reply use the same counts." {
+        file "src/cluster_slot_stats.c" {
+            in fn addReplyOrderBy {
+                add { unsigned char assigned_slots[CLUSTER_SLOTS] = {UNASSIGNED_SLOT}; }
+                add { markSlotsAssignedToMyShard(assigned_slots, 0, CLUSTER_SLOTS - 1); }
+                add { slotKeyCounts key_counts = {0}; }
+                add { if (order_by == KEY_COUNT && multipleDbsHaveKeys()) collectKeyCounts(&key_counts, assigned_slots, 0, CLUSTER_SLOTS - 1); }
+                replace { collectAndSortSlotStats(slot_stats, order_by, desc) } => { collectAndSortSlotStats(slot_stats, assigned_slots, order_by, desc, &key_counts) }
+                replace { addReplySortedSlotStats(c, slot_stats, num_slots_assigned, limit) } => { addReplySortedSlotStats(c, slot_stats, num_slots_assigned, limit, &key_counts) }
+                add { zfree(key_counts.counts); } after { addReplySortedSlotStats(c, slot_stats, num_slots_assigned, limit); }
+            }
+            in fn collectAndSortSlotStats {
+                add { const unsigned char *assigned_slots }
+                add { const slotKeyCounts *key_counts }
+                replace { doesSlotBelongToMyShard(slot) } => { assigned_slots[slot] }
+                replace { getSlotStat(slot, order_by) } => { getSlotStat(slot, order_by, key_counts) }
+            }
+            in fn addReplySortedSlotStats {
+                add { const slotKeyCounts *key_counts }
+                replace { addReplySlotStat(c, slot_stats[i].slot) } => { addReplySlotStat(c, slot_stats[i].slot, key_counts) }
+            }
+        }
+    }
+    step "The comment on the statistics reset now says that `key-count` comes from the keyspace. It no longer names `countKeysInSlot` as the only source." {
+        file "src/cluster_slot_stats.c" {
+            in fn clusterSlotStatReset {
+                text "it is queried separately through `countKeysInSlot()`." => "it is computed from the keyspace when queried."
+            }
+        }
+    }
+}
+
+step "Active expiry, the resize and rehash cron, and random eviction resume at a saved position, which is now an index into the created-database list. The cron can therefore serve a used database more often. Expiry and random eviction already passed over NULL entries within one call, so they only scan fewer entries. When a database is created, the saved position can point to a different database, so the next turn can repeat or skip one." {
+    step "Active expiry visits at most `created_db_count` databases per call. After a call that hit the time limit, the next call can cover all created databases, as before. The loop reads the list again on each iteration, so a module can create a database during expiry. No new test targets this cursor." {
+        file "src/expire.c" {
+            text "Next DB to test." => "Index into server.created_db_ids of the next DB to test."
+            in fn activeExpireCycleJob {
+                text "expired keys to use memory for too much time." => "expired keys to use memory for too much time.\nOnly created databases are visited."
+                replace { if (dbs_per_call > server.dbnum || state->timelimit_exit) dbs_per_call = server.dbnum; } => { if (dbs_per_call > server.created_db_count || state->timelimit_exit) dbs_per_call = server.created_db_count; }
+                replace { j < server.dbnum } => { j < server.created_db_count }
+                text "distribute the time evenly across DBs." => "distribute the time evenly across DBs. server.created_db_ids is\nread on every iteration, so a database created while keys are\nexpired (for example by a module) is safe."
+                replace { server.db[(state->current_db++ % server.dbnum)] } => { server.db[server.created_db_ids[state->current_db++ % server.created_db_count]] }
+                remove { if (!db) continue; }
+            }
+        }
+    }
+    step "`databasesCron` resizes and rehashes the hash tables of up to 16 databases per call. NULL entries used up those turns before. With 1024 configured databases and only database 0 in use, database 0 now gets a turn on every call, not on one of 64. No new test covers this." {
+        file "src/server.c" {
+            in fn databasesCron {
+                text "cron loop iteration." => "cron loop iteration. The counters index server.created_db_ids, so\nonly created databases are visited."
+                replace { if (dbs_per_call > server.dbnum) dbs_per_call = server.dbnum; } => { if (dbs_per_call > server.created_db_count) dbs_per_call = server.created_db_count; }
+                replace { server.db[resize_db % server.dbnum] } => { server.db[server.created_db_ids[resize_db % server.created_db_count]] }
+                remove { if (db == NULL) continue; }
+                replace {
+                    serverDb *db = server.db[rehash_db % server.dbnum];
+                    if (db != NULL) { $..rehash }
+                } => {
+                    serverDb *db = server.db[server.created_db_ids[rehash_db % server.created_db_count]];
+                    $..rehash
+                }
+            }
+        }
+    }
+    step "The random eviction policies take one key per turn from the next created database that has a candidate. `next_db` now stores the wrapped list index, and `j` is the database id at that index." {
+        file "src/evict.c" {
+            in fn performEvictions {
+                text "variable to\nincrementally visit all DBs." => "variable, an index\ninto server.created_db_ids, to incrementally visit all DBs."
+                replace {
+                    for (i = 0; i < server.dbnum; i++) {
+                        j = (++next_db) % server.dbnum;
+                        db = server.db[j];
+                        if (db == NULL) continue;
+                        $..pick
+                    }
+                } => {
+                    for (i = 0; i < server.created_db_count; i++) {
+                        next_db = (next_db + 1) % server.created_db_count;
+                        j = server.created_db_ids[next_db];
+                        db = server.db[j];
+                        $..pick
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The other converted loops visit the same databases in the same ascending order as before, without the NULL checks. Their output does not change. The message says that all other loops of this kind were converted, but some still walk `dbnum` entries. Examples are a key total in `bgiteration.c` and an assertion in `object.c`." {
+    step "RDB save, AOF rewrite and the size hints of the forkless save (a save without a child process) write the created databases. AOF rewrite and the size hints still skip empty ones. `rdbSaveDb` still skips a database with no keys, and counts importing keys as keys." {
+        file "src/rdb.c" {
+            in fn rdbSaveRioInternal {
+                remove { int j; }
+                replace {
+                    for (j = 0; j < server.dbnum; j++) {
+                        if (rdbSaveDb(rdb, j, rdbflags, rdbver, &key_counter) == -1) goto werr;
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        if (rdbSaveDb(rdb, db->id, rdbflags, rdbver, &key_counter) == -1) goto werr;
+                    }
+                }
+            }
+        }
+        file "src/aof.c" {
+            in fn rewriteAppendOnlyFileRio {
+                replace {
+                    for (j = 0; j < server.dbnum; j++) {
+                        if (dbHasNoKeys(j)) continue;
+                        serverDb *db = server.db[j];
+                        $..body
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        if (kvstoreSize(db->keys) == 0) continue;
+                        j = db->id;
+                        $..body
+                    }
+                }
+            }
+        }
+        file "src/forkless.c" {
+            in fn writeDbSizeHints {
+                replace {
+                    for (int dbid = 0; dbid < server.dbnum; dbid++) {
+                        serverDb *db = server.db[dbid];
+                        if (db == NULL || $empty) continue;
+                        if (writeSelectDb(saveInfo, dbid) != C_OK) return C_ERR;
+                        $..hints
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        if ($empty) continue;
+                        if (writeSelectDb(saveInfo, db->id) != C_OK) return C_ERR;
+                        $..hints
+                    }
+                }
+            }
+        }
+    }
+    step "The slot loops use the list to delete the keys of a slot, to set the importing state, and to write a slot migration snapshot. Deletion can run module callbacks, which can create a database during the loop." {
+        file "src/cluster_legacy.c" {
+            in fn delKeysInSlot {
+                replace {
+                    for (int i = 0; i < server.dbnum; i++) {
+                        kvstoreHashtableIterator *kvs_di = NULL;
+                        void *next;
+                        serverDb *db = server.db[i];
+                        if (db == NULL) continue;
+                        $..body
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        kvstoreHashtableIterator *kvs_di = NULL;
+                        void *next;
+                        $..body
+                    }
+                }
+            }
+        }
+        file "src/cluster_migrateslots.c" {
+            in fn setSlotImportingStateInAllDbs {
+                replace {
+                    for (int i = 0; i < server.dbnum; i++) {
+                        serverDb *db = server.db[i];
+                        $..body
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        $..body
+                    }
+                }
+            }
+            in fn childSnapshotForSyncSlot {
+                replace {
+                    for (int db_num = 0; db_num < server.dbnum; db_num++) {
+                        $..body
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        int db_num = db->id;
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+    step "The eviction policies that sample keys into a pool now sample the created databases. Defrag still adds its three stages for every created database, also for an empty one." {
+        file "src/evict.c" {
+            in fn performEvictions {
+                replace {
+                    for (i = 0; i < server.dbnum; i++) {
+                        db = server.db[i];
+                        if (db == NULL) continue;
+                        $..sample
+                    }
+                } => {
+                    forEachCreatedDb(db) {
+                        $..sample
+                    }
+                }
+            }
+        }
+        file "src/defrag.c" {
+            in fn beginDefragCycle {
+                replace {
+                    for (int dbid = 0; dbid < server.dbnum; dbid++) {
+                        /* Skip the non-existent dbs but not empty dbs since hashtableDefragTables
+                         * still defrags the internal allocations of the hashtables structs if they
+                         * exist. */
+                        if (server.db[dbid] == NULL) continue;
+                        $..stages
+                    }
+                } => {
+                    /* Visit every existing db, including empty ones, since hashtableDefragTables
+                     * still defrags the internal allocations of the hashtables structs if they
+                     * exist. */
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        int dbid = db->id;
+                        $..stages
+                    }
+                }
+            }
+        }
+    }
+    step "The key totals and the counts of blocked and watched keys read the list. `dbTotalServerKeyCount` also adds empty databases, which contribute 0." {
+        file "src/db.c" {
+            in fn dbTotalServerKeyCount {
+                replace {
+                    int j;
+                    for (j = 0; j < server.dbnum; j++) {
+                        if (dbHasNoKeys(j)) continue;
+                        total += kvstoreSize(server.db[j]->keys);
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        total += kvstoreSize(db->keys);
+                    }
+                }
+            }
+        }
+        file "src/server.c" {
+            in fn dbsHaveNoKeys {
+                replace {
+                    for (int i = 0; i < server.dbnum; i++) {
+                        if (!dbHasNoKeys(i))
+                            return false;
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        if (kvstoreSize(db->keys) != 0) return false;
+                    }
+                }
+            }
+            in fn totalNumberOfStatefulKeys {
+                replace {
+                    for (int j = 0; j < server.dbnum; j++) {
+                        if (server.db[j] == NULL) continue;
+                        bkeys += dictSize(server.db[j]->blocking_keys);
+                        bkeys_on_nokey += dictSize(server.db[j]->blocking_keys_unblock_on_nokey);
+                        wkeys += dictSize(server.db[j]->watched_keys);
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        bkeys += dictSize(db->blocking_keys);
+                        bkeys_on_nokey += dictSize(db->blocking_keys_unblock_on_nokey);
+                        wkeys += dictSize(db->watched_keys);
+                    }
+                }
+            }
+        }
+    }
+    step "The reports read the list and print `db->id` as the database number. They are `INFO keyspace`, the verbose database log of `serverCron`, the memory overhead data and the dataset digest of `DEBUG DIGEST`." {
+        file "src/server.c", "src/object.c" {
+            rewrite {
+                for (j = 0; j < server.dbnum; j++) {
+                    serverDb *db = server.db[j];
+                    if (db == NULL) continue;
+                    $..body
+                }
+            } => {
+                serverDb *db;
+                forEachCreatedDb(db) {
+                    $..body
+                }
+            }
+        }
+        file "src/server.c" {
+            in fn genValkeyInfoString {
+                remove { int j; }
+                replace { sdscatprintf(info, $format, j, keys, vkeys, $..rest) } => { sdscatprintf(info, $format, db->id, keys, vkeys, $..rest) }
+            }
+            in fn serverCron {
+                rewrite { server.db[j]->$part } => { db->$part }
+                replace { serverLog(LL_VERBOSE, $format, j, used, vkeys, size) } => { serverLog(LL_VERBOSE, $format, db->id, used, vkeys, size) }
+            }
+        }
+        file "src/object.c" {
+            in fn getMemoryOverheadData {
+                remove { int j; }
+                replace { mh->db[mh->num_dbs].dbid = j; } => { mh->db[mh->num_dbs].dbid = db->id; }
+            }
+        }
+        file "src/debug.c" {
+            in fn computeDatasetDigest {
+                replace {
+                    for (int j = 0; j < server.dbnum; j++) {
+                        serverDb *db = server.db[j];
+                        if (db == NULL || $empty) continue;
+                        $..body
+                    }
+                } => {
+                    serverDb *db;
+                    forEachCreatedDb(db) {
+                        if ($empty) continue;
+                        int j = db->id;
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The unit tests prove three properties of the created-database list. It stays sorted for a mixed creation order. It holds all 16 ids when they arrive in descending order. It stays empty when databases are created in a temporary array. The fixture saves and restores the global list, but sets up no `server.db`, so the tests do not run `forEachCreatedDb`." {
+    add file "src/unit/test_created_dbs.cpp"
+}
+
+step "The cluster tests check `key-count` as a sum over databases, with 16 configured databases." {
+    step "With keys in databases 0 and 5, `SLOTSRANGE`, `ORDERBY key-count` and `ORDERBY cpu-usec` must report the sum. One case ranks a slot first by its total although another slot leads in database 0. Others create database 5 before 3, reload with `DEBUG RELOAD`, and expect 0 after `FLUSHALL`." {
+        file "tests/unit/cluster/slot-stats.tcl" changed {
+            insert "# -----------------------------------------------------------------------------
+# Test cases for CLUSTER SLOT-STATS key-count with multiple databases.
+# key-count is the sum over all databases.
+# -----------------------------------------------------------------------------
+
+proc slot_key_count {slot} {
+    set slot_stats [convert_array_into_dict [R 0 CLUSTER SLOT-STATS SLOTSRANGE $slot $slot]]
+    return [dict get [dict get $slot_stats $slot] key-count]
+}
+
+start_cluster 1 0 {tags {external:skip cluster} overrides {cluster-databases 16 cluster-slot-stats-enabled yes}} {
+
+    set key \"FOO\"
+    set key_slot [R 0 cluster keyslot $key]
+
+    # Writes 1 key for $key in db 0 and 2 in db 5, 3 in total in $key_slot.
+    proc populate_two_dbs {key} {
+        R 0 FLUSHALL
+        R 0 SELECT 0
+        R 0 SET $key v0
+        R 0 SELECT 5
+        R 0 SET $key v5
+        R 0 SET \"{$key}2\" v5
+        R 0 SELECT 0
+    }
+
+    test \"CLUSTER SLOT-STATS key-count sums keys over databases\" {
+        populate_two_dbs $key
+        R 0 SELECT 5
+        assert_equal 2 [R 0 CLUSTER COUNTKEYSINSLOT $key_slot]
+        R 0 SELECT 0
+        assert_equal 3 [slot_key_count $key_slot]
+    }
+
+    test \"CLUSTER SLOT-STATS ORDERBY key-count ranks slots by the sum over databases\" {
+        R 0 FLUSHALL
+        # Slot of {A} leads in db 0 (2 vs 1), slot of {B} leads in total (4 vs 2).
+        R 0 SELECT 0
+        R 0 SET \"{A}1\" v
+        R 0 SET \"{A}2\" v
+        R 0 SET \"{B}1\" v
+        R 0 SELECT 5
+        R 0 SET \"{B}2\" v
+        R 0 SET \"{B}3\" v
+        R 0 SET \"{B}4\" v
+        R 0 SELECT 0
+        set slot_stats [R 0 CLUSTER SLOT-STATS ORDERBY key-count LIMIT 2 DESC]
+        assert_equal [R 0 cluster keyslot \"{B}\"] [lindex [lindex $slot_stats 0] 0]
+        assert_equal 4 [dict get [lindex [lindex $slot_stats 0] 1] key-count]
+        assert_equal [R 0 cluster keyslot \"{A}\"] [lindex [lindex $slot_stats 1] 0]
+        assert_equal 2 [dict get [lindex [lindex $slot_stats 1] 1] key-count]
+    }
+
+    test \"CLUSTER SLOT-STATS key-count with a database created out of id order\" {
+        R 0 FLUSHALL
+        # Database 3 is created after database 5.
+        R 0 SELECT 5
+        R 0 SET $key v5
+        R 0 SELECT 3
+        R 0 SET $key v3
+        R 0 SELECT 0
+        assert_equal 2 [slot_key_count $key_slot]
+    }
+
+    test \"CLUSTER SLOT-STATS ORDERBY non key-count metric sums keys over databases\" {
+        populate_two_dbs $key
+        set slot_stats [convert_array_into_dict [R 0 CLUSTER SLOT-STATS ORDERBY cpu-usec LIMIT 16384]]
+        assert_equal 3 [dict get [dict get $slot_stats $key_slot] key-count]
+    }
+
+    test \"CLUSTER SLOT-STATS key-count after DEBUG RELOAD\" {
+        populate_two_dbs $key
+        R 0 DEBUG RELOAD
+        assert_equal 3 [slot_key_count $key_slot]
+    }
+
+    test \"CLUSTER SLOT-STATS key-count after FLUSHALL\" {
+        populate_two_dbs $key
+        R 0 FLUSHALL
+        assert_equal 0 [slot_key_count $key_slot]
+    }
+}
+
+" before "# -----------------------------------------------------------------------------\n# Test cases for CLUSTER SLOT-STATS SLOTSRANGE sub-argument."
+        }
+    }
+    step "After a restart, database 7 exists only because the RDB load created it. Both reply forms must count its 2 keys before any client selects it." {
+        file "tests/unit/cluster/slot-stats.tcl" changed {
+            insert "start_cluster 1 0 {tags {external:skip cluster} overrides {cluster-databases 16}} {
+
+    set key \"FOO\"
+    set key_slot [R 0 cluster keyslot $key]
+
+    test \"CLUSTER SLOT-STATS key-count after loading a database from RDB on startup\" {
+        R 0 SELECT 7
+        R 0 SET $key v7
+        R 0 SET \"{$key}2\" v7
+        R 0 SAVE
+        restart_server 0 true false
+
+        # Database 7 is created by the RDB load. Query it before any SELECT.
+        assert_equal 2 [slot_key_count $key_slot]
+        assert_equal 2 [dict get [lindex [lindex [R 0 CLUSTER SLOT-STATS ORDERBY key-count LIMIT 1 DESC] 0] 1] key-count]
+        R 0 SELECT 7
+        assert_equal 2 [R 0 CLUSTER COUNTKEYSINSLOT $key_slot]
+    }
+}
+
+" before "# -----------------------------------------------------------------------------\n# Test cases for CLUSTER SLOT-STATS SLOTSRANGE sub-argument."
+        }
+    }
+    step "A replica with `repl-diskless-load swapdb` gets database 9 only through a full sync into a temporary array. After the swap it must report the 3 keys, which proves that `swapMainDbWithTempDb` tracks the database." {
+        file "tests/unit/cluster/slot-stats.tcl" changed {
+            insert "start_cluster 1 1 {tags {external:skip cluster} overrides {cluster-databases 16}} {
+
+    set key \"FOO\"
+    set key_slot [R 0 cluster keyslot $key]
+
+    test \"CLUSTER SLOT-STATS key-count on replica after diskless load with swapdb\" {
+        set primary [srv 0 client]
+        $primary config set repl-diskless-sync yes
+        $primary config set repl-diskless-sync-delay 0
+        R 1 config set repl-diskless-load swapdb
+
+        # Drop the replication link while the replica is paused, so database 9
+        # reaches the replica only through the full sync RDB, which is loaded
+        # into a temp database and swapped into the main one.
+        set replica_pid [srv -1 pid]
+        pause_process $replica_pid
+        $primary client kill type replica
+        $primary SELECT 9
+        $primary SET $key v9
+        $primary SET \"{$key}2\" v9
+        $primary SET \"{$key}3\" v9
+        $primary debug change-repl-id
+        set loglines [count_log_lines -1]
+        resume_process $replica_pid
+
+        wait_for_log_messages -1 {\"*Swapping active DB with loaded DB*\"} $loglines 1000 50
+        wait_for_condition 1000 50 {
+            [s -1 master_link_status] eq \"up\"
+        } else {
+            fail \"Replica did not complete the full sync\"
+        }
+
+        set slot_stats [convert_array_into_dict [R 1 CLUSTER SLOT-STATS SLOTSRANGE $key_slot $key_slot]]
+        assert_equal 3 [dict get [dict get $slot_stats $key_slot] key-count]
+    }
+}
+
+" before "# -----------------------------------------------------------------------------\n# Test cases for CLUSTER SLOT-STATS SLOTSRANGE sub-argument."
+        }
+    }
+}
+
+step "The eviction test writes about 2 MB to databases 9, 2 and 5 under a budget of 100 KB, for both random policies. Keys must be evicted, memory must stay near the limit, and some keys must remain. The test checks the total over the three databases, not that each of them loses keys." {
+    file "tests/unit/maxmemory.tcl" changed {
+        insert "
+start_server {tags {\"maxmemory external:skip\"}} {
+    foreach policy {allkeys-random volatile-random} {
+        test \"maxmemory - $policy evicts from databases created out of id order\" {
+            r flushall
+            set limit [expr {[s used_memory]+100*1024}]
+            r config set maxmemory-policy $policy
+            r config set maxmemory $limit
+            set value [string repeat x 1024]
+            # Database 9 is created by the test client, databases 2 and 5 after
+            # it. Database 0 exists and stays empty. Writing about 2 MB into a
+            # 100 KB budget only succeeds by evicting keys from 2, 5 and 9.
+            set dbs {9 2 5}
+            set evicted_before [s evicted_keys]
+            for {set j 0} {$j < 2000} {incr j} {
+                r select [lindex $dbs [expr {$j % 3}]]
+                r setex \"key:$j\" 10000 $value
+            }
+            assert {[s evicted_keys] > $evicted_before}
+            assert {[s used_memory] < $limit + 16384}
+            set remaining 0
+            foreach db $dbs {
+                r select $db
+                incr remaining [r dbsize]
+            }
+            assert {$remaining > 0 && $remaining < 2000}
+            r select 0
+            assert_equal 0 [r dbsize]
+            r select 9
+            r config set maxmemory 0
+        }
+    }
+}
+" at end
+    }
+}
+
+step "A module test creates database 2 while an RDB save writes database 9. The insertion shifts the list, and a plain index would then visit database 9 a second time. After the reload, database 9 must hold its 2 keys and database 2 must be empty." {
+    step "The new test module command `testrdb.create_db_on_save` arms one save callback. The next save of a `test__rdb` value then selects the given database through a detached module context, which creates it. The module frees that context on unload." {
+        file "tests/modules/testrdb.c" {
+            add { int create_db_on_save = -1; }
+            add { ValkeyModuleCtx *detached_ctx = NULL; }
+            in fn testrdb_type_save { add { if (create_db_on_save >= 0) { … } } }
+            add fn testrdb_create_db_on_save
+            in fn ValkeyModule_OnLoad {
+                add { if (ValkeyModule_CreateCommand(ctx,"testrdb.create_db_on_save", testrdb_create_db_on_save,"",0,0,0) == VALKEYMODULE_ERR) return VALKEYMODULE_ERR; }
+                add { detached_ctx = ValkeyModule_GetDetachedThreadSafeContext(ctx); }
+            }
+            in fn ValkeyModule_OnUnload { add { if (detached_ctx) ValkeyModule_FreeThreadSafeContext(detached_ctx); } }
+        }
+    }
+    step "The test arms the command for database 2, runs `DEBUG RELOAD`, and reads both keys back from database 9." {
+        file "tests/unit/moduleapi/testrdb.tcl" changed {
+            insert "    test {RDB save writes each database once when a module creates a database during the save} {
+        start_server [list overrides [list loadmodule \"$testmodule\"]] {
+            r select 9
+            r testrdb.set.key key1 value1
+            r set key2 value2
+            # The save of key1 creates db 2, which sorts before db 9 in the
+            # created-database list while db 9 is being saved.
+            r testrdb.create_db_on_save 2
+            r debug reload
+            assert_equal {value1} [r testrdb.get.key key1]
+            assert_equal {value2} [r get key2]
+            assert_equal 2 [r dbsize]
+            r select 2
+            assert_equal 0 [r dbsize]
+        }
+    }
+
+" before "    test {modules global are lost without aux} {"
+        }
+    }
+}

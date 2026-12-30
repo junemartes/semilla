@@ -1,0 +1,308 @@
+step "A write no longer pays for finished slot migrations, which stay in the job list as a log. Before, `propagateNow()` scanned that list on each write to learn whether any slot is being exported. The import and export lookups now read an index of the unfinished jobs and give the same answers. The first lookup after the index becomes stale still scans the full list." {
+    file "src/cluster_migrateslots.c" {
+        step "The two lookups for one slot read a flag for that slot. A slot outside 0 to `CLUSTER_SLOTS - 1` returns false before the array access. This includes the slot -1 of a command without keys, which matched no range before." {
+            in fn clusterIsSlotImporting {
+                replace {
+                    listNode *ln;
+                    listIter li;
+                    listRewind(server.cluster->slot_migration_jobs, &li);
+                    while ((ln = listNext(&li)) != NULL) {
+                        slotMigrationJob *job = ln->value;
+                        if (job->type != SLOT_MIGRATION_IMPORT) continue;
+                        if (isSlotMigrationJobFinished(job)) continue;
+                        if (isSlotInSlotRanges(slot, job->slot_ranges)) return true;
+                    }
+                    return false;
+                } => {
+                    if (slot < 0 || slot >= CLUSTER_SLOTS) return false;
+                    refreshSlotMigrationIndex();
+                    return slot_migration_index.slot_importing[slot];
+                }
+            }
+            in fn clusterIsSlotExporting {
+                replace {
+                    listNode *ln;
+                    listIter li;
+                    listRewind(server.cluster->slot_migration_jobs, &li);
+                    while ((ln = listNext(&li)) != NULL) {
+                        slotMigrationJob *job = ln->value;
+                        if (job->type != SLOT_MIGRATION_EXPORT) continue;
+                        if (isSlotMigrationJobFinished(job)) continue;
+                        if (isSlotInSlotRanges(slot, job->slot_ranges)) return true;
+                    }
+                    return false;
+                } => {
+                    if (slot < 0 || slot >= CLUSTER_SLOTS) return false;
+                    refreshSlotMigrationIndex();
+                    return slot_migration_index.slot_exporting[slot];
+                }
+            }
+        }
+        step "The two lookups for any slot compare a count of unfinished jobs with 0. They still return false first when cluster mode is off. An import that waits for its cleanup still counts, because it is not finished." {
+            in fn clusterIsAnySlotImporting {
+                replace {
+                    listNode *ln;
+                    listIter li;
+                    listRewind(server.cluster->slot_migration_jobs, &li);
+                    while ((ln = listNext(&li)) != NULL) {
+                        slotMigrationJob *job = ln->value;
+                        if (job->type != SLOT_MIGRATION_IMPORT) continue;
+                        if (!isSlotMigrationJobFinished(job)) return true;
+                    }
+                    return false;
+                } => {
+                    refreshSlotMigrationIndex();
+                    return slot_migration_index.num_imports > 0;
+                }
+            }
+            in fn clusterIsAnySlotExporting {
+                replace {
+                    listNode *ln;
+                    listIter li;
+                    listRewind(server.cluster->slot_migration_jobs, &li);
+                    while ((ln = listNext(&li)) != NULL) {
+                        slotMigrationJob *job = ln->value;
+                        if (job->type != SLOT_MIGRATION_EXPORT) continue;
+                        if (!isSlotMigrationJobFinished(job)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                } => {
+                    refreshSlotMigrationIndex();
+                    return slot_migration_index.num_exports > 0;
+                }
+            }
+        }
+    }
+}
+
+step "During an active export, forwarding a write and summing the export buffers visit only the unfinished exports. Both walked the full job list before, including the finished jobs. Look twice at the new `serverAssert` calls: they also run in production, and a failure stops the server." {
+    file "src/cluster_migrateslots.c" {
+        step "`clusterFeedSlotExportJobs` sends a write to the export jobs that cover its slot. It now returns at once when no unfinished export covers the slot. Before, only slot -1, a command without keys, returned early. That case still returns, through the range check of `clusterIsSlotExporting`." {
+            in fn clusterFeedSlotExportJobs {
+                replace {
+                    if (slot == -1) {
+                        /* We can safely ignore any commands with no keys. This includes
+                         * MULTI/EXEC. This isn't a problem since the entire slot migration is
+                         * atomically visible and therefore transactions are redundant. */
+                        return;
+                    }
+                } => {
+                    /* Keyless commands, including MULTI/EXEC, have no slot to forward.
+                     * The slot migration itself is atomically visible. */
+                    if (!clusterIsSlotExporting(slot)) return;
+                }
+            }
+        }
+        step "The loop walks the export list of the index, which the early check has just refreshed. The checks on client, state, and slot range stay, so the same jobs receive the write in the same order. The type filter becomes an assertion. A second assertion fails if the index is stale after the loop." {
+            in fn clusterFeedSlotExportJobs {
+                add comment "/* Nothing in this loop changes the job list or refreshes the index. */" before { listIter li; }
+                replace { server.cluster->slot_migration_jobs } => { slot_migration_index.exports }
+                replace { if (job->type != SLOT_MIGRATION_EXPORT) continue; } => { serverAssert(job->type == SLOT_MIGRATION_EXPORT); }
+                add { serverAssert(slot_migration_index.clean); } before { if (selectcmd) { … } }
+            }
+        }
+        step "`clusterGetTotalSlotExportBufferMemory` sums the output buffers of the export clients for the eviction accounting. The sum stays the same, because `finishSlotMigrationJob` detaches the client of a job when the job finishes. The new tests do not check this sum." {
+            add comment "/* Finished jobs have no client buffers. Sum over the non-terminal exports\n * in the index so memory accounting does not scan the finished job history. */" before { size_t clusterGetTotalSlotExportBufferMemory(void) { … } }
+            in fn clusterGetTotalSlotExportBufferMemory {
+                add { refreshSlotMigrationIndex(); } before { listNode *ln; }
+                replace { server.cluster->slot_migration_jobs } => { slot_migration_index.exports }
+                replace { if (job->type != SLOT_MIGRATION_EXPORT || $no_client) continue; } => {
+                    serverAssert(job->type == SLOT_MIGRATION_EXPORT);
+                    if ($no_client) continue;
+                }
+            }
+        }
+    }
+}
+
+step "The index is one static struct that is rebuilt on demand. The job list stays the source of truth." {
+    file "src/cluster_migrateslots.c" {
+        step "`slot_migration_index` holds the counts of unfinished imports and exports, one import flag and one export flag for each slot, and a list of the unfinished exports. The flags take 32 KiB. The list does not own its jobs, so its pointers are safe to follow only while `clean` is true." {
+            add var slot_migration_index
+        }
+        step "`refreshSlotMigrationIndex` returns at once when the index is clean. Otherwise it clears the index and walks the full job list, with the slot ranges of each unfinished job. The exports keep the order of the job list. Without a cluster state or a job list, the index becomes empty and clean." {
+            add fn refreshSlotMigrationIndex unlike { if ( isSlotMigrationJobFinished ( job ) … ) }: "one new loop fills the whole index; each old loop answered one question and stopped at the first match" unlike { listRewind ( server . cluster - … ) }:"the usual head of a loop over the job list, in a new loop"
+        }
+    }
+}
+
+step "Each event that can change the index marks it as stale. The risk of this change is here: code that adds or finishes a job without the mark leaves wrong answers in the lookups. A wrong export answer can stop the forwarding of writes to a migration target." {
+    file "src/cluster_migrateslots.c" {
+        step "`markSlotMigrationIndexDirty` only clears the `clean` flag. The next lookup pays for the rebuild." {
+            add fn markSlotMigrationIndexDirty
+        }
+        step "All three places that insert into the job list now call `slotMigrationJobListAdd`, which inserts and then marks the index. An import from an RDB file still goes to the tail. A job from `CLUSTER SYNCSLOTS ESTABLISH` or `CLUSTER MIGRATESLOTS` still goes to the head." {
+            add fn slotMigrationJobListAdd unlike { listAddNodeHead ( server . cluster - … ) }: "a new helper with one branch for the head and one for the tail; it serves the three old insert calls"
+            in fn clusterRDBLoadSlotImport {
+                replace { listAddNodeTail(server.cluster->slot_migration_jobs, new_import); } => { slotMigrationJobListAdd(new_import, false); }
+            }
+            rewrite { listAddNodeHead(server.cluster->slot_migration_jobs, job); } => { slotMigrationJobListAdd(job, true); }
+        }
+        step "A state change marks the index only when the job moves between unfinished and finished. A change between two unfinished states, such as snapshotting to streaming, causes no rebuild." {
+            in fn updateSlotMigrationJobState {
+                add { bool was_finished = isSlotMigrationJobFinished(job); } before { job->state = state; }
+                add { if (was_finished != isSlotMigrationJobFinished(job)) markSlotMigrationIndexDirty(); } after { job->state = state; }
+            }
+        }
+        step "Freeing a job and creating the job list also mark the index. The mark on free prevents a lookup from reading a freed job through the export list." {
+            in fn freeSlotMigrationJob { add { markSlotMigrationIndexDirty(); } before { resetSlotMigrationJob(job); } }
+            in fn initClusterSlotMigrationJobList { add { markSlotMigrationIndexDirty(); } }
+        }
+        step "Three assignments of the first state do not go through `updateSlotMigrationJobState`. New comments explain why they need no mark: the job is not in the job list yet." {
+            in fn createSlotImportJob {
+                replace { job->state = SLOT_IMPORT_OCCURRING_ON_PRIMARY; } => {
+                    /* The job is not in the job list yet, so no index invalidation is needed. */
+                    job->state = SLOT_IMPORT_OCCURRING_ON_PRIMARY;
+                }
+                add comment "/* The job is not in the job list yet, so no index invalidation is needed. */" before { job->state = SLOT_IMPORT_WAIT_ACK; }
+            }
+            in fn createSlotExportJob {
+                add comment "/* The job is not in the job list yet, so no index invalidation is needed. */" before { job->state = SLOT_EXPORT_CONNECTING; }
+            }
+        }
+    }
+}
+
+step "With `enable-debug-assert yes`, each index refresh compares the index with the job list, also when the index is clean. A missed mark then stops the server at the next lookup. The option is off by default. The test configuration already turns it on, so this diff does not change it." {
+    file "src/cluster_migrateslots.c" {
+        step "`verifySlotMigrationIndex` computes the counts, the slot flags, and the order of the exports again. It never repairs the index, because a repair would hide the missed mark. It compares the export pointers without reading through them, since a stale pointer can point to a freed job." {
+            add fn verifySlotMigrationIndex unlike { if ( isSlotMigrationJobFinished ( job ) … ) }: "a new loop for the debug check, which compares the full list with the index" unlike { listRewind ( server . cluster - … ) }:"the usual head of a loop over the job list, in a new loop"
+        }
+    }
+}
+
+step "Three new tests run migrations while the job list holds finished jobs, or after it was emptied. Each test starts its own cluster of three primaries. They check behavior only, so no test measures the cost of a write." {
+    step "The first test cancels three exports of slot 0, one after the other. During each export, a second `MIGRATESLOTS` of slot 0 fails, and `SETSLOT` of slot 1 fails on the source and on the target. After each cancel, that `SETSLOT` works on both nodes. The source keeps its key and lists the three jobs." {
+        file "tests/unit/cluster/cluster-migrateslots.tcl" changed {
+            insert "# Retain three cancelled slot-0 exports on a fresh three-primary cluster,
+# checking that cancellation releases both the export and import guards.
+proc create_cancelled_migration_history {key} {
+    set target1 [R 1 CLUSTER MYID]
+    set target2 [R 2 CLUSTER MYID]
+    assert_equal OK [R 0 SET $key before]
+    set_debug_prevent_pause 1
+    for {set i 0} {$i < 3} {incr i} {
+        assert_equal OK [R 0 CLUSTER MIGRATESLOTS SLOTSRANGE 0 0 NODE $target1]
+        set job [get_job_name 0 0]
+        wait_for_migration_field 0 $job state waiting-to-pause
+        assert_error {*I am already migrating slot 0*} {
+            R 0 CLUSTER MIGRATESLOTS SLOTSRANGE 0 0 NODE $target2
+        }
+        assert_error {*Slot export in progress*} {R 0 CLUSTER SETSLOT 1 STABLE}
+        assert_error {*Slot import in progress*} {R 1 CLUSTER SETSLOT 1 STABLE}
+        assert_equal OK [R 0 CLUSTER CANCELSLOTMIGRATIONS]
+        wait_for_migration_field 0 $job state cancelled
+        wait_for_migration_field 1 $job state failed
+        wait_for_countkeysinslot 1 0 0
+        assert_equal OK [R 0 CLUSTER SETSLOT 1 STABLE]
+        assert_equal OK [R 1 CLUSTER SETSLOT 1 STABLE]
+    }
+    assert_equal 3 [llength [R 0 CLUSTER GETSLOTMIGRATIONS]]
+    assert_equal before [R 0 GET $key]
+    set_debug_prevent_pause 0
+}
+
+# Each history test uses a fresh cluster and creates its own prerequisites so
+# it also exercises retained history when selected individually with --only.
+start_cluster 3 0 {tags {logreqres:skip external:skip cluster network}} {
+    test \"Migration history: cancelled jobs release their slots\" {
+        create_cancelled_migration_history \"{06S}:history\"
+    }
+}
+
+" before "# Disable replica migration to prevent empty nodes from joining other shards.\n"
+        }
+    }
+    step "The second test exports slots 0 and 1 to two different nodes after three cancelled exports. It writes and deletes keys when both snapshots are complete. Each target must hold the changes of its slot, which proves that the live exports receive the writes. The source then lists five jobs, and `SETSLOT` works on all nodes." {
+        file "tests/unit/cluster/cluster-migrateslots.tcl" changed {
+            insert "start_cluster 3 0 {tags {logreqres:skip external:skip cluster network}} {
+    test \"Migration history: concurrent exports propagate writes after cancellation\" {
+        set target1 [R 1 CLUSTER MYID]
+        set target2 [R 2 CLUSTER MYID]
+        set key0 \"{06S}:history\"
+        set key1 \"{Qi}:history\"
+        create_cancelled_migration_history $key0
+        set_debug_prevent_pause 1
+        assert_equal OK [R 0 SET $key1 before]
+        assert_equal OK [R 0 CLUSTER MIGRATESLOTS SLOTSRANGE 0 0 NODE $target1 SLOTSRANGE 1 1 NODE $target2]
+        set job0 [get_job_name 0 0]
+        set job1 [get_job_name 0 1]
+        wait_for_migration_field 0 $job0 state waiting-to-pause
+        wait_for_migration_field 0 $job1 state waiting-to-pause
+
+        # Both snapshots have finished. These changes must use the live export
+        # streams even though the job list also contains cancelled exports.
+        assert_equal OK [R 0 SET $key0 after]
+        assert_equal 1 [R 0 DEL $key1]
+        assert_equal OK [R 0 SET \"{Qi}:new\" new]
+        assert_equal OK [R 0 SET \"{06S}:deleted\" transient]
+        assert_equal 1 [R 0 DEL \"{06S}:deleted\"]
+        set_debug_prevent_pause 0
+        wait_for_migration 1 0
+        wait_for_migration 2 1
+        wait_for_migration_field 0 $job0 state success
+        wait_for_migration_field 0 $job1 state success
+        wait_for_migration_field 1 $job0 state success
+        wait_for_migration_field 2 $job1 state success
+        assert_equal after [R 1 GET $key0]
+        assert_equal 0 [R 1 EXISTS \"{06S}:deleted\"]
+        assert_equal 0 [R 2 EXISTS $key1]
+        assert_equal new [R 2 GET \"{Qi}:new\"]
+        assert_equal 5 [llength [R 0 CLUSTER GETSLOTMIGRATIONS]]
+        assert_equal OK [R 0 CLUSTER SETSLOT 2 STABLE]
+        assert_equal OK [R 1 CLUSTER SETSLOT 2 STABLE]
+        assert_equal OK [R 2 CLUSTER SETSLOT 2 STABLE]
+    }
+}
+
+" before "# Disable replica migration to prevent empty nodes from joining other shards.\n"
+        }
+    }
+    step "The third test completes a migration of slot 0 and then sets `cluster-slot-migration-log-max-len` to 0, which frees the finished jobs. A new export moves the slot back. A write during that export must arrive on the first node." {
+        file "tests/unit/cluster/cluster-migrateslots.tcl" changed {
+            insert "start_cluster 3 0 {tags {logreqres:skip external:skip cluster network}} {
+    test \"Migration history: pruning finished jobs allows new exports\" {
+        set source [R 0 CLUSTER MYID]
+        set target [R 1 CLUSTER MYID]
+        set key0 \"{06S}:history\"
+
+        # Establish slot ownership and non-empty history before pruning it.
+        assert_equal OK [R 0 SET $key0 before]
+        assert_equal OK [R 0 CLUSTER MIGRATESLOTS SLOTSRANGE 0 0 NODE $target]
+        set job [get_job_name 0 0]
+        wait_for_migration 1 0
+        wait_for_migration_field 0 $job state success
+        wait_for_migration_field 1 $job state success
+        assert_equal before [R 1 GET $key0]
+        foreach node {0 1} {
+            assert_equal 1 [llength [R $node CLUSTER GETSLOTMIGRATIONS]]
+        }
+
+        foreach node {0 1 2} {
+            R $node CONFIG SET cluster-slot-migration-log-max-len 0
+            wait_for_condition 100 50 {
+                [llength [R $node CLUSTER GETSLOTMIGRATIONS]] == 0
+            } else {
+                fail \"Finished migrations were not pruned on node $node\"
+            }
+            R $node CONFIG SET cluster-slot-migration-log-max-len 1000
+        }
+        set_debug_prevent_pause 1
+        assert_equal OK [R 1 CLUSTER MIGRATESLOTS SLOTSRANGE 0 0 NODE $source]
+        set job [get_job_name 1 0]
+        wait_for_migration_field 1 $job state waiting-to-pause
+        assert_equal OK [R 1 SET $key0 returned]
+        set_debug_prevent_pause 0
+        wait_for_migration 0 0
+        wait_for_migration_field 1 $job state success
+        wait_for_migration_field 0 $job state success
+        assert_equal returned [R 0 GET $key0]
+    }
+}
+
+" before "# Disable replica migration to prevent empty nodes from joining other shards.\n"
+        }
+    }
+}

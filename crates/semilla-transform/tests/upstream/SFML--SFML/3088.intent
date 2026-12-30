@@ -1,0 +1,173 @@
+step "`sf::FileInputStream`, the input stream that reads a file on disk, can no longer be created without an open file. Its public default constructor is gone, and `open` is now a static function that returns `std::optional<FileInputStream>`. This breaks the source of each caller that declares a stream and then calls `open` on it." {
+    step "`open` was a member that returned `bool`, and a stream object existed even when the open failed. Now the caller gets a stream only when the file opens, and `std::nullopt` otherwise. An existing stream cannot open a second file, but it can take over another stream by move assignment. The usage example in the class documentation shows the new form." {
+        file "include/SFML/System/FileInputStream.hpp" {
+            remove { FileInputStream(); }
+            replace { [[nodiscard]] bool open($..path); } => { [[nodiscard]] static std::optional<FileInputStream> open($..path); }
+            text "True on success, false on error" => "File input stream on success, `std::nullopt` on error"
+            text "FileInputStream stream;\n/// if (stream.open(\"some_file.dat\"))\n///    process(stream);" => "std::optional stream = sf::FileInputStream::open(\"some_file.dat\");\n/// if (stream)\n///    process(*stream);"
+        }
+        file "src/SFML/System/FileInputStream.cpp" {
+            remove { FileInputStream::FileInputStream() = default; } unlike fn FileInputStream: "the default constructor is really removed; the compared item is the deleted copy constructor, which does not change"
+            replace { bool FileInputStream::open($..path) { $..body } } => { std::optional<FileInputStream> FileInputStream::open($..path) { $..body } }
+        }
+    }
+    step "On Android with an active app, `open` still decides success by `tell()` on the new resource stream. When `tell()` has no value, `open` destroys the resource stream and returns `std::nullopt`. The current `ResourceStream::tell` always returns a value, so this failure branch never runs. For a missing file, the `ResourceStream` constructor asserts instead." {
+        file "src/SFML/System/FileInputStream.cpp" {
+            in fn FileInputStream::open {
+                replace { m_androidFile = $resource; } => { auto androidFile = $resource; }
+                replace { return m_androidFile->tell().has_value(); } => { if (androidFile->tell().has_value()) return FileInputStream(std::move(androidFile)); return std::nullopt; }
+            }
+        }
+    }
+    step "In all other cases `open` still calls `_wfopen` on Windows and `std::fopen` elsewhere, in mode `rb`. A non-null handle becomes a stream, and a null handle gives `std::nullopt`. Look twice at the layout: each branch of the `#ifdef` holds only the head of an `if`, and both share the `return` after `#endif`." {
+        file "src/SFML/System/FileInputStream.cpp" {
+            in fn FileInputStream::open {
+                replace { m_file.reset(_wfopen($..args)); } => { if (auto file = std::unique_ptr<std::FILE, FileCloser>(_wfopen($..args))) }
+                replace { m_file.reset(std::fopen($..args)); } => { if (auto file = std::unique_ptr<std::FILE, FileCloser>(std::fopen($..args))) }
+                replace { return m_file != nullptr; } => { return FileInputStream(std::move(file)); return std::nullopt; }
+            }
+        }
+    }
+    step "Two private constructors take ownership of a handle that is already open, and only `open` calls them. One takes the stdio file, and the other exists only on Android and takes the resource stream. Neither checks its argument for null." {
+        file "include/SFML/System/FileInputStream.hpp" {
+            add { explicit FileInputStream(std::unique_ptr<std::FILE, FileCloser>&& file); }
+            add {
+                #ifdef SFML_SYSTEM_ANDROID
+                ////////////////////////////////////////////////////////////
+                /// \brief Construct from resource stream
+                ///
+                ////////////////////////////////////////////////////////////
+                explicit FileInputStream(std::unique_ptr<priv::ResourceStream>&& androidFile);
+                #endif
+            } before {
+                #ifdef SFML_SYSTEM_ANDROID
+                std::unique_ptr<priv::ResourceStream> m_androidFile;
+                #endif
+            }
+        }
+        file "src/SFML/System/FileInputStream.cpp" {
+            add { FileInputStream::FileInputStream(std::unique_ptr<std::FILE, FileCloser>&& file) : m_file(std::move(file)) { } }
+            add {
+                #ifdef SFML_SYSTEM_ANDROID
+                FileInputStream::FileInputStream(std::unique_ptr<priv::ResourceStream>&& androidFile) : m_androidFile(std::move(androidFile)) { }
+                #endif
+            }
+        }
+    }
+    step "The private struct `FileCloser`, which closes the stdio file, moves above the data members, because the new constructor names it. The data members keep their order." {
+        file "include/SFML/System/FileInputStream.hpp" {
+            move { struct FileCloser { … }; } to before {
+                #ifdef SFML_SYSTEM_ANDROID
+                std::unique_ptr<priv::ResourceStream> m_androidFile;
+                #endif
+            }
+        }
+    }
+}
+
+step "`read`, `seek`, `tell`, and `getSize` now assert that the stream holds a file. Before, they returned `std::nullopt` when it held none. A moved-from stream still holds none, so a call on it aborts in a debug build and uses a null pointer with `NDEBUG`. No test covers this case." {
+    file "src/SFML/System/FileInputStream.cpp" {
+        rewrite { if (!m_file) return std::nullopt; } => { assert(m_file); }
+        rewrite { if (!m_androidFile) return std::nullopt; } => { assert(m_androidFile); }
+        add { #include <cassert> }
+    }
+}
+
+step "The two library functions that use `sf::FileInputStream`, both in the audio module, now call the static `open`. Their results and error messages for a file that does not open stay the same." {
+    step "`InputSoundFile::openFromFile` first opens the file and then moves the stream to the heap, because the sound file object owns it through a pointer. The heap allocation now happens only after a successful open." {
+        file "src/SFML/Audio/InputSoundFile.cpp" {
+            in fn InputSoundFile::openFromFile {
+                add { auto fileInputStream = FileInputStream::open(filename); } before { if (!file->open(filename)) { … } }
+                comment "Open it" => "// Open the file"
+                replace { !file->open(filename) } => { !fileInputStream }
+                move { auto file = std::make_unique<FileInputStream>(); } to after { if (!file->open(filename)) { … } } {
+                    replace { std::make_unique<FileInputStream>() } => { std::make_unique<FileInputStream>(std::move(*fileInputStream)) }
+                }
+            }
+        }
+    }
+    step "`SoundFileFactory::createReaderFromFilename`, which looks for a decoder that accepts the file, returns `nullptr` when `open` gives no stream. Otherwise it seeks and checks through the optional." {
+        file "src/SFML/Audio/SoundFileFactory.cpp" {
+            in fn SoundFileFactory::createReaderFromFilename {
+                replace { FileInputStream stream; } => { auto stream = FileInputStream::open(filename); }
+                replace { !stream.open(filename) } => { !stream }
+                replace { stream.seek(0) } => { stream->seek(0) }
+                replace { fpCheck(stream) } => { fpCheck(*stream) }
+            }
+        }
+    }
+}
+
+step "The Vulkan example loads its vertex and fragment shader files through the static `open`. As before, a file that does not open, or a read that returns the wrong size, sets `vulkanAvailable` to false." {
+    file "examples/vulkan/Vulkan.cpp" {
+        in fn setupShaders {
+            rewrite { sf::FileInputStream file; if (!file.open($path)) { $..fail } } => { auto file = sf::FileInputStream::open($path); if (!file) { $..fail } }
+            rewrite { file.getSize() } => { file->getSize() }
+            rewrite { file.read($..args) } => { file->read($..args) }
+        }
+    }
+}
+
+step "The tests of `sf::FileInputStream` prove that the type has no default constructor and that streams from `open` read, seek, and move correctly. No test calls `FileInputStream::open` with a missing file, so its `std::nullopt` result has no direct check." {
+    step "A static check replaces the section that expected `std::nullopt` from all four operations on an empty stream." {
+        file "test/System/FileInputStream.test.cpp" {
+            add { STATIC_CHECK(!std::is_default_constructible_v<sf::FileInputStream>); }
+            remove { SECTION("Default constructor") { … } }
+        }
+    }
+    step "The move assignment test now assigns to a stream that already holds a second file with 22 characters. The unchanged check for size 11 proves that the target now reads the first file. The text check cannot tell the files apart, because both start with `Hello `." {
+        file "test/System/FileInputStream.test.cpp" {
+            replace { sf::FileInputStream fileInputStream; fileInputStream = std::move(movedFileInputStream); } => { const TemporaryFile temporaryFile2("Hello world the sequel"); auto fileInputStream = sf::FileInputStream::open(temporaryFile2.getPath()).value(); fileInputStream = std::move(movedFileInputStream); }
+        }
+    }
+}
+
+step "The tests that load a resource from a stream now get it from the static `open`. The checks on loaded resources stay the same, but six classes lose their only test of a failed load from a stream." {
+    step "The sections `Invalid stream` passed an empty `sf::FileInputStream` and expected a failed load. They are gone for `InputSoundFile`, `Music`, `SoundBuffer`, `SoundFileFactory`, `Font`, and `Image`, and no other failing stream replaces them." {
+        file "test/Audio/InputSoundFile.test.cpp", "test/Audio/Music.test.cpp", "test/Audio/SoundBuffer.test.cpp", "test/Audio/SoundFileFactory.test.cpp", "test/Graphics/Font.test.cpp", "test/Graphics/Image.test.cpp" {
+            rewrite { SECTION("Invalid stream") { …  } } => { }
+        }
+    }
+    step "The section around the successful loads goes away, and its content moves up one level. Each test opens its stream with `.value()`, which throws and fails the test when the file does not open." {
+        file "test/Audio/InputSoundFile.test.cpp", "test/Audio/Music.test.cpp", "test/Audio/SoundBuffer.test.cpp" {
+            rewrite { sf::FileInputStream stream; } => { }
+            rewrite { SECTION("Valid stream") { $..body } } => { $..body }
+            rewrite { REQUIRE(stream.open($path)); } => { auto stream = sf::FileInputStream::open($path).value(); }
+        }
+        file "test/Graphics/Font.test.cpp" {
+            remove { sf::FileInputStream stream; }
+            replace { SECTION("Successful load") { REQUIRE(stream.open($path)); $..body } } => { auto stream = sf::FileInputStream::open($path).value(); $..body }
+        }
+        file "test/Graphics/Image.test.cpp" {
+            remove { sf::FileInputStream stream; }
+            replace { SECTION("Successful load") { CHECK(stream.open($path)); $..body } } => { auto stream = sf::FileInputStream::open($path).value(); $..body }
+        }
+    }
+    step "The `SoundFileFactory` test keeps one optional stream that each format section fills. After the section, it requires that the stream is present and then checks that a reader exists for it." {
+        file "test/Audio/SoundFileFactory.test.cpp" {
+            replace { sf::FileInputStream stream; } => { std::optional<sf::FileInputStream> stream; }
+            replace { SECTION("Valid file") { SECTION("flac") { $..flac } $..body } } => { SECTION("flac") { $..flac } $..body }
+            rewrite { REQUIRE(stream.open($path)); } => { stream = sf::FileInputStream::open($path); }
+            add { REQUIRE(stream); } before { CHECK(sf::SoundFileFactory::createReaderFromStream(stream)); }
+            replace { CHECK($createReader(stream)); } => { CHECK($createReader(*stream)); }
+        }
+    }
+    step "The `Shader` test needs an empty stream for its failure checks, so it opens the new file `invalid_shader.vert`, which has zero bytes. `loadFromStream` still fails, but now because the size is 0 and no longer because the size is missing." {
+        add file "test/Graphics/invalid_shader.vert"
+        file "test/Graphics/Shader.test.cpp" {
+            replace { sf::FileInputStream emptyStream; } => { auto emptyStream = sf::FileInputStream::open("Graphics/invalid_shader.vert").value(); }
+        }
+    }
+}
+
+step "In the `Shader`, `Texture`, and `FileInputStream` tests, the pair of a stream declaration and a required `open` becomes one line with `.value()`. A file that does not open still fails the test." {
+    file "test/Graphics/Shader.test.cpp", "test/Graphics/Texture.test.cpp", "test/System/FileInputStream.test.cpp" {
+        rewrite { sf::FileInputStream $stream; REQUIRE($stream.open($path)); } => { auto $stream = sf::FileInputStream::open($path).value(); }
+    }
+}
+
+step "The install test, a program that creates objects from the installed SFML libraries, no longer creates a `sf::FileInputStream`, because the type has no default constructor. It has no replacement there, so this program no longer uses the class." {
+    file "test/install/Install.cpp" {
+        remove { [[maybe_unused]] const sf::FileInputStream fileInputStream; }
+    }
+}

@@ -1,0 +1,112 @@
+step "The benchmark program gets 51 new benchmarks, and the library does not change. Before, the suite covered parsing, serialization, binary formats, and one small array conversion. The message says that the new benchmarks use only API that release 3.12.0 also has, so they can compare releases. The first group times the copy, destruction, comparison, and visit of a parsed document from the files `canada`, `citm_catalog`, and `twitter`." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`Copy`, `CopyAssign`, and `CopyRing` time a copy together with the destruction of a copy. The reason is that freed memory shapes the heap for the next copy, so a copy timed alone can mislead. `CopyRing` replaces the oldest of eight live copies. Look twice at its comment, which says that the copy does not use memory just freed by an identical document. Each assignment frees an identical copy just before the next assignment starts, so the code does not ensure this." {
+            add { BENCHMARK_CAPTURE(SaxParse, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); … BENCHMARK_CAPTURE(CopyRing, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`CopyOnly` pauses the timer for the destruction, and `DestroyOnly` pauses it for the copy. They tell the two halves apart. The comments say not to compare library versions with them." {
+            add { static void CopyOnly(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(DestroyOnly, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`Equal` times `==` between a document and a separate copy of it, so `==` must visit every value. No benchmark times `==` alone on two documents that differ." {
+            add { static void Equal(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(Equal, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`Iterate` visits every value with recursive range-based `for` loops and reports values per second. The count includes the arrays and the objects themselves." {
+            add { static std::size_t count_values(const json& j) … BENCHMARK_CAPTURE(Iterate, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+        }
+    }
+}
+
+step "`SaxParse` times `sax_parse()`, which reports parse events to a handler, with a handler that builds no values. The difference from the existing `ParseString` shows the cost of building the document. `ParseString` destroys its document with the timer paused, so that cost is not in the difference." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`counting_sax` adds one to `events` for each parse event and lets the parser continue. On a parse error it returns false." {
+            add class counting_sax
+        }
+        step "The benchmark runs on `canada`, `citm_catalog`, and `twitter` and reports bytes per second. It does not check the result of `sax_parse()`, so invalid or missing input gives a number and no error." {
+            add { static void SaxParse(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(SaxParse, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+            add comment "//////////////////////////////////////////////////////////////////////////////
+// SAX-parse JSON from string
+//
+// sax_parse() with a handler that does next to nothing runs the lexer and
+// parser without building values, so the gap to ParseString above is the cost
+// of building the DOM.
+//////////////////////////////////////////////////////////////////////////////" after { BENCHMARK_CAPTURE(FromCborChunkedString, 10000 chunks, 10000); }
+        }
+    }
+}
+
+step "Three benchmarks time `flatten()`, which turns a document into one flat object with JSON Pointer keys, and `unflatten()`, which reverses it. The destruction of each result is in the measured time." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`Flatten` runs `flatten()` on a `json` document from `canada`, `citm_catalog`, and `twitter`." {
+            add { BENCHMARK_CAPTURE(Iterate, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); … BENCHMARK_CAPTURE(Flatten, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`FlattenOrdered` does the same for `ordered_json`, which keeps the insertion order and finds keys by a linear search. It runs on `citm_catalog` and `twitter` only. Versions that do one such search per value would need minutes for the 330,000 values of `canada`." {
+            add { static void FlattenOrdered(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(FlattenOrdered, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`Unflatten` flattens each of the three files before the timed loop and then times only `unflatten()`." {
+            add { static void Unflatten(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(Unflatten, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+        }
+    }
+}
+
+step "`Diff` and `Patch` time `json::diff()` and `patch()` for a document in which every eighth scalar changed. The structure stays the same, so the cost of inserted or removed elements is not measured." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`changed_copy` copies the document and changes every eighth scalar. Integers grow by 1, floats grow by 0.5, strings get a `!`, and booleans flip. A null becomes 0. Empty arrays and objects do not count as scalars." {
+            add { BENCHMARK_CAPTURE(Unflatten, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); … static json changed_copy(const json& j) }
+        }
+        step "Both benchmarks prepare their input before the timed loop and report patch operations per second. `Patch` also measures a full copy of the document, because `patch()` works on a copy." {
+            add { static void Diff(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(Patch, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+        }
+    }
+}
+
+step "Four benchmarks time JSON Pointer, the path syntax that names one value in a document. They run on `citm_catalog` and `twitter` and report pointers per second." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`pointer_strings` takes the keys of the flattened document, and `pointers` parses them. The comment speaks of every scalar, but `flatten()` also gives a key to each empty array and object." {
+            add { BENCHMARK_CAPTURE(Patch, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); … static std::vector<json::json_pointer> pointers(const json& j) }
+        }
+        step "`JsonPointerParse` makes a pointer from each string, and `JsonPointerToString` makes a string from each pointer." {
+            add { static void JsonPointerParse(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(JsonPointerToString, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); }
+        }
+        step "`JsonPointerAt` and `JsonPointerContains` look up each pointer in its own document. Every lookup succeeds, so no benchmark covers a pointer that is absent." {
+            add { static void JsonPointerAt(benchmark::State& state, const char* filename) … BENCHMARK_CAPTURE(JsonPointerContains, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+        }
+    }
+}
+
+step "Four benchmarks time conversions between `json` and large C++ containers. The existing `GetArray`, which the message omits, converts only 1,000 integers. Look twice at `ToJsonStrings`, which measures more work than the README says." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`GetVectorInt` and `GetVectorDouble` convert the arrays in `signed_ints` and `floats` to a `std::vector`. `GetMap` converts the flattened `citm_catalog` to a `std::map` of `json` values. All three report elements per second and include the destruction of the container." {
+            add { BENCHMARK_CAPTURE(JsonPointerContains, twitter, TEST_DATA_DIRECTORY "/nativejson-benchmark/twitter.json"); … BENCHMARK_CAPTURE(GetMap, citm_catalog, TEST_DATA_DIRECTORY "/nativejson-benchmark/citm_catalog.json"); }
+        }
+        step "`ToJsonStrings` makes a `json` array from 100,000 strings, copied or moved, and destroys it in the timed section. Look twice at `input`: its destructor runs at the end of each iteration, after the timer resumes. The copy case therefore also measures the destruction of 100,000 source strings. The comment and the README do not mention this." {
+            add { static std::vector<std::string> make_strings() … BENCHMARK_CAPTURE(ToJsonStrings, move, true); }
+        }
+    }
+}
+
+step "The new benchmarks share the code that loads a test file." {
+    file "tests/benchmarks/src/benchmarks.cpp" {
+        step "`read_file` returns the text of a file, and `load_json` parses it. `read_file` does not check that the file opened. For a missing file it returns an empty string, and then `load_json` throws a parse error." {
+            add { static std::string read_file(const char* filename) … static json load_json(const char* filename) }
+        }
+        step "The file now includes the headers for `std::int64_t`, `std::map`, and `std::string` directly." {
+            add { #include <cstdint> }
+            add { #include <map> }
+            add { #include <string> }
+        }
+    }
+}
+
+step "The benchmark README gets one table row for each new group of benchmarks. The rows say what is timed and warn that `CopyOnly` and `DestroyOnly` do not compare versions." {
+    file "tests/benchmarks/README.md" changed {
+        insert "| `SaxParse` | parse with a SAX handler that only counts events, so no values are built |
+| `Copy`, `CopyAssign`, `CopyRing` | copy a parsed document and destroy a copy, both timed: a temporary copy, an assignment over an earlier copy, and replacing the oldest of eight live copies |
+| `CopyOnly`, `DestroyOnly` | only the copy or only the destruction, the other half untimed; a fast destructor can leave work to the next allocations, so these tell the halves apart but do not compare versions |
+| `Equal`, `Iterate` | compare a parsed document with a copy, or visit every value with range-based `for` loops |
+| `Flatten`, `FlattenOrdered`, `Unflatten` | `flatten()` for `json` and `ordered_json`, and `unflatten()` |
+| `Diff`, `Patch` | `diff()` against the document with every eighth scalar changed, and applying that patch |
+| `JsonPointerParse`, `JsonPointerToString`, `JsonPointerAt`, `JsonPointerContains` | the JSON pointers of every scalar in a document: parse them from strings, turn them back into strings, look them up with `at()` and `contains()` |
+| `GetVectorInt`, `GetVectorDouble`, `GetMap` | `get<std::vector<std::int64_t>>()`, `get<std::vector<double>>()` and `get<std::map<std::string, json>>()` on large arrays and a large flat object |
+| `ToJsonStrings` | create a `json` array from a `std::vector` of 100,000 strings, copied or moved, and destroy it again |
+" after "| `ViewDump` | serialize a parsed `json_document`; compare with `Dump` |\n"
+    }
+}

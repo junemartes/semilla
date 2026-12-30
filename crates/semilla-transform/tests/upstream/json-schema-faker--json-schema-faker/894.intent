@@ -1,0 +1,236 @@
+step "A tuple in the Draft 2019-09 and draft-07 form, with an array of schemas in `items`, now gives one value for each position. Before, the generator read that array as one schema with the properties `0`, `1`, …, so it returned a list of objects. The generator now rewrites such a schema to the 2020-12 form, `prefixItems` plus `items`, and the existing `prefixItems` code does the rest." {
+    step "`tupleToPrefixItems` returns a shallow copy with the array from `items` in `prefixItems` and `additionalItems` in `items`, and overwrites a `prefixItems` that is already there. If `items` is one schema, `additionalItems` is dropped. If `items` is missing, `additionalItems` becomes `items` only next to `prefixItems`, as the old array code did. A schema with no tuple and no `additionalItems` comes back as the same object." {
+        file "src/merge.ts" {
+            add fn tupleToPrefixItems
+        }
+    }
+    step "`generateArrayGen` normalizes its input first, so its own branch for `additionalItems` goes away. The schema after the prefix is now always `items`. This changes the result for a schema with `prefixItems`, `items`, and `additionalItems`: `items` wins, where `additionalItems` won before." {
+        file "src/generators/array.ts" {
+            in use "../merge.js" { add { tupleToPrefixItems } after { mergeSchemas } }
+            in fn generateArrayGen {
+                replace { schema: JsonSchemaObject } => { input: JsonSchemaObject }
+                add { const schema = tupleToPrefixItems(input); }
+                replace { const hasPrefixItems = schema.prefixItems !== undefined; } => { const additionalItemSchema = schema.items; }
+                remove { const hasAdditionalItems = …; }
+                remove { let additionalItemSchema: JsonSchema | undefined; }
+                remove { if (hasPrefixItems) { … } else { … } }
+            }
+        }
+    }
+    step "`additionalItems` is now a known keyword. Before, a schema with no `type` and an object in `additionalItems` was taken for an object with a property of that name." {
+        file "src/utils/schema-keywords.ts" {
+            add { "additionalItems" } after { "maxContains" }
+        }
+    }
+}
+
+step "An array with no schema for the items after its prefix is now filled with arbitrary values up to `minItems`. Before, the fill loop did not run for it, so the result could be shorter than `minItems`. The code applies this to `prefixItems` too, and also to an array with neither `items` nor `prefixItems`, which the message does not name and no new test covers." {
+    step "`fillTo` is the length at which the fill loop stops. It is `minItems` when `items` is missing, so no optional item is added. Otherwise it is the chosen target length, as before." {
+        file "src/generators/array.ts" {
+            in fn generateArrayGen {
+                comment "Only generate additional items if:" => "// Fill remaining with items schema (items: false means no additional items allowed)\n// Without items, any value is valid; add only what minItems requires"
+                replace { additionalItemSchema !== false && additionalItemSchema !== undefined } => { additionalItemSchema !== false }
+                add { const fillTo = additionalItemSchema === undefined ? minItems : targetLen; }
+                replace { targetLen * 20 } => { fillTo * 20 }
+                replace { result.length < targetLen } => { result.length < fillTo }
+            }
+        }
+    }
+}
+
+step "A literal `false` in the prefix now ends the array before that position, as `items: false` ends it after the prefix. Before, the generator threw an error when it reached that item. The generator now throws when the `minItems` of the schema is above this limit. The error still starts with `missing items for`, but its text after the path is new, also for `items: false`." {
+    step "`lengthLimit` is the index of the first `false` prefix item, else the prefix length when `items` is `false`, else infinity. The check now also runs for a `false` prefix item, and the error names the cause. The message names a limit: a nested tuple that cannot be satisfied makes the generator throw, also at an optional position." {
+        file "src/generators/array.ts" {
+            in fn generateArrayGen {
+                replace {
+                    // Check for contradictory schema: items:false but minItems > 0
+                    if (schema.items === false && (schema.minItems ?? 0) > 0) {
+                        const prefixItemCount = schema.prefixItems?.length ?? 0;
+                        if ((schema.minItems ?? 0) > prefixItemCount) {
+                            throw new Error(
+                                `missing items for ${schema.minItems} in ${ctx.path}: items is false but minItems (${schema.minItems}) exceeds prefixItems count (${prefixItemCount})`
+                            );
+                        }
+                    }
+                } => {
+                    // A false prefix item, or items: false after the prefix, ends the valid length
+                    const prefixItemCount = schema.prefixItems?.length ?? 0;
+                    const falseAt = schema.prefixItems?.indexOf(false) ?? -1;
+                    const lengthLimit = falseAt >= 0 ? falseAt : schema.items === false ? prefixItemCount : Infinity;
+                    if ((schema.minItems ?? 0) > lengthLimit) {
+                        const reason = falseAt >= 0 ? `prefix item ${falseAt} is false` : `items is false after ${prefixItemCount} prefix items`;
+                        throw new Error(
+                            `missing items for ${schema.minItems} in ${ctx.path}: minItems (${schema.minItems}) exceeds the ${lengthLimit} items allowed, ${reason}`
+                        );
+                    }
+                }
+            }
+        }
+    }
+    step "The effective `maxItems` and `minItems` are cut to the limit. A `minItems` from the generator options that is above the limit is lowered without an error; only the `minItems` of the schema can throw." {
+        file "src/generators/array.ts" {
+            in fn generateArrayGen {
+                add { if (maxItems > lengthLimit) maxItems = lengthLimit; }
+                add { if (minItems > maxItems) minItems = maxItems; }
+            }
+        }
+    }
+}
+
+step "When schemas are merged, for example the members of `allOf`, each tuple position now combines the item schemas of both. Where one schema has no prefix item, its `items` is used; before, the prefix item of the other was kept alone. Without a tuple on either side, the later `items` still replaces the earlier one. The message names a limit: a merged item can still be invalid when one schema has `oneOf`, `if`, or a `$ref` inside `properties`." {
+    step "Every schema that enters a merge is normalized first, so a tuple in `items` takes part as `prefixItems`. A merged schema therefore never holds an array in `items`." {
+        file "src/merge.ts" {
+            in fn mergeSchemas {
+                replace { const result: JsonSchemaObject = {}; } => { const result: NormalizedSchemaObject = {}; }
+            }
+            in fn mergePair {
+                replace { function mergePair($..params): JsonSchemaObject { $..body } } => { function mergePair($..params): NormalizedSchemaObject { $..body } }
+                replace { b as JsonSchemaObject } => { tupleToPrefixItems(b) }
+                replace { return a as JsonSchemaObject; } => { return tupleToPrefixItems(a); }
+                replace { const result: JsonSchemaObject = { ...$a }; } => { const result: NormalizedSchemaObject = { ...tupleToPrefixItems($a) }; }
+            }
+            in fn mergePairInto {
+                replace { target: JsonSchemaObject, source: JsonSchemaObject } => { target: NormalizedSchemaObject, input: JsonSchemaObject }
+                add { const source = tupleToPrefixItems(input); }
+            }
+        }
+    }
+    step "`mergePairInto` walks the longer of the two prefixes and merges what `itemAt` finds on each side: the prefix item at that index, else `items`. The prefix item is merged last, because the last `pattern`, `format`, or `multipleOf` wins. With a tuple on either side, the two `items` are merged too, so the later one no longer replaces the earlier one." {
+        file "src/merge.ts" {
+            add fn itemAt
+            in fn mergePairInto {
+                replace {
+                    if (source.items !== undefined) target.items = source.items;
+                    if (source.prefixItems !== undefined) {
+                        // Merge prefixItems by merging each corresponding element
+                        if (target.prefixItems === undefined) {
+                            target.prefixItems = source.prefixItems;
+                        } else {
+                            const merged: JsonSchema[] = [];
+                            const maxLen = Math.max(target.prefixItems.length, source.prefixItems.length);
+                            for (let i = 0; i < maxLen; i++) {
+                                const targetItem = target.prefixItems[i];
+                                const sourceItem = source.prefixItems[i];
+                                if (targetItem !== undefined && sourceItem !== undefined) {
+                                    // Merge both items
+                                    merged.push(mergePair(targetItem, sourceItem));
+                                } else if (targetItem !== undefined) {
+                                    merged.push(targetItem);
+                                } else if (sourceItem !== undefined) {
+                                    merged.push(sourceItem);
+                                }
+                            }
+                            target.prefixItems = merged;
+                        }
+                    }
+                } => {
+                    if (source.items !== undefined || source.prefixItems !== undefined) {
+                        // Each position must satisfy both schemas: a prefix item of one schema
+                        // also meets the items of the other when that one has no prefix item there
+                        const length = Math.max(target.prefixItems?.length ?? 0, source.prefixItems?.length ?? 0);
+                        if (length > 0) {
+                            const merged: JsonSchema[] = [];
+                            for (let i = 0; i < length; i++) {
+                                // The prefix item goes last: of two pattern, format or multipleOf the last one is kept
+                                const [a, b] = i < (source.prefixItems?.length ?? 0) ? [target, source] : [source, target];
+                                merged.push(mergeItems(itemAt(a, i), itemAt(b, i)) ?? true);
+                            }
+                            target.prefixItems = merged;
+                        }
+                        // Without a tuple the later items replaces the earlier one
+                        const items = length > 0 ? mergeItems(target.items, source.items) : source.items;
+                        if (items !== undefined) target.items = items;
+                    }
+                }
+            }
+        }
+    }
+    step "`mergeItems` returns the other schema when one is missing or `true`, else `false` when one is `false`. Before, a boolean prefix item merged with another prefix item gave `{}`, which allows any value. If the `$ref` values differ, the result is an `allOf` of both, merged after the `$ref` is resolved. By the message, the option `refDepthMax`, which limits nested `$ref` values, does not count that `$ref`. Other pairs use `mergePair`, and a keyword that it drops, such as `not`, is copied from the second schema only if the first one lacks it." {
+        file "src/merge.ts" {
+            add fn mergeItems
+        }
+    }
+}
+
+step "The merge of two `type` values now treats `integer` as a part of `number`. A merge of `number` with a later `integer` gives `integer`; before, the types had no overlap and the first one, `number`, was kept. This applies to every merged schema, not only to tuples, and the message does not name it. Where one side is `number` and the other lists both types, the result now lists both, so the output for a fixed seed can change." {
+    file "src/merge.ts" {
+        in fn intersectTypes {
+            replace { const intersection = aArr.filter((t) => bArr.includes(t)); } => {
+                // Every integer is also a number
+                const isIn = (t: string, types: string[]) => types.includes(t) || (t === "integer" && types.includes("number"));
+                const intersection = [...new Set([...aArr.filter((t) => isIn(t, bArr)), ...bArr.filter((t) => isIn(t, aArr))])];
+            }
+        }
+    }
+}
+
+step "The pass that resolves `jsonPath` references in a generated value now skips an array whose `items` is a tuple. Before, it used the array of schemas as if it were one schema. A `jsonPath` inside a tuple item is therefore not resolved by this pass, and no new test covers this." {
+    file "src/generators/jsonpath-resolver.ts" {
+        in fn resolveJsonPathsInValue {
+            add { const items = objSchema.items; }
+            replace { Array.isArray(value) && objSchema.items } => { Array.isArray(value) && items && !Array.isArray(items) }
+            replace { objSchema.items! } => { items }
+        }
+    }
+}
+
+step "The type `JsonSchemaObject`, the object form of the public type `JsonSchema`, now accepts a tuple in `items`. Typed code that reads `items` as one schema must now handle an array first." {
+    step "`items` can be an array of schemas, and `additionalItems` is a declared field instead of an unknown key." {
+        file "src/types.ts" {
+            in interface JsonSchemaObject {
+                replace {
+                    // Array
+                    items?: JsonSchema;
+                } => {
+                    // Array
+                    /** An array is a Draft 2019-09 or draft-07 tuple */
+                    items?: JsonSchema | JsonSchema[];
+                }
+                add field additionalItems
+            }
+        }
+    }
+    step "`NormalizedSchemaObject` is the type of a schema after `tupleToPrefixItems`: `items` is one schema and `additionalItems` is absent. The array generator and the merge code use it, so the compiler rejects a tuple in `items` there." {
+        file "src/types.ts" {
+            add interface NormalizedSchemaObject
+        }
+        file "src/merge.ts" {
+            in use "./types.js" { add { NormalizedSchemaObject } after { JsonSchemaObject } }
+        }
+        file "src/generators/array.ts" {
+            in use "../types.js" { add { NormalizedSchemaObject } after { JsonSchemaObject } }
+            in fn fillUniqueItemsGen {
+                replace { schema: JsonSchemaObject } => { schema: NormalizedSchemaObject }
+            }
+        }
+    }
+}
+
+step "Five new tests check the generated arrays against JSON Schema validators, with 20 seeds for each schema that can be satisfied." {
+    step "`assertValid2019` generates with both `generate` and `generateSync` for each seed. It throws when AJV in its 2019-09 mode rejects a value." {
+        file "tests/unit/array.test.ts" {
+            add { import Ajv2019 from "ajv/dist/2019.js"; }
+            in use "../../src/index.js" { add { generateSync } after { generate } }
+            add { import type { JsonSchema } from "../../src/types.js"; }
+            add const ajv2019
+            add fn assertValid2019
+        }
+    }
+    step "A 2019-09 tuple gives the same value as its `prefixItems` form for the same seed. The five pairs cover `additionalItems` as a schema, as `false`, and missing, and a tuple in `anyOf` and in `allOf`." {
+        file "tests/unit/array.test.ts" {
+            add { test("handles Draft 2019-09 tuples like prefixItems", …); }
+        }
+    }
+    step "In `allOf`, a tuple item and the items after it also meet the `items` of the other member, in both orders. A narrower item schema is kept when it is merged with a wider one: `integer` with `number`, and a `$ref` with an inline object." {
+        file "tests/unit/array.test.ts" {
+            add { test("Draft 2019-09 tuples meet items of another allOf member", …); }
+            add { test("a narrower item schema of a later allOf member is kept", …); }
+        }
+    }
+    step "A tuple with no schema for the rest reaches `minItems`, in the 2019-09 form and with `prefixItems`. A `false` item ends the array, and `minItems: 2` with `false` at index 1 rejects with `missing items`." {
+        file "tests/unit/array.test.ts" {
+            add { test("Draft 2019-09 tuples without additionalItems meet minItems", …); }
+            add { test("a false tuple item ends the array", …); }
+        }
+    }
+}

@@ -1,0 +1,253 @@
+step "`LRUCache` can now use a second, slower cache tier, such as non-volatile memory (NVM). Entries that it evicts from memory go to this tier, and a later miss in memory can bring them back. Only entries inserted through the new callback API take part, and no block read of RocksDB uses that API yet. `Erase` does not reach the tier, so a later lookup can bring an erased key back." {
+    step "After a miss in memory, `Lookup` asks the tier only if the call has `wait=true` and a `helper_cb`, the new callback that describes the cached object. A tier hit becomes a memory entry marked as promoted, and the caller gets a reference to it. Look twice at a failed tier read: its `Value()` is null, but the code caches it as a hit. If the strict capacity limit refuses the promoted entry, `Lookup` returns null and leaks the object that the caller's `create_cb` built from the tier data." {
+        file "cache/lru_cache.cc" {
+            in fn LRUCacheShard::Lookup {
+                add { ShardedCache::CacheItemHelperCallback helper_cb, const ShardedCache::CreateCallback& create_cb, Cache::Priority priority, bool wait } after { uint32_t hash }
+                replace { MutexLock l(&mutex_); LRUHandle* e = table_.Lookup(key, hash); if (e != nullptr) { $..b } } => { LRUHandle* e = nullptr; { MutexLock l(&mutex_); e = table_.Lookup(key, hash); if (e != nullptr) { $..b } } }
+                add { if (!e && tiered_cache_ && helper_cb && wait) { … } } before { return reinterpret_cast<Cache::Handle*>(e); }
+            }
+        }
+    }
+    step "The eviction and table code of `Insert` moves to `InsertItem`, which a promotion also uses. Before it frees the evicted entries, it now offers them to the tier, outside the mutex, and ignores an error from the tier. It skips entries with a plain deleter and promoted entries, so a promoted entry is lost if the tier has dropped its own copy. It also offers a new entry that does not fit when the caller asks for no handle. It even offers a replaced old value that nobody references. A later lookup can return that old value if the new one leaves memory without a write to the tier." {
+        file "cache/lru_cache.cc" {
+            move { size_t total_charge = e->CalcTotalCharge(metadata_charge_policy_); { … } for (auto entry : last_reference_list) { … } return s; } => { return InsertItem(e, handle); } to fn LRUCacheShard::InsertItem {
+                add comment "// Try to insert the evicted entries into NVM cache" before { for (auto entry : last_reference_list) { … } }
+                add { if (tiered_cache_ && entry->IsTieredCacheCompatible() && !entry->IsPromoted()) { … } } before { entry->Free(); }
+            }
+            in fn LRUCacheShard::Insert {
+                move { Status s = Status::OK(); autovector<LRUHandle*> last_reference_list; } to before { size_t total_charge = e->CalcTotalCharge(metadata_charge_policy_); }
+            }
+        }
+        file "cache/lru_cache.h" {
+            add { Status InsertItem(LRUHandle* item, Cache::Handle** handle); }
+        }
+    }
+    step "A smaller capacity set through `SetCapacity` also sends the evicted entries to the tier, with the same conditions. Other exits from memory do not: `Release` over capacity, `Erase`, and `EraseUnRefEntries` only free the entry." {
+        file "cache/lru_cache.cc" {
+            in fn LRUCacheShard::SetCapacity {
+                add comment "// Try to insert the evicted entries into tiered cache" before { for (auto entry : last_reference_list) { … } }
+                add { if (tiered_cache_ && entry->IsTieredCacheCompatible() && !entry->IsPromoted()) { … } } before { entry->Free(); }
+            }
+        }
+    }
+}
+
+step "The public `Cache` class gets a second form of `Insert`, `Lookup`, and `Release`, plus calls to wait for a result. By default the second forms call the old methods and the wait calls do nothing, so an existing cache implementation keeps its behavior and ignores the tier." {
+    file "include/rocksdb/cache.h" {
+        step "The caller describes a cached object with C-style callbacks for its size, its flat data, and its deletion. One `CacheItemHelperCallback` returns all three, so an entry stores only one pointer. `CreateCallback` does the reverse at lookup: it builds an object from the buffer of the tier and must copy the data." {
+            add { #include <functional> } before { #include <memory> }
+            add { typedef size_t (*SizeCallback)(void* obj); … CreateCallback; }
+        }
+        step "The new `Insert` takes a `helper_cb` in place of a deleter, and by default passes the deleter from it to the old `Insert`. Its comment promises an attempt to insert into NVM even when the memory cache refuses the item. `LRUCache` does not do that: a refusal with `Status::Incomplete` writes nothing to the tier. The comment of the old `Insert` now says that it fills only the volatile cache." {
+            text "into the cache and assign it\nthe specified charge" => "into the volatile cache only\nand assign it // the specified charge"
+            add { virtual Status Insert(const Slice& key, void* value, CacheItemHelperCallback helper_cb, size_t charge, Handle** handle = nullptr, Priority priority = Priority::LOW) { … } } unlike fn Insert: "a new overload that takes a helper callback; the old Insert stays"
+        }
+        step "The new `Lookup` takes the callbacks, a priority for a promoted entry, and `wait`. The contract allows a handle that is not ready, whose `Value()` is null after a failed read. The default body ignores the new arguments and does the old lookup." {
+            add { virtual Handle* Lookup(const Slice& key, CacheItemHelperCallback, const CreateCallback&, Priority, bool, Statistics* stats = nullptr) { … } } unlike fn Lookup: "a new overload that takes the callbacks; the old Lookup stays"
+        }
+        step "`Release` with `useful` lets a caller say that it did not use the data, but the default ignores the value. `isReady`, `Wait`, and `WaitAll` are for asynchronous lookups. By default each handle is ready and the waits do nothing." {
+            add { virtual bool Release(Handle* handle, bool, bool force_erase) { … } } unlike fn Release: "a new overload with the useful argument; the old Release stays"
+            add { virtual bool isReady(Handle*) { … } }
+            add { virtual void Wait(Handle*) { … } }
+            add { virtual void WaitAll(std::vector<Handle*>&) { … } }
+        }
+    }
+}
+
+step "A user supplies the tier as a `TieredCache` object in `LRUCacheOptions::tiered_cache`. The default is null, which means no tier. The message calls the header `nvm_cache.h` and the class `NvmCache`, but the code uses `tiered_cache.h` and `TieredCache`." {
+    step "The new header defines two abstract classes, and the change has no production implementation of them. `TieredCache` inserts, looks up, and erases by key, and its `Insert` can skip the write even with a success status. Its `Lookup` returns a `TieredCacheHandle` with the readiness, the value, and the size. A null value means a failed read, and with `wait=true` the lookup must block until the handle is ready." {
+        add file "include/rocksdb/tiered_cache.h"
+    }
+    step "The option is a field only. The constructors of `LRUCacheOptions` do not take it, so the user sets it after construction." {
+        file "include/rocksdb/cache.h" {
+            add { class TieredCache; }
+            add { std::shared_ptr<TieredCache> tiered_cache; }
+        }
+    }
+    step "`NewLRUCache` with options passes the tier on through a new overload with a `tiered_cache` parameter. No header declares that overload. The public overload with separate arguments keeps its signature and passes null, so it gives a cache with no tier." {
+        file "cache/lru_cache.cc" {
+            replace { std::shared_ptr<Cache> NewLRUCache(size_t capacity, $..p) { $..b return std::make_shared<LRUCache>($..a); } } => { std::shared_ptr<Cache> NewLRUCache(size_t capacity, $..p, const std::shared_ptr<TieredCache>& tiered_cache) { $..b return std::make_shared<LRUCache>($..a, tiered_cache); } }
+            move { std::shared_ptr<Cache> NewLRUCache(const LRUCacheOptions& cache_opts) { … } } to after { std::shared_ptr<Cache> NewLRUCache(size_t capacity, …) { … } } {
+                add { cache_opts.tiered_cache } after { cache_opts.metadata_charge_policy }
+            }
+            add { std::shared_ptr<Cache> NewLRUCache(size_t capacity, int num_shard_bits, bool strict_capacity_limit, double high_pri_pool_ratio, std::shared_ptr<MemoryAllocator> memory_allocator, bool use_adaptive_mutex, CacheMetadataChargePolicy metadata_charge_policy) { … } } after { std::shared_ptr<Cache> NewLRUCache(const LRUCacheOptions& cache_opts) { … } } unlike fn NewLRUCache: "a new definition for the unchanged public prototype; it passes a null tier"
+        }
+    }
+    step "The `LRUCache` constructor gives the same tier object to each shard, and each shard keeps a shared pointer to it. The new parameter of `LRUCache` defaults to null. The shard constructor has no default for it." {
+        file "cache/lru_cache.cc" {
+            in fn LRUCacheShard::LRUCacheShard {
+                add { const std::shared_ptr<TieredCache>& tiered_cache }
+                add { tiered_cache_(tiered_cache) }
+            }
+            in fn LRUCache::LRUCache {
+                add { const std::shared_ptr<TieredCache>& tiered_cache }
+                add { tiered_cache } after { metadata_charge_policy }
+            }
+        }
+        file "cache/lru_cache.h" {
+            add { #include "rocksdb/tiered_cache.h" }
+            add { const std::shared_ptr<TieredCache>& tiered_cache }
+            add { const std::shared_ptr<TieredCache>& tiered_cache = nullptr }
+            add { std::shared_ptr<TieredCache> tiered_cache_; }
+        }
+    }
+}
+
+step "The sharded caches carry the new calls from the public API to the shard that owns the key. `LRUCache` uses the tier there. `ClockCache` accepts the new calls but has no tier." {
+    step "`CacheShard`, the interface of one shard, gets pure virtual forms of the new calls, so each shard class must implement them. Its old `Release` loses the default `force_erase = false`." {
+        file "cache/sharded_cache.h" {
+            in class CacheShard {
+                add { virtual Status Insert(const Slice& key, uint32_t hash, void* value, Cache::CacheItemHelperCallback helper_cb, size_t charge, Cache::Handle** handle, Cache::Priority priority) = 0; } unlike fn Insert: "a new overload that takes a helper callback; the old Insert stays"
+                add { virtual Cache::Handle* Lookup(const Slice& key, uint32_t hash, Cache::CacheItemHelperCallback helper_cb, const Cache::CreateCallback& create_cb, Cache::Priority priority, bool wait) = 0; virtual bool Release(Cache::Handle* handle, bool useful, bool force_erase) = 0; virtual bool isReady(Cache::Handle* handle) = 0; virtual void Wait(Cache::Handle* handle) = 0; } unlike fn Release: "a new overload with the useful argument; the old Release stays"
+                replace { bool force_erase = false } => { bool force_erase }
+            }
+        }
+    }
+    step "`ShardedCache` finds the shard from the hash of the key or of the handle, and forwards each call to it. `WaitAll` is pure virtual here, so each cache class must define it. Look twice at the new `Release`: its `force_erase` has a default here. A call `Release(handle, true)` on a `ShardedCache` type is therefore ambiguous, while the same call on `Cache` still works." {
+        file "cache/sharded_cache.h" {
+            in class ShardedCache {
+                add { virtual void WaitAll(std::vector<Handle*>& handles) override = 0; }
+                add { virtual Status Insert(const Slice& key, void* value, CacheItemHelperCallback helper_cb, size_t chargge, Handle** handle = nullptr, Priority priority = Priority::LOW) override; } unlike fn Insert: "a new overload that takes a helper callback; the old Insert stays"
+                add { virtual Handle* Lookup(const Slice& key, CacheItemHelperCallback helper_cb, const CreateCallback& create_cb, Priority priority, bool wait, Statistics* stats = nullptr) override; virtual bool Release(Handle* handle, bool useful, bool force_erase = false) override; virtual bool isReady(Handle* handle) override; virtual void Wait(Handle* handle) override; } unlike fn Release: "a new overload with the useful argument; the old Release stays"
+            }
+        }
+        file "cache/sharded_cache.cc" {
+            add { Status ShardedCache::Insert(const Slice& key, void* value, CacheItemHelperCallback helper_cb, size_t charge, Handle** handle, Priority priority) { … } } unlike fn Insert: "a new overload that takes a helper callback; the old Insert stays"
+            add { Cache::Handle* ShardedCache::Lookup(const Slice& key, CacheItemHelperCallback helper_cb, const CreateCallback& create_cb, Priority priority, bool wait, Statistics*) { … } } unlike fn Lookup: "a new overload that takes the callbacks; the old Lookup stays"
+            add { bool ShardedCache::isReady(Handle* handle) { … } }
+            add { void ShardedCache::Wait(Handle* handle) { … } }
+            add { bool ShardedCache::Release(Handle* handle, bool useful, bool force_erase) { … } } unlike fn Release: "a new overload with the useful argument; the old Release stays"
+        }
+    }
+    step "In the LRU shard, the old `Lookup` calls the new one with a null `helper_cb`, so it never asks the tier. Both public `Insert` forms call one private `Insert`. The new `Release` ignores `useful`. Each handle is ready and the waits do nothing, because the tier lookup is synchronous." {
+        file "cache/lru_cache.h" {
+            in class LRUCacheShard {
+                replace { virtual Status Insert(const Slice& key, uint32_t hash, void* value, size_t charge, void (*deleter)(const Slice& key, void* value), Cache::Handle** handle, Cache::Priority priority) override; } => { virtual Status Insert(const Slice& key, uint32_t hash, void* value, size_t charge, void (*deleter)(const Slice& key, void* value), Cache::Handle** handle, Cache::Priority priority) override { return Insert(key, hash, value, charge, deleter, nullptr, handle, priority); } }
+                add { virtual Status Insert(const Slice& key, uint32_t hash, void* value, Cache::CacheItemHelperCallback helper_cb, size_t charge, Cache::Handle** handle, Cache::Priority priority) override { … } } unlike fn Insert: "a new overload that takes a helper callback; the old Insert stays"
+                add { virtual Cache::Handle* Lookup(const Slice& key, uint32_t hash, ShardedCache::CacheItemHelperCallback helper_cb, const ShardedCache::CreateCallback& create_cb, ShardedCache::Priority priority, bool wait) override; }
+                replace { virtual Cache::Handle* Lookup(const Slice& key, uint32_t hash) override; } => { virtual Cache::Handle* Lookup(const Slice& key, uint32_t hash) override { return Lookup(key, hash, nullptr, nullptr, Cache::Priority::LOW, true); } }
+                add { virtual bool Release(Cache::Handle* handle, bool, bool force_erase) override { … } virtual bool isReady(Cache::Handle*) override { … } virtual void Wait(Cache::Handle*) override {} } unlike fn Release: "a new overload with the useful argument; the old Release stays"
+            }
+            in class LRUCache {
+                add { virtual void WaitAll(std::vector<Handle*>&) override {} }
+            }
+        }
+    }
+    step "The `ClockCache` shard takes the deleter from `helper_cb` and stores the entry as before. Its new `Lookup` ignores the callbacks, the priority, and `wait`, and searches only memory. The new `Release` ignores `useful`, and the waits do nothing." {
+        file "cache/clock_cache.cc" {
+            in class ClockCacheShard {
+                replace { Cache::Handle* Lookup(const Slice& key, uint32_t hash) override; } => {
+  Status Insert(const Slice& key, uint32_t hash, void* value,
+                Cache::CacheItemHelperCallback helper_cb, size_t charge,
+                Cache::Handle** handle, Cache::Priority priority) override {
+    Cache::DeletionCallback delete_cb;
+    (*helper_cb)(nullptr, nullptr, &delete_cb);
+    return Insert(key, hash, value, charge, delete_cb, handle, priority);
+  }
+  Cache::Handle* Lookup(const Slice& key, uint32_t hash) override;
+  Cache::Handle* Lookup(const Slice& key, uint32_t hash,
+                        Cache::CacheItemHelperCallback /*helper_cb*/,
+                        const Cache::CreateCallback& /*create_cb*/,
+                        Cache::Priority /*priority*/, bool /*wait*/) override {
+    return Lookup(key, hash);
+  }
+  bool Release(Cache::Handle* handle, bool /*useful*/,
+               bool force_erase) override {
+    return Release(handle, force_erase);
+  }
+  bool isReady(Cache::Handle* /*handle*/) override { return true; }
+  void Wait(Cache::Handle* /*handle*/) override {}
+                }
+            }
+            in class ClockCache {
+                replace { void DisownData() override { shards_ = nullptr; } } => {
+  void DisownData() override { shards_ = nullptr; }
+  void WaitAll(std::vector<Handle*>& /*handles*/) override {}
+                }
+            }
+        }
+    }
+}
+
+step "`SimCache`, a wrapper that simulates a cache of a different size, makes the new forms of `Insert`, `Lookup`, and `Release` callable on its implementation class. It inherits their default bodies, which call its old methods. The wrapped cache therefore never receives a `helper_cb`, so its tier is not used through `SimCache`." {
+    file "utilities/simulator_cache/sim_cache.cc" {
+        add { using Cache::Insert; }
+        add { using Cache::Lookup; }
+        add { using Cache::Release; }
+    }
+}
+
+step "An entry of the LRU cache now stores either a plain deleter or a `helper_cb`, and a flag says whether it can go to the tier. An entry inserted with a plain deleter is freed as before and never goes to the tier." {
+    step "`LRUHandle`, the record of one entry, keeps either the deleter or the `helper_cb` in one union, `info_`. The flag `IS_TIERED_CACHE_COMPATIBLE` says which of the two is valid. `IS_PROMOTED` marks an entry that came from the tier. Two parts have no use yet: no caller sets or reads `IS_PENDING`, and no code uses the `tiered_handle` member of the union." {
+        file "cache/lru_cache.h" {
+            replace { void (*deleter)(const Slice&, void* value); } => {
+                union Info {
+                    Info() {}
+                    ~Info() {}
+                    void (*deleter)(const Slice&, void* value);
+                    ShardedCache::CacheItemHelperCallback helper_cb;
+                    // This needs to be explicitly constructed and destructed
+                    std::unique_ptr<TieredCacheHandle> tiered_handle;
+                } info_;
+            }
+            add { IS_TIERED_CACHE_COMPATIBLE = (1 << 4), IS_PENDING = (1 << 5), IS_PROMOTED = (1 << 6) }
+            add fn IsTieredCacheCompatible
+            add fn IsPending
+            add fn IsPromoted
+            add fn SetTieredCacheCompatible
+            add fn SetIncomplete
+            add fn SetPromoted
+        }
+    }
+    step "`Free` asks the `helper_cb` for the deleter when the entry is compatible with the tier. It calls the result with no null check, so each helper must supply a deletion callback. A null plain deleter is still allowed." {
+        file "cache/lru_cache.h" {
+            in fn Free {
+                replace { if (deleter) { (*deleter)(key(), value); } } => { if (!IsTieredCacheCompatible() && info_.deleter) { (*info_.deleter)(key(), value); } else if (IsTieredCacheCompatible()) { ShardedCache::DeletionCallback del_cb; (*info_.helper_cb)(nullptr, nullptr, &del_cb); (*del_cb)(key(), value); } }
+            }
+        }
+    }
+    step "The private `Insert` of the shard receives both a deleter and a `helper_cb`. When `helper_cb` is not null, it stores that callback and marks the entry as compatible with the tier. Otherwise it stores the deleter. It clears `flags` earlier, because the mark is a bit in them." {
+        file "cache/lru_cache.cc" {
+            in fn LRUCacheShard::Insert {
+                add { Cache::CacheItemHelperCallback helper_cb }
+                move { e->flags = 0; } to after { e->value = value; }
+                replace { e->deleter = deleter; } => { if (helper_cb) { e->SetTieredCacheCompatible(true); e->info_.helper_cb = helper_cb; } else { e->info_.deleter = deleter; } }
+            }
+        }
+        file "cache/lru_cache.h" {
+            add { Status Insert(const Slice& key, uint32_t hash, void* value, size_t charge, void (*deleter)(const Slice& key, void* value), Cache::CacheItemHelperCallback helper_cb, Cache::Handle** handle, Cache::Priority priority); } unlike fn Insert: "a new private overload that takes both a deleter and a helper callback"
+        }
+    }
+}
+
+step "A new test proves one cycle of eviction to the tier and promotion from it. The other test changes only adapt helper code to the new interfaces. No test covers a failed tier read, a refused promotion, `SetCapacity`, or `Erase` with a tier." {
+    step "`TestTieredCache` is a tier in memory that saves flat copies through the callbacks and counts its inserts and lookups. The memory cache holds 1024 bytes and each item has 1020. The insert of `k2` evicts `k1` to the tier, although the test comment says `k2`. The lookup of `k2` hits memory. The lookup of `k1` promotes it and evicts `k2`. The test expects two tier inserts, one tier lookup, and handles that are not null. It counts the created objects but does not check that count, and it does not compare the data after the promotion." {
+        file "cache/lru_cache_test.cc" {
+            add { #include "rocksdb/cache.h" }
+            add { #include "util/coding.h" }
+            add { #include "util/random.h" }
+            add class TestTieredCache
+            add { TEST_F(LRUCacheTest, TestTieredCache) { … } }
+        }
+    }
+    step "The existing LRU shard tests pass a null tier to the constructor, so they still test the cache with memory only." {
+        file "cache/lru_cache_test.cc" {
+            add { nullptr } after { kDontChargeCacheMetadata }
+        }
+    }
+    step "Test caches that override only an old `Insert`, `Lookup`, or `Release` now also expose the new forms. In the classes based on `CacheWrapper`, a new form reaches the overridden old method. In `MockCache`, the new `Insert` goes to `ShardedCache` and skips the counters of the mock." {
+        file "db/db_basic_test.cc" {
+            add { using Cache::Insert; }
+            add { using Cache::Lookup; }
+        }
+        file "db/db_block_cache_test.cc" {
+            add { using ShardedCache::Insert; }
+            add { using Cache::Lookup; }
+        }
+        file "db/db_test_util.h" {
+            add { using Cache::Insert; }
+            add { using Cache::Lookup; }
+            add { using Cache::Release; }
+        }
+    }
+}

@@ -1,0 +1,68 @@
+step "Travis now fails a pull request when `black`, a Python code formatter, would change a file. Only the Python 3.6 job installs and runs it." {
+    step "The 3.6 job installs the newest `black`. The version is not pinned, so a later `black` release with other style rules can fail an unchanged tree." {
+        file ".travis.yml" changed {
+            insert "    - \"if [[ $TRAVIS_PYTHON_VERSION = 3.6 ]]; then pip install -U black; fi\"\n" before "    - \"if [[ $TRAVIS_PYTHON_VERSION != pypy* ]]; then pip install -U mypy; fi\""
+        }
+    }
+    step "`black --check .` runs from the repository root, so it also covers `docs/conf.py`, `setup.py`, and the tests. `flake8` excludes `docs/conf.py`, so `black` is the only style check on that file. `--check` reports a style difference as a failure and writes no file." {
+        file ".travis.yml" changed {
+            insert "    - \"if [[ $TRAVIS_PYTHON_VERSION = 3.6 ]]; then black --check .; fi\"\n" before "    - \"flake8 .\""
+        }
+    }
+    step "`pyproject.toml` is new and holds only the `black` settings. The line length is 79 characters, and the target version is Python 3.5. `skip-string-normalization` keeps the quotes of each string as they are." {
+        add file "pyproject.toml"
+    }
+}
+step "`test_repr` now runs each `numeric_range` case in a `subTest`. A failure names the arguments of the case, and the cases after it still run. The message of the pull request does not mention this change." {
+    file "tests/test_more.py" {
+        in fn test_repr in class NumericRangeTests {
+            wrap { self.assertIn(repr(mi.numeric_range(*args)), expected) } => {
+                with self.subTest(args=args):
+                    …
+            }
+        }
+    }
+}
+step "The existing Python files now have the `black` style. The library, the tests, and the Sphinx settings keep their behavior. Most of the diff, such as the test tables, changes only line breaks, spaces, and end commas. The message says that very little changed in `recipes.py`, but that file did not change at all." {
+    step "Two assignments that unpack one value get parentheses around the target. `(x,) = y` does the same as `x, = y`: it still raises `ValueError` when `y` does not hold exactly one value." {
+        file "more_itertools/more.py" {
+            in fn __init__ in class numeric_range { replace { self._stop, = args } => { (self._stop,) = args } }
+        }
+        file "tests/test_recipes.py" {
+            in fn test_legacy_order { replace { warning, = caught } => { (warning,) = caught } }
+        }
+    }
+    step "In `test_repr`, the expected texts for `Decimal` and `Fraction` are now two adjacent string literals in parentheses. Python joins them to the same text as before, so the test expects the same `repr`." {
+        file "tests/test_more.py" {
+            in fn test_repr in class NumericRangeTests {
+                replace { "numeric_range(Decimal('1.0'), Decimal('9.0'), Decimal('1.5'))" } => { ("numeric_range(Decimal('1.0'), Decimal('9.0'), " "Decimal('1.5'))") }
+                replace { "numeric_range(Fraction(1, 1), Fraction(5, 1), Fraction(3, 2))" } => { ("numeric_range(Fraction(1, 1), Fraction(5, 1), " "Fraction(3, 2))") }
+            }
+        }
+    }
+    step "Each disabled top-level Sphinx option in `docs/conf.py` gets a space after its `#`. The options stay comments, so Sphinx still uses its defaults for them." {
+        file "docs/conf.py" {
+            text "#needs_sphinx" => "# needs_sphinx"
+            text "#source_encoding" => "# source_encoding"
+            text "#language" => "# language"
+            text "#today = " => "# today = "
+            text "#today_fmt" => "# today_fmt"
+            text "#default_role" => "# default_role"
+            text "#add_function_parentheses" => "# add_function_parentheses"
+            text "#add_module_names" => "# add_module_names"
+            text "#show_authors" => "# show_authors"
+            text "#modindex_common_prefix" => "# modindex_common_prefix"
+            text "#html_" => "# html_"
+            text "#latex_" => "# latex_"
+            text "#man_show_urls" => "# man_show_urls"
+            text "#texinfo_" => "# texinfo_"
+        }
+    }
+    step "The three disabled entries of `latex_elements` lose the empty lines between them and get an indent. They keep `#` with no space, and the dictionary stays empty." {
+        file "docs/conf.py" {
+            comment "'papersize'" => "# The paper size ('letterpaper' or 'a4paper').\n#'papersize': 'letterpaper',\n# The font size ('10pt', '11pt' or '12pt').\n#'pointsize': '10pt',\n# Additional stuff for the LaTeX preamble.\n#'preamble': '',"
+            comment "'pointsize'" => ""
+            comment "'preamble'" => ""
+        }
+    }
+}

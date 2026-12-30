@@ -1,0 +1,79 @@
+step "Applications can now compress HTTP responses with the new `GZipMiddleware`. It acts when the request's `Accept-Encoding` header contains `gzip`. Complete bodies below `minimum_size` bytes, 500 by default, stay uncompressed. Look twice at responses that already have a `Content-Encoding`, because the middleware compresses them again." {
+    step "`GZipMiddleware` selects the requests to compress. The test is a substring search, so `gzip;q=0`, which refuses gzip, also turns compression on. Other HTTP requests and other scope types, such as WebSocket, go to the wrapped application unchanged." {
+        file "starlette/middleware/gzip.py" { add class GZipMiddleware }
+    }
+    step "`GZipResponder` handles one response and holds back the start message until the first body message, because the headers depend on that body. A complete body below `minimum_size` goes out unchanged, and the responder adds nothing to `Vary`. A larger complete body is compressed, and `Content-Length` becomes the compressed size. A streamed body is compressed at any size, and `Content-Length` is removed. Both compressed forms set `Content-Encoding: gzip` and add `Accept-Encoding` to `Vary`. The code overwrites an existing `Content-Encoding`, so the client cannot see the first encoding. It never flushes the compressor between chunks, so a streamed chunk can reach the client late. A start message without `headers` raises `KeyError` when the body is compressed." {
+        file "starlette/middleware/gzip.py" { add class GZipResponder }
+    }
+    step "The rest of the module is its imports and `unattached_send`. This placeholder raises `RuntimeError` if the responder sends a message before the server's `send` is set." {
+        add file "starlette/middleware/gzip.py"
+    }
+}
+
+step "`CORSMiddleware`, which adds the cross-origin headers, now sets `Vary: Origin` per response instead of in shared state. Before, one response's `Vary` value could appear in later responses. Look twice at disallowed origins: with an origin list or regex, their non-preflight responses no longer get `Vary: Origin`. No test checks `Vary` in that case." {
+    step "The new public method `MutableHeaders.add_vary_header` appends a value to an existing `Vary` header, or creates the header. It does not check for duplicates, so a value that is already present appears twice. `GZipResponder` uses it too." {
+        file "starlette/datastructures.py" { add fn add_vary_header in class MutableHeaders }
+    }
+    step "`Vary: Origin` is no longer one of the fixed headers that `send` writes over every response to a request with `Origin`. A disallowed origin therefore keeps the application's own `Vary` value, which the middleware replaced before. Preflight responses still always carry `Vary: Origin` when origins are restricted." {
+        file "starlette/middleware/cors.py" {
+            in fn __init__ {
+                remove {
+                    else:
+                        simple_headers["Vary"] = "Origin"
+                }
+            }
+        }
+    }
+    step "When the origin matches a restricted list or regex, `send` now adds `Origin` to the `Vary` header of this response only. The old code stored the combined value in `self.simple_headers`, which all requests share." {
+        file "starlette/middleware/cors.py" {
+            in fn send {
+                replace {
+                    if "vary" in headers:
+                        self.simple_headers["Vary"] = f"{headers.get('vary')}, Origin"
+                } => { headers.add_vary_header("Origin") }
+            }
+        }
+    }
+}
+
+step "`CORSMiddleware.send` now prints to standard output in production, which the pull request does not mention. Each response to a non-preflight request with an `Origin` header prints its start message, including any `Set-Cookie` values. When the origin matches a restricted list or regex, the changed headers are printed too." {
+    file "starlette/middleware/cors.py" {
+        in fn send {
+            add { print(message) } before { message.setdefault("headers", []) }
+            add { print(headers) } after {
+                if "vary" in headers:
+                    self.simple_headers["Vary"] = f"{headers.get('vary')}, Origin"
+            }
+        }
+    }
+}
+
+step "Four new tests prove the main paths of `GZipMiddleware`. With gzip accepted, a 4000-byte text is compressed and gets a smaller `Content-Length`. With `identity`, or with a 2-byte body, the response has no `Content-Encoding`. A stream of ten 400-byte chunks decodes correctly and has no `Content-Length`; these four tests do not check `Vary` or chunk timing." {
+    add file "tests/middleware/test_gzip.py"
+}
+
+step "The middleware tests are split into one file for each middleware under `tests/middleware/`. The test functions and their assertions do not change." {
+    step "The CORS tests stay together, and their file `tests/test_middleware.py` becomes `tests/middleware/test_cors.py`." {
+        file "tests/test_middleware.py" => "tests/middleware/test_cors.py"
+    }
+    step "The trusted host test moves to its own file with its import. It still expects status 200 for an allowed host and 400 for an invalid one." {
+        add file "tests/middleware/test_trusted_host.py"
+        file "tests/test_middleware.py" {
+            move { from starlette.middleware.trustedhost import TrustedHostMiddleware } to file "tests/middleware/test_trusted_host.py"
+            move { def test_trusted_host_middleware(): … } to file "tests/middleware/test_trusted_host.py"
+        }
+    }
+    step "The HTTPS redirect test moves to its own file with its import. It still expects status 200 over HTTPS, and a 301 to the HTTPS address over HTTP." {
+        add file "tests/middleware/test_https_redirect.py"
+        file "tests/test_middleware.py" {
+            move { from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware } to file "tests/middleware/test_https_redirect.py"
+            move { def test_https_redirect_middleware(): … } to file "tests/middleware/test_https_redirect.py"
+        }
+    }
+}
+
+step "The middleware guide now describes `GZipMiddleware` and its `minimum_size` argument. The example fails with `NameError` when copied, because it imports `TrustedHostMiddleware` instead of `GZipMiddleware`. The text does not say that `minimum_size` has no effect on streamed responses." {
+    file "docs/middleware.md" changed {
+        insert "## GZipMiddleware\n\nHandles GZip responses for any request that includes `\"gzip\"` in the `Accept-Encoding` header.\n\nThe middleware will handle both standard and streaming responses.\n\n```python\nfrom starlette.applications import Starlette\nfrom starlette.middleware.trustedhost import TrustedHostMiddleware\n\n\napp = Starlette()\napp.add_middleware(GZipMiddleware, minimum_size=1000)\n```\n\nThe following arguments are supported:\n\n* `minimum_size` - Do not GZip responses that are smaller than this minimum size in bytes. Defaults to `500`.\n\n" before "## Using ASGI middleware without Starlette"
+    }
+}

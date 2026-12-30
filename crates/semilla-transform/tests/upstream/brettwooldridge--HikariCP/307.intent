@@ -1,0 +1,284 @@
+step "The pool measures the connection timeout, the idle time, the usage time, and the shutdown wait with `System.nanoTime()` instead of `System.currentTimeMillis()`. A change of the system clock no longer shortens or extends a connection timeout, an idle time, or the shutdown wait. Configuration values and the text of the timeout exception stay in milliseconds. Look twice at the units: a start time in epoch milliseconds now gives a wrong result with no compile error." {
+    step "`elapsedTimeMs` now expects a start value from `System.nanoTime()` and converts the difference to milliseconds, rounded down. Its signature and its Javadoc do not show this new contract. Code outside this project that still passes `System.currentTimeMillis()` compiles but gets a meaningless number. The new `elapsedTimeNano` gives the same difference in nanoseconds." {
+        file "src/main/java/com/zaxxer/hikari/util/UtilityElf.java" {
+            in fn elapsedTimeMs {
+                replace { System.currentTimeMillis() - start } => { TimeUnit.NANOSECONDS.toMillis(elapsedTimeNano(start)) }
+            }
+            add fn elapsedTimeNano
+        }
+    }
+    step "`PoolBagEntry` is the pool's record of one physical connection. Its public fields `lastAccess` and `lastOpenTime` become `lastAccessNano` and `lastOpenNano`, so code that reads the old names no longer compiles. The connection proxy records its last use in the same unit and copies it to the entry on close. `PoolBagEntry.toString()` now prints nanosecond counters, which a reader of a log cannot convert to a date." {
+        file "src/main/java/com/zaxxer/hikari/pool/PoolBagEntry.java", "src/main/java/com/zaxxer/hikari/pool/HikariPool.java", "src/main/java/com/zaxxer/hikari/proxy/ConnectionProxy.java", "src/main/java/com/zaxxer/hikari/metrics/CodaHaleMetricsTracker.java" {
+            rename lastAccess => lastAccessNano
+            rename lastOpenTime => lastOpenNano
+        }
+        file "src/main/java/com/zaxxer/hikari/pool/PoolBagEntry.java", "src/main/java/com/zaxxer/hikari/proxy/ConnectionProxy.java" {
+            rewrite { System.currentTimeMillis() } => { System.nanoTime() }
+        }
+    }
+    step "`HikariPool.getConnection` converts its millisecond argument to nanoseconds and waits on the connection bag in nanoseconds. After it discards an evicted or dead connection, it computes the remaining time in nanoseconds. It tries again while any time remains; before, the remainder was in whole milliseconds. The parameter loses `final` because the method now overwrites it with the converted value." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeNano; }
+            replace { final long hardTimeout } => { long hardTimeout }
+            in fn getConnection {
+                replace { final long start = System.currentTimeMillis(); } => { final long start = System.nanoTime(); }
+                add { hardTimeout = TimeUnit.MILLISECONDS.toNanos(hardTimeout); }
+                move { long timeout = hardTimeout; } to before { do { … } while (timeout > 0L); }
+                replace { TimeUnit.MILLISECONDS } => { TimeUnit.NANOSECONDS }
+                replace { hardTimeout - elapsedTimeMs(start) } => { hardTimeout - elapsedTimeNano(start) }
+            }
+        }
+    }
+    step "The pool still skips the alive test for a connection that was used within the bypass window, 1000 ms by default. It now computes this age from `lastAccessNano`. It also reads the clock again after the alive test to set the open time. So the `Usage` histogram no longer includes the time of that test." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            in fn getConnection {
+                remove { final long now = System.currentTimeMillis(); }
+                replace { now - $age } => { elapsedTimeMs($age) }
+                replace { setConnectionLastOpen(bagEntry, now) } => { setConnectionLastOpen(bagEntry, System.nanoTime()) }
+            }
+        }
+    }
+    step "`setConnectionLastOpen`, the metrics hook that stores this open time, now receives a `System.nanoTime()` value. The parameter becomes `nowNano`, and the Javadoc states the unit. The signature type stays `long`, so an override that expects epoch milliseconds still compiles." {
+        file "src/main/java/com/zaxxer/hikari/metrics/CodaHaleMetricsTracker.java", "src/main/java/com/zaxxer/hikari/metrics/MetricsTracker.java" {
+            in fn setConnectionLastOpen { rename now => nowNano }
+        }
+        file "src/main/java/com/zaxxer/hikari/metrics/MetricsTracker.java" {
+            doc fn setConnectionLastOpen
+        }
+    }
+    step "The housekeeper, the periodic task that retires idle connections, compares the idle age with `idleTimeout` in nanoseconds. It subtracts the two clock values before it compares them, which stays correct when `nanoTime` overflows. An `idleTimeout` of 0 still disables the check." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            in class HouseKeeper {
+                replace { System.currentTimeMillis() } => { System.nanoTime() }
+                replace { configuration.getIdleTimeout() } => { TimeUnit.MILLISECONDS.toNanos(configuration.getIdleTimeout()) }
+                replace { now > bagEntry.lastAccess + idleTimeout } => { now - bagEntry.lastAccessNano > idleTimeout }
+            }
+        }
+    }
+    step "The loop in `HikariPool.shutdown` that aborts active connections keeps its limit of 5 seconds. It now measures this limit in nanoseconds." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            in fn shutdown {
+                replace { System.currentTimeMillis() } => { System.nanoTime() }
+                replace { elapsedTimeMs(start) < TimeUnit.SECONDS.toMillis(5) } => { elapsedTimeNano(start) < TimeUnit.SECONDS.toNanos(5) }
+            }
+        }
+    }
+}
+
+step "`HikariDataSource.close()` now lets exactly one caller run the shutdown. Before, two threads could both read `isShutdown` as false and both continue. `getAndSet(true)` makes the test and the write one atomic operation. A second caller still returns at once, possibly before the first caller has finished the shutdown." {
+    file "src/main/java/com/zaxxer/hikari/HikariDataSource.java" {
+        step "The first call to `close()` sets the flag and continues. Each later call sees `true` and returns." {
+            in fn close {
+                replace { if (isShutdown) { … } } => { if (isShutdown.getAndSet(true)) { … } }
+                remove { isShutdown = true; }
+            }
+        }
+        step "The flag changes from a `volatile boolean` to an `AtomicBoolean`. The other methods read it with `get()` and behave as before." {
+            add { import java.util.concurrent.atomic.AtomicBoolean; }
+            replace { private volatile boolean isShutdown; } => { private final AtomicBoolean isShutdown = new AtomicBoolean(); }
+            rewrite { isShutdown } => { isShutdown.get() } except in fn close
+        }
+    }
+}
+
+step "`HikariPool.getConnection` now starts the metrics record inside the `try` block. If `recordConnectionRequest` throws, the `finally` block releases the suspend/resume lock; before, that permit was lost. This matters only when pool suspension is allowed, because the lock does nothing otherwise. The method still passes epoch milliseconds to `recordConnectionRequest`, unlike the other time values of this change." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        in fn getConnection {
+            move { final MetricsContext metricsContext = …; } to before { do { … } while (timeout > 0L); } {
+                replace { start } => { System.currentTimeMillis() }
+            }
+        }
+    }
+}
+
+step "`HikariPool.shutdown` now stops the executor that aborts active connections also when the abort loop throws. Before, an exception in the loop skipped the `shutdown()` call of that executor. The shutdown of `closeConnectionExecutor` stays outside this `finally`, so an exception still skips it." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        in fn shutdown {
+            replace {
+                final long start = $clock;
+                do { $..body } while ($condition);
+                assassinExecutor.shutdown();
+                assassinExecutor.awaitTermination(5L, TimeUnit.SECONDS);
+            } => {
+                try {
+                    final long start = $clock;
+                    do { $..body } while ($condition);
+                } finally {
+                    assassinExecutor.shutdown();
+                    assassinExecutor.awaitTermination(5L, TimeUnit.SECONDS);
+                }
+            }
+        }
+    }
+}
+
+step "`PoolUtilities.executeSql`, which runs the connection init SQL, closes its statement with try-with-resources. When both the SQL and `close()` fail, the caller now gets the SQL error, with the close error attached as suppressed. Before, the close error replaced the SQL error." {
+    file "src/main/java/com/zaxxer/hikari/pool/PoolUtilities.java" {
+        in fn executeSql {
+            replace {
+                Statement statement = connection.createStatement();
+                try { $..body } finally { statement.close(); }
+            } => {
+                try (Statement statement = connection.createStatement()) { $..body }
+            }
+        }
+    }
+}
+
+step "`HikariConfig.loadProperties` opens the property file with `java.nio.file` instead of `java.io.File`. A regular file still wins, and any other name is still looked up on the classpath. New failure case: `Paths.get` throws `InvalidPathException` for a name that is not a legal path on the platform. Before, such a name went on to the classpath lookup." {
+    file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+        step "The imports only support the new calls in `loadProperties`. No other method of `HikariConfig` uses these file classes." {
+            remove { import java.io.File; }
+            remove { import java.io.FileInputStream; }
+            add { import java.nio.file.Files; }
+            add { import java.nio.file.Path; }
+            add { import java.nio.file.Paths; }
+        }
+        step "`Paths.get` runs before the `try` block, so its `InvalidPathException` goes directly to the caller. A name that is not a regular file still skips the file read." {
+            in fn loadProperties {
+                replace { final File propFile = new File(propertyFileName); } => { final Path propFile = Paths.get(propertyFileName); }
+                replace { propFile.isFile() } => { Files.isRegularFile(propFile) }
+                replace { new FileInputStream(propFile) } => { Files.newInputStream(propFile) }
+            }
+        }
+    }
+}
+
+step "The public classes `MetricsTracker` and `ConcurrentBag`, the container of the pooled connections, now implement `AutoCloseable`. A caller can use them in try-with-resources. Their `close()` methods keep their behavior and declare no checked exception." {
+    step "`MetricsTracker.close()` still does nothing in the base class." {
+        file "src/main/java/com/zaxxer/hikari/metrics/MetricsTracker.java" {
+            replace { public class MetricsTracker { $..body } } => { public class MetricsTracker implements AutoCloseable { $..body } }
+            in fn close { add { @Override } }
+        }
+    }
+    step "`ConcurrentBag.close()` still only blocks further `add` calls. It does not close the connections in the bag." {
+        file "src/main/java/com/zaxxer/hikari/util/ConcurrentBag.java" {
+            replace { public class ConcurrentBag<T extends IConcurrentBagEntry> { $..body } } => { public class ConcurrentBag<T extends IConcurrentBagEntry> implements AutoCloseable { $..body } }
+            in fn close { add { @Override } }
+        }
+    }
+}
+
+step "Log calls pass the object itself instead of the result of `toString()`. The logger builds the text only when the level is on, so a disabled debug message no longer calls `toString()` of the driver's connection. The message text stays the same." {
+    file "src/main/java/com/zaxxer/hikari/util/ConcurrentBag.java" {
+        rewrite { LOGGER.warn($text, bagEntry.toString()) } => { LOGGER.warn($text, bagEntry) }
+    }
+    file "src/main/java/com/zaxxer/hikari/pool/PoolUtilities.java" {
+        rewrite { $object.toString() } => { $object }
+    }
+    file "src/main/java/com/zaxxer/hikari/proxy/ConnectionProxy.java" {
+        in fn checkException { rewrite { $object.toString() } => { $object } }
+    }
+}
+
+step "The rest of the production code changes only its form. Behavior stays the same." {
+    step "`CodaHaleMetricsTracker` reads the pool name once in the constructor and once in `close()`, instead of once for each metric. The metric names stay the same." {
+        file "src/main/java/com/zaxxer/hikari/metrics/CodaHaleMetricsTracker.java" {
+            in fn CodaHaleMetricsTracker {
+                move { pool.getConfiguration().getPoolName() } => { poolName } to let poolName before { this.connectionObtainTimer = …; }
+            }
+            in fn close {
+                move { pool.getConfiguration().getPoolName() } => { poolName } to let poolName before { registry.remove(MetricRegistry.name(…, "pool", "Wait")); }
+            }
+        }
+    }
+    step "`ConcurrentBag.borrow` computes its elapsed time with `elapsedTimeNano`. The bag used `nanoTime` before this change too." {
+        file "src/main/java/com/zaxxer/hikari/util/ConcurrentBag.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeNano; }
+            replace { (System.nanoTime() - startScan) } => { elapsedTimeNano(startScan) }
+        }
+    }
+    step "Four fields that only the constructor sets become `final`." {
+        file "src/main/java/com/zaxxer/hikari/pool/PoolUtilities.java" {
+            replace { private String poolName; } => { private final String poolName; }
+        }
+        file "src/main/java/com/zaxxer/hikari/proxy/JavassistProxyFactory.java" {
+            replace { private ClassPool classPool; } => { private final ClassPool classPool; }
+        }
+        file "src/main/java/com/zaxxer/hikari/util/DefaultThreadFactory.java" {
+            replace { private String threadName; } => { private final String threadName; }
+            replace { private boolean daemon; } => { private final boolean daemon; }
+        }
+    }
+    step "Three private methods lose a `final` that has no effect on a private method." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            replace { private final boolean addConnection() { $..body } } => { private boolean addConnection() { $..body } }
+        }
+        file "src/main/java/com/zaxxer/hikari/proxy/ConnectionProxy.java" {
+            replace { private final <T extends Statement> T trackStatement(final T statement) { $..body } } => { private <T extends Statement> T trackStatement(final T statement) { $..body } }
+            replace { private final void resetConnectionState() throws SQLException { $..body } } => { private void resetConnectionState() throws SQLException { $..body } }
+        }
+    }
+    step "Methods that already implement an interface method get `@Override`: four `run()` methods and two `getParentLogger()` methods." {
+        file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+            in fn addBagItem { add { @Override } }
+            in fn closeConnection { add { @Override } }
+            in fn fillPool { add { @Override } }
+        }
+        file "src/main/java/com/zaxxer/hikari/pool/PoolBagEntry.java" {
+            in fn PoolBagEntry { add { @Override } }
+        }
+        file "src/main/java/com/zaxxer/hikari/HikariDataSource.java", "src/main/java/com/zaxxer/hikari/util/DriverDataSource.java" {
+            in fn getParentLogger { add { @Override } }
+        }
+    }
+    step "Three small cleanups: a redundant cast to `Context` goes, a stray `;` after a method body goes, and `toArray` gets an array of the final size." {
+        file "src/main/java/com/zaxxer/hikari/HikariJNDIFactory.java" {
+            replace { (Context) (new InitialContext()) } => { new InitialContext() }
+        }
+        file "src/main/java/com/zaxxer/hikari/pool/LeakTask.java" {
+            remove { ; }
+        }
+        file "src/main/java/com/zaxxer/hikari/proxy/JavassistProxyFactory.java" {
+            replace { new Class[0] } => { new Class[paramTypes.size()] }
+        }
+    }
+}
+
+step "The tests measure their waits with `nanoTime`, as the new contract of `elapsedTimeMs` requires. Their limits stay the same. The change adds no test for concurrent `close()` calls, for the new `finally` in `shutdown`, or for a change of the system clock." {
+    step "`TestConnectionTimeoutRetry` still proves that `getConnection` waits at least the full `connectionTimeout` when each connection attempt fails. It also proves that `getConnection` returns before the timeout when a connection becomes available." {
+        file "src/test/java/com/zaxxer/hikari/TestConnectionTimeoutRetry.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeMs; }
+            rewrite { long start = System.currentTimeMillis(); } => { long start = System.nanoTime(); }
+            rewrite { System.currentTimeMillis() - start } => { elapsedTimeMs(start) }
+        }
+    }
+    step "`TestConnectionCloseBlocking` still proves that a physical close of 2 seconds does not hold `getConnection` longer than the 1500 ms timeout." {
+        file "src/test/java/com/zaxxer/hikari/TestConnectionCloseBlocking.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeMs; }
+            rewrite { System.currentTimeMillis() } => { System.nanoTime() }
+            rewrite { UtilityElf.elapsedTimeMs(start) } => { elapsedTimeMs(start) }
+        }
+    }
+    step "`testShutdown4` still waits up to 5 seconds for the pool threads to end. Then it checks that no connection remains after the shutdown." {
+        file "src/test/java/com/zaxxer/hikari/ShutdownTest.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeNano; }
+            replace { System.currentTimeMillis() } => { System.nanoTime() }
+            replace { UtilityElf.elapsedTimeMs(start) < TimeUnit.SECONDS.toMillis(5) } => { elapsedTimeNano(start) < TimeUnit.SECONDS.toNanos(5) }
+        }
+    }
+    step "`PostgresTest` keeps its run times of 15 and 42 minutes and its check for a wait of more than 5000 ms. Its `@Test` annotations are commented out, so these cases do not run in the build." {
+        file "src/test/java/com/zaxxer/hikari/PostgresTest.java" {
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeMs; }
+            add { import static com.zaxxer.hikari.util.UtilityElf.elapsedTimeNano; }
+            rewrite { long start = System.currentTimeMillis(); } => { long start = System.nanoTime(); }
+            rewrite { final long start = System.currentTimeMillis(); } => { final long start = System.nanoTime(); }
+            replace { "Timeout less than expected " + (System.currentTimeMillis() - start) + "ms" } => { "Timeout less than expected " + elapsedTimeMs(start) + "ms" }
+            replace { (System.currentTimeMillis() - start) > 5000 } => { elapsedTimeMs(start) > 5000 }
+            rewrite { UtilityElf.elapsedTimeMs(start) < TimeUnit.MINUTES.toMillis($minutes) } => { elapsedTimeNano(start) < TimeUnit.MINUTES.toNanos($minutes) }
+        }
+    }
+    step "`TestConnections` builds the failure message of one assertion without an explicit `toString()`. The assertion still checks that a closed connection prints `ClosedConnection`." {
+        file "src/test/java/com/zaxxer/hikari/TestConnections.java" {
+            replace { "Expected to contain ClosedConnection, but was " + connection.toString() } => { "Expected to contain ClosedConnection, but was " + connection }
+        }
+    }
+}
+
+step "Three Javadoc comments in `HikariPool` now match their methods. `closeConnection` documents its real parameter `bagEntry`. `isConnectionAlive` and `abortActiveConnections` no longer document a parameter and an exception that they do not have." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        doc fn closeConnection
+        doc fn isConnectionAlive
+        doc fn abortActiveConnections
+    }
+}

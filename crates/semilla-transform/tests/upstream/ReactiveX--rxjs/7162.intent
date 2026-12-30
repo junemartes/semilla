@@ -1,0 +1,66 @@
+step "The deprecated `concat` operator is gone from `rxjs/operators`: an import of it no longer compiles. Callers use `concatWith`, which takes the same sources but no scheduler. The `concat` function that `rxjs` exports stays. This is a breaking change." {
+    step "`rxjs/operators` no longer exports `concat`. The import guide, `docs_app/content/guide/importing.md`, does not change. It still lists the operator and says that nothing was removed from `rxjs/operators`." {
+        file "src/operators/index.ts" {
+            remove { export { concat } from '../internal/operators/concat'; }
+        }
+    }
+    step "The file of the operator goes, with its three deprecated signatures. One of them took a scheduler as the last argument. `concatWith` has no such signature." {
+        remove file "src/internal/operators/concat.ts"
+    }
+}
+step "`concatWith` now holds the code that it called in `concat`. For observable inputs the result is the same: the source first, then each other source after the one before it completes. Look twice at untyped callers that pass a scheduler as the last argument, because that case now fails and no test covers it." {
+    step "The body of `concat` replaces the call, without the `popScheduler` line. Before, that line took a scheduler off the end of the arguments, also for `concatWith`. Now a scheduler counts as a source. The result emits a `TypeError` when its turn comes, because a scheduler is no observable input. `innerFrom` replaces `from`, which only called `innerFrom` when it had no scheduler." {
+        file "src/internal/operators/concatWith.ts" {
+            remove { return concat(...otherSources); }
+        }
+        file "src/internal/operators/concat.ts" {
+            move { return operate(…); } to fn concatWith in file "src/internal/operators/concatWith.ts" {
+                replace { from([source, ...args], scheduler) } => { innerFrom([source, ...otherSources]) }
+            }
+        }
+    }
+    step "The file imports the three helpers of the new body in place of `concat`." {
+        file "src/internal/operators/concatWith.ts" {
+            add { import { innerFrom } from '../observable/innerFrom'; } before { import { concat } from './concat'; }
+            replace { import { concat } from './concat'; } => { import { concatAll } from '../operators/concatAll'; }
+        }
+        file "src/internal/operators/concat.ts" {
+            move { import { operate } from '../util/lift'; } to file "src/internal/operators/concatWith.ts"
+        }
+    }
+}
+step "The tests of the removed operator go. The marble tests of `concatWith` still cover the order, errors, and unsubscription for sources without a scheduler. No test now covers a scheduler argument of the operator." {
+    step "`concat-legacy-spec.ts` tested the operator at run time. Three cases passed a scheduler as the last argument. Two of them have no twin in `concatWith-spec.ts`: one with more observables, one with no other argument. Each other case has a twin there, and no twin passes a scheduler." {
+        remove file "spec/operators/concat-legacy-spec.ts"
+    }
+    step "The type tests of the operator go. `spec-dtslint/operators/concatWith-spec.ts` has the same cases, except the two with a scheduler." {
+        remove file "spec-dtslint/operators/concat-spec.ts"
+    }
+}
+step "The other tests that used the operator now use `concatWith`." {
+    step "The `lift` test proves that `concatWith` on a subclass of `Observable` returns that subclass. It no longer passes the test scheduler, and the expected output is the same." {
+        file "spec/Observable-spec.ts" {
+            in use "rxjs/operators" { replace { concat } => { concatWith } }
+            replace { 'should compose through concat' } => { 'should compose through concatWith' }
+            replace { concat(e2, rxTestScheduler) } => { concatWith(e2) }
+        }
+    }
+    step "The tests of `fromEvent`, `fromEventPattern`, `timer`, and `retry` append `NEVER` or an error to a source with `concatWith`. Their expected results do not change." {
+        file "spec/observables/fromEvent-spec.ts", "spec/observables/fromEventPattern-spec.ts", "spec/observables/timer-spec.ts", "spec/operators/retry-spec.ts" {
+            rename concat => concatWith
+        }
+    }
+    step "The `interval` tests imported `concat` but did not use it, so only the import goes." {
+        file "spec/observables/interval-spec.ts" {
+            replace { import { take, concat } from 'rxjs/operators'; } => { import { take } from 'rxjs/operators'; }
+        }
+    }
+}
+step "Two API comments now link to `concatWith` where they compare `onErrorResumeNext` with concatenation. The text after the link in `onErrorResumeNextWith` still says `concat`. The `@see` lines of both files still link to `concat`." {
+    file "src/internal/observable/onErrorResumeNext.ts" {
+        text "basically {@link concat}" => "basically {@link concatWith}"
+    }
+    file "src/internal/operators/onErrorResumeNextWith.ts" {
+        text "version of {@link concat}" => "version of {@link concatWith}"
+    }
+}

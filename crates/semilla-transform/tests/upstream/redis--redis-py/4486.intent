@@ -1,0 +1,122 @@
+step "A cluster transaction now raises `WatchError` when a retryable error occurs after the server has confirmed `WATCH`. Before, most of these errors caused a retry on a new connection without the watch, so `EXEC` could overwrite a concurrent write. Both the sync and the async client change. The caller must repeat the whole transaction, including `WATCH` and its reads." {
+    step "`_watch_acknowledged` records that a `WATCH` reply arrived. The older `_watching` is already true before `WATCH` is sent, so it cannot show that the server protects the keys. An error before the first `WATCH` reply still causes a retry. A successful `UNWATCH`, any `EXEC` reply that is not an error, and `reset()` clear the new flag." {
+        file "redis/cluster.py", "redis/asyncio/cluster.py" {
+            in class TransactionStrategy {
+                rewrite { self._watching = False } => {
+                    self._watching = False
+                    self._watch_acknowledged = False
+                } except in fn _send_command_parse_response
+                in fn _send_command_parse_response {
+                    rewrite {
+                        if command_name in self.UNWATCH_COMMANDS:
+                            self._watching = False
+                    } => {
+                        if command_name == "WATCH":
+                            self._watch_acknowledged = True
+                        elif command_name in self.UNWATCH_COMMANDS:
+                            self._watching = False
+                            self._watch_acknowledged = False
+                    }
+                }
+            }
+        }
+    }
+    step "`_reinitialize_on_error`, the callback that runs after each retryable failure, now ends the transaction if the flag is set. It first drops the connection, and for a redirect it still updates the slot map. It then calls `reset()` and raises `WatchError` with the original error as its cause. The callback also runs after the last allowed attempt, so the caller gets `WatchError` there too, not the original error. Look twice at a lost `EXEC` reply: the server may have applied the transaction, so a caller that repeats it can apply it twice." {
+        file "redis/cluster.py" {
+            in fn _reinitialize_on_error in class TransactionStrategy {
+                add {
+                    if self._watch_acknowledged:
+                        self.reset()
+                        if isinstance(error, self.SLOT_REDIRECT_ERRORS):
+                            $raise
+                        raise WatchError("An error occurred while watching keys") from error
+                } after { self._executing = False } {
+                    move { raise WatchError("Slot rebalancing occurred while watching keys") } to $raise {
+                        add { from error }
+                    }
+                }
+            }
+        }
+        file "redis/asyncio/cluster.py" {
+            in fn _reinitialize_on_error in class TransactionStrategy {
+                add {
+                    if self._watch_acknowledged:
+                        await self.reset()
+                        if isinstance(error, self.SLOT_REDIRECT_ERRORS):
+                            $raise
+                        raise WatchError("An error occurred while watching keys") from error
+                } after { self._executing = False } {
+                    move { raise WatchError("Slot rebalancing occurred while watching keys") } to $raise {
+                        add { from error }
+                    }
+                }
+            }
+        }
+    }
+    step "The old check at the start of the callback goes away. It raised `WatchError` only for a redirect (`MOVED` or `ASK`) during `EXEC`, and it did so before the callback dropped the connection or updated the slot map." {
+        file "redis/cluster.py", "redis/asyncio/cluster.py" {
+            in fn _reinitialize_on_error in class TransactionStrategy {
+                rewrite { if self._watching: … } => { }
+            }
+        }
+    }
+}
+
+step "More errors now make a cluster transaction drop its connection and count toward a topology refresh. This also applies to transactions that never use `WATCH`, which still retry afterwards." {
+    step "The Redis `TimeoutError` joins `CONNECTION_ERRORS`. Before, a timed-out attempt kept its held connection for the retry. `reset()` catches the same tuple, so a timeout during its `UNWATCH` no longer reaches the caller." {
+        file "redis/cluster.py", "redis/asyncio/cluster.py" {
+            in class TransactionStrategy {
+                rewrite { CONNECTION_ERRORS = (ConnectionError, $..others) } => { CONNECTION_ERRORS = (ConnectionError, TimeoutError, $..others) }
+            }
+        }
+    }
+    step "The cleanup condition uses `isinstance` in place of an exact type match. Subclasses such as `BusyLoadingError` and `MasterDownError` therefore take the cleanup path for the first time. After a confirmed `WATCH`, every error that reaches the callback takes it. No new test uses a subclass that the old exact match missed." {
+        file "redis/cluster.py", "redis/asyncio/cluster.py" {
+            in fn _reinitialize_on_error in class TransactionStrategy {
+                rewrite {
+                    if (
+                        type(error) in $redirects
+                        or type(error) in $failures
+                    ):
+                        $..cleanup
+                } => {
+                    # WATCH is requested before the first attempt, but only a reply
+                    # establishes the protection that a retry must not silently discard.
+                    if self._watch_acknowledged or isinstance(
+                        error, $redirects + $failures
+                    ):
+                        $..cleanup
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests inject one failure into sync and async transactions against a live cluster. They use `MOVED`, `ASK`, connection, timeout, `CLUSTERDOWN` and uncovered-slot errors. One existing sync test now expects the new error." {
+    step "After a confirmed `WATCH`, one failure in `GET`, a second `WATCH` or `EXEC` must raise `WatchError` with the injected error as its cause. The failure occurs at the send or after the reply is read. The tests prove that no second attempt runs, that the connection is released and disconnected, and that a concurrent write survives. The same pipeline then works again with a clean flag. In the `EXEC` read case the concurrent write has already aborted the transaction, so no test covers a lost reply to an applied `EXEC`." {
+        file "tests/test_cluster_transaction.py", "tests/test_asyncio/test_cluster_transaction.py" {
+            in class TestClusterTransaction { add fn test_retry_after_acknowledged_watch_raises }
+        }
+    }
+    step "An error on the first `WATCH` reply must still lead to exactly one retry. A concurrent write after that retry makes `EXEC` fail with \"Watched variable changed\", which proves that the retry installed a real watch." {
+        file "tests/test_cluster_transaction.py", "tests/test_asyncio/test_cluster_transaction.py" {
+            in class TestClusterTransaction { add fn test_error_before_watch_acknowledgement_is_retried }
+        }
+    }
+    step "The existing sync test for a held connection whose node left the cluster now expects `WatchError` from the error callback. Before, the callback returned normally. The checks that the connection goes back to its original pool stay the same." {
+        file "tests/test_cluster_transaction.py" {
+            in fn test_watch_connection_returns_to_its_node_after_node_left {
+                wrap { strategy._reinitialize_on_error(…) } => {
+                    with pytest.raises(redis.exceptions.WatchError):
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "The clustering guide tells callers to retry the whole transaction, not only the failed command, after this `WatchError`. It also says that errors before the first `WATCH` reply can still be retried." {
+    file "docs/clustering.rst" changed {
+        insert "Once a transaction's ``WATCH`` has been acknowledged, an error that would normally\nbe retried raises ``WatchError`` instead of retrying without the watch. This\nincludes redirects, connection errors and timeouts both before ``MULTI`` and\nduring ``EXEC``. Retry the whole transaction, including ``WATCH`` and any reads,\nrather than just the failed command. Errors before the first ``WATCH`` reply can\nstill be retried.\nThis applies to both synchronous and asynchronous cluster transactions.\n\n" before "A single command that failed with ``CLUSTERDOWN`` or a slot that is not covered\n"
+    }
+}

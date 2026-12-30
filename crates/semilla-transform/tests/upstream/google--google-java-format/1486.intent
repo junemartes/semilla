@@ -1,0 +1,186 @@
+step "The main formatting pass now indents the body of a text block together with its opening `\"\"\"`. Before, only the later `StringWrapper` pass did this, so `--skip-reflowing-long-strings` moved the delimiter and left the body behind. `Formatter.formatSource` skips that pass too, so its output for text blocks also changes." {
+    file "core/src/main/java/com/google/googlejavaformat/java/JavaInputAstVisitor.java" {
+        step "`visitLiteral` passes each literal that starts with `\"\"\"` to the new method `visitTextBlock`. Other literals take the same path as before." {
+            in fn visitLiteral {
+                replace { "\"\"\"" } => { TEXT_BLOCK_DELIMITER }
+            }
+            add { private static final String TEXT_BLOCK_DELIMITER = "\"\"\""; }
+        }
+        step "`visitTextBlock` removes the incidental indentation and emits the lines with `multilineToken`, not the raw source as one token. Text before the closing delimiter gets a `\\`, and the delimiter goes on its own line. `StringWrapper` applied these rules before. A block whose last line has no incidental indentation still starts at column 0." {
+            in fn visitLiteral {
+                move { String separator = …; … token(sourceForNode); } => { visitTextBlock(sourceForNode); } to fn visitTextBlock {
+                    remove { String separator = …; }
+                    add comment "// Find the source code of the text block with incidental whitespace removed.\n// The first line of the text block is always \"\"\", and it does not affect incidental\n// whitespace." before { ImmutableList<String> initialLines = …; }
+                    replace { joining(separator) } => { joining("\n") }
+                    add { ImmutableList<String> strippedLines = $lines; String lastLine = getLast(strippedLines); } after { String stripped = …; } {
+                        file "core/src/main/java/com/google/googlejavaformat/java/StringWrapper.java" {
+                            in fn indentTextBlocks { move { stripped.lines().collect(toImmutableList()) } to $lines }
+                        }
+                    }
+                    replace { Streams.findLast(stripped.lines()).orElseThrow().stripTrailing().length() } => { lastLine.length() }
+                    // `withoutDelimiter` is the text before the closing delimiter on the last line; it is empty when the delimiter stands alone.
+                    add { ImmutableList.Builder<String> lines = …; … lines.add(TEXT_BLOCK_DELIMITER); }
+                    replace { token(sourceForNode); } => { builder.multilineToken(sourceForNode, lines.build()); }
+                }
+            }
+            remove { import com.google.googlejavaformat.Newlines; }
+        }
+    }
+}
+
+step "`StringWrapper`, the pass that reflows long strings, no longer changes text blocks. With `--lines` or `--offset`, it used to re-indent every text block in the file. Now a text block outside the selected range stays as it is. The check of this pass that the AST is unchanged no longer covers the edits to text blocks." {
+    file "core/src/main/java/com/google/googlejavaformat/java/StringWrapper.java" {
+        step "A `\"\"\"` in the source no longer starts the pass. A file with text blocks but no line over the column limit now returns at once, without a second format and AST check." {
+            in fn needWrapping {
+                replace { options.visualLength(line) > columnLimit || line.contains(TEXT_BLOCK_DELIMITER) } => { options.visualLength(line) > columnLimit }
+            }
+            text " column limit, or contain a `\"\"\"`\n/// that could indicate a text block." => " column limit."
+        }
+        step "The scanner still skips text blocks, so it never selects one as a long string to wrap. It no longer collects them, and its new name `LongStringsScanner` says so." {
+            rename LongStringsAndTextBlockScanner => LongStringsScanner
+            in class LongStringsAndTextBlockScanner {
+                remove { private final List<Tree> textBlocks; }
+                remove { List<Tree> textBlocks } 
+                remove { this.textBlocks = textBlocks; }
+                in fn visitLiteral {
+                    remove { int pos = …; }
+                    replace { input.substring(pos, min(input.length(), pos + 3)).equals(TEXT_BLOCK_DELIMITER) } => { input.startsWith(TEXT_BLOCK_DELIMITER, getStartPosition(literalTree)) }
+                    remove { textBlocks.add(literalTree); }
+                }
+            }
+            remove { import static java.lang.Math.min; }
+        }
+        step "The code that built the re-indented text goes away, because `visitTextBlock` and `LayoutSolver` now do this work." {
+            in fn getReflowReplacements in class Reflower {
+                remove { List<Tree> textBlocks = …; }
+                replace { new LongStringsAndTextBlockScanner(longStringLiterals, textBlocks) } => { new LongStringsScanner(longStringLiterals) }
+                remove { indentTextBlocks(replacements, textBlocks); }
+            }
+            remove fn indentTextBlocks
+            remove { import static com.google.common.collect.ImmutableList.toImmutableList; }
+        }
+    }
+}
+
+step "The layout engine gets a leaf for multi-line tokens, `Doc.Lines`, that it can indent line by line. Before, a text block was a `Doc.Text` whose inner lines went to the output unchanged. Look twice at the new doc comments: they promise the column of the token, but the code uses the indent of the current line." {
+    file "core/src/main/java/com/google/googlejavaformat/layout/Doc.java" {
+        step "`Doc.Lines` holds the lines of one token and never fits flat: its width is `MAX_LINE_WIDTH`, and `appendFlat` throws." {
+            add { Doc.Lines } after { Doc.Text }
+            add class Lines
+        }
+        step "`Doc.Text.width` no longer looks for a line break. A caller that puts a multi-line token in `Doc.Text` now gets a wrong width, not a forced break." {
+            in fn width in class Text {
+                replace { Newlines.firstBreak(text) >= 0 ? MAX_LINE_WIDTH : text.length() } => { text.length() }
+            }
+        }
+    }
+    file "core/src/main/java/com/google/googlejavaformat/layout/LayoutBuilder.java" {
+        step "The new public method `multilineToken` takes the source of a token and the lines to print for it. As for other real tokens, a source that is not the next input token throws a `FormattingError`." {
+            add fn multilineToken
+        }
+        step "`TokenOp`, the event for one token, carries the optional lines to `buildTree`. With lines, `buildTree` makes a `Doc.Lines`; without them, it makes a `Doc.Text` as before. The public `token` keeps its signature and passes no lines to a new private overload." {
+            in class TokenOp { add { Optional<ImmutableList<String>> linesIndentedToTokenStart } }
+            in fn drain { add { /* linesIndentedToTokenStart= */ Optional.empty() } }
+            replace {
+                public void token(
+                    String token,
+                    RealOrImaginary realOrImaginary,
+                    Indent plusIndentCommentsBefore,
+                    Optional<Indent> breakAndIndentTrailingComment) { $..body }
+            } => {
+                public void token(
+                    String token,
+                    RealOrImaginary realOrImaginary,
+                    Indent plusIndentCommentsBefore,
+                    Optional<Indent> breakAndIndentTrailingComment) {
+                    token(
+                        token,
+                        realOrImaginary,
+                        plusIndentCommentsBefore,
+                        breakAndIndentTrailingComment,
+                        Optional.empty());
+                }
+                private void token(
+                    String token,
+                    RealOrImaginary realOrImaginary,
+                    Indent plusIndentCommentsBefore,
+                    Optional<Indent> breakAndIndentTrailingComment,
+                    Optional<ImmutableList<String>> linesIndentedToTokenStart) { $..body }
+            } {
+                replace { new TokenOp($..args) } => { new TokenOp($..args, linesIndentedToTokenStart) }
+            }
+            move { Range.singleton(tok.getIndex()).canonical(INTEGERS) } => { range } to let range
+            wrap { new Doc.Text(tok.getOriginalText(), …) } => {
+                tokenOp.linesIndentedToTokenStart().isPresent()
+                    ? new Doc.Lines(tokenOp.linesIndentedToTokenStart().get(), range)
+                    : …
+            }
+        }
+    }
+    file "core/src/main/java/com/google/googlejavaformat/layout/LayoutSolver.java" {
+        step "`LayoutSolver` prints each non-empty line after the first at the indent of the current line. For `return \"\"\"`, that is the indent of `return`, not the column of the delimiter. A trial layout stops at the end of the first line. `Doc.Text` no longer ends a line." {
+            in fn leaf {
+                remove { int newline = Newlines.firstBreak(t.text()); if (newline >= 0) { endLine(state.column() + newline); } }
+                add { case Doc.Lines l -> { … } }
+            }
+        }
+        step "A `Newline` action now has a count, so blank lines in a text block get no indent and are not lost. `JavaOutput` drops a repeated single `\\n`, but it keeps each break of one longer string." {
+            in class Newline {
+                add { int count }
+                add { Newline() { this(1); } }
+            }
+            add comment "/// Emits `count` line breaks; `count` is more than 1 when a [Doc.Lines] contains blank lines." before { private record Newline() implements Action {} }
+            replace { sb.append('\n') } => { sb.repeat("\n", n.count()) }
+            replace { output.append("\n", Doc.EMPTY_RANGE) } => { output.append("\n".repeat(n.count()), Doc.EMPTY_RANGE) }
+        }
+    }
+}
+
+step "The formatter tests now prove the text block rules on `formatSource` alone, without `StringWrapper`. No test formats a text block with a partial range or with the flag `--skip-reflowing-long-strings` itself." {
+    step "Five tests move from `StringWrapperTest` and call `formatSource`. They cover control characters, trailing spaces, a `\\u0020` escape that stays, mixed spaces and tabs, and a leading blank line. They no longer skip on Java versions before 15. The control character input gets a blank line after `package`, which a full format requires." {
+        file "core/src/test/java/com/google/googlejavaformat/java/StringWrapperTest.java" {
+            move { @Test public void textBlockControlCharacter() throws Exception { … } } to file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+                text "package p;\n" => "package p;\n\n"
+            }
+            move { @Test public void textBlockTrailingWhitespace() throws Exception { … } } to file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+                remove { @SuppressWarnings("MisleadingEscapedSpace") }
+            }
+            move { @Test public void textBlockTrailingWhitespaceUnicodeEscape() throws Exception { … } } to file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java"
+            move { @Test public void textBlockSpaceTabMix() throws Exception { … } } to file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java"
+            move { @Test public void leadingBlankLine() throws Exception { … } } to file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java"
+            rename fn leadingBlankLine => textBlockLeadingBlankLine
+            rewrite { assumeTrue(Runtime.version().feature() >= 15); } => { } except in fn textBlock
+            rewrite { String actual = StringWrapper.wrap(100, input, new Formatter()); } => { String actual = new Formatter().formatSource(input); }
+        }
+    }
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        step "`testI1205` expected `formatSource` to keep its text block unchanged. It now expects one extra space of indentation to go, and `bar \"\"\"` to become `bar\\` with the delimiter on the next line." {
+            in fn testI1205 {
+                text "\\\"\\\"\\\"" => "\\\"\"\""
+                add { String expected = …; }
+                replace { isEqualTo(input) } => { isEqualTo(expected) }
+            }
+        }
+        step "`textBlockInHuggedLambda` covers the trigger that the message names, lambda formatting, with a text block as the lambda body. When `e ->` moves up to the line of `.map(`, the whole block moves left with its delimiter." {
+            add fn textBlockInHuggedLambda before { @Test public void maxLineLength() throws Exception { … } }
+        }
+    }
+}
+
+step "The layout tests cover `Doc.Lines` directly." {
+    file "core/src/test/java/com/google/googlejavaformat/layout/DocTest.java" {
+        step "The width test now expects `MAX_LINE_WIDTH` for a two-line `Doc.Lines`. It no longer checks a `Doc.Text` that contains a line break." {
+            rename textWidth => textAndLinesWidth
+            replace { text("a\nb") } => { lines("a", "b") }
+            add fn lines
+            add { import com.google.common.collect.ImmutableList; }
+        }
+    }
+    file "core/src/test/java/com/google/googlejavaformat/layout/LayoutSolverTest.java" {
+        step "`linesIndentedToLineIndent` breaks before a five-line token in a group with indent 4. It proves that each non-empty line gets four spaces, that the blank line stays empty, and that `;` follows the last line." {
+            add fn linesIndentedToLineIndent
+            add fn lines
+            add { import com.google.common.collect.ImmutableList; }
+        }
+    }
+}

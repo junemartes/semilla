@@ -1,0 +1,244 @@
+step "`z.toJSONSchema` now emits one merged object for an intersection of plain object schemas. Before, it emitted `allOf` with two closed objects, which rejected each other's keys, so no object with the required keys of both was valid. An intersection with a member that the fold does not understand keeps its `allOf`. No test covers two risky inputs: a plain `z.record()` member, and a key with an inherited name such as `constructor`." {
+    step "`foldIntersection` replaces the `allOf` of one emitted schema with the folded result, in place. It declines when that schema already has one of the four object keywords, for example from an `override`. It does not check for `oneOf` or `anyOf` there. A union fold thus overwrites the same keyword from an `override`." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            add fn foldIntersection
+        }
+    }
+    step "`UNION_KEYS` names the two union keywords. For the first union member, `foldIntersection` merges the other members into each branch and keeps the keyword. A second, different union makes every branch fail, so the `allOf` stays. A union with any other keyword, such as a description, also stops the fold." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            add const UNION_KEYS
+        }
+    }
+    step "`foldObjects` merges the members into one object that is closed only when every member is closed. A key must satisfy each member that constrains it: it gets one schema, a nested fold, or an `allOf`. The lookup `other.properties?.[key]` also finds inherited names, such as the function `constructor` on a member that does not declare it. The `allOf` of that key then contains `null` in the output, which is not a valid schema." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            add fn foldObjects
+        }
+    }
+    step "`FOLDABLE_KEYS` lists the only keywords that a member may have: `type`, `properties`, `required`, and `additionalProperties`. A `$ref`, a description, or `patternProperties` stops the fold. The message says that a `z.record()` member declines, but only draft-07 and draft-2020-12 emit the `propertyNames` that stops it. On draft-04 and OpenAPI 3.0, a plain record looks like a catchall object, so it folds." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            add const FOLDABLE_KEYS
+        }
+    }
+    step "`undeclaredConstraint` returns what a member demands of a key that it does not declare. Only a `catchall` with a non-empty schema demands something. `foldObjects` applies this schema to the keys of the sibling members and to the `additionalProperties` of the result." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            add fn undeclaredConstraint
+        }
+    }
+}
+
+step "The conversion records each intersection while it walks the schemas, and folds them all at the end. The fold runs after the extraction of `$defs`, so a named, cyclic, or `reused: \"ref\"` member is already a `$ref` and keeps its reference. It also runs after each `override`, so an `override` still sees the `allOf`." {
+    step "The conversion context has a new list `intersections`, which starts empty. The field is required on the exported interface `ToJSONSchemaContext`. Code that builds this context by hand, without `initializeContext`, must now supply it, or `finalize` throws." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            in interface ToJSONSchemaContext { add field intersections }
+            in fn initializeContext { add { intersections: [] } }
+        }
+    }
+    step "`intersectionProcessor` stores the `allOf` array after it has processed both sides. An inner intersection is thus stored, and later folded, before the outer one." {
+        file "packages/zod/src/v4/core/json-schema-processors.ts" {
+            in const intersectionProcessor { add { ctx.intersections.push(allOf); } }
+        }
+    }
+    step "`finalize` finds every emitted schema that holds a recorded array and folds each one. Wrappers such as `z.lazy` share the array of the inner schema, so they fold too. The pass is inside the guard that runs once for a registry conversion, because it reads the whole map of schemas." {
+        file "packages/zod/src/v4/core/to-json-schema.ts" {
+            in fn finalize { add { if (ctx.intersections.length) { … } } }
+        }
+    }
+}
+
+step "New tests state when an intersection folds and when it keeps its `allOf`." {
+    step "The suite `intersection folding` proves the merged output. Two plain objects give the same result on all four targets. Chained, nested, and lazy intersections fold to one flat object. An optional key stays optional, and a shared key must satisfy both members. A base object merges into each branch of a `oneOf` or an `anyOf`. A catchall also constrains the keys of the other member, and two catchalls combine in an `allOf`. A snapshot fixes `additionalProperties` for all 16 pairs of strip, strict, loose, and catchall objects. The same test checks that the schema is not closed when the parser keeps an unknown key. For a `__proto__` key, the test checks only that the key exists and is required, not its schema." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            add { describe("intersection folding", …) }
+        }
+    }
+    step "The suite `intersection folding declines` proves the cases that keep the `allOf`. These are a member that is a reference, has a description, or is not a plain object, and an intersection with two unions. An `override` that writes `additionalProperties` also keeps the `allOf`, but one that only adds a title does not. Registry members keep their cross-references. A member that is also used elsewhere keeps its own closed schema there. The only record case is a loose record with a key pattern, on the default target." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            add { describe("intersection folding declines", …) }
+        }
+    }
+}
+
+step "Two existing snapshots change from an `allOf` of closed objects to one closed object. They had fixed the schema that no object could satisfy." {
+    step "The intersection of `name` and `age` now gives one object that requires both keys." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            in stmt { test("intersections", …) } {
+                replace {
+$call.toMatchInlineSnapshot(`
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "allOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "name",
+            ],
+            "type": "object",
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "age": {
+                "type": "number",
+              },
+            },
+            "required": [
+              "age",
+            ],
+            "type": "object",
+          },
+        ],
+      }
+    `
+)
+} => {
+$call.toMatchInlineSnapshot(`
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "age": {
+            "type": "number",
+          },
+          "name": {
+            "type": "string",
+          },
+        },
+        "required": [
+          "name",
+          "age",
+        ],
+        "type": "object",
+      }
+    `
+)
+}
+            }
+        }
+    }
+    step "The chain of three objects now gives one object with three required keys. The description of the whole intersection stays on the result." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            in stmt { test("flatten simple intersections", …) } {
+                replace {
+expect(result).toMatchInlineSnapshot(`
+    {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "allOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "testNum": {
+              "type": "number",
+            },
+          },
+          "required": [
+            "testNum",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "testStr": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "testStr",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "testBool": {
+              "type": "boolean",
+            },
+          },
+          "required": [
+            "testBool",
+          ],
+          "type": "object",
+        },
+      ],
+      "description": "123",
+    }
+  `
+)
+} => {
+expect(result).toMatchInlineSnapshot(`
+    {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "description": "123",
+      "properties": {
+        "testBool": {
+          "type": "boolean",
+        },
+        "testNum": {
+          "type": "number",
+        },
+        "testStr": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "testNum",
+        "testStr",
+        "testBool",
+      ],
+      "type": "object",
+    }
+  `
+)
+}
+            }
+        }
+    }
+}
+
+step "The speed test for a registry of 2000 schemas now also guards the fold. The message says that repeating the fold for each registered schema costs about 10 times as much, so the test then fails." {
+    step "The setup and the time measurement move into the local function `convert`. Its parameter adds one intersection, `Inter`, to the registry." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            in stmt { test("large registry converts in linear time", …) } {
+                add {
+                    const convert = (withIntersection: boolean) => {
+                        $registry:stmt $loop:stmt if (withIntersection) registry.add(z.object({ a: z.string() }).and(z.object({ b: z.string() })), { id: "Inter" });
+                        $start:stmt $schemas:stmt return { schemas, elapsed: $elapsed };
+                    };
+                } after { const count = 2000; } {
+                    move { const registry = z.registry<{ id: string }>(); } to $registry
+                    move { for (let i = 0; …; …) { … } } to $loop
+                    move { const start = performance.now(); } to $start
+                    move { const { schemas } = …; } to $schemas
+                    move { performance.now() - start } to $elapsed
+                }
+                remove { const elapsed = …; }
+            }
+        }
+    }
+    step "The old checks stay the same, on the registry without an intersection. The limit of 5000 ms stays too." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            in stmt { test("large registry converts in linear time", …) } {
+                add { const plain = convert(false); } before { expect(Object.keys(schemas)).toHaveLength(count); }
+                replace { keys(schemas) } => { keys(plain.schemas) }
+                rewrite { schemas.Type0 } => { plain.schemas.Type0 }
+                rewrite { schemas[$key] } => { plain.schemas[$key] }
+                replace { expect(elapsed) } => { expect(plain.elapsed) }
+            }
+        }
+    }
+    step "The run with `Inter` must fold it, and must take less than four times the plain run plus 100 ms. Both values are wall-clock times of a single run, so noise on the machine can affect the result." {
+        file "packages/zod/src/v4/classic/tests/to-json-schema.test.ts" {
+            in stmt { test("large registry converts in linear time", …) } {
+                add { const folded = convert(true); } after { expect(elapsed).toBeLessThan(5000); }
+                add { expect(folded.schemas.Inter).toMatchObject(…); } after { expect(elapsed).toBeLessThan(5000); }
+                add { expect(folded.elapsed).toBeLessThan(…); } after { expect(elapsed).toBeLessThan(5000); }
+            }
+        }
+    }
+}

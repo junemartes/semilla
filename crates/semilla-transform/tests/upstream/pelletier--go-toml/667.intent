@@ -1,0 +1,78 @@
+step "The decoder now returns an error when a document assigns an inline table to the same key again, such as `a={}` and then `a={}`. Before, it accepted this document. The fix is in `SeenTracker`, the type that records each key of a document to find duplicates. The two new rules below also reject other documents that passed before." {
+    file "internal/tracker/seen.go" {
+        in fn checkKeyValue {
+            step "If the last part of an assigned key already exists in its table, the error is now always `toml: key a is already defined`. For a repeated plain value, this replaces the message `toml: expected a to be a table, not a value`. The tracker now also rejects `a.b=1` and then `a=2`, which it accepted before because `a` was an implicit table. The earlier parts of a dotted key keep the two old checks and their messages." {
+                replace {
+                    if idx >= 0 {
+                        if s.entries[idx].kind != tableKind {
+                            return fmt.Errorf($kindText, string(k), s.entries[idx].kind)
+                        }
+                        if s.entries[idx].explicit {
+                            $redefined
+                        }
+                    } else {
+                        $create
+                    }
+                } => {
+                    if idx < 0 {
+                        $create
+                    } else {
+                        entry := s.entries[idx]
+                        if it.IsLast() {
+                            return fmt.Errorf("toml: key %s is already defined", string(k))
+                        } else if entry.kind != tableKind {
+                            return fmt.Errorf($kindText, string(k), entry.kind)
+                        } else if entry.explicit {
+                            $redefined
+                        }
+                    }
+                }
+            }
+            step "Each assigned key now gets the kind `valueKind`, also when its value is an inline table. Before, an inline table got `tableKind`, so later lines could extend it. Now `a={}` and then `a.b=1` or `[a]` fails, and no test in this change covers that. A header such as `[a.b]` after `a={}` still passes this tracker, because `checkTable` does not check the kind of the earlier parts." {
+                move { s.entries[parentIdx].kind = kind } to before { value := node.Value() } {
+                    replace { s.entries[parentIdx].kind = kind } => { s.entries[parentIdx].kind = valueKind }
+                }
+                remove { kind := valueKind }
+                remove { var err error }
+                remove { kind = tableKind }
+                replace { err = s.checkInlineTable(parentIdx, value) } => { return s.checkInlineTable(parentIdx, value) }
+                replace { err = s.checkArray(parentIdx, value) } => { return s.checkArray(parentIdx, value) }
+                replace { return err } => { return nil }
+            }
+        }
+    }
+}
+
+step "`TestIssue666` proves that `Unmarshal` returns an error for `a={}` on two lines. It does not check the text of the error." {
+    file "unmarshaler_test.go" { add fn TestIssue666 }
+}
+
+step "The other changes in `unmarshaler_test.go` only put existing tests in a new order. Their inputs and their assertions stay the same." {
+    file "unmarshaler_test.go" {
+        step "The two `Example` functions go from the end of the file to the top." {
+            move { func ExampleDecoder_SetStrict() { … } } to before { type badReader struct{} }
+            move { func ExampleUnmarshal() { … } } to before { type badReader struct{} }
+        }
+        step "`TestDecoderStrict` goes up, to the place after `TestUnmarshalFloat32`. It loses its `//nolint:funlen` comment, which turned off the lint rule for long functions." {
+            move { func TestDecoderStrict(t *testing.T) { … } } to after { func TestUnmarshalFloat32(t *testing.T) { … } } {
+                doc fn TestDecoderStrict
+            }
+        }
+        step "Most of the `TestIssue` functions now stand in the order of their issue numbers, together with the types that they use. Two pairs are not in order: `TestIssue508` stands before `TestIssue507`, and `TestIssue600` stays before `TestIssue596`." {
+            move { func TestIssue252(t *testing.T) { … } } to after { func TestUnmarshalFloat32(t *testing.T) { … } }
+            move { func TestIssue287(t *testing.T) { … } } to after { func TestUnmarshalFloat32(t *testing.T) { … } }
+            move { type Integer484 struct { … } } to after { func TestIssue458(t *testing.T) { … } }
+            move { func (i Integer484) MarshalText() ([]byte, error) { … } } to after { func TestIssue458(t *testing.T) { … } }
+            move { func (i *Integer484) UnmarshalText(data []byte) error { … } } to after { func TestIssue458(t *testing.T) { … } }
+            move { type Config484 struct { … } } to after { func TestIssue458(t *testing.T) { … } }
+            move { func TestIssue484(t *testing.T) { … } } to after { func TestIssue458(t *testing.T) { … } }
+            move { func TestIssue508(t *testing.T) { … } } to before { func TestIssue507(t *testing.T) { … } }
+            move { type uuid [16]byte } to after { func TestIssue507(t *testing.T) { … } }
+            move { func (u *uuid) UnmarshalText(text []byte) (err error) { … } } to after { func TestIssue507(t *testing.T) { … } }
+            move { func TestIssue564(t *testing.T) { … } } to after { func TestIssue507(t *testing.T) { … } }
+            move { func TestIssue575(t *testing.T) { … } } to after { func TestIssue507(t *testing.T) { … } }
+            move { func TestIssue585(t *testing.T) { … } } to before { func TestIssue586(t *testing.T) { … } }
+            move { func TestIssue631(t *testing.T) { … } } to after { func TestIssue623(t *testing.T) { … } }
+        }
+    }
+}

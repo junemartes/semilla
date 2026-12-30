@@ -1,0 +1,204 @@
+step "`ContextRoot` replays each waiting request once per pair of element and callback. It is the listener that stores unanswered `context-request` events until a provider appears. Before, an element that moved in the DOM before a provider existed was stored once per connection, so its callback ran several times. The root now holds both objects weakly, so a waiting request no longer keeps its element in memory." {
+    file "packages/labs/context/src/lib/context-root.ts" {
+        step "The data for one context has two parts. `callbacks` answers whether a pair is already stored. `requests` is the list that the replay iterates, because a `WeakMap` cannot be iterated. The type aliases for the old map key and the old `Set` entry go away." {
+            in use "./context-request-event.js" { replace { ContextRequest } => { ContextCallback } }
+            remove type UnknownContextKey
+            remove type PendingContextRequest
+            in class ContextRoot {
+                replace { UnknownContextKey } => { Context<unknown, unknown> }
+                replace { Set<PendingContextRequest> } => {
+                    {
+                      // The WeakMap lets us detect if we're seen an element/callback pair yet,
+                      // without needing to iterate the `requests` array
+                      callbacks: WeakMap<HTMLElement, WeakSet<ContextCallback<unknown>>>;
+
+                      // Requests lets us iterate over every element/callback that we need to
+                      // replay context events for
+                      // Both the element and callback must be stored in WeakRefs because the
+                      // callback most likely has a strong ref to the element.
+                      requests: Array<{
+                        elementRef: WeakRef<HTMLElement>;
+                        callbackRef: WeakRef<ContextCallback<unknown>>;
+                      }>;
+                    }
+                }
+            }
+        }
+        step "`onContextRequest` returns early when the pair is already stored for this context. Otherwise it records the pair and appends two `WeakRef`s to `requests`. Look twice: the root no longer keeps the callback alive. A requester that holds its callback nowhere else can lose the request before a provider appears. The code has no fallback for a missing `WeakRef`. In IE11, the first subscribing request that reaches the root thus throws an error in this listener." {
+            in class ContextRoot {
+                replace {
+                    const request: PendingContextRequest = {
+                      element: ev.target as HTMLElement,
+                      callback: ev.callback,
+                    };
+                } => {
+                    const element = event.target as HTMLElement;
+                    const callback = event.callback;
+                }
+                replace { pendingContextRequests = new Set(); this.pendingContextRequests.set(ev.context, pendingContextRequests); } => {
+                    this.pendingContextRequests.set(
+                      event.context,
+                      (pendingContextRequests = {
+                        callbacks: new WeakMap(),
+                        requests: [],
+                      })
+                    );
+                }
+                replace { pendingContextRequests.add(request); } => {
+                    let callbacks = pendingContextRequests.callbacks.get(element);
+                    if (callbacks === undefined) {
+                      pendingContextRequests.callbacks.set(
+                        element,
+                        (callbacks = new WeakSet())
+                      );
+                    }
+                    if (callbacks.has(callback)) {
+                      // We're already tracking this element/callback pair
+                      return;
+                    }
+                    callbacks.add(callback);
+                    pendingContextRequests.requests.push({
+                      elementRef: new WeakRef(element),
+                      callbackRef: new WeakRef(callback),
+                    });
+                }
+            }
+        }
+        step "`onContextProvider` dereferences each stored pair. It dispatches the request again only when the element and the callback are both still alive. A pair with a collected part is skipped without a message. Its small `requests` entry stays until a provider event for the context clears the list." {
+            in class ContextRoot {
+                replace {
+                    pendingRequests.forEach((request) => {
+                      const element = request.element;
+                      const callback = request.callback;
+                      // redispatch if we still have all the parts of the request
+                      if (element) {
+                        $d
+                      }
+                    });
+                } => {
+                    const {requests} = pendingRequestData;
+                    for (const {elementRef, callbackRef} of requests) {
+                      const element = elementRef.deref();
+                      const callback = callbackRef.deref();
+
+                      if (element === undefined || callback === undefined) {
+                        // The element was GC'ed. Do nothing.
+                      } else {
+                        // Re-dispatch if we still have the element and callback
+                        $d
+                      }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`ContextConsumer`, the controller that requests a context for its host element, now sends the same callback on every connection. Before, `dispatchRequest` made a new arrow function each time, so `ContextRoot` could not recognize a repeated request. A provider also stores callbacks by identity, so a consumer that reconnects to the same provider can no longer register a second one." {
+    file "packages/labs/context/src/lib/controllers/context-consumer.ts" {
+        step "The arrow function moves from `dispatchRequest` to the private field `_callback` with an unchanged body. The field keeps the callback alive as long as the controller. The weak references in `ContextRoot` depend on this." {
+            in use "../context-request-event.js" { add { ContextCallback } }
+            add {
+                // This function must have stable identity to properly dedupe in ContextRoot
+                // if this element connects multiple times.
+                private _callback: ContextCallback<ContextType<C>> = $f;
+            } { move { (value, unsubscribe) => { … } } to $f }
+            in fn dispatchRequest { add { this._callback } }
+        }
+    }
+}
+
+step "`ContextRoot` now buffers a request only when `subscribe` is exactly `true`. Before, any truthy value was enough. The type allows only a boolean, so only untyped callers can see the difference." {
+    file "packages/labs/context/src/lib/context-root.ts" {
+        in class ContextRoot { replace { !ev.subscribe } => { event.subscribe !== true } }
+    }
+}
+
+step "The handlers of `ContextRoot` get clearer names, explicit `undefined` checks, and new comments. The behavior of these lines stays the same." {
+    file "packages/labs/context/src/lib/context-root.ts" {
+        step "The event parameter `ev` becomes `event`. The local `pendingRequests` becomes `pendingRequestData`, because it now holds an object and not a set." {
+            in class ContextRoot {
+                rename ev => event
+                rename pendingRequests => pendingRequestData
+            }
+        }
+        step "The two checks for a missing map entry compare with `undefined`. The stored values are always objects, so the result is the same." {
+            in class ContextRoot {
+                replace {
+                    if (!pendingRequests) {
+                      return; // no pending requests for this provider at this time
+                    }
+                } => {
+                    if (pendingRequestData === undefined) {
+                      // No pending requests for this context at this time
+                      return;
+                    }
+                }
+            }
+            in class ContextRoot { replace { !pendingContextRequests } => { pendingContextRequests === undefined } }
+        }
+        step "The comments and the class doc say that the root buffers requests. The note that a reconnected element is stored several times goes away, because it is no longer true." {
+            doc class ContextRoot
+            comment "clear our list" => "// Clear our list. Any still unsatisfied requests will re-add themselves\n// when we dispatch the events below."
+            text "loop over all pending" => "Loop over all pending"
+            comment "events that are not subscribing" => "// Events that are not subscribing should not be buffered"
+            comment "store a weakref" => ""
+            comment "NOTE: if the element" => ""
+        }
+    }
+}
+
+step "The tests of late providers cover the deduplication and no longer run in IE11. No test covers garbage collection of an element or a callback." {
+    file "packages/labs/context/src/test/late-provider_test.ts" {
+        step "A subscribed consumer moves to a second parent before the provider is defined. The test expects the value 999 and exactly one callback call." {
+            add { ContextConsumer } after { ContextProvider }
+            add { test('a moved component is only provided to once', …); } after { test('lazy added provider', …); }
+        }
+        step "One element has two subscribed `@consume` properties for the same context. Both must receive 999, which proves that two callbacks of one element are not merged." {
+            add { test('late element with multiple properties', …); } after { test('lazy added provider', …); }
+        }
+        step "The suite is skipped when the user agent contains `Trident/`, because `ContextRoot` now needs `WeakRef`." {
+            add const ua
+            add const isIE
+            add const suiteSkipIE
+            replace { suite('late context provider', $f) } => { suiteSkipIE('late context provider', $f) }
+        }
+        step "`LazyContextProviderElement` moves into the one test that uses it and is no longer exported. Its element is now registered only when that test runs. The HTML of the test changes only its indent." {
+            move { @customElement('lazy-context-provider') export class LazyContextProviderElement extends LitElement { … } } to before { container.innerHTML = `
+        <lazy-context-provider>
+            <context-consumer></context-consumer>
+        </lazy-context-provider>
+    `; } { remove { export } }
+            replace {
+container.innerHTML = `
+        <lazy-context-provider>
+            <context-consumer></context-consumer>
+        </lazy-context-provider>
+    `;
+            } => {
+container.innerHTML = `
+      <lazy-context-provider>
+        <context-consumer></context-consumer>
+      </lazy-context-provider>
+    `;
+            }
+        }
+    }
+}
+
+step "The shared Sauce Labs browser preset runs Safari on macOS 11 instead of macOS 10.15. This applies to every package that uses the preset. The pull request gives no reason." {
+    file "packages/tests/src/web-test-runner.config.ts" {
+        replace { 'sauce:macOS 10.15/Safari@latest' } => { 'sauce:macOS 11/Safari@latest' }
+    }
+}
+
+step "The README states that `ContextRoot` uses `WeakRef`, which IE11 does not support. The README also corrects \"stable DOM hierarchies\" to \"unstable DOM hierarchies\"." {
+    file "packages/labs/context/README.md" changed {
+        replace "manage stable DOM" => "manage unstable DOM"
+        insert "\nNote that ContextRoot uses [WeakRefs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakRef) which are not supported in IE11.\n" before "\n## Contributing"
+    }
+}
+
+step "The changeset announces the deduplication as a patch release of `@lit-labs/context`. It does not mention the `WeakRef` requirement." {
+    add file ".changeset/proud-beans-bake.md"
+}

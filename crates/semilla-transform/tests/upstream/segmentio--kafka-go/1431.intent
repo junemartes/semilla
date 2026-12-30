@@ -1,0 +1,56 @@
+step "`Client.DescribeGroups` no longer fails as a whole when the data of one group member does not decode. Before, the first decode error returned a nil response, so the caller lost all other groups. Now the error goes into the `Error` field of that group, and the loop continues with the next group. A caller that checks only the returned `err` now misses a decode failure." {
+    file "describegroups.go" {
+        in fn DescribeGroups {
+            step "When the metadata of a member does not decode, `group.Error` wraps the cause with `%w` and names the group, but not the member. If the broker also reported an error code for this group, the decode error overwrites it. `group.Members` becomes nil, so the caller never gets a partial member list. `break` skips the remaining members, and the group still goes into the response." {
+                replace {
+                    decodedMetadata, err := decodeMemberMetadata(…)
+                    if err != nil {
+                        return nil, err
+                    }
+                } => {
+                    decodedMetadata, err := decodeMemberMetadata(…)
+                    if err != nil {
+                        group.Error = fmt.Errorf("failed to decode member metadata for group %s: %w", apiGroup.GroupID, err)
+                        group.Members = nil // clear any previously decoded members
+                        break
+                    }
+                }
+            }
+            step "Assignments that do not decode get the same treatment, with their own message text. The member with the bad assignments is also absent from the result, although its metadata did decode." {
+                replace {
+                    decodedAssignments, err := decodeMemberAssignments(…)
+                    if err != nil {
+                        return nil, err
+                    }
+                } => {
+                    decodedAssignments, err := decodeMemberAssignments(…)
+                    if err != nil {
+                        group.Error = fmt.Errorf("failed to decode member assignments for group %s: %w", apiGroup.GroupID, err)
+                        group.Members = nil // clear any previously decoded members
+                        break
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Three new tests prove that a decode error stays in its group and leaves that group with no members. They need no broker. For the bad group's `Error`, they check only that it is not nil, so no test covers the message, the wrapped cause, or an overwritten broker error." {
+    file "describegroups_test.go" {
+        step "`mockRoundTripper` replaces the network transport of the `Client`. It ignores the request and returns a fixed response, or `err` when that field is set. No test sets `err`. The tests build the fixed response from the types of the `protocol/describegroups` package." {
+            add { "net" }
+            add { "github.com/segmentio/kafka-go/protocol/describegroups" }
+            add struct mockRoundTripper
+            add fn RoundTrip
+        }
+        step "A group with one byte of member metadata stands between two valid groups. The call returns no error and all three groups in order. Each valid group has one member and no error. The bad group has an error and no members." {
+            add fn TestDescribeGroupsErrorHandling
+        }
+        step "One member has valid metadata and one byte of assignment data. The call returns no error, and the group has an error and no members. This is the only test of the assignment branch." {
+            add fn TestDescribeGroupsInvalidAssignments
+        }
+        step "The second of three members has bad metadata. The group has an error and no members, so the first member, which did decode, is cleared. The valid third member is absent too." {
+            add fn TestDescribeGroupsPartialMembersCleared
+        }
+    }
+}

@@ -1,0 +1,19 @@
+step "The library no longer has `aws_linked_hash_table`, a hash table that also keeps its entries in insertion order. The message says that the structure was not useful. This breaks the public API: external code that includes the header or calls its functions no longer builds. In this repository only its own tests used it, and the change adds no replacement." {
+    step "The public header goes away, with `struct aws_linked_hash_table`, its node type `struct aws_linked_hash_table_node`, and eight exported functions. Callers lose `init`, `clean_up`, `find`, `put`, `remove`, `clear`, `get_element_count`, and `get_iteration_list`, all with the prefix `aws_linked_hash_table_`. The root `CMakeLists.txt` collects headers with a glob, so the install drops this header without an edit there." {
+        remove file "include/aws/common/linked_hash_table.h"
+    }
+    step "The implementation goes away. It used an `aws_hash_table` for the lookup and an `aws_linked_list` for the order. Its private destroy callback called the user's value destructor, if set, and then freed the list node. `aws_lru_cache` has a similar design but its own code, so it still works without this file." {
+        remove file "source/linked_hash_table.c"
+    }
+}
+
+step "The two tests of the removed table go away, because the functions that they called no longer exist. No other test changes." {
+    step "The first test proved that `find` returns each of four values and that the list holds them in insertion order. The second test proved that `remove` and `clear` call the value destructor. It also proved that the list is empty after `clear`." {
+        remove file "tests/linked_hash_table_test.c"
+    }
+    step "CMake no longer registers `test_linked_hash_table_preserves_insertion_order` and `test_linked_hash_table_entries_cleanup`. The generated test runner refers to each registered name, so an entry without its test function would break the test build." {
+        file "tests/CMakeLists.txt" changed {
+            delete "add_test_case(test_linked_hash_table_preserves_insertion_order)\nadd_test_case(test_linked_hash_table_entries_cleanup)\n\n"
+        }
+    }
+}

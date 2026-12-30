@@ -1,0 +1,136 @@
+step "`Route.URL` and `Route.URLHost` now build URLs with the first scheme that `Route.Schemes` received. Before, a route with a host always got `http`, even when it matched only `https`. A route with a host but no scheme of its own still gets `http`, also when it is in a subrouter whose parent route has a scheme. The pull request text also announces a `Route.URLScheme` method, but the code does not add one." {
+    file "route.go" {
+        step "`Schemes` stores its first argument, in lower case, in the new field `buildScheme`. A later `Schemes` call on the same route does not change the stored value, and a call with no arguments stores nothing. Look twice at subrouters: their routes inherit the host of the parent route but not `buildScheme`. A route under `Schemes(\"https\").Host(…).Subrouter()` therefore still builds `http` URLs, and no test covers this case." {
+            add field buildScheme in struct Route
+            in fn Schemes { add { if r.buildScheme == "" && len(schemes) > 0 { … } } }
+        }
+        step "`URL` uses `buildScheme` when it is set, and `http` otherwise. It still sets a scheme only for a route with a host, so a route with only a path builds a URL with no scheme. The default assignment moves below the host template, which changes no result because an error there returns a nil URL." {
+            in fn URL {
+                move { scheme = "http" } to after { if host, err = r.regexp.host.url(values); err != nil { … } } {
+                    comment "Set a default scheme." => ""
+                }
+                add { if r.buildScheme != "" { … } }
+            }
+        }
+        step "`URLHost` starts with the scheme `http` and replaces it with `buildScheme` when that is set. Its errors stay the same." {
+            in fn URLHost {
+                replace { return $u, nil } => { u := $u }
+                add { if r.buildScheme != "" { … } } after { return &url.URL{ … }, nil }
+                add { return u, nil } after { return &url.URL{ … }, nil }
+            }
+        }
+    }
+}
+
+step "The shared test helper `testRoute` now checks the scheme of built URLs and stops the test when a URL method returns an error. It compares only for rows that must match, so an expected URL in a row with `shouldMatch: false` is never checked." {
+    file "mux_test.go" {
+        step "A test row can state the expected scheme in the new field `scheme`. The helper collects the expected scheme, host, and path in one `url.URL`. An empty scheme means `http`." {
+            add { "net/url" }
+            add field scheme in struct routeTest
+            in fn testRoute {
+                remove { host := test.host }
+                remove { path := test.path }
+                remove { url := test.host + test.path }
+                add { uri := url.URL{ … } }
+                add { if uri.Scheme == "" { … } }
+            }
+        }
+        step "When a row states a scheme, the helper compares it with the scheme from `Route.URL`. The failure text says `URLScheme`, but no method has that name." {
+            in fn testRoute { add { if test.scheme != "" { … } } before { if host != "" { … } } }
+        }
+        step "When a row states a host, `URLHost` must return no error, the expected scheme, and the expected host. Rows with no stated scheme therefore now require `http`." {
+            in fn testRoute {
+                replace { host != "" } => { test.host != "" }
+                in stmt { if host != "" } { replace { u, _ := $call } => { u, err := $call } }
+                add { if err != nil { t.Fatalf("(%v) URLHost error: %v -- %v", …) } } after { u, _ := test.route.URLHost(…) }
+                add { if uri.Scheme != u.Scheme { t.Errorf("(%v) URLHost scheme not equal: expected %v, got %v -- %v", …); return } } before { if host != u.Host { … } }
+                replace { host != u.Host } => { uri.Host != u.Host }
+                replace { "(%v) URLHost not equal: expected %v, got %v -- %v", test.title, host } => { "(%v) URLHost host not equal: expected %v, got %v -- %v", test.title, uri.Host }
+            }
+        }
+        step "When a row states a path, `URLPath` must return no error and the expected path. Before, the helper ignored the error." {
+            in fn testRoute {
+                replace { path != "" } => { test.path != "" }
+                in stmt { if path != "" } { replace { u, _ := $call } => { u, err := $call } }
+                add { if err != nil { t.Fatalf("(%v) URLPath error: %v -- %v", …) } } after { u, _ := route.URLPath(…) }
+                replace { path != u.Path } => { uri.Path != u.Path }
+                replace { test.title, path } => { test.title, uri.Path }
+            }
+        }
+        step "The check of the full URL now compares the complete strings, with the scheme. Before, it compared only the host joined to the path. It now runs only when a row states both a host and a path. Rows with only one of them no longer compare the host and path from `Route.URL`." {
+            in fn testRoute {
+                replace { url != "" } => { test.host != "" && test.path != "" }
+                replace { u, _ := route.URL($..p) } => {
+                    u, err := route.URL($..p)
+                    if err != nil {
+                        t.Fatalf("(%v) URL error: %v -- %v", test.title, err, getRouteTemplate(route))
+                    }
+                }
+                replace { if url != u.Host+u.Path { $..b } } => { if expected, got := uri.String(), u.String(); expected != got { $..b } }
+                replace { test.title, url, u.Host+u.Path } => { test.title, expected, got }
+            }
+        }
+        step "The check of the route variables reads the local `vars` in place of `test.vars`. The two have the same value, so the check stays the same." {
+            in fn testRoute {
+                rewrite { test.vars } => { vars } except in let vars
+            }
+        }
+    }
+}
+
+step "`TestSchemes` proves which scheme a route with the host `localhost` builds. Before, its routes had no host, and the test checked no built URL." {
+    file "mux_test.go" {
+        in fn TestSchemes {
+            step "A route with no `Schemes` call matches an `http` request and builds `http`. This row is now the first one, so the comment `// Schemes` stands above it." {
+                add { { title: "Schemes route, default scheme, match http, build http", … } } before { { title: "Schemes route, match https", … } }
+                comment "Schemes" => ""
+            }
+            step "The order of the arguments decides the scheme, not the request. After an `ftp` request, `Schemes(\"https\", \"ftp\")` builds `https` and `Schemes(\"ftp\", \"https\")` builds `ftp`." {
+                replace { "Schemes route, match https" } => { "Schemes route, match https, build https" }
+                replace { "Schemes route, match ftp" } => { "Schemes route, match ftp, build https" }
+                add { { title: "Schemes route, match ftp, build ftp", … } } after { { title: "Schemes route, match ftp", … } }
+            }
+            step "The three old rows get a host and expect `https` with `localhost`. They no longer state an empty variable map, so the helper skips the variable check for them. The row `bad scheme` must not match, so its new expected URL is never compared." {
+                rewrite { route: $r } => { route: $r.Host("localhost") }
+                rewrite { vars: map[string]string{}, host: "", path: "" } => { scheme: "https", host: "localhost" }
+            }
+        }
+    }
+}
+
+step "`TestHostPath` becomes `TestSchemeHostPath` and proves the full URL of routes with a scheme, a host, and a path." {
+    file "mux_test.go" {
+        step "The new name says that the rows now also check the scheme. The test still runs each row a second time with `useEncodedPath` set." {
+            rename fn TestHostPath => TestSchemeHostPath
+        }
+        in fn TestHostPath {
+            step "Two new rows set schemes on the route. `Schemes(\"https\")` builds an `https` URL. `Schemes(\"ftp\", \"ssss\")` matches an `ssss` request but builds `ftp`, also with patterns in the host and the path." {
+                add { { title: "Scheme, Host, and Path route, match", … } } after { { title: "Host and Path route, match", … } }
+                add { { title: "Scheme, Host, and Path route with host and path patterns, match", … } } after { { title: "Host and Path route with pattern, match", … } }
+            }
+            step "The old rows expect `http`, because their routes set no scheme. The two rows with fixed templates now also state the host and the path, which were empty and therefore unchecked. The three rows that must not match state these values too, but the helper never compares them." {
+                rewrite { host: "", path: "" } => { scheme: "http", host: "aaa.bbb.ccc", path: "/111/222/333" }
+                rewrite { host: "aaa.bbb.ccc" } => { scheme: "http", host: "aaa.bbb.ccc" }
+            }
+        }
+    }
+}
+
+step "The four rows for path patterns with a pipe, such as `/{category:a|b/c}`, move unchanged from `TestHost` to `TestPath`. They test paths and no host. `TestPath` runs each row a second time with `useEncodedPath` set, which `TestHost` does not do." {
+    file "mux_test.go" {
+        move { { title: "Path route with single pattern with pipe, match", …, request: newRequest("GET", "http://localhost/a"), … }, { … }, { … }, { title: "Path route with multiple patterns with pipe, match", …, request: newRequest("GET", "http://localhost/b/c/product_name/1"), … } } to after { { title: "Path route with empty match right after other match", … } }
+    }
+}
+
+step "The comments of `routeTest`, the struct of one test row, now say what the helper compares. `host` and `path` belong to the built URL, and the two templates belong to the route." {
+    file "mux_test.go" {
+        in struct routeTest {
+            step "Before, the four comments tied these values to the match, although the helpers compare them with built URLs and with the templates of the route." {
+                comment "the expected host of the match" => "// the expected host of the built URL"
+                comment "the expected path of the match" => "// the expected path of the built URL"
+                comment "the expected path template to match" => "// the expected path template of the route"
+                comment "the expected host template to match" => "// the expected host template of the route"
+            }
+        }
+    }
+}

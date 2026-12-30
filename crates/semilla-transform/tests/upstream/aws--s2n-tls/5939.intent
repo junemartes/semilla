@@ -1,0 +1,277 @@
+step "The Windows build now compiles and runs three self-talk tests, in which an s2n client and an s2n server talk to each other. CMake excluded them there because they called `fork()`. The next steps remove the forks, and the library code does not change." {
+    file "CMakeLists.txt" changed {
+        delete "            s2n_self_talk_min_protocol_version_test\n"
+        delete "            s2n_self_talk_tls12_test\n            s2n_self_talk_tls13_test\n"
+    }
+}
+
+step "The TLS 1.2 and TLS 1.3 tests now run the client and the server in one process, over buffers in memory. Before, a forked child ran the client over a pair of file descriptors. The old client ignored most return codes. A failed client call now fails the test directly." {
+    step "The child process goes away with its pipe, its one-second sleeps, and the check of its exit status. `mock_client` held the whole client side, which now stands in `main`." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            rewrite { #include <sys/wait.h> } => { }
+            rewrite { #include <time.h> } => { }
+            rewrite { #include <unistd.h> } => { }
+            rewrite { #include "tls/s2n_handshake.h" } => { }
+        }
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            remove fn mock_client
+            in fn main {
+                remove { int status = 0; }
+                remove { struct s2n_test_io_pair io_pair; … if (pid == 0) { … } }
+                remove { EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_CLIENT)); }
+                remove { EXPECT_EQUAL(waitpid(-1, &status, 0), pid); … EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_SERVER)); }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            remove fn mock_client
+            in fn main {
+                remove { int status = 0; }
+                remove { pid_t pid = 0; }
+                remove { struct s2n_test_io_pair io_pair; … if (pid == 0) { … } }
+                remove { EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_CLIENT)); }
+                remove { EXPECT_EQUAL(waitpid(-1, &status, 0), pid); … EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_SERVER)); }
+            }
+        }
+    }
+    step "The server keeps its certificates, its security policy, and its options under the names `server_config` and `server_conn`. `DEFER_CLEANUP` now frees both objects when their scope ends, so the explicit free calls go away. The TLS 1.2 test declares its PEM buffers inside the loop over the key exchanges." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                rename local config => server_config
+                rename local conn => server_conn
+                rewrite { struct s2n_connection *conn = NULL; } => { }
+                rewrite { struct s2n_config *config = NULL; } => { }
+                rewrite { EXPECT_SUCCESS(s2n_connection_free(conn)); } => { }
+                rewrite { EXPECT_SUCCESS(s2n_config_free(config)); } => { }
+                rewrite { EXPECT_NOT_NULL(config = s2n_config_new()); } => {
+                    DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(), s2n_config_ptr_free);
+                    EXPECT_NOT_NULL(server_config);
+                }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main {
+                move { EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER)); } to before { EXPECT_SUCCESS(s2n_connection_set_config(conn, config)); } {
+                    replace { EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER)); } => {
+                        /* Set up server connection */
+                        DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+                        EXPECT_NOT_NULL(server_conn);
+                    }
+                }
+                move { char *cert_chain_pem = NULL; char *private_key_pem = NULL; char *dhparams_pem = NULL; } to before { EXPECT_NOT_NULL(cert_chain_pem = malloc(S2N_MAX_TEST_PEM_SIZE)); }
+                add comment "/* Set up server config */" before { EXPECT_NOT_NULL(config = s2n_config_new()); }
+                add comment "/* Clean up cert chains */" before { for (int cert = 0; cert < SUPPORTED_CERTIFICATE_FORMATS; cert++) { EXPECT_SUCCESS(s2n_cert_chain_and_key_free(…)); } }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                move { EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER)); } to before { EXPECT_SUCCESS(s2n_connection_set_config(conn, config)); } {
+                    replace { EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER)); } => {
+                        /* Set up server connection */
+                        DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+                        EXPECT_NOT_NULL(server_conn);
+                    }
+                }
+                add comment "/* Set up server config */" before { struct s2n_cert_chain_and_key *chain_and_key = NULL; }
+            }
+        }
+    }
+    step "The client gets the same policy and options as before, now in `main`. The test checks the result of each setup call. The client config also takes the mock clock that a later step explains." {
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main {
+                add { DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free); … EXPECT_SUCCESS(s2n_config_set_monotonic_clock(client_config, s2n_test_mock_clock, NULL)); } after { if (is_dh_key_exchange) { … } }
+                add { DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free); … EXPECT_SUCCESS(s2n_connection_set_config(client_conn, client_config)); } after { EXPECT_SUCCESS(s2n_connection_set_config(conn, config)); }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                add { DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free); … EXPECT_SUCCESS(s2n_config_set_monotonic_clock(client_config, s2n_test_mock_clock, NULL)); } after { EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_and_key)); }
+                add { DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free); … EXPECT_SUCCESS(s2n_connection_prefer_throughput(client_conn)); } after { EXPECT_SUCCESS(s2n_connection_prefer_throughput(conn)); }
+            }
+        }
+    }
+    step "The two connections exchange bytes through a pair of growable buffers. A test helper calls `s2n_negotiate` for the client and the server in turn until both finish. The tests now also check the negotiated protocol version of the client." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                rewrite { EXPECT_SUCCESS(s2n_connection_set_io_pair(conn, &io_pair)); } => {
+                    DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                    EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                    EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+                }
+                comment "Set up the connection to read from the fd" => "/* Use in-memory IO stuffer pair */"
+                rewrite { s2n_negotiate(conn, &blocked) } => { s2n_negotiate_test_server_and_client(server_conn, client_conn) }
+                comment "Negotiate the handshake." => "/* Negotiate the handshake */"
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main { add { EXPECT_EQUAL(client_conn->actual_protocol_version, S2N_TLS12); … EXPECT_SUCCESS(s2n_connection_free_handshake(client_conn)); } after { EXPECT_EQUAL(conn->actual_protocol_version, S2N_TLS12); } }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main { add { EXPECT_EQUAL(client_conn->actual_protocol_version, s2n_get_highest_fully_supported_tls_version()); … EXPECT_SUCCESS(s2n_connection_free_handshake(client_conn)); } after { EXPECT_EQUAL(conn->actual_protocol_version, s2n_get_highest_fully_supported_tls_version()); } }
+        }
+    }
+    step "One helper call shuts down both sides and must succeed. It replaces the server loop that retried `s2n_shutdown` while the socket would block." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                rewrite { int shutdown_rc = -1; } => { }
+                rewrite { do { shutdown_rc = s2n_shutdown(conn, &blocked); EXPECT_TRUE(shutdown_rc == 0 || (errno == EAGAIN && blocked)); } while (shutdown_rc != 0); } => {
+                    /* Graceful shutdown (both sides) */
+                    EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
+                }
+            }
+        }
+    }
+}
+
+step "The TLS 1.2 and TLS 1.3 tests now read each chunk directly after the client sends it. Look twice at two lost checks. The server no longer compares the bytes of the final chunk, and the TLS 1.2 server releases its buffers only once." {
+    step "Each round sends `i` bytes, requires that `s2n_send` accepts all of them, and then reads and compares them on the server. The loop stops at 65,401 bytes, because the final chunk of 65,501 bytes now has its own read. After each round the test requires an empty transport buffer and rewinds it, so that it does not grow. As before, the client uses small TLS records until it has sent 32,767 bytes." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                rename local buffer => recv_buffer
+                rewrite { for (int i = 1; i < 0xffff; i += 100) { $..body } } => {
+                    int i = 0;
+                    for (i = 1; i < 0xffff - 100; i += 100) {
+                        for (int j = 0; j < i; j++) {
+                            send_buffer[j] = 33;
+                        }
+                        EXPECT_EQUAL(s2n_send(client_conn, send_buffer, i, &blocked), i);
+
+                        /* Server reads the data */
+                        $..body
+                    }
+                }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main {
+                add { char send_buffer[0xffff]; } before { char buffer[0xffff]; }
+                add { uint16_t timeout = 1; … EXPECT_SUCCESS(s2n_connection_set_dynamic_record_threshold(client_conn, 0x7fff, timeout)); } after { char buffer[0xffff]; }
+                add { EXPECT_EQUAL(s2n_stuffer_data_available(&io_pair.server_in), 0); … EXPECT_SUCCESS(s2n_stuffer_rewrite(&io_pair.server_in)); } after { for (int j = 0; j < i; j++) { EXPECT_EQUAL(buffer[j], 33); } }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                add { char send_buffer[0xffff]; } before { char buffer[0xffff]; }
+                add { uint16_t timeout = 1; … EXPECT_SUCCESS(s2n_connection_set_dynamic_record_threshold(client_conn, 0x7fff, timeout)); } after { char buffer[0xffff]; }
+                add { EXPECT_EQUAL(s2n_stuffer_data_available(&io_pair.server_in), 0); … EXPECT_SUCCESS(s2n_stuffer_rewrite(&io_pair.server_in)); } after { for (int j = 0; j < i; j++) { EXPECT_EQUAL(buffer[j], 33); } }
+            }
+        }
+    }
+    step "The TLS 1.2 server now releases its buffers once, after the loop. Before, it released them after every chunk, so the test proved many times that reads continue after a release. The message does not name this loss." {
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main {
+                move { EXPECT_SUCCESS(s2n_connection_release_buffers(conn)); } to after { for (int i = 1; i < 0xffff; i += 100) { … } } {
+                    text "release the buffers here" => "Release the buffers"
+                }
+            }
+        }
+    }
+    step "The TLS 1.3 server still releases its buffers after each chunk of the loop. Only the comment changes." {
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main { text "release the buffers here" => "Release the buffers here" }
+        }
+    }
+    step "After its own buffer release, the client sends the final chunk, and the server must receive all `i` bytes. The test does not compare their content, which the old server loop did." {
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main {
+                add { for (int j = 0; j < i; j++) { send_buffer[j] = 33; } … EXPECT_SUCCESS(s2n_connection_release_buffers(client_conn)); } before { int shutdown_rc = -1; }
+                add { { char *ptr = recv_buffer; … } } before { do { shutdown_rc = s2n_shutdown(conn, &blocked); … } while (shutdown_rc != 0); }
+            }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main {
+                add { for (int j = 0; j < i; j++) { send_buffer[j] = 33; } … EXPECT_SUCCESS(s2n_connection_release_buffers(client_conn)); } before { int shutdown_rc = -1; }
+                add { { char *ptr = recv_buffer; … } } before { do { shutdown_rc = s2n_shutdown(conn, &blocked); … } while (shutdown_rc != 0); }
+            }
+        }
+    }
+}
+
+step "The check of the dynamic record timeout uses a mock clock instead of a real sleep of 1.05 seconds. After this idle time, `s2n_send` must reset its byte count and start with small records again. In the TLS 1.2 test, a wrong count now fails the test: the old client exited with 0 in that case too." {
+    step "`s2n_test_mock_clock` returns a static time that moves only when the test changes it. The server config gets it here, and the client config gets it in its setup above. No real delay can now cause a reset during the loop." {
+        file "tests/unit/s2n_self_talk_tls12_test.c", "tests/unit/s2n_self_talk_tls13_test.c" {
+            add { static uint64_t s2n_test_mock_time = 0; }
+            add fn s2n_test_mock_clock
+        }
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main { add { EXPECT_SUCCESS(s2n_config_set_monotonic_clock(server_config, s2n_test_mock_clock, NULL)); } after { EXPECT_OK(s2n_config_set_tls12_security_policy(config)); } }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main { add { EXPECT_SUCCESS(s2n_config_set_monotonic_clock(server_config, s2n_test_mock_clock, NULL)); } after { EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_and_key)); } }
+        }
+    }
+    step "The test moves the clock one nanosecond past the one-second timeout before the final send. The count `active_application_bytes_consumed` must then equal the bytes of that send alone. Without the reset it also holds the bytes of the loop." {
+        file "tests/unit/s2n_self_talk_tls12_test.c" {
+            in fn main { add { s2n_test_mock_time += (uint64_t) timeout * 1000000000 + 1; … EXPECT_EQUAL((uint64_t) bytes_written, client_conn->active_application_bytes_consumed); } after { int shutdown_rc = -1; } }
+        }
+        file "tests/unit/s2n_self_talk_tls13_test.c" {
+            in fn main { add { s2n_test_mock_time += (uint64_t) timeout * 1000000000 + 1; … EXPECT_EQUAL((uint64_t) bytes_written, client_conn->active_application_bytes_consumed); } after { int shutdown_rc = -1; } }
+        }
+    }
+}
+
+step "The minimum version test also runs both sides in one process. A handshake with a client that is forced to TLS 1.0 must still fail against a server that requires TLS 1.2. The test no longer checks that the client itself reports a failure." {
+    file "tests/unit/s2n_self_talk_min_protocol_version_test.c" {
+        step "The child process goes away with its pipe and the check of its exit status. That status was the proof that `s2n_negotiate` failed on the client." {
+            remove { #include <fcntl.h> }
+            remove { #include <sys/wait.h> }
+            remove { #include <unistd.h> }
+            remove { #include "tls/s2n_handshake.h" }
+            remove fn mock_client
+            in fn main {
+                remove { s2n_blocked_status blocked; }
+                remove { int status = 0; }
+                remove { struct s2n_test_io_pair io_pair; … if (pid == 0) { … } }
+                remove { EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_CLIENT)); }
+                remove { EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_SERVER)); … EXPECT_EQUAL(status, 0); }
+            }
+        }
+        step "The server keeps its certificate, its policy `CloudFront-TLS-1-2-2019`, and its blinding mode under new local names. The test now also checks that each object exists." {
+            in fn main {
+                rename config => server_config
+                rename conn => server_conn
+                add comment "/* Set up server config with TLS 1.2 as minimum version */" before { DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free); }
+                add { EXPECT_NOT_NULL(server_config); }
+                add { EXPECT_NOT_NULL(chain_and_key); }
+                move { DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free); } to before { EXPECT_SUCCESS(s2n_connection_set_config(conn, config)); } {
+                    add comment "/* Set up server connection */" before { DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free); }
+                }
+                add { EXPECT_NOT_NULL(server_conn); } after { DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free); }
+            }
+        }
+        step "The client setup moves into `main`. It still forces TLS 1.0 and still takes the policy `test_all` or `test_all_tls12`, so both ways to negotiate a version stay covered." {
+            add {
+                /* Set up client config forcing TLSv1.0 */
+                DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+                EXPECT_NOT_NULL(client_config);
+                EXPECT_SUCCESS(s2n_config_disable_x509_verification(client_config));
+                $policy
+            } after { EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "CloudFront-TLS-1-2-2019")); } {
+                move { if (version >= S2N_TLS13) { … } else { … } } to $policy
+            }
+            add {
+                /* Set up client connection forcing TLSv1.0 */
+                DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(client_conn);
+                EXPECT_SUCCESS(s2n_connection_set_config(client_conn, client_config));
+                EXPECT_SUCCESS(s2n_connection_set_blinding(client_conn, S2N_SELF_SERVICE_BLINDING));
+                $version
+            } after { EXPECT_SUCCESS(s2n_connection_set_blinding(conn, S2N_SELF_SERVICE_BLINDING)); } {
+                move { client_conn->client_protocol_version = S2N_TLS10; } to $version {
+                    text "TLSv1 on a client" => "TLSv1.0 on client"
+                }
+            }
+        }
+        step "The handshake helper runs both sides over buffers in memory and must fail with `S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED`. It stops at the first fatal error, so the client never reads the answer of the server. The server must still have no blinding delay after the error." {
+            in fn main {
+                replace { EXPECT_SUCCESS(s2n_connection_set_io_pair(conn, &io_pair)); } => {
+                    DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                    EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                    EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+                }
+                comment "Set up the connection to read from the fd" => "/* Use in-memory IO stuffer pair */"
+                replace { s2n_negotiate(conn, &blocked) } => { s2n_negotiate_test_server_and_client(server_conn, client_conn) }
+                comment "Negotiate the handshake." => "/* Negotiate the handshake — expect failure due to unsupported version */"
+            }
+        }
+    }
+}

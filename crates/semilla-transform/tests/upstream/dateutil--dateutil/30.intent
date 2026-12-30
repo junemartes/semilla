@@ -1,0 +1,98 @@
+step "With the new option `smart_defaults`, `parse` picks the most recent date that matches an incomplete string, or the next one with `date_in_future=True`. The option is off by default. When it is on, a string with only a time raises `AttributeError` on Python 3, because the code calls `repl.iteritems()`. A string with only a day raises `TypeError` when the month must change, because `timedelta` has no `months` argument." {
+    step "`parse` takes `smart_defaults=None` and `date_in_future=False`. `None` means the value of the `parserinfo` object, which holds the parser settings. The `parserinfo` constructor has a new last argument `smart_defaults`, which is `False` by default." {
+        file "dateutil/parser.py" {
+            in fn __init__ in class parserinfo {
+                add { smart_defaults=False }
+                add { self.smart_defaults = smart_defaults } after { self.yearfirst = yearfirst }
+            }
+            in fn parse in class parser {
+                add { smart_defaults=None } after { tzinfos=None }
+                add { date_in_future=False } after { tzinfos=None }
+                add {
+                    if smart_defaults is None:
+                        smart_defaults = self.info.smart_defaults
+                } before { default_specified = default is not None }
+            }
+        }
+    }
+    step "`effective_dt` is the moment that a string with only a time is compared with. It is the current time when the caller gives no `default`, and otherwise it is `default`. Without a `default`, the missing fields still come from today at midnight." {
+        file "dateutil/parser.py" {
+            in fn parse in class parser {
+                remove { default_specified = default is not None }
+                replace {
+                    if not default_specified:
+                        $..body
+                } => {
+                    if default is None:
+                        effective_dt = datetime.datetime.now()
+                        $..body
+                    else:
+                        effective_dt = default
+                }
+            }
+        }
+    }
+    step "Before the parsed fields replace those of `default`, this block moves `default` to another year or day when the search needs it. With `date_in_future=True`, `September` from September 30 still gives September 1 of the same year, which is in the past. A missing day becomes 1 if the string has a year or a month, and a missing month becomes January if it has a year. A `default` of February 29 raises `ValueError` when the block moves it to a year that is not a leap year. For `February 29`, the block looks for a leap year, but a past search from January 2012 returns the later date February 29, 2012." {
+        file "dateutil/parser.py" {
+            in fn parse in class parser {
+                add { if smart_defaults: … } after { for attr in … }
+            }
+        }
+    }
+}
+
+step "`parse` can now replace an invalid day with the last day of the month, and it does so by default when the string has no day. With a `default` of January 31, 2010, `April 2009` raised `ValueError` before and now returns April 30, 2009. The message says that the default behavior does not change, but this case does." {
+    step "The new argument `fallback_on_invalid_day` has three values. `True` also corrects a day that the string gives, so `Feb 31, 2007` becomes February 28. `False` raises `ValueError` for each invalid day. `None`, the default, corrects the day only when it comes from `default`." {
+        file "dateutil/parser.py" {
+            in fn parse in class parser {
+                add { fallback_on_invalid_day=None } after { tzinfos=None }
+                add { if fallback_on_invalid_day or (…): … } after { for attr in … }
+            }
+        }
+    }
+    step "`monthrange` gives the length of the month for this correction. `isleap` serves the leap year search of `smart_defaults`." {
+        file "dateutil/parser.py" {
+            add { from calendar import monthrange, isleap } after { from io import StringIO }
+        }
+    }
+}
+
+step "The tests prove the choice of year and month, and the three values of the invalid-day option. No test uses `smart_defaults` with only a time or only a day, so its two exceptions stay hidden. No test sets the option through `parserinfo` either." {
+    step "Without a year, `August 3` gives the most recent August 3, and the same day counts as a match. `February 29` gives 2012 from December 2014, and 2096 from December 2100, which is not a leap year. No test starts in a leap year before February 29, where the result is wrong." {
+        file "dateutil/test/test.py" {
+            add { def testSmartDefaultsNoYearMonthEarlier … def testSmartDefaultsNoYearFeb29Y2100 }
+        }
+    }
+    step "With `date_in_future=True`, `August 3` gives the next August 3, and the same day still counts as a match. `February 29` from December 2098 skips 2100 and gives 2104." {
+        file "dateutil/test/test.py" {
+            add { def testSmartDefaultsNoYearFutureDayEarlier … def testSmartDefaultsNoYearFutureFeb29Y2100 }
+        }
+    }
+    step "A month alone gives its first day, and a year alone gives January 1. From September 30, 2014, `September` gives September 1, 2014 in both directions." {
+        file "dateutil/test/test.py" {
+            add { def testSmartDefaultsMonthOnlyMonthEarlier … def testSmartDefaultsYearOnlyFuture }
+        }
+    }
+    step "Invalid days raise `ValueError` with `False` and become the last day of the month with `True`, also in a leap year. Two tests have the name `testUnspecifiedDayUnspecifiedFallback`, so Python drops the first, which checks `April 2009` with no option. The two February tests at the end still check the default `None`." {
+        file "dateutil/test/test.py" {
+            add { def testInvalidDayNoFallback … def testUnspecifiedDayUnspecifiedFallbackFebLeapYear }
+        }
+    }
+}
+
+step "The docstrings describe the new options, but some of their claims do not match the code. The docstring of the module-level function `parse` does not name the new options, although it passes them on." {
+    step "The module docstring gives the rules for missing elements. It says that a missing time zone means UTC, but the code adds no time zone then. It also says that `June 2010` gives midnight with `smart_defaults`, but the time still comes from `default`." {
+        file "dateutil/parser.py" { doc file "dateutil/parser.py" }
+    }
+    step "The docstring of `parser.parse` explains the three arguments. Its example `June 32` does not fall back to the end of June, because the parser reads 32 as a year. It also names an option `smartparser`, which does not exist." {
+        file "dateutil/parser.py" { doc fn parse in class parser }
+    }
+}
+
+step "The loop over the parsed fields reads their names from a tuple instead of a list. The names and their order stay the same." {
+    file "dateutil/parser.py" {
+        in fn parse in class parser {
+            replace { ["year", $..names] } => { ("year", $..names) }
+        }
+    }
+}

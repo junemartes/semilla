@@ -1,0 +1,107 @@
+step "Four new public types tell whether a key of an object type is optional, required, readonly, or writable. Each takes `Type` and `Key` and gives `true` or `false`. A mixed union of keys or of object types gives `boolean`. `any` or `never` as an argument gives `never`, and a key outside `keyof Type` is a compile error." {
+    step "`IsOptionalKeyOf` gives `false` when `Type` is assignable to `Record<Key, Type[Key]>`, and `true` when it is not. A type whose `Key` is optional is not assignable, because `Record` requires the key. It checks each member of a union of keys or types on its own. Look twice at index signatures: for `{[k: string]: string}`, the key `string` gives `false`, but the literal key `'anything'` gives `true`." {
+        add file "source/is-optional-key-of.d.ts"
+    }
+    step "`IsRequiredKeyOf` is the negation of `IsOptionalKeyOf`. A literal key that only an index signature allows is therefore not required." {
+        add file "source/is-required-key-of.d.ts"
+    }
+    step "`IsReadonlyKeyOf` builds an object type with only `Key`, which keeps the modifier of the property. It gives `true` when this type equals the same type with `readonly` added. Look twice at `{readonly [k: string]: number}`: the key `string` gives `true`, but the literal key `'anything'` gives `false`." {
+        add file "source/is-readonly-key-of.d.ts"
+    }
+    step "`IsWritableKeyOf` is the negation of `IsReadonlyKeyOf`. It therefore gives `true` for a literal key of a readonly index signature, although an assignment to that key is an error." {
+        add file "source/is-writable-key-of.d.ts"
+    }
+    step "The package entry point exports the four types, each next to its `*KeysOf` type. The export of `OptionalKeysOf` moves below `OverrideProperties` to join its group." {
+        file "index.d.ts" {
+            add { export type {IsOptionalKeyOf} from './source/is-optional-key-of.d.ts'; } before { export type {HasOptionalKeys} from './source/has-optional-keys.d.ts'; }
+            add { export type {IsRequiredKeyOf} from './source/is-required-key-of.d.ts'; }
+            add { export type {IsReadonlyKeyOf} from './source/is-readonly-key-of.d.ts'; }
+            add { export type {IsWritableKeyOf} from './source/is-writable-key-of.d.ts'; }
+            move { export type {OptionalKeysOf} from './source/optional-keys-of.d.ts'; } to after { export type {OverrideProperties} from './source/override-properties.d.ts'; }
+        }
+    }
+}
+
+step "`OptionalKeysOf`, the union of all optional keys of a type, now asks `IsOptionalKeyOf` about each key. The test against `Record` is the same as before, so ordinary object types give the same keys. The result for `any` changes, and no test covers it." {
+    step "The filter drops a key when `IsOptionalKeyOf` extends `false`. For `any`, the new type gives `never`, which also extends `false`, so the key goes. Before, `any` took both branches of the condition and the key stayed." {
+        file "source/optional-keys-of.d.ts" {
+            add { import type {IsOptionalKeyOf} from './is-optional-key-of.d.ts'; }
+            replace { BaseType extends Record<Key, BaseType[Key]> } => { IsOptionalKeyOf<Type, Key> extends false }
+            replace { & (keyof BaseType) } => { & keyof Type }
+        }
+    }
+    step "The type parameter `BaseType` becomes `Type`, also in the comments. Callers see no effect, because type arguments have no names." {
+        file "source/optional-keys-of.d.ts" {
+            rename BaseType => Type
+            text "BaseType" => "Type"
+        }
+    }
+}
+
+step "`ReadonlyKeysOf` and `WritableKeysOf` swap their roles. Before, `WritableKeysOf` tested each key and `ReadonlyKeysOf` took the rest. Now `ReadonlyKeysOf` tests each key and `WritableKeysOf` takes the rest. The comparison of the two mapped types is the same, so ordinary object types give the same keys. For `{readonly [k: string]: number; a: number}`, `WritableKeysOf` changes from `'a'` to `never`, and no test covers it." {
+    step "`ReadonlyKeysOf` keeps each key for which `IsReadonlyKeyOf` does not extend `false`. The intersection with `keyof Type` keeps the result assignable to `keyof Type`. A readonly key beside a writable index signature is now in the result; before, it was not. The result for `any` changes to `never`. The type parameter `T` becomes `Type`." {
+        file "source/readonly-keys-of.d.ts" {
+            replace { import type {WritableKeysOf} from './writable-keys-of.d.ts'; } => { import type {IsReadonlyKeyOf} from './is-readonly-key-of.d.ts'; }
+            replace {
+                ? Exclude<keyof T, WritableKeysOf<T>>
+                : never
+            } => {
+                ? (keyof {[Key in keyof Type as IsReadonlyKeyOf<Type, Key> extends false ? never : Key]: never}) & keyof Type // Intersect with `keyof Type` to ensure result of `ReadonlyKeysOf<Type>` is always assignable to `keyof Type`
+                : never
+            }
+            rename T => Type
+            text "`T`" => "`Type`"
+        }
+    }
+    step "`WritableKeysOf` is now `keyof Type` without the keys of `ReadonlyKeysOf`. A readonly string index signature puts `string` in `ReadonlyKeysOf`, so `Exclude` also removes each writable string key. The comparison with `IsEqual`, and its import, are now in the file of `IsReadonlyKeyOf`. The type parameter `T` becomes `Type`." {
+        file "source/writable-keys-of.d.ts" {
+            move { import type {IsEqual} from './is-equal.d.ts'; } to file "source/is-readonly-key-of.d.ts"
+            add { import type {ReadonlyKeysOf} from './readonly-keys-of.d.ts'; }
+            replace {
+                ? (keyof { [P in keyof T as IsEqual<{[Q in P]: T[P]}, {readonly [Q in P]: T[P]}> extends false ? P : never]: never }) & keyof T // Intersect with `keyof T` to ensure result of `WritableKeysOf<T>` is always assignable to `keyof T`
+                : never
+            } => {
+                ? Exclude<keyof Type, ReadonlyKeysOf<Type>>
+                : never
+            }
+            rename T => Type
+            text "`T`" => "`Type`"
+        }
+    }
+}
+
+step "`RequiredKeysOf` renames its type parameter `BaseType` to `Type`. It still removes the result of `OptionalKeysOf` from `keyof Type`, so it changes only where `OptionalKeysOf` does." {
+    file "source/required-keys-of.d.ts" {
+        rename BaseType => Type
+        text "BaseType" => "Type"
+    }
+}
+
+step "New type tests fix the result of each new type for plain, optional, and readonly properties, unions, intersections, classes, and symbol keys. They also expect `never` for `any` and `never` arguments, and a compile error for an unknown key. The tests of the four `*KeysOf` types do not change." {
+    step "For `IsOptionalKeyOf`, a property of type `string | undefined` without `?` is not optional. The intersection of an optional and a required property is not optional. A literal key of an index signature is optional." {
+        add file "test-d/is-optional-key-of.ts"
+    }
+    step "For `IsRequiredKeyOf`, each single key gives the opposite of its `IsOptionalKeyOf` result. The comment `Fully required object` stands above a `Partial` type, whose keys are correctly expected as not required." {
+        add file "test-d/is-required-key-of.ts"
+    }
+    step "For `IsReadonlyKeyOf`, the intersection of a readonly and a writable property is not readonly. A literal key of a readonly index signature is not readonly. The type `L` at the end is unused: the `any` and `never` checks use the `Record` type `K`." {
+        add file "test-d/is-readonly-key-of.ts"
+    }
+    step "For `IsWritableKeyOf`, each single key gives the opposite of its `IsReadonlyKeyOf` result. Methods and `Record` properties are writable. The type `L` is unused here too." {
+        add file "test-d/is-writable-key-of.ts"
+    }
+}
+
+step "The documentation lists the new types and has small format changes." {
+    step "The type guard list of the readme gets one line for each new type. The line of `OptionalKeysOf` moves below `KeysOfUnion`, next to `HasOptionalKeys`." {
+        file "readme.md" changed {
+            insert "- [`IsOptionalKeyOf`](source/is-optional-key-of.d.ts) - Returns a boolean for whether the given key is an optional key of type.\n- [`IsRequiredKeyOf`](source/is-required-key-of.d.ts) - Returns a boolean for whether the given key is a required key of type.\n- [`IsReadonlyKeyOf`](source/is-readonly-key-of.d.ts) - Returns a boolean for whether the given key is a readonly key of type.\n- [`IsWritableKeyOf`](source/is-writable-key-of.d.ts) - Returns a boolean for whether the given key is a writable key of type.\n" after "Returns a boolean for whether the given type includes `null`.\n"
+            delete "- [`OptionalKeysOf`](source/optional-keys-of.d.ts) - Extract all optional keys from the given type.\n"
+            insert "- [`OptionalKeysOf`](source/optional-keys-of.d.ts) - Extract all optional keys from the given type.\n" before "- [`HasOptionalKeys`]"
+        }
+    }
+    step "The examples of `ReadonlyKeysOf` and `WritableKeysOf` get an empty line before the readonly property." {
+        file "source/readonly-keys-of.d.ts" { doc type ReadonlyKeysOf }
+        file "source/writable-keys-of.d.ts" { doc type WritableKeysOf }
+    }
+}

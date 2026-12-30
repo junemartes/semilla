@@ -1,0 +1,488 @@
+step "Callers can now store Go values other than strings with `Set`, `SetNX`, `SetXX`, and `GetSet`, and read them back with `Get(key).Scan(&v)`. The client turns numbers, booleans, byte slices, and types with `MarshalBinary` into text for Redis. A value of any other type makes the command fail before anything is sent. `Scan` into `*int32` has a bug: it rejects values that do not fit in 16 bits." {
+    step "The `value` parameter of `GetSet`, `Set`, `SetNX`, and `SetXX` changes from `string` to `interface{}`. Calls that pass a string compile as before. `Append`, `LPushX`, the hash, list, and set commands, and `MSet` still take strings only." {
+        file "commands.go" {
+            rewrite { key, value string } => { key string, value interface{} } except in fn Append, in fn LPushX
+        }
+    }
+    step "Every public command constructor, such as `NewCmd` and `NewStringCmd`, now takes `...interface{}`. Existing code that spreads a `[]string` into one of them (`NewCmd(list...)`) no longer compiles. The arguments stay unconverted in the command until the client writes it." {
+        file "command.go" {
+            rewrite { args ...string } => { args ...interface{} }
+            in struct baseCmd { replace { _args []string } => { _args []interface{} } }
+            in interface Cmder { replace { args() []string } => { args() []interface{} } }
+            in fn baseCmd.args { replace { []string } => { []interface{} } }
+        }
+    }
+    step "`appendArg` chooses the text that Redis receives for one argument. `nil` becomes an empty string, and a boolean becomes `1` or `0`. A `float32` is widened to `float64` first, so `float32(0.1)` is stored as `0.10000000149011612`. The type switch matches exact types, so a named type such as `time.Duration` returns an error unless it has `MarshalBinary`." {
+        file "parser.go" {
+            step "`binaryMarshaler` and `binaryUnmarshaler` have the same methods as the interfaces of the standard package `encoding`. A type that implements those works here without changes. `appendArg` uses the first one and `scan` uses the second one." {
+                add { type binaryMarshaler interface { … } } before { func appendArgs(buf []byte, args []string) []byte { … } }
+                add { type binaryUnmarshaler interface { … } } before { func appendArgs(buf []byte, args []string) []byte { … } }
+            }
+            add fn appendString before { func appendArgs(buf []byte, args []string) []byte { … } }
+            add fn appendBytes before { func appendArgs(buf []byte, args []string) []byte { … } }
+            add fn appendArg before { func appendArgs(buf []byte, args []string) []byte { … } }
+        }
+        file "commands.go" { add fn formatUint }
+    }
+    step "`appendArgs`, which encodes a whole command, now returns an error and stops at the first argument that `appendArg` rejects. The length prefix and the bytes of each argument now come from `appendString` or `appendBytes`. The wire format of string arguments is the same as before." {
+        file "parser.go" {
+            replace { func appendArgs(buf []byte, args []string) []byte { $..body } } => { func appendArgs(b []byte, args []interface{}) ([]byte, error) { $..body } }
+            in fn appendArgs {
+                rename local buf => b
+                replace {
+                    buf = append(buf, '$')
+                    buf = strconv.AppendUint(buf, uint64(len(arg)), 10)
+                    buf = append(buf, '\r', '\n')
+                    buf = append(buf, arg...)
+                    buf = append(buf, '\r', '\n')
+                } => {
+                    var err error
+                    b, err = appendArg(b, arg)
+                    if err != nil {
+                        return nil, err
+                    }
+                }
+                replace { return buf } => { return b, nil }
+            }
+        }
+    }
+    step "`writeCmds`, which sends one or more commands on a connection, returns the encoding error before it writes any byte. One bad argument therefore fails all commands of the same write: a whole `Pipeline` or transaction, or one node's part of a cluster or ring pipeline. The client also drops the healthy connection from the pool, because `putConn` treats every error that is not a Redis reply as a broken connection. No test covers this path." {
+        file "conn.go" {
+            in fn writeCmds {
+                replace { buf = appendArgs(buf, cmd.args()) } => {
+                    var err error
+                    buf, err = appendArgs(buf, cmd.args())
+                    if err != nil {
+                        return err
+                    }
+                } unlike { if err != nil { … } }: "a new check of the encoding error; the removed one in pubsub.go checked the connection"
+            }
+        }
+    }
+    step "`StringCmd.Scan` returns the error of the command, or else passes the reply to the new function `scan`. `scan` fills a pointer to a basic type, or calls `UnmarshalBinary` of the target. Any other target, including `nil`, gives an error." {
+        file "command.go" { add fn Scan }
+        file "parser.go" {
+            step "Look twice at `*int32`: `scan` parses it with a bit size of 16, so a stored `40000` gives a range error. The test uses only the value 1 and does not find this. A `*bool` becomes `false` for every reply except `1`, with no error. A `*[]byte` target shares its memory with the command." {
+                add fn scan unlike { if err != nil { … } }: "new checks of the number parsing; the removed one in pubsub.go checked the connection"
+            }
+        }
+    }
+}
+
+step "The parser now returns string replies as `[]byte`, which can point into the read buffer of the connection, instead of a new string. `StringCmd` keeps a copy of these bytes and offers them through the new method `Bytes`. The other public results keep their types. Look twice at the two map parsers: keys can change before they are copied, and `PUBSUB NUMSUB` counts that arrive as strings now fail." {
+    step "`parseReply` no longer copies a status line or a bulk string. Each caller must convert or copy the bytes before the next read from the connection." {
+        file "parser.go" {
+            in fn parseReply {
+                rewrite { return string($bytes), nil } => { return $bytes, nil }
+            }
+        }
+    }
+    step "`StringCmd` stores a copy of the reply as `[]byte`. `Val`, `Result`, and the number methods convert it to a string at each call. `Bytes` returns the stored slice itself, so a caller that changes it also changes the later results of the command." {
+        file "command.go" {
+            in struct StringCmd { replace { val string } => { val []byte } }
+            in fn StringCmd.reset { replace { "" } => { nil } }
+            in fn StringCmd.Val { replace { return cmd.val } => { return string(cmd.val) } }
+            in fn StringCmd.Result { replace { cmd.val } => { cmd.Val() } }
+            add fn Bytes
+            in fn StringCmd.Int64 { replace { cmd.val } => { cmd.Val() } }
+            in fn StringCmd.Uint64 { replace { cmd.val } => { cmd.Val() } }
+            in fn StringCmd.Float64 { replace { cmd.val } => { cmd.Val() } }
+            in fn StringCmd.parseReply {
+                replace { cmd.val = v.(string) } => {
+                    b := v.([]byte)
+                    cmd.val = make([]byte, len(b))
+                    copy(cmd.val, b)
+                }
+            }
+        }
+    }
+    step "The other commands convert the bytes at once, so their results stay the same. `Cmd`, the generic command, still returns a `string` for a string reply; a TODO plans to remove this conversion in v4. `BoolCmd` compares the bytes with `OK`." {
+        file "command.go" {
+            in fn Cmd.parseReply {
+                add {
+                    // Convert to string to preserve old behaviour.
+                    // TODO: remove in v4
+                    if v, ok := cmd.val.([]byte); ok {
+                        cmd.val = string(v)
+                    }
+                } before { return cmd.err }
+            }
+            in fn StatusCmd.parseReply { replace { v.(string) } => { string(v.([]byte)) } }
+            in fn FloatCmd.parseReply { replace { v.(string) } => { string(v.([]byte)) } }
+            add { "bytes" } before { "fmt" }
+            add { var ok = []byte("OK") }
+            in fn BoolCmd.parseReply {
+                replace { case string: cmd.val = vv == "OK"; return nil } => { case []byte: cmd.val = bytes.Equal(vv, ok); return nil }
+            }
+        }
+    }
+    step "The list parsers expect `[]byte` items and convert each one before they read the next. Lists of mixed values, strings, and sorted-set members therefore keep their old results." {
+        file "parser.go" {
+            in fn parseSlice {
+                wrap { vals = append(vals, v) } => {
+                    switch vv := v.(type) {
+                    case []byte:
+                        vals = append(vals, string(vv))
+                    default:
+                        …
+                    }
+                }
+            }
+            in fn parseStringSlice {
+                replace { viface.(string) } => { viface.([]byte) }
+                replace { append(vals, v) } => { append(vals, string(v)) }
+            }
+            in fn parseZSlice {
+                replace { memberiface.(string) } => { memberiface.([]byte) }
+                replace { z.Member = member } => { z.Member = string(member) }
+                rename local scorestr => scoreb
+                replace { scoreiface.(string) } => { scoreiface.([]byte) }
+                replace { strconv.ParseFloat($s, 64) } => { strconv.ParseFloat(string($s), 64) }
+            }
+        }
+    }
+    step "The map parsers convert the key only after they read the value. If that read refills the buffer, the key bytes can change, and `HGetAllMap` can return a wrong key. The tests use only small replies and do not check this case." {
+        file "parser.go" {
+            in fn parseStringStringMap {
+                replace { keyiface.(string) } => { keyiface.([]byte) }
+                replace { valueiface.(string) } => { valueiface.([]byte) }
+                replace { m[key] = value } => { m[string(key)] = string(value) }
+            }
+            step "`parseStringIntMap` reads the counts of `PubSubNumSub`. Its `case string` can no longer match, because `parseReply` now returns such a count as `[]byte`. A count that arrives as a string was parsed before; now it gives `got []uint8, expected number or string`." {
+                in fn parseStringIntMap {
+                    replace { keyiface.(string) } => { keyiface.([]byte) }
+                    rewrite { m[key] } => { m[string(key)] }
+                }
+            }
+        }
+    }
+}
+
+step "Code that uses arguments as text now formats them with `fmt.Sprint`, which can differ from the text that `appendArg` sends. This affects the log form of a command and the choice of the cluster node or ring shard." {
+    step "`clusterKey` gives the key that selects the cluster slot or the ring shard. For a string key nothing changes. A `[]byte` key passed to a public constructor becomes text such as `[102 111 111]`, so the client can select the wrong node for the key that it sends." {
+        file "command.go" {
+            in fn clusterKey { wrap { cmd._args[cmd._clusterKeyPos] } => { fmt.Sprint(…) } }
+        }
+    }
+    step "`cmdString` builds the `String()` text of each command. It prints a `[]byte` result as text, so `StringCmd` prints as before. A `[]byte` argument prints as a list of numbers. `Cmder`, the interface of all commands, now embeds `fmt.Stringer` in place of its own `String() string`; the method set is the same." {
+        file "command.go" {
+            in fn cmdString {
+                replace { s := strings.Join(cmd.args(), " ") } => {
+                    var ss []string
+                    for _, arg := range cmd.args() {
+                        ss = append(ss, fmt.Sprint(arg))
+                    }
+                    s := strings.Join(ss, " ")
+                }
+                wrap { return s + ": " + fmt.Sprint(val) } => {
+                    switch vv := val.(type) {
+                    case []byte:
+                        return s + ": " + string(vv)
+                    default:
+                        …
+                    }
+                }
+            }
+            in interface Cmder { replace { String() string } => { fmt.Stringer } }
+        }
+    }
+}
+
+step "`PubSub`, the subscription client, uses one function to send all four subscribe and unsubscribe commands. The error for an unknown notification has a new text, and `ClusterAddSlots` sends its subcommand in upper case." {
+    step "`Unsubscribe` and `PUnsubscribe` now call `subscribe`, whose body was equal to the removed `unsubscribe`. They still send `UNSUBSCRIBE` and `PUNSUBSCRIBE`." {
+        file "pubsub.go" {
+            remove fn unsubscribe
+            rewrite { c.unsubscribe($..args) } => { c.subscribe($..args) }
+        }
+    }
+    step "For a notification of an unknown kind, `ReceiveTimeout` now returns `redis: unsupported pubsub notification`. The old text was `redis: unsupported message name`. The local variable `msgName` becomes `kind`." {
+        file "pubsub.go" {
+            in fn ReceiveTimeout {
+                rename local msgName => kind
+                text "unsupported message name" => "unsupported pubsub notification"
+            }
+        }
+    }
+    step "`ClusterAddSlots` sends `ADDSLOTS` in place of `addslots`. Its argument list has the new type and the same length and order." {
+        file "commands.go" {
+            in fn ClusterAddSlots {
+                replace { make([]string, len(slots)+2) } => { make([]interface{}, 2+len(slots)) }
+                replace { "addslots" } => { "ADDSLOTS" }
+                replace { args[i+2] } => { args[2+i] }
+            }
+        }
+    }
+}
+
+step "The command methods build their arguments as `[]interface{}`, because Go cannot append a `[]string` to that type. A method that takes a list from the caller now reserves room for it first and copies the strings in a loop. The arguments and their order stay the same." {
+    step "Commands with one fixed word put the caller's list at index 1. These are `Del`, `MGet`, `SDiff`, `SInter`, `SUnion`, `MSet`, `MSetNX`, `Watch`, `Unwatch`, and the shared `subscribe` of `PubSub`." {
+        file "commands.go", "multi.go" {
+            rewrite { args := append([]string{$name}, keys...) } => {
+                args := make([]interface{}, 1+len(keys))
+                args[0] = $name
+                for i, key := range keys {
+                    args[1+i] = key
+                }
+            } except in fn BLPop, in fn BRPop
+        }
+        file "commands.go" {
+            rewrite { args := append([]string{$name}, pairs...) } => {
+                args := make([]interface{}, 1+len(pairs))
+                args[0] = $name
+                for i, pair := range pairs {
+                    args[1+i] = pair
+                }
+            }
+        }
+        file "pubsub.go" {
+            in fn subscribe {
+                replace { args := append([]string{cmd}, channels...) } => {
+                    args := make([]interface{}, 1+len(channels))
+                    args[0] = cmd
+                    for i, channel := range channels {
+                        args[1+i] = channel
+                    }
+                }
+            }
+        }
+    }
+    step "Commands with two fixed arguments put the caller's list at index 2. They are the three `Object…` commands, the three set `…Store` commands, `HDel`, `HMGet`, `LPush`, `RPush`, `SAdd`, `SRem`, `ZRem`, `ScriptExists`, and `PubSubNumSub`." {
+        file "commands.go" {
+            rewrite { args := append([]string{$a, $b}, keys...) } => {
+                args := make([]interface{}, 2+len(keys))
+                args[0] = $a
+                args[1] = $b
+                for i, key := range keys {
+                    args[2+i] = key
+                }
+            }
+            rewrite { args := append([]string{$a, $b}, fields...) } => {
+                args := make([]interface{}, 2+len(fields))
+                args[0] = $a
+                args[1] = $b
+                for i, field := range fields {
+                    args[2+i] = field
+                }
+            }
+            rewrite { args := append([]string{$a, $b}, values...) } => {
+                args := make([]interface{}, 2+len(values))
+                args[0] = $a
+                args[1] = $b
+                for i, value := range values {
+                    args[2+i] = value
+                }
+            }
+            rewrite { args := append([]string{$a, $b}, members...) } => {
+                args := make([]interface{}, 2+len(members))
+                args[0] = $a
+                args[1] = $b
+                for i, member := range members {
+                    args[2+i] = member
+                }
+            }
+            in fn ScriptExists {
+                replace { args := append([]string{$a, $b}, scripts...) } => {
+                    args := make([]interface{}, 2+len(scripts))
+                    args[0] = $a
+                    args[1] = $b
+                    for i, script := range scripts {
+                        args[2+i] = script
+                    }
+                }
+            }
+            in fn PubSubNumSub {
+                replace {
+                    args := []string{$a, $b}
+                    args = append(args, channels...)
+                } => {
+                    args := make([]interface{}, 2+len(channels))
+                    args[0] = $a
+                    args[1] = $b
+                    for i, channel := range channels {
+                        args[2+i] = channel
+                    }
+                }
+            }
+        }
+    }
+    step "`BitOp…`, `ZInterStore`, `ZUnionStore`, and `HMSet` put three or four fixed arguments before the list. The two store commands, `Eval`, and `EvalSha` still send the number of keys third. `strconv.Itoa` now formats it." {
+        file "commands.go" {
+            rewrite {
+                args := []string{$a, $b, $c}
+                args = append(args, keys...)
+            } => {
+                args := make([]interface{}, 3+len(keys))
+                args[0] = $a
+                args[1] = $b
+                args[2] = $c
+                for i, key := range keys {
+                    args[3+i] = key
+                }
+            }
+            rewrite { strconv.FormatInt(int64(len(keys)), 10) } => { strconv.Itoa(len(keys)) }
+            in fn HMSet {
+                replace { args := append([]string{$a, $b, $c, $d}, pairs...) } => {
+                    args := make([]interface{}, 4+len(pairs))
+                    args[0] = $a
+                    args[1] = $b
+                    args[2] = $c
+                    args[3] = $d
+                    for i, pair := range pairs {
+                        args[4+i] = pair
+                    }
+                }
+            }
+        }
+    }
+    step "`Eval` and `EvalSha` copy the keys from index 3 and the script arguments directly after the keys. Both parameters are still `[]string`." {
+        file "commands.go" {
+            rewrite {
+                cmdArgs := []string{$a, $b, $c}
+                cmdArgs = append(cmdArgs, keys...)
+                cmdArgs = append(cmdArgs, args...)
+            } => {
+                cmdArgs := make([]interface{}, 3+len(keys)+len(args))
+                cmdArgs[0] = $a
+                cmdArgs[1] = $b
+                cmdArgs[2] = $c
+                for i, key := range keys {
+                    cmdArgs[3+i] = key
+                }
+                pos := 3 + len(keys)
+                for i, arg := range args {
+                    cmdArgs[pos+i] = arg
+                }
+            }
+        }
+    }
+    step "`BLPop` and `BRPop` reserve one more place and write the timeout into the last index, after the keys." {
+        file "commands.go" {
+            rewrite {
+                args := append([]string{$name}, keys...)
+                args = append(args, formatSec(timeout))
+            } => {
+                args := make([]interface{}, 2+len(keys))
+                args[0] = $name
+                for i, key := range keys {
+                    args[1+i] = key
+                }
+                args[len(args)-1] = formatSec(timeout)
+            }
+        }
+    }
+    step "`BitPos` writes its optional start and end positions to indexes 3 and 4. More than two positions still cause a panic." {
+        file "commands.go" {
+            in fn BitPos {
+                replace { args := []string{$a, $b, $c} } => {
+                    args := make([]interface{}, 3+len(pos))
+                    args[0] = $a
+                    args[1] = $b
+                    args[2] = $c
+                }
+                replace { args = append(args, $start) } => { args[3] = $start }
+                replace { args = append(args, $start, $end) } => {
+                    args[3] = $start
+                    args[4] = $end
+                }
+            }
+        }
+    }
+    step "`Set` reserves room for five arguments, so the optional `PX` or `EX` pair needs no new allocation." {
+        file "commands.go" {
+            in fn Set {
+                replace { args := []string{$a, $b, $c} } => {
+                    args := make([]interface{}, 3, 5)
+                    args[0] = $a
+                    args[1] = $b
+                    args[2] = $c
+                }
+            }
+        }
+    }
+    step "The remaining methods, such as `Sort`, the `Scan` family, and the `ZRange` family, only change the element type of their list." {
+        file "commands.go" {
+            rewrite { args := []string{$..items} } => { args := []interface{}{$..items} } except in fn Set, in fn BitPos, in fn PubSubNumSub, in fn bitOp, in fn ZInterStore, in fn ZUnionStore
+            in fn shutdown {
+                replace { var args []string } => { var args []interface{} }
+                rewrite { args = []string{$..items} } => { args = []interface{}{$..items} }
+            }
+            in fn ZAdd { replace { []string } => { []interface{} } }
+        }
+    }
+}
+
+step "The rest of `commands.go` calls the existing helper `formatInt` instead of `strconv.FormatInt` with base 10. The text sent to Redis is the same." {
+    file "commands.go" {
+        rewrite { strconv.FormatInt($n, 10) } => { formatInt($n) } where $n != { int64(len(keys)) } except in fn formatInt
+        step "The helper `formatFloat` and the type `commandable` with its method `Process` move to new places in the file. Their code does not change." {
+            move { func formatFloat(f float64) string { … } } to after { func formatInt(i int64) string { … } }
+            move {
+                type commandable struct { … }
+                func (c *commandable) Process(cmd Cmder) { … }
+            } to after { func formatSec(dur time.Duration) string { … } }
+        }
+    }
+}
+
+step "The tests prove the round trip of each supported basic type and of a custom JSON type against a live Redis server. No test covers a value that cannot be encoded or an `int32` above 16 bits." {
+    step "For each basic type, the test sets a small value, checks the stored text, and scans it back into the same type. `nil` must be stored as an empty string. `deref` follows the pointer so that the test can compare the scanned value." {
+        file "commands_test.go" {
+            add { "reflect" } after { "fmt" }
+            add { Describe("marshaling/unmarshaling", …) }
+            add fn deref
+        }
+    }
+    step "`numberStruct` implements the two binary interfaces with JSON. The tests check that `Set` stores `{\"Number\":42}` and that `Scan` restores the number." {
+        file "commands_test.go" {
+            add { "encoding/json" } before { "fmt" }
+            add { Describe("json marshaling/unmarshaling", …) }
+            add struct numberStruct
+            add fn MarshalBinary
+            add fn UnmarshalBinary
+        }
+    }
+    step "A new test checks that `NewCmd(\"PING\")` still returns the string `PONG` and not bytes. The test of `String()` has a new title and the same checks." {
+        file "command_test.go" {
+            add { It("Cmd should return string", …) }
+            text "should have a plain string result" => "should implement Stringer"
+        }
+    }
+    step "The benchmarks now measure large values and the byte path. `BenchmarkAppendArgs` passes its strings as `[]interface{}`." {
+        file "parser_test.go" {
+            in fn BenchmarkAppendArgs { replace { []string{$..items} } => { []interface{}{$..items} } }
+        }
+        step "`BenchmarkRedisGet` reads a value of 10,000 bytes instead of `hello`. It also checks the length of the result, so its numbers are not comparable with older runs." {
+            file "redis_test.go" {
+                in fn BenchmarkRedisGet {
+                    add { value := bytes.Repeat([]byte{'1'}, 10000) } after { defer client.Close() }
+                    replace { "hello" } => { value }
+                    replace { if err := client.Get($key).Err(); err != nil { $..fail } } => {
+                        s, err := client.Get($key).Result()
+                        if err != nil { $..fail }
+                        if len(s) != 10000 {
+                            panic("len(s) != 10000")
+                        }
+                    }
+                }
+            }
+        }
+        step "`BenchmarkRedisSetBytes` becomes `BenchmarkRedisGetSetBytes`. It passes the byte slice to `Set` with no string conversion, reads it with `Bytes`, and panics when the two values differ." {
+            file "redis_test.go" {
+                rename fn BenchmarkRedisSetBytes => BenchmarkRedisGetSetBytes
+                move { func BenchmarkRedisSetBytes(b *testing.B) { … } } to after { func BenchmarkRedisGet(b *testing.B) { … } } {
+                    rename local value => src
+                    replace { string($v) } => { $v }
+                    add {
+                        dst, err := client.Get("key").Bytes()
+                        if err != nil {
+                            b.Fatal(err)
+                        }
+                        if !bytes.Equal(dst, src) {
+                            panic("len(dst) != 10000")
+                        }
+                    } after { if err := client.Set(…).Err(); err != nil { … } }
+                }
+            }
+        }
+    }
+}

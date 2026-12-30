@@ -1,0 +1,277 @@
+step "`<gsl/span>` no longer declares the span comparison operators, `make_span`, `ssize`, the free `begin`/`end` family, or the span overload of `at`. They move to the new header `<gsl/span_ext>` and stay in namespace `gsl`. Code that includes only `<gsl/span>` must now include `<gsl/span_ext>` to use them. Code that includes `<gsl/gsl>` still gets them through `string_span`." {
+    step "The new header includes `<gsl/span>`, so one include gives the type and the extra functions. It does not repeat the compiler guards of `span`. Those guards define `constexpr` as empty for MSVC before 1910, and turn off some MSVC warnings and the GCC 7+ warning `-Wsign-conversion`. The moved functions now compile without these settings." {
+        add file "include/gsl/span_ext"
+    }
+    step "The six comparison operators move with no change. The message gives the reason: the standard removed them from `std::span` (P1085R2). With `<gsl/span>` alone, `s1 == s2` on two spans no longer compiles." {
+        file "include/gsl/span" changed {
+            move "// [span.comparison], span comparison operators
+template <class ElementType, std::size_t FirstExtent, std::size_t SecondExtent>
+constexpr bool operator==(span<ElementType, FirstExtent> l, span<ElementType, SecondExtent> r)
+{
+    return std::equal(l.begin(), l.end(), r.begin(), r.end());
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr bool operator!=(span<ElementType, Extent> l, span<ElementType, Extent> r)
+{
+    return !(l == r);
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr bool operator<(span<ElementType, Extent> l, span<ElementType, Extent> r)
+{
+    return std::lexicographical_compare(l.begin(), l.end(), r.begin(), r.end());
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr bool operator<=(span<ElementType, Extent> l, span<ElementType, Extent> r)
+{
+    return !(l > r);
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr bool operator>(span<ElementType, Extent> l, span<ElementType, Extent> r)
+{
+    return r < l;
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr bool operator>=(span<ElementType, Extent> l, span<ElementType, Extent> r)
+{
+    return !(l < r);
+}
+
+" to "include/gsl/span_ext"
+        }
+    }
+    step "All seven `make_span` overloads move with no change. They take a pointer and a count, two pointers, an array, a container, a const container, or a type with `element_type` (with or without a count)." {
+        file "include/gsl/span" changed {
+            move "//
+// make_span() - Utility functions for creating spans
+//
+template <class ElementType>
+constexpr span<ElementType> make_span(ElementType* ptr, typename span<ElementType>::size_type count)
+{
+    return span<ElementType>(ptr, count);
+}
+
+template <class ElementType>
+constexpr span<ElementType> make_span(ElementType* firstElem, ElementType* lastElem)
+{
+    return span<ElementType>(firstElem, lastElem);
+}
+
+template <class ElementType, std::size_t N>
+constexpr span<ElementType, N> make_span(ElementType (&arr)[N]) noexcept
+{
+    return span<ElementType, N>(arr);
+}
+
+template <class Container>
+constexpr span<typename Container::value_type> make_span(Container& cont)
+{
+    return span<typename Container::value_type>(cont);
+}
+
+template <class Container>
+constexpr span<const typename Container::value_type> make_span(const Container& cont)
+{
+    return span<const typename Container::value_type>(cont);
+}
+
+template <class Ptr>
+constexpr span<typename Ptr::element_type> make_span(Ptr& cont, std::size_t count)
+{
+    return span<typename Ptr::element_type>(cont, count);
+}
+
+template <class Ptr>
+constexpr span<typename Ptr::element_type> make_span(Ptr& cont)
+{
+    return span<typename Ptr::element_type>(cont);
+}
+
+" to "include/gsl/span_ext"
+        }
+    }
+    step "The span overload of `at` moves and gets a comment line. Its body also changes, which the message does not say. The precondition `i >= 0` now uses `Ensures`, the postcondition macro, instead of `Expects`. Both macros terminate, so a negative index still terminates. `narrow_cast` replaces `static_cast` and does the same conversion. Without `span_ext`, `at(s, i)` on a named span selects the container overload in `gsl_util`, which checks both bounds. A temporary span no longer compiles there." {
+        file "include/gsl/span" changed {
+            move "template <class ElementType, std::size_t Extent>
+constexpr ElementType& at(span<ElementType, Extent> s, index i)
+{
+    // No bounds checking here because it is done in span::operator[] called below
+" to "include/gsl/span_ext"
+            delete "    Expects(i >= 0);
+    return s[static_cast<std::size_t>(i)];
+}
+
+"
+        }
+    }
+    step "`ssize`, which returns the size as the signed type `std::ptrdiff_t`, moves with no change." {
+        file "include/gsl/span" changed {
+            move "// [span.obs] Free observer functions
+template <class ElementType, std::size_t Extent>
+constexpr std::ptrdiff_t ssize(const span<ElementType, Extent>& s) noexcept
+{
+    return static_cast<std::ptrdiff_t>(s.size());
+}
+
+" to "include/gsl/span_ext"
+        }
+    }
+    step "The eight free functions `begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin`, and `crend` move with no change. The member functions with these names stay in `span`. So a range-based `for` and `std::begin(s)` still work with `<gsl/span>` alone." {
+        file "include/gsl/span" changed {
+            move "// [span.iter] Free functions for begin/end functions
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::iterator
+begin(const span<ElementType, Extent>& s) noexcept
+{
+    return s.begin();
+}
+
+template <class ElementType, std::size_t Extent = dynamic_extent>
+constexpr typename span<ElementType, Extent>::iterator
+end(const span<ElementType, Extent>& s) noexcept
+{
+    return s.end();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::const_iterator
+cbegin(const span<ElementType, Extent>& s) noexcept
+{
+    return s.cbegin();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::const_iterator
+cend(const span<ElementType, Extent>& s) noexcept
+{
+    return s.cend();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::reverse_iterator
+rbegin(const span<ElementType, Extent>& s) noexcept
+{
+    return s.rbegin();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::reverse_iterator
+rend(const span<ElementType, Extent>& s) noexcept
+{
+    return s.rend();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::const_reverse_iterator
+crbegin(const span<ElementType, Extent>& s) noexcept
+{
+    return s.crbegin();
+}
+
+template <class ElementType, std::size_t Extent>
+constexpr typename span<ElementType, Extent>::const_reverse_iterator
+crend(const span<ElementType, Extent>& s) noexcept
+{
+    return s.crend();
+}
+
+" to "include/gsl/span_ext"
+        }
+    }
+}
+step "`<gsl/span>` no longer includes `<algorithm>`, `<stdexcept>`, and `<utility>`. Only the moved operators used `<algorithm>`. A file that got `<algorithm>` or `<stdexcept>` only through `<gsl/span>` can stop compiling. `<utility>` still arrives through `gsl_util`, and `span` still needs it for `std::declval`." {
+    file "include/gsl/span" changed {
+        delete "#include <algorithm> // for lexicographical_compare\n"
+        delete "#include <stdexcept>\n"
+        delete "#include <utility>\n"
+    }
+}
+step "`string_span` includes `<gsl/span_ext>` instead of `<gsl/span>`, to keep the comparison operators. A file that includes `string_span` therefore still gets every moved function." {
+    file "include/gsl/string_span" changed "#include <gsl/span>" => "#include <gsl/span_ext>"
+}
+step "The tests of the moved functions go from `span_tests.cpp` to the new file `span_ext_tests.cpp`, which includes only `span_ext` and `gsl_util` from GSL. The expected values stay the same. Only the test of the iterator functions changes some of its calls." {
+    step "CMake builds `span_ext_tests` as its own test program and registers it with CTest." {
+        file "tests/CMakeLists.txt" changed { insert "add_gsl_test(span_ext_tests)\n" after "add_gsl_test(span_tests)\n" }
+    }
+    step "The new file starts with its includes and its own copy of `deathstring`, the text that the death test expects in the error output. It opens the namespaces `std` and `gsl`, so the tests call the functions without a prefix. Its twelve tests all hold checks from `span_tests.cpp`, as the next parts show." {
+        add file "tests/span_ext_tests.cpp"
+    }
+    step "The `make_span` checks leave the constructor tests of `span` and become six tests of their own. Each new test repeats the input data that its checks need. They prove the size and the data pointer for a pointer with a count, two pointers, arrays, `std::array`, and `std::vector`. A null pointer with count 2 must terminate." {
+        file "tests/span_ext_tests.cpp" {
+            add { TEST(span_ext_test, make_span_from_pointer_length_constructor) { … int arr[4] = {1, 2, 3, 4}; $a $b $c } } {
+                file "tests/span_tests.cpp" {
+                    move { { auto s = make_span(&arr[0], 2); … } } to $a
+                    move { { int* p = nullptr; auto s = make_span(p, narrow_cast<span<int>::size_type>(0)); … } } to $b
+                    move { { int* p = nullptr; auto workaround_macro = [=]() { make_span(p, 2); }; … } } to $c
+                }
+            }
+            add { TEST(span_ext_test, make_span_from_pointer_pointer_construction) { int arr[4] = {1, 2, 3, 4}; $a $b $c } } {
+                file "tests/span_tests.cpp" {
+                    move { { auto s = make_span(&arr[0], &arr[2]); … } } to $a
+                    move { { auto s = make_span(&arr[0], &arr[0]); … } } to $b
+                    move { { int* p = nullptr; auto s = make_span(p, p); … } } to $c
+                }
+            }
+            add { TEST(span_ext_test, make_span_from_array_constructor) { … int arr3d[2][3][2] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}; $a $b $c } } {
+                file "tests/span_tests.cpp" {
+                    move { { const auto s = make_span(arr); … } } to $a
+                    move { { const auto s = make_span(std::addressof(arr2d[0]), 1); … } } to $b
+                    move { { const auto s = make_span(std::addressof(arr3d[0]), 1); … } } to $c
+                }
+            }
+            add { TEST(span_ext_test, make_span_from_dynamic_array_constructor) { double(*arr)[3][4] = new double[100][3][4]; $a delete[] arr; } } {
+                file "tests/span_tests.cpp" { move { { auto s = make_span(&arr[0][0][0], 10); … } } to $a }
+            }
+            add { TEST(span_ext_test, make_span_from_std_array_constructor) { std::array<int, 4> arr = {1, 2, 3, 4}; $..a } } {
+                file "tests/span_tests.cpp" { move { { auto s = make_span(arr); … } { span<int> s1 = make_span(arr); … } } to $a }
+            }
+            add { TEST(span_ext_test, make_span_from_container_constructor) { … const std::vector<int> cv = v; $a } } {
+                file "tests/span_tests.cpp" { move { { auto s = make_span(v); … } } to $a }
+            }
+        }
+    }
+    step "The `make_span(arr)` checks for a `const std::array<int, 4>` and for a `std::array<const int, 4>` also leave their constructor tests. Each one goes, with the same text, into its own new test. Both prove that the span has the size and the data pointer of the array." {
+        file "tests/span_ext_tests.cpp" {
+            add { TEST(span_ext_test, make_span_from_const_std_array_constructor) { … } } unlike fn TEST: "the compared test checks `at` on a span; this one holds the `make_span` check of `from_const_std_array_constructor`"
+            add { TEST(span_ext_test, make_span_from_std_array_const_constructor) { … } } unlike fn TEST: "the compared test checks `at` on a span; this one holds the `make_span` check of `from_std_array_const_constructor`"
+        }
+        file "tests/span_tests.cpp" {
+            replace {
+                TEST(span_test, from_const_std_array_constructor) {
+                    $..kept
+                    { auto s = make_span(arr); EXPECT_TRUE(s.size() == arr.size()); EXPECT_TRUE(s.data() == arr.data()); }
+                }
+            } => { TEST(span_test, from_const_std_array_constructor) { $..kept } }
+            replace {
+                TEST(span_test, from_std_array_const_constructor) {
+                    $..kept
+                    { auto s = make_span(arr); EXPECT_TRUE(s.size() == arr.size()); EXPECT_TRUE(s.data() == arr.data()); }
+                }
+            } => { TEST(span_test, from_std_array_const_constructor) { $..kept } }
+        }
+    }
+    step "The test of the free iterator functions now calls `begin(s)`, `end(s)`, `cbegin(s)`, and `cend(s)` where it compared with the `std::` functions. It still does not reach all eight `gsl` functions. `s` is not const and the file opens both namespaces. So `begin`, `end`, `rbegin`, and `rend` select the `std` overloads, which take a non-const reference and match better." {
+        file "tests/span_tests.cpp" {
+            move { TEST(span_test, iterator_free_functions) { … } } to file "tests/span_ext_tests.cpp" {
+                replace { span_test } => { span_ext_test }
+                rewrite { std::$f(s) } => { $f(s) }
+            }
+        }
+    }
+    step "The tests of `ssize` and of the comparison operators keep their bodies. Only their suite name changes, to `span_ext_test`. They prove that `ssize` has a different type than `size()` and the same value. They prove the six operators for empty, equal, shorter, and smaller spans." {
+        file "tests/span_tests.cpp" {
+            move { TEST(span_test, ssize_free_function) { … } } to file "tests/span_ext_tests.cpp" { replace { span_test } => { span_ext_test } }
+            move { TEST(span_test, comparison_operators) { … } } to file "tests/span_ext_tests.cpp" { replace { span_test } => { span_ext_test } }
+        }
+    }
+    step "The test of `at` on a span moves with no change. It keeps the suite name `span_test`, so a filter on `span_ext_test` does not run it. It reads only the indexes 0 and 1. No test covers a negative index on a span." {
+        file "tests/span_tests.cpp" { move { TEST(span_test, interop_with_gsl_at) { … } } to file "tests/span_ext_tests.cpp" }
+    }
+}
+step "`span_compatibility_tests.cpp` now includes `<vector>` itself. One of its static assertions already used `std::vector` without this include." {
+    file "tests/span_compatibility_tests.cpp" { add { #include <vector> } }
+}

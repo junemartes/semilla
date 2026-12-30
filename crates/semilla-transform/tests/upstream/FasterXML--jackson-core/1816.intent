@@ -1,0 +1,105 @@
+step "`getBigIntegerValue()` no longer returns the value of an earlier token when `getNumberType()` runs first on a floating-point token. For `[2.5, 7.5]`, a `getDecimalValue()` call on `2.5` made `getBigIntegerValue()` on `7.5` return 2. It now returns 7 (issue 1815). Look twice at a side effect: after such a `getBigIntegerValue()` call, `getNumberType()` returns `BIG_DECIMAL`, not `DOUBLE`, and `getNumberValue()` returns a `BigDecimal`, not a `Double`." {
+    step "After `getNumberType()`, a floating-point value is deferred: the flag `NR_DOUBLE` marks a `double` as valid, but the value is only text in `_numberString`. The old code called `_getBigDecimal()`, which returns any cached `_numberBigDecimal`, also one of an earlier token. The new code always decodes the text with `convertNumberToBigDecimal()`, which also marks the `BigDecimal` as valid. Unlike `_getBigDecimal()`, that method does not turn a `NumberFormatException` into a `JsonParseException`, for example for `1e99999999999`." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            in fn convertNumberToBigInteger {
+                replace {
+                    if (_numberString != null) {
+                        _numberBigInt = _convertBigDecimalToBigInteger(_getBigDecimal());
+                    } else { … }
+                } => {
+                    if (_numberString != null) {
+                        // 03-Nov-2026, tatu: [core#1815] decode from text, not possibly stale cached value
+                        convertNumberToBigDecimal();
+                        _numberBigInt = _convertBigDecimalToBigInteger(_numberBigDecimal);
+                    } else { … }
+                }
+            }
+        }
+    }
+    step "`_getBigDecimal()` keeps the text while `NR_DOUBLE` is set. Before, it dropped the text after a decode, so `getDoubleValue()` after `getBigIntegerValue()` returned 0.0. The other part of this step already avoids that path. In `ParserBase`, all remaining calls find a cached value, so this guard protects only direct calls from subclasses." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            in fn _getBigDecimal {
+                wrap { _numberString = null; } => {
+                    // 03-Nov-2026, tatu: [core#1815] retain text if double still deferred (as with [core#1813])
+                    if ((_numTypesValid & NR_DOUBLE) == 0) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The non-blocking parser no longer reads the text of an earlier number as the value of the current token. After `getNumberType()` on `1.5`, a following `NaN` was read as 1.5. After `getNumberType()` on `2.5`, the second `getDoubleValue()` on a following `7` returned 2.5. Each completed number token now clears `_numberString`, as the blocking parsers already do." {
+    step "`_valueCompleteNumber` clears the text and then completes the token as `_valueComplete` does. All numbers except `0`, `-0`, and tokens such as `NaN` use it, both before a separator and at the end of the input. A future completion of a number that calls `_valueComplete` directly brings the bug back." {
+        file "src/main/java/com/fasterxml/jackson/core/json/async/NonBlockingJsonParserBase.java" {
+            add fn _valueCompleteNumber
+        }
+        file "src/main/java/com/fasterxml/jackson/core/json/async/NonBlockingUtf8JsonParserBase.java" {
+            rewrite { _valueComplete($token) } => { _valueCompleteNumber($token) } where $token in { JsonToken.VALUE_NUMBER_INT, JsonToken.VALUE_NUMBER_FLOAT, t }
+        }
+    }
+    step "Two completions set the value themselves, so each one clears the text itself. `_valueCompleteInt` handles `0` and `-0`. `_valueNonStdNumberComplete` handles tokens such as `NaN`." {
+        file "src/main/java/com/fasterxml/jackson/core/json/async/NonBlockingJsonParserBase.java" {
+            in fn _valueCompleteInt { add { _numberString = null; } before { _textBuffer.resetWithString(asText); } }
+            in fn _valueNonStdNumberComplete { add { _numberString = null; } before { _intLength = 0; } }
+        }
+    }
+}
+
+step "An integer that does not fit in a `long` keeps its exact value after a `double` or `float` read. For `12345678901234567890123`, `getBigIntegerValue()` after `getDoubleValue()` returned `12345678901234568000000`. If `getNumberType()` ran before both calls, `getBigIntegerValue()` threw `IllegalStateException`. Both orders now return the exact value." {
+    step "`_parseSlowInt`, which handles these integers, now always defers the value as a `BigInteger`. Before, a `double` or `float` request marked only `NR_DOUBLE` as valid. A later `getNumberValue()` then failed with an internal error, because no integer type was valid. It now returns the `BigInteger`." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            in fn _parseSlowInt {
+                replace {
+                    if ((expType == NR_DOUBLE) || (expType == NR_FLOAT)) {
+                        _numberString = numStr;
+                        _numTypesValid = NR_DOUBLE;
+                    } else {
+                        $..b
+                    }
+                } => { $..b }
+                text "BigInteger parsing is lazy" => "BigInteger parsing is lazy\n// 03-Nov-2026, tatu: [core#1815] Defer as BigInteger even if double/float requested,\n//   to retain exact value; double/float decoded from text as needed"
+            }
+        }
+    }
+    step "A `BigInteger` is deferred when `NR_BIGINT` is set and `_numberBigInt` is still null. Only the text holds the value then." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            add fn _isBigIntegerDeferred
+        }
+    }
+    step "`_getNumberDouble` keeps the text while the `BigInteger` is deferred. It returns a `double` that is already valid and does not parse the text again. In all other cases it still drops the text after the parse." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            in fn _getNumberDouble {
+                add {
+                    // 03-Nov-2026, tatu: [core#1815] Non-null text with NR_BIGINT means BigInteger
+                    //   still deferred: must retain text. Double already decoded if marked valid
+                    final boolean bigIntDeferred = _isBigIntegerDeferred();
+                } before { try { … } catch (NumberFormatException nex) { … } }
+                add { if (bigIntDeferred && (_numTypesValid & NR_DOUBLE) != 0) { return _numberDouble; } } before { try { … } catch (NumberFormatException nex) { … } }
+                wrap { _numberString = null; } => { if (!bigIntDeferred) { … } }
+            }
+        }
+    }
+    step "`_getNumberFloat` already kept the text for a deferred `double`. It now also keeps it for a deferred `BigInteger`. The local variable has the new name `textNeeded` because it covers both cases." {
+        file "src/main/java/com/fasterxml/jackson/core/base/ParserBase.java" {
+            in fn _getNumberFloat {
+                rename local doubleDeferred => textNeeded
+                in let doubleDeferred { replace { (_numTypesValid & NR_DOUBLE) != 0 } => { ((_numTypesValid & NR_DOUBLE) != 0) || _isBigIntegerDeferred() } }
+                text "Float already decoded if marked valid" => "Float already decoded if marked valid\n//   [core#1815] Same for deferred BigInteger"
+            }
+        }
+    }
+}
+
+step "The new tests read number tokens in sequence and check that no value of an earlier token appears. They use all blocking input modes and both non-blocking parsers, for byte arrays and for `ByteBuffer`. They do not check `getNumberType()` or `getNumberValue()` after `getBigIntegerValue()` on a floating-point token." {
+    step "`staleBigDecimal` covers the reported case with `[2.5, 7.5]`, then reads `7.5` as `BigDecimal` and as `double`. `staleNumberStringBeforeNaN` reads `NaN`, `7`, and `0` after floating-point tokens whose value is deferred. `deferredBigInteger` reads `12345678901234567890123` as `double`, `float`, `BigInteger`, and `BigDecimal` in different orders, and expects exact big values. Each of these has an `Async` variant that feeds one byte at a time. `staleValuesAtEOFAsync` checks `2.5 7` and `1.5 NaN` at the root level, where the end of the input completes the last number. It uses only the byte array parser, with 1 and 99 bytes for each read." {
+        add file "src/test/java/com/fasterxml/jackson/core/read/NumberStaleValue1815Test.java"
+    }
+}
+
+step "The release notes list the fix of issue 1815. They name only the stale `BigDecimal`, not the fixes for the non-blocking parser and for large integers." {
+    file "release-notes/VERSION-2.x" changed {
+        insert "#1815: Stale `BigDecimal` from previous token returned by `getBigIntegerValue()`\n  after `getNumberType()`\n (fix by @cowtowncoder)\n" after "  floating-point value\n (contributed by @vera-rubin)\n"
+    }
+}

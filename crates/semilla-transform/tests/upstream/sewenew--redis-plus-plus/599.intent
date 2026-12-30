@@ -1,0 +1,423 @@
+step "`Redis` and `RedisCluster` get the list commands LMPOP, LMOVE, and BLMOVE as `lmpop`, `lmove`, and `blmove`. `lmpop` pops up to `count` elements from the first non-empty list of a range of keys. `lmove` moves one element between two lists, and `blmove` waits for an element when the source is empty. Pipelines and transactions (`QueuedRedis`) and the coroutine clients get no such methods." {
+    step "The new public enum `ListWhence` names the end of a list: `LEFT` or `RIGHT`. `to_string` turns it into the word that the server expects. Any other value throws `Error(\"unknown list whence\")` before the command is sent." {
+        file "src/sw/redis++/command_options.h" {
+            add enum ListWhence
+            add { std::string to_string(ListWhence whence); }
+        }
+        file "src/sw/redis++/command_options.cpp" {
+            add fn to_string
+        }
+    }
+    step "`Redis` declares the three commands with their API documents. `lmpop` takes an iterator range or an initializer list, pops 1 element by default, and returns the list name with the elements or an empty `Optional`. The default `blmove` timeout is 0, which blocks forever, so its documented empty result needs a timeout above 0. The `blmove` example has the typo `std::chrono::seonds` and does not compile as written." {
+        file "src/sw/redis++/redis.h" {
+            in class Redis {
+                replace {
+                    long long rpushx(const StringView &key, const StringView &val);
+                } => {
+                    long long rpushx(const StringView &key, const StringView &val);
+
+                    /// @brief Pop one or more elements from the first non-empty list.
+                    ///
+                    /// Example:
+                    /// @code{.cpp}
+                    /// auto lists = {"l1", "l2"};
+                    /// auto val = redis.lmpop<std::vector<std::string>>(lists.begin(), lists.end(), ListWhence::LEFT, 2);
+                    /// if (val)
+                    ///     std::cout << "list: " << val->first << ", size: " << val->second.size() << std::endl;
+                    /// else
+                    ///     std::cout << "all lists are empty" << std::endl;
+                    /// @endcode
+                    /// @param first Iterator to the first list.
+                    /// @param last Off-the-end iterator to the given list range.
+                    /// @param whence ListWhence::LEFT or ListWhence::RIGHT.
+                    /// @param count Number of elements to be popped.
+                    /// @return Elements popped from list.
+                    /// @note If key does not exist, `lmpop` returns `Optional<std::pair<std::string, Output>>{}` (`std::nullopt`).
+                    /// @see https://redis.io/commands/lmpop
+                    template <typename Output, typename Input>
+                    Optional<std::pair<std::string, Output>> lmpop(Input first, Input last, ListWhence whence, long long count = 1);
+
+                    /// @brief Pop one or more elements from the first non-empty list.
+                    /// @param il Initializer list of Redis lists.
+                    /// @param pos ListWhence::LEFT or ListWhence::RIGHT.
+                    /// @param count Number of elements to be popped.
+                    /// @return Elements popped from list.
+                    /// @note If key does not exist, `lmpop` returns `Optional<std::pair<std::string, Output>>{}` (`std::nullopt`).
+                    /// @see https://redis.io/commands/lmpop
+                    template <typename Output, typename T>
+                    Optional<std::pair<std::string, Output>> lmpop(std::initializer_list<T> il, ListWhence pos, long long count = 1) {
+                        return lmpop<Output>(il.begin(), il.end(), pos, count);
+                    }
+
+                    /// @brief Move element from src list to dest list.
+                    ///
+                    /// Example:
+                    /// @code{.cpp}
+                    /// auto val = redis.lmove("src", "dest", ListWhence::LEFT, ListWhence::RIGHT);
+                    /// if (val)
+                    ///     std::cout << "moved " << *val << " from src to dest" << std::endl;
+                    /// else
+                    ///     std::cout << "src list does not exist" << std::endl;
+                    /// @endcode
+                    /// @param src Source list.
+                    /// @param dest Destination list.
+                    /// @param src_whence From where of the source list.
+                    /// @param dest_whence To where of the dest list.
+                    /// @return The moved element.
+                    /// @note If source list does not exist, `lmove` returns `OptionalString{}` (`std::nullopt`).
+                    /// @see https://redis.io/commands/lmove
+                    OptionalString lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence);
+
+                    /// @brief The block version of lmove.
+                    ///
+                    /// Example:
+                    /// @code{.cpp}
+                    /// auto val = redis.blmove("src", "dest", ListWhence::LEFT, ListWhence::RIGHT, std::chrono::seonds(2));
+                    /// if (val)
+                    ///     std::cout << "moved " << *val << " from src to dest" << std::endl;
+                    /// else
+                    ///     std::cout << "src list does not exist" << std::endl;
+                    /// @endcode
+                    /// @param src Source list.
+                    /// @param dest Destination list.
+                    /// @param src_whence From where of the source list.
+                    /// @param dest_whence To where of the dest list.
+                    /// @param timeout Timeout in seconds. 0 means block forever.
+                    /// @return The moved element.
+                    /// @note If source list does not exist, `blmove` returns `OptionalString{}` (`std::nullopt`).
+                    /// @see https://redis.io/commands/blmove
+                    OptionalString blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout = std::chrono::seconds{0});
+                } unlike { long long rpushx ( const StringView … ) }: "the declaration of `rpushx` stays in both classes and is only the context of the new code"
+            }
+        }
+    }
+    step "The `Redis` methods send the command and parse the reply. `lmpop` throws `Error` for an empty key range. A connection `socket_timeout` shorter than the wait makes `blmove` throw `TimeoutError` instead of returning an empty result." {
+        file "src/sw/redis++/redis.hpp" {
+            replace {
+                template <typename Input>
+                inline long long Redis::rpush(const StringView &key, Input first, Input last) {
+                        $..body
+                    }
+            } => {
+                template <typename Input>
+                inline long long Redis::rpush(const StringView &key, Input first, Input last) {
+                        $..body
+                    }
+
+                template <typename Output, typename Input>
+                Optional<std::pair<std::string, Output>> Redis::lmpop(Input first, Input last, ListWhence whence, long long count) {
+                    range_check("LMPOP", first, last);
+
+                    auto reply = command(cmd::lmpop<Input>, first, last, whence, count);
+
+                    return reply::parse<Optional<std::pair<std::string, Output>>>(*reply);
+                }
+            }
+        }
+        file "src/sw/redis++/redis.cpp" {
+            add fn Redis::lmove
+            add fn Redis::blmove
+        }
+    }
+    step "`RedisCluster` gets the same methods, defaults, and results. It chooses the node by the first key only, which is `src` for the two moves. The client does not check that the other keys are in the same slot. Look twice at `blmove` with a short `socket_timeout`: the cluster client handles `TimeoutError` as an `IoError` and sends the command a second time." {
+        file "src/sw/redis++/redis_cluster.h" {
+            in class RedisCluster {
+                replace {
+                    long long rpushx(const StringView &key, const StringView &val);
+                } => {
+                    long long rpushx(const StringView &key, const StringView &val);
+
+                    template <typename Output, typename Input>
+                    Optional<std::pair<std::string, Output>> lmpop(Input first, Input last, ListWhence whence, long long count = 1);
+
+                    template <typename Output, typename T>
+                    Optional<std::pair<std::string, Output>> lmpop(std::initializer_list<T> il, ListWhence whence, long long count = 1) {
+                        return lmpop<Output>(il.begin(), il.end(), whence, count);
+                    }
+
+                    OptionalString lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence);
+
+                    OptionalString blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout = std::chrono::seconds{0});
+                }
+            }
+        }
+        file "src/sw/redis++/redis_cluster.hpp" {
+            replace {
+                template <typename Input>
+                inline long long RedisCluster::rpush(const StringView &key, Input first, Input last) {
+                        $..body
+                    }
+            } => {
+                template <typename Input>
+                inline long long RedisCluster::rpush(const StringView &key, Input first, Input last) {
+                        $..body
+                    }
+
+                template <typename Output, typename Input>
+                Optional<std::pair<std::string, Output>> RedisCluster::lmpop(Input first, Input last, ListWhence whence, long long count) {
+                    range_check("LMPOP", first, last);
+
+                    auto reply = command(cmd::lmpop<Input>, first, last, whence, count);
+
+                    return reply::parse<Optional<std::pair<std::string, Output>>>(*reply);
+                }
+            }
+        }
+        file "src/sw/redis++/redis_cluster.cpp" {
+            add fn RedisCluster::lmove
+            add fn RedisCluster::blmove
+        }
+    }
+    step "The functions in `cmd` write the commands to the connection. `lmpop` sends the number of keys, the keys, the end, and always a `COUNT`, also for 1. `blmove` sends its timeout as whole seconds." {
+        file "src/sw/redis++/command.h" {
+            add fn lmpop
+            add fn lmove
+            add fn blmove
+        }
+    }
+}
+
+step "`AsyncRedis` and `AsyncRedisCluster` get the same three commands. Each has a form that returns a `Future` and a form that takes a callback. An empty key range or an unknown `ListWhence` throws from the call itself, not through the `Future` or the callback. With the default pool size of 1, a waiting `blmove` holds back all later commands to the same server." {
+    step "`AsyncRedis` has `lmpop` for iterator ranges only, with no initializer list form. A callback can follow the `ListWhence` arguments directly: `lmpop` then pops 1 element, and `blmove` blocks with timeout 0. These short forms exist only for a callable argument, so a count or a timeout does not select them." {
+        file "src/sw/redis++/async_redis.h" {
+            in class AsyncRedis {
+                replace {
+                    template <typename T, typename Callback>
+                    auto rpush(const StringView &key, std::initializer_list<T> il, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<long long> &&>::value, void>::type {
+                        $..body
+                    }
+                } => {
+                    template <typename T, typename Callback>
+                    auto rpush(const StringView &key, std::initializer_list<T> il, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<long long> &&>::value, void>::type {
+                        $..body
+                    }
+
+                    template <typename Output, typename Input>
+                    Future<Optional<std::pair<std::string, Output>>> lmpop(Input first, Input last, ListWhence whence, long long count = 1) {
+                        range_check("LMPOP", first, last);
+
+                        return _command<Optional<std::pair<std::string, Output>>>(fmt::lmpop<Input>, first, last, whence, count);
+                    }
+
+                    template <typename Output, typename Input, typename Callback>
+                    auto lmpop(Input first, Input last, ListWhence whence, long long count, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<Optional<std::pair<std::string, Output>>> &&>::value, void>::type {
+                        range_check("LMPOP", first, last);
+
+                        _callback_fmt_command<Optional<std::pair<std::string, Output>>>(std::forward<Callback>(cb),
+                                fmt::lmpop<Input>, first, last, whence, count);
+                    }
+
+                    template <typename Output, typename Input, typename Callback>
+                    auto lmpop(Input first, Input last, ListWhence whence, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<Optional<std::pair<std::string, Output>>> &&>::value, void>::type {
+                        return lmpop<Output>(first, last, whence, 1, std::forward<Callback>(cb));
+                    }
+
+                    Future<OptionalString> lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence) {
+                        return _command<OptionalString>(fmt::lmove, src, dest, src_whence, dest_whence);
+                    }
+
+                    template <typename Callback>
+                    void lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence, Callback &&cb) {
+                        _callback_fmt_command<OptionalString>(std::forward<Callback>(cb), fmt::lmove, src, dest, src_whence, dest_whence);
+                    }
+
+                    Future<OptionalString> blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout = std::chrono::seconds{0}) {
+                        return _command<OptionalString>(fmt::blmove, src, dest, src_whence, dest_whence, timeout.count());
+                    }
+
+                    template <typename Callback>
+                    void blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout, Callback &&cb) {
+                        _callback_fmt_command<OptionalString>(std::forward<Callback>(cb), fmt::blmove, src, dest,
+                                src_whence, dest_whence, timeout.count());
+                    }
+
+                    template <typename Callback>
+                    auto blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<OptionalString> &&>::value, void>::type {
+                        blmove(src, dest, src_whence, dest_whence, std::chrono::seconds{0}, std::forward<Callback>(cb));
+                    }
+                }
+            }
+        }
+    }
+    step "`AsyncRedisCluster` has the same overloads with the same defaults. It chooses the node by the first key of the range, or by `src`." {
+        file "src/sw/redis++/async_redis_cluster.h" {
+            in class AsyncRedisCluster {
+                replace {
+                    template <typename T>
+                    Future<long long> rpush(const StringView &key, std::initializer_list<T> il) {
+                        $..body
+                    }
+                } => {
+                    template <typename T>
+                    Future<long long> rpush(const StringView &key, std::initializer_list<T> il) {
+                        $..body
+                    }
+
+                    template <typename Output, typename Input>
+                    Future<Optional<std::pair<std::string, Output>>> lmpop(Input first, Input last, ListWhence whence, long long count = 1) {
+                        range_check("LMPOP", first, last);
+
+                        return _command<Optional<std::pair<std::string, Output>>>(fmt::lmpop<Input>, first, last, whence, count);
+                    }
+
+                    template <typename Output, typename Input, typename Callback>
+                    auto lmpop(Input first, Input last, ListWhence whence, long long count, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<Optional<std::pair<std::string, Output>>> &&>::value, void>::type {
+                        range_check("LMPOP", first, last);
+
+                        _callback_fmt_command<Optional<std::pair<std::string, Output>>>(std::forward<Callback>(cb),
+                                fmt::lmpop<Input>, first, last, whence, count);
+                    }
+
+                    template <typename Output, typename Input, typename Callback>
+                    auto lmpop(Input first, Input last, ListWhence whence, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<Optional<std::pair<std::string, Output>>> &&>::value, void>::type {
+                        return lmpop<Output>(first, last, whence, 1, std::forward<Callback>(cb));
+                    }
+
+                    Future<OptionalString> lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence) {
+                        return _command<OptionalString>(fmt::lmove, src, dest, src_whence, dest_whence);
+                    }
+
+                    template <typename Callback>
+                    void lmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence, Callback &&cb) {
+                        _callback_fmt_command<OptionalString>(std::forward<Callback>(cb), fmt::lmove, src, dest, src_whence, dest_whence);
+                    }
+
+                    Future<OptionalString> blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout = std::chrono::seconds{0}) {
+                        return _command<OptionalString>(fmt::blmove, src, dest, src_whence, dest_whence, timeout.count());
+                    }
+
+                    template <typename Callback>
+                    void blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence,
+                            const std::chrono::seconds &timeout, Callback &&cb) {
+                        _callback_fmt_command<OptionalString>(std::forward<Callback>(cb), fmt::blmove, src, dest,
+                                src_whence, dest_whence, timeout.count());
+                    }
+
+                    template <typename Callback>
+                    auto blmove(const StringView &src, const StringView &dest,
+                            ListWhence src_whence, ListWhence dest_whence, Callback &&cb)
+                        -> typename std::enable_if<IsInvocable<typename std::decay<Callback>::type, Future<OptionalString> &&>::value, void>::type {
+                        blmove(src, dest, src_whence, dest_whence, std::chrono::seconds{0}, std::forward<Callback>(cb));
+                    }
+                }
+            }
+        }
+    }
+    step "The functions in `fmt` build the command text for the async clients. The arguments and their order are the same as in the `cmd` functions of the synchronous clients." {
+        file "src/sw/redis++/cmd_formatter.h" {
+            add fn lmpop
+            add fn lmove
+            add fn blmove
+        }
+    }
+}
+
+step "`linsert` now throws `Error(\"unknown insert position\")` for a value that is not in `InsertPosition`. Before, a debug build stopped at `assert(false)`. A build with `NDEBUG` sent LINSERT with an empty position. No test covers the new error." {
+    file "src/sw/redis++/command.cpp" {
+        in fn linsert { replace { assert(false); } => { throw Error("unknown insert position"); } }
+    }
+}
+
+step "The new helper `reply::to_optional_array` writes an array reply to an output iterator and writes nothing for a nil reply. Nothing in this change calls it, and `lmpop` parses its reply with `Optional` instead." {
+    file "src/sw/redis++/reply.h" {
+        add {
+            template <typename Output>
+            void to_optional_array(redisReply &reply, Output output);
+        } before { bool parse_set_reply(redisReply &reply); }
+        replace {
+            template <typename Output>
+            auto parse_xpending_reply(redisReply &reply, Output output)
+                -> std::tuple<long long, OptionalString, OptionalString> {
+                        $..body
+                    }
+        } => {
+            template <typename Output>
+            void to_optional_array(redisReply &reply, Output output) {
+                if (is_nil(reply)) {
+                    return;
+                }
+
+                to_array(reply, output);
+            }
+
+            template <typename Output>
+            auto parse_xpending_reply(redisReply &reply, Output output)
+                -> std::tuple<long long, OptionalString, OptionalString> {
+                        $..body
+                    }
+        }
+    }
+}
+
+step "The tests run the three commands on all four clients, so the test server must know LMPOP, LMOVE, and BLMOVE. Every move goes from `LEFT` to `RIGHT`, and every pop uses `LEFT`. No test covers `lmpop` on lists that are all empty, an empty key range, or an unknown `ListWhence`." {
+    step "The synchronous tests check the moved element and both list lengths after `lmove` and `blmove`. A missing source gives an empty result, for `blmove` with a timeout of 1 second. `lmpop` with count 2 empties the first list, and the next call returns the 1 element of the second list." {
+        file "test/src/sw/redis++/list_cmds_test.h" {
+            in class ListCmdTest {
+                add { void _test_lmove(); }
+                add { void _test_blmove(); }
+                add { void _test_lmpop(); }
+            }
+        }
+        file "test/src/sw/redis++/list_cmds_test.hpp" {
+            in fn ListCmdTest::run {
+                add { _test_lmove(); }
+                add { _test_blmove(); }
+                add { _test_lmpop(); }
+            }
+            add fn ListCmdTest::_test_lmove
+            add fn ListCmdTest::_test_blmove
+            add fn ListCmdTest::_test_lmpop
+        }
+    }
+    step "The new async list test moves all three elements out of `src`: one with the `lmove` future, two with `blmove` callbacks. It then proves that `lmpop` skips the empty `src` and pops from `dest`. The future form pops 1 element by default, and the callback form pops 2." {
+        file "test/src/sw/redis++/async_test.h" {
+            in class AsyncTest { add { void _test_list(); } unlike fn _test_list: "a new member of `AsyncTest`; the one of `ListCmdTest` stays" }
+            in fn AsyncTest::run { add { _test_list(); } }
+            add fn AsyncTest::_test_list
+        }
+    }
+    step "`KeyDeleter`, the test guard that deletes keys at its start and end, now deletes through the new function `delete_keys`. The versions for the two async clients wait for the DEL reply. Before, the guard dropped the `Future`, so a test could start before its keys were gone. The synchronous clients delete as before." {
+        file "test/src/sw/redis++/utils.h" {
+            add fn delete_keys
+            in class KeyDeleter {
+                in fn _delete { replace { _redis.del(_keys.begin(), _keys.end()) } => { delete_keys<RedisInstance>(_redis, _keys) } }
+            }
+        }
+        file "test/src/sw/redis++/async_test.h" {
+            add { template <> inline void delete_keys<AsyncRedis>(AsyncRedis &r, const std::vector<std::string> &keys) { … } }
+            add { template <> inline void delete_keys<AsyncRedisCluster>(AsyncRedisCluster &r, const std::vector<std::string> &keys) { … } }
+        }
+    }
+}
+
+step "The README no longer names 5.0 as the latest Redis version that the tests need. It now says that the library works with Redis 2.0 and above, instead of a list of versions up to 5.0." {
+    file "README.md" changed {
+        delete " (by now, it's 5.0)"
+        replace "e.g. Redis 2.0, Redis 3.0, Redis 4.0, Redis 5.0." => "i.e. Redis 2.0 and above."
+    }
+}

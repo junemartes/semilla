@@ -1,0 +1,15 @@
+step "An application can now send its metrics to a Ganglia monitoring server at a fixed period, with the new `GangliaReporter` class. Before, the project had a reporter for Graphite but none for Ganglia. Look twice at the error handling: an unchecked exception in the JVM metrics stops all later reports without a log line. No test covers the reporter." {
+    step "`enable` creates and starts a reporter; it logs a failure and does not throw it to the caller. Each run sends the JVM metrics first, then the registered metrics that the `MetricPredicate` filter accepts. For each value, `sendMetricData` sends two UDP packets in the format of Ganglia 3.1 and later: the description, then the value as text. After an `IOException`, the reporter logs the error and continues with the next value. `printRegularMetrics` also logs any other exception from the output of one metric, but `printVmMetrics` has no such guard. Thus an unresolvable `gangliaHost` throws an unchecked exception in the first run, and the scheduler cancels all later runs. Gauges and counts always have the Ganglia type `int32`, also when a gauge is a string or a fraction, or a `long` count exceeds 32 bits. A packet larger than the fixed buffer of 1500 bytes causes an unchecked exception." {
+        add file "metrics-ganglia/src/main/java/com/yammer/metrics/reporting/GangliaReporter.java"
+    }
+}
+step "The reporter is in a new Maven module, `metrics-ganglia`. An application must add this dependency to use it. The code of the existing modules does not change." {
+    step "The module depends on `metrics-core` and on `slf4j-api` 1.6.1, as `metrics-graphite` does. `slf4j-jdk14` has the test scope, so the module brings no logging backend to the application." {
+        add file "metrics-ganglia/pom.xml"
+    }
+    step "The build of the parent project now includes `metrics-ganglia`." {
+        file "pom.xml" changed {
+            insert "\t\t<module>metrics-ganglia</module>\n" after "<module>metrics-servlet</module>\n"
+        }
+    }
+}

@@ -1,0 +1,172 @@
+step "A pipeline caller can now read results before a `Sync`. The caller queues a server flush with the new `SendFlushRequest`, then calls `Flush` and `GetResults`. Before, `GetResults` returned nil results until a `Sync` was sent, so a request that depends on an earlier result needed a synchronization point first." {
+    file "pgconn/pgconn.go" {
+        step "`SendFlushRequest` puts the protocol message `Flush` into the client buffer. The message asks the server to send its waiting output, and it does not end the implicit transaction. The caller must still call `Pipeline.Flush` to write the buffer to the network. On a closed pipeline the method does nothing and reports no error." {
+            add fn SendFlushRequest
+        }
+        step "`GetResults` now returns nil results when a client-side queue is empty or its first request can have no reply yet. Before, it read from the server whenever a `ReadyForQuery`, the reply to a sync, was outstanding. After an unread `ResultReader`, the next call removes a new entry but returns the end of the old query, so nil comes too early. Look twice: with an empty query before a sync, it returns the `PipelineSync` one call early, because `getResults` skips `EmptyQueryResponse`. The next call then waits for a message that does not come, and no new test covers this." {
+            in fn GetResults {
+                replace { p.expectedReadyForQueryCount == 0 } => { p.state.ExtractFrontRequestType() == pipelineNil }
+            }
+        }
+    }
+}
+
+step "The new public method `SendPipelineSync` queues a sync without a network write. A caller can put several synchronization points into one `Flush`. `Sync` is now `SendPipelineSync` and then `Flush`, and it returns the same errors as before." {
+    file "pgconn/pgconn.go" {
+        step "The closed check and the `SendSync` call move from `Sync` to `SendPipelineSync`. The new method has no error result, so on a closed pipeline it only returns. It also records the sync in the pipeline state." {
+            move {
+                if p.closed {
+                    if p.err != nil {
+                        return p.err
+                    }
+                    return errors.New("pipeline closed")
+                }
+
+                p.conn.frontend.SendSync(&pgproto3.Sync{})
+            } => { p.SendPipelineSync(); } to fn SendPipelineSync {
+                remove { if p.err != nil { return p.err } }
+                replace { return errors.New("pipeline closed") } => { return }
+                add { p.state.PushBackRequestType(pipelineSyncRequest) } after { p.conn.frontend.SendSync(&pgproto3.Sync{}) }
+            }
+        }
+        step "`Sync` returns the result of `Flush` directly. `Flush` has the same closed check, so `Sync` on a closed pipeline still returns the stored error or `pipeline closed`. The count of expected `ReadyForQuery` messages now grows when the sync is queued, not after a successful flush." {
+            in fn Sync {
+                replace {
+                    err := $flush
+                    if err != nil {
+                        return err
+                    }
+
+                    p.pendingSync = false
+                    p.expectedReadyForQueryCount++
+
+                    return nil
+                } => { return $flush }
+            }
+        }
+    }
+}
+
+step "The new internal type `pipelineState` tracks each request from the send call to its result. It replaces the two fields `expectedReadyForQueryCount` and `pendingSync` of `Pipeline`. A single count could not tell which requests have a reply to read before a sync." {
+    file "pgconn/pgconn.go" {
+        step "Each queue entry holds the request type and two flags. `WasSentToServer` means that the client wrote the request to the network. `BeforeFlushOrSync` means that a flush request or a sync was queued after the request. The state also holds the last request type, the current server error, and the count of expected `ReadyForQuery` messages." {
+            add { "container/list" }
+            add struct pipelineRequestEvent
+            add struct pipelineState
+            add fn pipelineState.Init
+        }
+        step "`pipelineRequestType` names the kind of a request, from `pipelinePrepare` to `pipelineFlushRequest`. The zero value `pipelineNil` means that there is no request." {
+            add type pipelineRequestType
+            add { const ( pipelineNil … ) }
+        }
+        step "`PushBackRequestType` appends a request to the queue. A flush request gets no entry, because the server sends no reply to it. A flush request or a sync marks all earlier unmarked entries as `BeforeFlushOrSync`. A sync also marks itself and raises the count of expected `ReadyForQuery` messages." {
+            add fn pipelineState.PushBackRequestType
+            add fn pipelineState.registerFlushingBufferOnServer
+        }
+        step "`RegisterSendingToServer` marks all unsent entries as sent, from the back of the queue to the first entry that is already sent." {
+            add fn pipelineState.RegisterSendingToServer
+        }
+        step "`ExtractFrontRequestType` removes and returns the first entry when both flags are true, and otherwise returns `pipelineNil`. After a server error it drops entries up to the next sync, because the server skips those requests. Look twice: the flags do not show whether the flush request or the sync itself was sent. After a query and `Flush`, an unflushed `SendFlushRequest` makes `GetResults` wait for a reply that the server was not asked to send." {
+            add fn pipelineState.ExtractFrontRequestType
+        }
+        step "`HandleError` stores a server error, and only the removal of a sync entry clears it. `HandleReadyForQuery` lowers the count of expected `ReadyForQuery` messages, and `ExpectedReadyForQuery` returns it." {
+            add fn pipelineState.HandleError
+            add fn pipelineState.HandleReadyForQuery
+            add fn pipelineState.ExpectedReadyForQuery
+        }
+        step "`PendingSync` reports whether the pipeline has work after its last sent sync. With entries in the queue, it is false only when the last entry is a sync that was sent. With an empty queue, it is false when the last request was a sync or when there was no request." {
+            add fn pipelineState.PendingSync
+        }
+    }
+}
+
+step "The pipeline methods now report each send and each write to `pipelineState`. The protocol messages of the existing send methods stay the same." {
+    file "pgconn/pgconn.go" {
+        step "`Pipeline` holds a `pipelineState` in place of the two old fields. `StartPipeline` initializes it, also for the closed pipeline that it returns when the connection lock fails." {
+            in struct Pipeline {
+                remove field expectedReadyForQueryCount
+                remove field pendingSync
+                add { state pipelineState }
+            }
+            in fn StartPipeline {
+                replace { return &Pipeline{ closed: true, err: err, } } => {
+                    pipeline := &Pipeline{ closed: true, err: err, }
+                    pipeline.state.Init()
+
+                    return pipeline
+                }
+                add { pgConn.pipeline.state.Init() }
+            }
+        }
+        step "`SendPrepare`, `SendDeallocate`, `SendQueryParams`, and `SendQueryPrepared` each add one queue entry after their messages. Before, they only set `pendingSync`." {
+            rewrite { p.pendingSync = true } => { }
+            in fn SendPrepare { add { p.state.PushBackRequestType(pipelinePrepare) } }
+            in fn SendDeallocate { add { p.state.PushBackRequestType(pipelineDeallocate) } }
+            in fn SendQueryParams { add { p.state.PushBackRequestType(pipelineQueryParams) } }
+            in fn SendQueryPrepared { add { p.state.PushBackRequestType(pipelineQueryPrepared) } }
+        }
+        step "`Flush` marks the queued requests as sent, only after the network write succeeds." {
+            in fn Pipeline.Flush { add { p.state.RegisterSendingToServer() } }
+        }
+        step "`getResults` lowers the count through `HandleReadyForQuery` when it reads a `ReadyForQuery`. The behavior is the same as the direct decrement before." {
+            in fn getResults {
+                replace { p.expectedReadyForQueryCount-- } => { p.state.HandleReadyForQuery() }
+            }
+        }
+    }
+}
+
+step "Each place that reads a server error in a pipeline now stores it in the state. After the error, `GetResults` skips the failed group and continues at its sync. With no sync in the queue, it returns nil results." {
+    file "pgconn/pgconn.go" {
+        step "`ResultReader` records an error that arrives while the caller reads rows, for example a division by zero in a later row. It does this only for a reader that belongs to a pipeline. The caller still gets the same error." {
+            in fn ResultReader.receiveMessage {
+                move { ErrorResponseToPgError(msg) } => { pgErr } to let pgErr
+                add { if rr.pipeline != nil { rr.pipeline.state.HandleError(pgErr) } } before { rr.concludeCommand(CommandTag{}, ErrorResponseToPgError(msg)) }
+            }
+        }
+        step "`getResults` records an error that arrives in place of a result. Look twice: a sync can itself fail, for example on a deferred constraint at the implicit commit. Its queue entry is already gone, so the next `GetResults` returns nil instead of the `PipelineSync` when no request follows. When requests follow, it drops their entries up to the next sync although the server runs them, and no new test covers this." {
+            in fn getResults { add { p.state.HandleError(pgErr) } }
+        }
+        step "`getResultsPrepare`, which reads the rest of the reply to a prepare, records an error in the same way. A comment in the code says that an error should never arrive there." {
+            in fn getResultsPrepare { add { p.state.HandleError(pgErr) } }
+        }
+    }
+}
+
+step "`Close` takes its two decisions from the state. It still closes the connection with `pipeline has unsynced requests` when work follows the last sent sync, and it still reads all outstanding `ReadyForQuery` messages otherwise. A sync that is queued but not flushed counts as unsynced. A lone `SendFlushRequest` after all results are read also counts, so `Close` then drops the connection." {
+    file "pgconn/pgconn.go" {
+        in fn Pipeline.Close {
+            replace { p.pendingSync } => { p.state.PendingSync() }
+            replace { p.expectedReadyForQueryCount > 0 } => { p.state.ExpectedReadyForQuery() > 0 }
+        }
+    }
+}
+
+step "`MultiResultReader`, the reader for `Exec` and `ExecBatch`, loses its `pipeline` field. No code set this field, so its branch never ran. On `ReadyForQuery` the reader always stops the context watcher and unlocks the connection, as it did before in practice." {
+    file "pgconn/pgconn.go" {
+        in struct MultiResultReader { remove field pipeline }
+        in fn MultiResultReader.receiveMessage {
+            replace {
+                if mrr.pipeline != nil {
+                    mrr.pipeline.expectedReadyForQueryCount--
+                } else {
+                    $..body
+                }
+            } => { $..body }
+        }
+    }
+}
+
+step "Three tests against a real database prove the reads before a sync and the recovery after an error." {
+    file "pgconn/pgconn_test.go" {
+        step "A prepare, a prepared query, a deallocate, and a query with parameters each return their result after a flush request and `Flush`. After each result, `GetResults` returns nil. A final `Sync` gives a `PipelineSync`, and the connection stays valid after `Close`." {
+            add fn TestPipelineFlushForSingleRequests
+        }
+        step "Several queries before one flush request return their results in order. `GetResults` returns nil after a `Flush` with no flush request, and after a flush request with no `Flush`. The results of those queries arrive after the next complete flush." {
+            add fn TestPipelineFlushForRequestSeries
+        }
+        step "A division by zero in the second of three queries fails with code 22012 while its rows are read. The third query and a later query then give nil results. After `SendPipelineSync`, `GetResults` returns the `PipelineSync` and then the result of the query behind it." {
+            add fn TestPipelineFlushWithError
+        }
+    }
+}

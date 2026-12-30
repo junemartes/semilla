@@ -1,0 +1,404 @@
+step "`parse_tree::parse` no longer passes its internal node stack, `state< Node >`, to the hooks of the user's `Control` class or to the actions that these hooks call. Before, they received this stack as an extra last argument. The risk is in the branch for all compilers except Visual Studio 2015: `parse_tree::parse` with extra user states should no longer compile there. No test covers extra states, actions, or a custom `Control` with a parse tree." {
+    file "include/tao/pegtl/contrib/parse_tree.hpp" {
+        step "In the two `control` classes that push nodes, `start`, `success` and `failure` now name the stack as their own last parameter. They forward only `st...` to `Control< Rule >`, to the node methods, and to `transform`. The stack operations and their order stay the same. Look twice at `States&&... st` before the last parameter: C++ does not deduce a pack in that position. The parser calls the hooks without explicit types, so the pack is empty and a call with a user state matches no hook." {
+            rewrite {
+                static void $f:ident( const Input& in, States&&... st ) $..q
+                {
+                    $..b
+                }
+            } => {
+                static void $f( const Input& in, States&&... st, state< Node >& state ) $..q
+                {
+                    $..b
+                }
+            }
+            rewrite { auto& state = std::get< sizeof...( st ) - 1 >( std::tie( st... ) ); } => { }
+        }
+        step "The third `control` class is for a rule that gets no node and that `is_leaf` finds to have no selected subrules. It was empty, so the user's hooks received the stack. It now defines `start`, `success`, `failure`, `raise`, `apply0` and `apply`. Each one drops the stack without a change to it, and forwards the other arguments. The `#else` branch has the same undeduced pack before the stack parameter. The `#if` branch is for Visual Studio 2015: each hook takes all states in one trailing pack, and its `_impl` function selects all except the last one by index. That form still accepts extra user states. The first `std::get` statement in each `_impl` function has no effect; it silences warning C4100." {
+            replace {
+                struct make_control< Node, Selector, Control >::control< Rule, false, true > : Control< Rule > { }
+            } => {
+                struct make_control< Node, Selector, Control >::control< Rule, false, true >
+                    : Control< Rule >
+                {
+                    #if defined(_MSC_VER) && _MSC_VER == 1900
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void start_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::start( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::start( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void start( const Input& in, States&&... st ) noexcept( noexcept( start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void success_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::success( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::success( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void success( const Input& in, States&&... st ) noexcept( noexcept( success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void failure_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::failure( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::failure( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void failure( const Input& in, States&&... st ) noexcept( noexcept( failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void raise_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::raise( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::raise( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st ) noexcept( noexcept( raise_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        raise_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, std::size_t... Is, typename... States >
+                    static auto apply0_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st ) noexcept( noexcept( apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, std::size_t... Is, typename... States >
+                    static auto apply_impl( const Iterator& begin, const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st ) noexcept( noexcept( apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+                    #else
+                    template< typename Input, typename... States >
+                    static void start( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::start( in, st... ) ) )
+                    {
+                        Control< Rule >::start( in, st... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void success( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::success( in, st... ) ) )
+                    {
+                        Control< Rule >::success( in, st... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void failure( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::failure( in, st... ) ) )
+                    {
+                        Control< Rule >::failure( in, st... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st, state< Node >& /*unused*/ )
+                    {
+                        Control< Rule >::raise( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply0< Action >( in, st... ) )
+                    {
+                        return Control< Rule >::template apply0< Action >( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply< Action >( begin, in, st... ) )
+                    {
+                        return Control< Rule >::template apply< Action >( begin, in, st... );
+                    }
+                    #endif
+                }
+            }
+        }
+        step "The class for a rule that gets no node but can have selected subrules gains `raise`, `apply0` and `apply`, which it inherited before. In all three classes, an action whose `apply` accepts only the input still fails to compile: `normal::match` looks for `apply` and `apply0` with the stack among the states. An action that requires the stack passes that search but now fails at the call. Actions named in an `apply<>`, `apply0<>` or `if_apply<>` rule do not go through these hooks and still receive the stack. In the Visual Studio 2015 branch, `start_impl` pushes a node and `failure_impl` pops it. `success_impl` pops the node and moves its children to the parent. `failure` is never `noexcept` there, because `failure_impl` has no `noexcept`; in the `#else` branch it can be." {
+            replace {
+                struct make_control< Node, Selector, Control >::control< Rule, false, false > : Control< Rule > { $..hooks }
+            } => {
+                struct make_control< Node, Selector, Control >::control< Rule, false, false >
+                    : Control< Rule >
+                {
+                    #if defined(_MSC_VER) && _MSC_VER == 1900
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void start_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::start( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        state.emplace_back();
+                    }
+
+                    template< typename Input, typename... States >
+                    static void start( const Input& in, States&&... st ) noexcept( noexcept( start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void success_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::success( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        auto n = std::move( state.back() );
+                        state.pop_back();
+                        for( auto& c : n->children ) {
+                            state.back()->children.emplace_back( std::move( c ) );
+                        }
+                    }
+
+                    template< typename Input, typename... States >
+                    static void success( const Input& in, States&&... st ) noexcept( noexcept( success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void failure_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::failure( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        state.pop_back();
+                    }
+
+                    template< typename Input, typename... States >
+                    static void failure( const Input& in, States&&... st ) noexcept( noexcept( failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void raise_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::raise( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st )
+                    {
+                        raise_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, std::size_t... Is, typename... States >
+                    static auto apply0_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st ) noexcept( noexcept( apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, std::size_t... Is, typename... States >
+                    static auto apply_impl( const Iterator& begin, const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st ) noexcept( noexcept( apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+                    #else
+                    $..hooks
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st, state< Node >& /*unused*/ )
+                    {
+                        Control< Rule >::raise( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply0< Action >( in, st... ) )
+                    {
+                        return Control< Rule >::template apply0< Action >( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply< Action >( begin, in, st... ) )
+                    {
+                        return Control< Rule >::template apply< Action >( begin, in, st... );
+                    }
+                    #endif
+                }
+            }
+        }
+        step "The class for a selected rule, which gets a node, gains the same `raise`, `apply0` and `apply`, and its own Visual Studio 2015 branch. In that branch, the `_impl` functions also call the `start`, `success` and `failure` methods of the node. These methods and `transform` receive the user states without the stack, as in the `#else` branch. `success_impl` appends the node to its parent only when `transform` did not discard it. Here too, `failure` is never `noexcept` for Visual Studio 2015, but in the `#else` branch it can be. A later change to a hook must go into both branches." {
+            replace {
+                struct make_control< Node, Selector, Control >::control< Rule, true, B > :Control< Rule > { $..hooks }
+            } => {
+                struct make_control< Node, Selector, Control >::control< Rule, true, B >
+                    : Control< Rule >
+                {
+                    #if defined(_MSC_VER) && _MSC_VER == 1900
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void start_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::start( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        state.emplace_back();
+                        state.back()->template start< Rule >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void start( const Input& in, States&&... st ) noexcept( noexcept( start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        start_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void success_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::success( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        auto n = std::move( state.back() );
+                        state.pop_back();
+                        n->template success< Rule >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        transform< Selector< Rule > >( n, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        if( n ) {
+                            state.back()->emplace_back( std::move( n ), std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        }
+                    }
+
+                    template< typename Input, typename... States >
+                    static void success( const Input& in, States&&... st ) noexcept( noexcept( success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        success_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void failure_impl( const Input& in, std::index_sequence< Is... >, States&&... st )
+                    {
+                        Control< Rule >::failure( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state< Node >& state = std::get< sizeof...( st ) - 1 >( std::forward_as_tuple( st... ) );
+                        state.back()->template failure< Rule >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                        state.pop_back();
+                    }
+
+                    template< typename Input, typename... States >
+                    static void failure( const Input& in, States&&... st ) noexcept( noexcept( failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        failure_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< typename Input, std::size_t... Is, typename... States >
+                    static void raise_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::raise( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        Control< Rule >::raise( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st ) noexcept( noexcept( raise_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                    {
+                        raise_impl( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, std::size_t... Is, typename... States >
+                    static auto apply0_impl( const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply0< Action >( in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st ) noexcept( noexcept( apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply0_impl< Action >( in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, std::size_t... Is, typename... States >
+                    static auto apply_impl( const Iterator& begin, const Input& in, std::index_sequence< Is... >, States&&... st ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... ) ) )
+                        -> decltype( auto )
+                    {
+                        std::get< sizeof...(st) - 1 >( std::forward_as_tuple( st... ) ); // silence C4100
+                        return Control< Rule >::template apply< Action >( begin, in, std::get< Is >( std::forward_as_tuple ( st... ) )... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st ) noexcept( noexcept( apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... ) ) )
+                        -> decltype( auto )
+                    {
+                        return apply_impl< Action >( begin, in, std::make_index_sequence< sizeof...( st ) - 1 >{}, std::forward< States >( st )... );
+                    }
+                    #else
+                    $..hooks
+
+                    template< typename Input, typename... States >
+                    static void raise( const Input& in, States&&... st, state< Node >& /*unused*/ )
+                    {
+                        Control< Rule >::raise( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Input, typename... States >
+                    static auto apply0( const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply0< Action >( in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply0< Action >( in, st... ) )
+                    {
+                        return Control< Rule >::template apply0< Action >( in, st... );
+                    }
+
+                    template< template< typename... > class Action, typename Iterator, typename Input, typename... States >
+                    static auto apply( const Iterator& begin, const Input& in, States&&... st, state< Node >& /*unused*/ ) noexcept( noexcept( Control< Rule >::template apply< Action >( begin, in, st... ) ) )
+                        -> decltype( Control< Rule >::template apply< Action >( begin, in, st... ) )
+                    {
+                        return Control< Rule >::template apply< Action >( begin, in, st... );
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "The header now includes `<tuple>` only for Visual Studio 2015, because only that branch still uses `std::get` and `std::forward_as_tuple`. On other compilers, a user file that got `<tuple>` only through this header must now include it itself." {
+    file "include/tao/pegtl/contrib/parse_tree.hpp" {
+        add { #if defined(_MSC_VER) && _MSC_VER == 1900 } before { #include <tuple> }
+        add { #endif } after { #include <tuple> }
+    }
+}

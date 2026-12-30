@@ -1,0 +1,249 @@
+step "The cache now holds one state object `{ data, error, isValidating }` under each key, where it held the raw data. This breaks code that reads, writes, or prefills the cache directly. A raw prefilled value such as `'cached value'` counts as no data, and no error or warning reports it. The public `Cache` type does not change, so TypeScript does not find such code either." {
+    step "`createCacheHelper` returns a getter and a setter for one key. The getter returns `{}` when the key has no entry. The setter reads the entry through the provider, merges the given fields, and writes the result back. A provider whose `get` transforms `data` thus gets its transformed value stored again at each partial update." {
+        file "src/utils/cache.ts" {
+            add const createCacheHelper
+            add { Key } before { Cache, }
+        }
+    }
+    step "`useSWR` reads `data`, `error`, and `isValidating` from the one entry of the key. The fallback still applies when `data` is undefined, also when the entry already holds an error or a validating flag." {
+        file "src/use-swr.ts" {
+            add { import { createCacheHelper } from './utils/cache' }
+            add { const [get, set] = createCacheHelper<Data>(cache, key) }
+            replace { const cached = cache.get(key) } => { const cached = get() }
+            add { const cachedData = cached.data }
+            replace { isUndefined(cached) ? fallback : cached } => { isUndefined(cachedData) ? fallback : cachedData }
+            remove { const info = cache.get(keyInfo) || {} }
+            rewrite { info.$f } => { cached.$f }
+        }
+    }
+    step "A revalidation writes each result as a partial update of the same entry. The start and the end set `isValidating`, a success clears `error`, and new data replaces only `data`." {
+        file "src/use-swr.ts" {
+            remove { const patchFetchInfo = … }
+            rewrite { patchFetchInfo($a) } => { set($a) }
+            replace { compare(cache.get(key), newData) } => { compare(get().data, newData) }
+            replace { cache.set(key, newData) } => { set({ data: newData }) }
+        }
+    }
+    step "`internalMutate`, the code behind every `mutate`, writes optimistic data, rolled-back data, final data, and the error as partial updates of the entry. The original data for a rollback now comes from the `data` field. `mutate.ts` and `cache.ts` now import each other, but each uses the other only inside functions." {
+        file "src/utils/mutate.ts" {
+            add { import { createCacheHelper } from './cache' }
+            in use "./helper" { remove { mergeObjects } }
+            in const internalMutate {
+                add { const [get, set] = createCacheHelper<Data>(cache, key) }
+                in let rollbackData { replace { cache.get(key) } => { get().data } }
+                rewrite { cache.set(key, $v) } => { set({ data: $v }) } where $v in { optimisticData, rollbackData }
+                replace { cache.set(key, data) } => { set({ data }) }
+                replace { cache.set(keyInfo, mergeObjects(cache.get(keyInfo), { error })) } => { set({ error }) }
+            }
+        }
+    }
+    step "`serialize` no longer returns the third value, the `$swr$` key that held `error` and `isValidating`. The callers take only the key and the fetcher argument. A comment above the call in `useSWRHandler` still describes the removed `keyInfo`." {
+        file "src/utils/serialize.ts" {
+            replace { [string, Key, string] } => { [string, Key] }
+            remove { const infoKey = … }
+            replace { [key, args, infoKey] } => { [key, args] }
+        }
+        file "src/use-swr.ts" {
+            replace { [key, fnArg, keyInfo] } => { [key, fnArg] }
+            text "`fnArg`, `keyInfo`,\nand `keyValidating` are" => "`fnArg`, and\n`keyValidating` are"
+        }
+        file "src/utils/mutate.ts" {
+            replace { [key, , keyInfo] } => { [key] }
+        }
+    }
+}
+
+step "`useSWRInfinite` keeps its page size and its revalidation context in the same entry as its data, under `$inf$` plus the first page key. The separate `$len$` and `$ctx$` keys are gone. Code that deletes or overwrites the `$inf$` entry now also loses the page size and a pending context." {
+    step "`infiniteKey` is the prefixed key and replaces the three old key variables. It is falsy when `getKey` throws or returns a falsy first key, and then the hook does not fetch. The getter and the setter of the hook work on this one entry." {
+        file "infinite/index.ts" {
+            add { import { createCacheHelper } from '../src/utils/cache' }
+            rename local firstPageKey => infiniteKey
+            replace { let firstPageKey: string | null = null } => { let infiniteKey: string | undefined }
+            comment "The serialized key of the first page." => "// The serialized key of the first page. This key will be used to store\n// metadata of this SWR infinite hook."
+            add { if (infiniteKey) infiniteKey = INFINITE_PREFIX + infiniteKey } after { firstPageKey = getFirstPageKey(getKey) }
+            comment "not ready" => "// Not ready yet."
+            remove { let contextCacheKey: string | null = null }
+            remove { let pageSizeCacheKey: string | null = null }
+            remove { if (firstPageKey) { contextCacheKey = … } }
+            add { const [get, set] = createCacheHelper<…>(cache, infiniteKey) } before { const resolvePageSize = … }
+            replace { firstPageKey ? INFINITE_PREFIX + firstPageKey : null } => { infiniteKey }
+        }
+    }
+    step "The page size is the `$len` field. The hook reads it with `initialSize` as the default, and writes it in `setSize`. When the key changes, the hook resets it, or keeps the current size with `persistSize`. `setSize` still does nothing when the key is falsy." {
+        file "infinite/index.ts" {
+            replace { cache.get(pageSizeCacheKey) } => { get().$$len }
+            replace { [pageSizeCacheKey, initialSize] } => { [infiniteKey, initialSize] }
+            replace { cache.set(pageSizeCacheKey, persistSize ? $a : $b) } => { set({ $$len: persistSize ? $a : $b }) }
+            replace { !pageSizeCacheKey } => { !infiniteKey }
+            replace { cache.set(pageSizeCacheKey, size) } => { set({ $$len: size }) }
+            replace { [pageSizeCacheKey, resolvePageSize, mutate] } => { [infiniteKey, resolvePageSize, mutate] }
+        }
+    }
+    step "The context is the `$ctx` field. `mutate` stores there whether the next fetch reloads all pages, or the original data to find the changed pages. After the fetch, the hook sets the field to undefined, where it deleted the old key." {
+        file "infinite/index.ts" {
+            replace { cache.get(contextCacheKey) || [] } => { get().$$ctx || [] }
+            replace { cache.delete(contextCacheKey) } => { set({ $$ctx: UNDEFINED }) }
+            replace { !contextCacheKey } => { !infiniteKey }
+            rewrite { cache.set(contextCacheKey, $v) } => { set({ $$ctx: $v }) }
+            replace { [contextCacheKey] } => { [infiniteKey] }
+        }
+    }
+    step "Each page also has its own entry under its page key. The hook reads the `data` field of that entry and keeps the other fields when it stores a fetched page." {
+        file "infinite/index.ts" {
+            rewrite { cache.get(pageKey) } => { cache.get(pageKey)?.data }
+            replace { cache.set(pageKey, pageData) } => { cache.set(pageKey, { ...cache.get(pageKey), data: pageData }) }
+        }
+    }
+}
+
+step "`mutate` changes in three cases that the message does not name. A call on a key with no cache entry can now reject with a `TypeError`. An update function next to `optimisticData` receives different data. `mutate(key)` with no data sends more state to the hooks." {
+    step "`broadcastState`, which tells all hooks of a key about a new state, returns the `data` field of the entry with no guard for a missing entry. `mutate(key)` on a key with no entry and no hook that can fetch it now rejects with a `TypeError`. Before, it resolved to `undefined`. `mutate(key, data, { populateCache: false })` now rejects in the same case, where it returned `data`." {
+        file "src/utils/broadcast-state.ts" {
+            rewrite { cache.get(key) } => { cache.get(key).data }
+        }
+    }
+    step "An update function that runs with `optimisticData` now receives the data from before the optimistic update. Before, it received the optimistic data, because it read the cache again. No test in this change covers this." {
+        file "src/utils/mutate.ts" {
+            replace { ($f)(cache.get(key)) } => { ($f)(originalData) }
+        }
+    }
+    step "`mutate(key)` with no data sends the full cached state to the hooks. Before, it sent only the data, which reset `error` and `isValidating` in the internal state of each hook. That reset could cause an extra render. The values that a hook returns come from the cache at each render, before and after this change." {
+        file "src/utils/mutate.ts" {
+            replace { broadcastState($..a, cache.get(key), UNDEFINED, UNDEFINED, $..b) } => { broadcastState($..a, get(), $..b) }
+        }
+    }
+}
+
+step "`onLoadingSlow` now fires only when the cached data is undefined. Before, a falsy cached value such as `0`, `''`, or `null` also started the timer." {
+    file "src/use-swr.ts" {
+        replace { !cache.get(key) } => { isUndefined(get().data) }
+    }
+}
+
+step "`broadcastState` and the state listeners of the hooks take one state object, where they took `data`, `error`, and `isValidating` as separate arguments. The hooks receive the same values as before from a revalidation and from a `mutate` with data." {
+    step "The listener type and `broadcastState` change their signatures. The `Broadcaster` type of `broadcastState` keeps the old parameter list. The compiler therefore checks `revalidate` against the old `error` parameter, and its `any` type hides the mismatch." {
+        file "src/types.ts" {
+            in type StateUpdateCallback {
+                replace { (data?: Data, error?: Error, isValidating?: boolean) => void } => {
+                    (state: {
+                        data?: Data
+                        error?: Error
+                        isValidating?: boolean
+                    }) => void
+                }
+            }
+        }
+        file "src/utils/broadcast-state.ts" {
+            replace { ($..a, data, error, isValidating, $..z) => $b } => { ($..a, state, $..z) => $b }
+            replace { updaters[i](data, error, isValidating) } => { updaters[i](state) }
+        }
+    }
+    step "The listener in `useSWR` reads the fields from the object. It still leaves out `data` when `compare` finds it equal to the current data, which avoids a render." {
+        file "src/use-swr.ts" {
+            in let onStateUpdate {
+                replace { (updatedData, updatedError, updatedIsValidating) => $b } => { (state = {}) => $b }
+                replace { error: updatedError } => { error: state.error }
+                replace { isValidating: updatedIsValidating } => { isValidating: state.isValidating }
+                replace { compare($a, updatedData) } => { compare($a, state.data) }
+                replace { data: updatedData } => { data: state.data }
+            }
+        }
+    }
+    step "A revalidation sends its current state with `isValidating: true` at the start, and its new state with `isValidating: false` at the end." {
+        file "src/use-swr.ts" {
+            rewrite { broadcastState($..a, $s.data, $s.error, $v) } => { broadcastState($..a, { ...$s, isValidating: $v }) }
+        }
+    }
+    step "A mutation sends the optimistic data alone, and later the final data with the error. Neither object has `isValidating`, so the listeners set it to undefined, as before." {
+        file "src/utils/mutate.ts" {
+            replace { broadcastState($..a, optimisticData) } => { broadcastState($..a, { data: optimisticData }) }
+            replace { broadcastState($..a, data, error, UNDEFINED, $..b) } => { broadcastState($..a, { data, error }, $..b) }
+            in use "./helper" { remove { UNDEFINED } }
+        }
+    }
+}
+
+step "`internalMutate` uses one variable, `optimisticData`, for the option and for the value that it resolves to. `originalData` is the new name of the data from before the mutation. The names change and the logic of these lines stays." {
+    step "The option moves up to the other `let` option. When it is a function, its result replaces it in the same variable." {
+        file "src/utils/mutate.ts" {
+            in const internalMutate {
+                move { const customOptimisticData = options.optimisticData } to before { const revalidate = … } {
+                    replace { const customOptimisticData = $e } => { let optimisticData = $e }
+                }
+                replace { const optimisticData = $e } => { optimisticData = $e }
+                rename local customOptimisticData => optimisticData
+            }
+        }
+    }
+    step "The flag for a present option and the saved data get shorter or clearer names." {
+        file "src/utils/mutate.ts" {
+            in const internalMutate {
+                rename local hasCustomOptimisticData => hasOptimisticData
+                rename local rollbackData => originalData
+            }
+        }
+    }
+}
+
+step "The tests use the new cache shape. One test for a provider that extends its parent cache is now skipped, so no test proves that this use still works." {
+    step "Tests that prefill a provider now pass `{ data: value }`. They prove that `useSWR` renders a prefilled value and that `useSWRInfinite` uses one as page data." {
+        file "test/use-swr-cache.test.tsx", "test/use-swr-infinite.test.tsx", "test/use-swr-local-mutation.test.tsx" {
+            rewrite { new Map([[$k, $v]]) } => { new Map([[$k, { data: $v }]]) }
+        }
+    }
+    step "Tests that read the cache directly now expect the value in the `data` field, both in a custom provider and in the global cache." {
+        file "test/use-swr-cache.test.tsx" {
+            rewrite { provider.get($k) } => { provider.get($k)?.data }
+            rewrite { cache.get($k) } => { cache.get($k)?.data }
+        }
+        file "test/use-swr-refresh.test.tsx" {
+            replace { customCache.get(key) } => { customCache.get(key)?.data }
+        }
+    }
+    step "The local mutation tests find `data`, `error`, and `isValidating` in the entry of the serialized key. They check that a failed `mutate` keeps the old data and stores the error in this entry." {
+        file "test/use-swr-local-mutation.test.tsx" {
+            replace { cache.set(key, 42) } => { cache.set(key, { ...cache.get(key), data: 42 }) }
+            replace { [keyData, , keyInfo] } => { [keyInfo] }
+            replace { cache.get(keyData) } => { cache.get(keyInfo)?.data }
+            replace { [, , keyInfo] } => { [keyInfo] }
+        }
+    }
+    step "The test `should be able to extend the parent cache` now has `it.skip`. Its provider appends `-extended` to the `data` field in `get`. The setter of the cache helper reads through this `get`, so each partial update can append the suffix again." {
+        file "test/use-swr-cache.test.tsx" {
+            replace { it('should be able to extend the parent cache', $f) } => { it.skip('should be able to extend the parent cache', $f) }
+            replace {
+                if (typeof v === 'undefined') return v
+                return v + '-extended'
+            } => {
+                if (v && typeof v.data !== 'undefined') {
+                    return { ...v, data: v.data + '-extended' }
+                }
+                return v
+            }
+        }
+    }
+    step "A new test gives `useSWRInfinite` a `getKey` that returns null. It proves that the hook renders no data and that a call of `setSize` does not change this." {
+        file "test/use-swr-infinite.test.tsx" {
+            add { it('should support getKey to return null', …) }
+        }
+    }
+}
+
+step "The event constants for focus, reconnect, and mutate move to `src/constants.ts`. Their names and values stay the same." {
+    step "The file moves out of the folder `src/constants`, and the four modules that use it import the new path." {
+        file "src/constants/revalidate-events.ts" => "src/constants.ts"
+        file "src/types.ts", "src/use-swr.ts", "src/utils/broadcast-state.ts", "src/utils/cache.ts" {
+            text "constants/revalidate-events" => "constants"
+        }
+    }
+    step "`cache.ts` imports `RevalidateEvent` in its one import from `../types`, where it had a second import for it." {
+        file "src/utils/cache.ts" {
+            replace {
+                import { $e } from '../types'
+                import { $..a, RevalidateCallback, $..b } from '../types'
+            } => {
+                import { $..a, $e, RevalidateCallback, $..b } from '../types'
+            }
+        }
+    }
+}

@@ -1,0 +1,681 @@
+step "Ten test files send their HTTP requests with the built-in `fetch`, not with `simple-get`, a callback HTTP client. The converted tests await `fastify.listen` and `fetch`, so a failed listen or request rejects the test. Tests that built the URL from `fastify.server.address().port` now use the address that `listen` returns. The title says that `simple-get` is removed, but `test/helper.js` and `test/input-validation.js` still import it, and `package.json` still lists it." {
+    step "The ten files drop the `sget` import. Two of them also drop `getServerUrl`, a test helper that builds the URL from the bound address. They now use the URL that `listen` returns." {
+        file "test/custom-parser.3.test.js", "test/delete.test.js", "test/hooks-async.test.js", "test/route-hooks.test.js", "test/route.1.test.js", "test/route.8.test.js", "test/server.test.js", "test/stream.1.test.js", "test/stream.4.test.js", "test/stream.5.test.js" {
+            rewrite { const sget = require('simple-get').concat } => { }
+        }
+        file "test/custom-parser.3.test.js", "test/route.8.test.js" {
+            rewrite { const { getServerUrl } = require('./helper') } => { }
+        }
+    }
+    step "The route tests still prove that each requested method answers 200 with `{ hello: 'world' }`. `response.ok` takes the place of the check for a request error, so each plan keeps its count. In the tests with two methods, the second request now starts after the first response. Before, both ran at the same time, and only the `DELETE` callback ended the test." {
+        file "test/route.1.test.js" {
+            in stmt { test('route', …) } {
+                rewrite { (t, done) => { $..b } } => { async (t) => { $..b } }
+                rewrite {
+                    fastify.listen({ port: 0 }, function (err) {
+                        if (err) t.assert.ifError(err)
+                        t.after(() => { fastify.close() })
+                        $..b
+                    })
+                } => {
+                    await fastify.listen({ port: 0 })
+                    t.after(() => { fastify.close() })
+                    $..b
+                } except in stmt { await t.test('cannot add another route after binding', …) }
+                rewrite {
+                    sget({ method: 'GET', url: getServerUrl(fastify) + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 200)
+                        t.assert.deepStrictEqual(JSON.parse(body), { hello: 'world' })
+                        done()
+                    })
+                } => {
+                    const response = await fetch(getServerUrl(fastify) + $path)
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.status, 200)
+                    t.assert.deepStrictEqual(await response.json(), { hello: 'world' })
+                }
+                rewrite {
+                    sget({ method: 'GET', url: getServerUrl(fastify) + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 200)
+                        t.assert.deepStrictEqual(JSON.parse(body), { hello: 'world' })
+                    })
+                } => {
+                    const getResponse = await fetch(getServerUrl(fastify) + $path)
+                    t.assert.ok(getResponse.ok)
+                    t.assert.strictEqual(getResponse.status, 200)
+                    t.assert.deepStrictEqual(await getResponse.json(), { hello: 'world' })
+                }
+                replace {
+                    sget({ method: 'PUT', url: getServerUrl(fastify) + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 200)
+                        t.assert.deepStrictEqual(JSON.parse(body), { hello: 'world' })
+                    })
+                } => {
+                    const putResponse = await fetch(getServerUrl(fastify) + $path, { method: 'PUT' })
+                    t.assert.ok(putResponse.ok)
+                    t.assert.strictEqual(putResponse.status, 200)
+                    t.assert.deepStrictEqual(await putResponse.json(), { hello: 'world' })
+                }
+                rewrite {
+                    sget({ method: 'DELETE', url: getServerUrl(fastify) + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 200)
+                        t.assert.deepStrictEqual(JSON.parse(body), { hello: 'world' })
+                        done()
+                    })
+                } => {
+                    const deleteResponse = await fetch(getServerUrl(fastify) + $path, { method: 'DELETE' })
+                    t.assert.ok(deleteResponse.ok)
+                    t.assert.strictEqual(deleteResponse.status, 200)
+                    t.assert.deepStrictEqual(await deleteResponse.json(), { hello: 'world' })
+                }
+            }
+        }
+    }
+    step "The test that adds a route after `listen` still expects `FST_ERR_INSTANCE_ALREADY_LISTENING`. The check now runs after an awaited `listen`, not in its callback." {
+        file "test/route.1.test.js" {
+            in stmt { await t.test('cannot add another route after binding', …) } {
+                replace {
+                    fastify.listen({ port: 0 }, function (err) {
+                        if (err) t.assert.ifError(err)
+                        t.after(() => { fastify.close() })
+                        $check
+                        done()
+                    })
+                } => {
+                    await fastify.listen({ port: 0 })
+                    t.after(() => { fastify.close() })
+                    $check
+                }
+            }
+        }
+    }
+    step "The test for a path with non-English characters still expects 200 and the body `here /föö`. It plans 3 assertions, not 4, because a listen error now rejects the test." {
+        file "test/route.8.test.js" {
+            in stmt { test('route with non-english characters', …) } {
+                replace { (t, done) => { $..b } } => { async (t) => { $..b } }
+                replace { 4 } => { 3 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => fastify.close())
+                        sget({ method: 'GET', url: getServerUrl(fastify) + encodeURI('/föö') }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.strictEqual(body.toString(), 'here /föö')
+                            done()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => fastify.close())
+                    const response = await fetch(fastifyServer + encodeURI('/föö'))
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.status, 200)
+                    const body = await response.text()
+                    t.assert.strictEqual(body, 'here /föö')
+                }
+            }
+        }
+    }
+    step "The stream tests keep their expected statuses: 200 for a sent stream, 500 for a missing file, 404 for a stream that emits a 404 error. An absent `content-type` is now `null`, because `headers.get` returns `null` where the old header object gave `undefined`. In three tests the `after` hook now returns the promise of `fastify.close()`, so the test runner waits for the close. Each plan loses the listen assertion, and the first test also loses the one for the file read." {
+        file "test/stream.1.test.js" {
+            in stmt { test('should respond with a stream', …) } {
+                replace { (t, testDone) => { $..b } } => { async t => { $..b } }
+                replace { 6 } => { 4 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { fastify.close() })
+                        sget(`http://localhost:${fastify.server.address().port}`, function (err, response, data) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.headers['content-type'], undefined)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            fs.readFile(__filename, (err, expected) => {
+                                t.assert.ifError(err)
+                                t.assert.strictEqual(expected.toString(), data.toString())
+                                testDone()
+                            })
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => { fastify.close() })
+                    const response = await fetch(fastifyServer)
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.headers.get('content-type'), null)
+                    t.assert.strictEqual(response.status, 200)
+                    const data = await response.text()
+                    const expected = await fs.promises.readFile(__filename, 'utf8')
+                    t.assert.strictEqual(expected.toString(), data.toString())
+                }
+            }
+            in stmt { test('should respond with a stream (error)', …) } {
+                replace { (t, testDone) => { $..b } } => { async t => { $..b } }
+                replace { 3 } => { 2 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { $close })
+                        sget(`http://localhost:${fastify.server.address().port}/error`,function (err, response) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 500)
+                            testDone()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => $close)
+                    const response = await fetch(`${fastifyServer}/error`)
+                    t.assert.ok(!response.ok)
+                    t.assert.strictEqual(response.status, 500)
+                }
+            }
+            in stmt { test('should trigger the onSend hook only twice if pumping the stream fails, first with the stream, second with the serialized error', …) } {
+                replace { (t, testDone) => { $..b } } => { async t => { $..b } }
+                replace { 5 } => { 4 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { fastify.close() })
+                        sget(`http://localhost:${fastify.server.address().port}`, function (err, response) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 500)
+                            testDone()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => { fastify.close() })
+                    const response = await fetch(fastifyServer)
+                    t.assert.ok(!response.ok)
+                    t.assert.strictEqual(response.status, 500)
+                }
+            }
+        }
+        file "test/stream.4.test.js" {
+            in stmt { test('should respond with a stream1', …) } {
+                replace { (t, testDone) => { $..b } } => { async (t) => { $..b } }
+                replace { 5 } => { 4 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { $close })
+                        sget(`http://localhost:${fastify.server.address().port}`, function (err, response, body) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.headers['content-type'], 'application/json')
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                            testDone()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => $close)
+                    const response = await fetch(fastifyServer)
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.headers.get('content-type'), 'application/json')
+                    t.assert.strictEqual(response.status, 200)
+                    const body = await response.text()
+                    t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                }
+            }
+            in stmt { test('return a 404 if the stream emits a 404 error', …) } {
+                replace { (t, testDone) => { $..b } } => { async (t) => { $..b } }
+                replace { 5 } => { 4 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { $close })
+                        const port =fastify.server.address().port
+                        sget(`http://localhost:${port}`, function (err, response) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.headers['content-type'], 'application/json; charset=utf-8')
+                            t.assert.strictEqual(response.statusCode, 404)
+                            testDone()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => $close)
+                    const response = await fetch(fastifyServer)
+                    t.assert.ok(!response.ok)
+                    t.assert.strictEqual(response.headers.get('content-type'), 'application/json; charset=utf-8')
+                    t.assert.strictEqual(response.status, 404)
+                }
+            }
+        }
+        file "test/stream.5.test.js" {
+            in stmt { test('should destroy stream when response is ended', …) } {
+                replace { (t, done) => { $..b } } => { async (t) => { $..b } }
+                replace { 4 } => { 3 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => fastify.close())
+                        sget(`http://localhost:${fastify.server.address().port}/error`, function (err, response) {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            done()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => fastify.close())
+                    const response = await fetch(`${fastifyServer}/error`)
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.status, 200)
+                }
+            }
+        }
+    }
+    step "The async hooks test sends `GET`, `HEAD`, and `DELETE` one after the other, not at the same time. It still expects 200 for `GET`, and 500 for the two methods whose hooks throw. The test still ends only after three responses and three `onResponse` calls. The plan is 20, not 21, without the listen assertion." {
+        file "test/hooks-async.test.js" {
+            in stmt { test('async hooks', …) } {
+                replace { t => { $..b } } => { async t => { $..b } }
+                replace { 21 } => { 20 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        t.after(() => { fastify.close() })
+                        sget({ method: 'GET', url: 'http://localhost:' + fastify.server.address().port }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.strictEqual(response.headers['content-length'], '' + body.length)
+                            t.assert.deepStrictEqual(JSON.parse(body), { hello: 'world' })
+                            completion.stepIn()
+                        })
+                        sget({ method: 'HEAD', url: 'http://localhost:' + fastify.server.address().port }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 500)
+                            completion.stepIn()
+                        })
+                        sget({ method: 'DELETE', url: 'http://localhost:' + fastify.server.address().port }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 500)
+                            completion.stepIn()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after(() => { fastify.close() })
+                    const response1 = await fetch(fastifyServer, { method: 'GET' })
+                    t.assert.ok(response1.ok)
+                    t.assert.strictEqual(response1.status, 200)
+                    const body1 = await response1.text()
+                    t.assert.strictEqual(response1.headers.get('content-length'), '' + body1.length)
+                    t.assert.deepStrictEqual(JSON.parse(body1), { hello: 'world' })
+                    completion.stepIn()
+                    const response2 = await fetch(fastifyServer, { method: 'HEAD' })
+                    t.assert.ok(!response2.ok)
+                    t.assert.strictEqual(response2.status, 500)
+                    completion.stepIn()
+                    const response3 = await fetch(fastifyServer, { method: 'DELETE' })
+                    t.assert.ok(!response3.ok)
+                    t.assert.strictEqual(response3.status, 500)
+                    completion.stepIn()
+                }
+            }
+        }
+    }
+}
+
+step "The content type parser tests await their requests. The most important case is the RegExp parser test, which did not wait for its subtests before." {
+    step "The RegExp parser test now awaits `listen` and both subtests. Before, it returned while `listen` was still pending, so it could end before a subtest sent a request. The subtests also no longer close the shared server. Before, the `POST` subtest closed it before the `OPTIONS` subtest used it." {
+        file "test/custom-parser.3.test.js" {
+            in stmt { test('contentTypeParser should add a custom parser with RegExp value', …) } {
+                replace {
+                    fastify.listen({ port: 0 }, async err => {
+                        t.assert.ifError(err)
+                        $..b
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    $..b
+                }
+                rewrite {
+                    (t, done) => {
+                        $plan
+                        t.after(() => fastify.close())
+                        sget({ method: $method, url: getServerUrl(fastify), body: $sent, headers: $headers }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            $bodyCheck
+                            done()
+                        })
+                    }
+                } => {
+                    async t => {
+                        $plan
+                        const response = await fetch(fastifyServer, { method: $method, body: $sent, headers: $headers })
+                        t.assert.ok(response.ok)
+                        t.assert.strictEqual(response.status, 200)
+                        const body = await response.text()
+                        $bodyCheck
+                    }
+                }
+            }
+        }
+    }
+    step "The test of the default JSON parser still posts `text/json` and expects the parsed object back. The plan drops from 4 to 3 without the listen assertion." {
+        file "test/custom-parser.3.test.js" {
+            in stmt { test('should be able to use default parser for extra content type', …) } {
+                replace { (t, done) => { $..b } } => { async t => { $..b } }
+                replace { 4 } => { 3 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        sget({ method: 'POST', url: getServerUrl(fastify), body: $sent, headers: $headers }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.deepStrictEqual(JSON.parse(body.toString()), { hello: 'world' })
+                            done()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    const response = await fetch(fastifyServer, { method: 'POST', body: $sent, headers: $headers })
+                    t.assert.ok(response.ok)
+                    t.assert.strictEqual(response.status, 200)
+                    t.assert.deepStrictEqual(await response.json(), { hello: 'world' })
+                }
+            }
+        }
+    }
+    step "The catch-all parser test keeps its three cases in a table and posts them in a loop. JSON, an unknown type, and `text/html` must each reach their own parser. The requests run one after the other, so the `pending` counter goes away. Before, they ran at the same time." {
+        file "test/custom-parser.3.test.js" {
+            in stmt { test('catch all content type parser should not interfere with content type parser', …) } {
+                replace { (t, done) => { $..b } } => { async t => { $..b } }
+                replace { 10 } => { 9 }
+                replace {
+                    fastify.listen({ port: 0 }, err => {
+                        t.assert.ifError(err)
+                        let pending = 3
+                        function completed () {
+                            if (--pending === 0) {
+                                done()
+                            }
+                        }
+                        sget({ method: 'POST', url: getServerUrl(fastify), body: $body1, headers: { 'Content-Type': $type1 } }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.deepStrictEqual(body.toString(), $expected1)
+                            completed()
+                        })
+                        sget({ method: 'POST', url: getServerUrl(fastify), body: $body2, headers: { 'Content-Type': $type2 } }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.deepStrictEqual(body.toString(), $expected2)
+                            completed()
+                        })
+                        sget({ method: 'POST', url: getServerUrl(fastify), body: $body3, headers: { 'Content-Type': $type3 } }, (err, response, body) => {
+                            t.assert.ifError(err)
+                            t.assert.strictEqual(response.statusCode, 200)
+                            t.assert.deepStrictEqual(body.toString(), $expected3)
+                            completed()
+                        })
+                    })
+                } => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    const assertions = [
+                        { body: $body1, contentType: $type1, expected: $expected1 },
+                        { body: $body2, contentType: $type2, expected: $expected2 },
+                        { body: $body3, contentType: $type3, expected: $expected3 }
+                    ]
+                    for (const { body, contentType, expected } of assertions) {
+                        const response = await fetch(fastifyServer, {
+                            method: 'POST',
+                            body,
+                            headers: { 'Content-Type': contentType }
+                        })
+                        t.assert.ok(response.ok)
+                        t.assert.strictEqual(response.status, 200)
+                        t.assert.deepStrictEqual(await response.text(), expected)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The `DELETE` request tests become awaited subtests of a new test, `delete tests`. They still prove the replies for each schema: 200 with the expected body, or 400 with `FST_ERR_VALIDATION`." {
+    step "`delete tests` starts the shared server and closes it in its own `after` hook. Before, a `listen` callback at the top level of the file registered the request tests. A listen error now fails this test, so the file no longer needs `node:assert`." {
+        file "test/delete.test.js" {
+            remove { const assert = require('node:assert') }
+            replace {
+                fastify.listen({ port: 0 }, err => {
+                    assert.ifError(err)
+                    test.after($close)
+                    $..tests
+                })
+            } => {
+                test('delete tests', async t => {
+                    const fastifyServer = await fastify.listen({ port: 0 })
+                    t.after($close)
+                    $..tests
+                })
+            }
+            in stmt { fastify.listen({ port: 0 }, …) } {
+                rewrite { test($name, (t, done) => { $..b }) } => { await t.test($name, async t => { $..b }) }
+            }
+        }
+    }
+    step "The requests without a body that must succeed still check the status, the `content-length`, and the JSON body. The test now writes the header `x-test` as the string `'1'`, not the number 1. It still expects the number 1 in the reply." {
+        file "test/delete.test.js" {
+            replace {
+                sget({ method: 'DELETE', url: 'http://localhost:' + fastify.server.address().port }, (err, response, body) => {
+                    t.assert.ifError(err)
+                    t.assert.strictEqual(response.statusCode, 200)
+                    t.assert.strictEqual(response.headers['content-length'], '' + body.length)
+                    t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                    done()
+                })
+            } => {
+                const response = await fetch(fastifyServer, { method: 'DELETE' })
+                t.assert.ok(response.ok)
+                t.assert.strictEqual(response.status, 200)
+                const body = await response.text()
+                t.assert.strictEqual(response.headers.get('content-length'), '' + body.length)
+                t.assert.deepStrictEqual(JSON.parse(body), $expected)
+            }
+            rewrite {
+                sget({ method: 'DELETE', url: 'http://localhost:' + fastify.server.address().port + $path }, (err, response, body) => {
+                    t.assert.ifError(err)
+                    t.assert.strictEqual(response.statusCode, 200)
+                    t.assert.strictEqual(response.headers['content-length'], '' + body.length)
+                    t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                    done()
+                })
+            } => {
+                const response = await fetch(fastifyServer + $path, { method: 'DELETE' })
+                t.assert.ok(response.ok)
+                t.assert.strictEqual(response.status, 200)
+                const body = await response.text()
+                t.assert.strictEqual(response.headers.get('content-length'), '' + body.length)
+                t.assert.deepStrictEqual(JSON.parse(body), $expected)
+            }
+            replace {
+                sget({ method: 'DELETE', headers: { 'x-test': 1 }, url: 'http://localhost:' + fastify.server.address().port + $path }, (err, response, body) => {
+                    t.assert.ifError(err)
+                    t.assert.strictEqual(response.statusCode, 200)
+                    t.assert.strictEqual(response.headers['content-length'], '' + body.length)
+                    t.assert.strictEqual(JSON.parse(body)['x-test'], 1)
+                    done()
+                })
+            } => {
+                const response = await fetch(fastifyServer + $path, { method: 'DELETE', headers: { 'x-test': '1' } })
+                t.assert.ok(response.ok)
+                t.assert.strictEqual(response.status, 200)
+                const body = await response.text()
+                t.assert.strictEqual(response.headers.get('content-length'), '' + body.length)
+                t.assert.strictEqual(JSON.parse(body)['x-test'], 1)
+            }
+        }
+    }
+    step "The requests with an invalid param, header, or query value still expect 400 and the same validation error object. They also assert `!response.ok`." {
+        file "test/delete.test.js" {
+            in stmt { test('shorthand - request delete params schema error', …) } {
+                replace {
+                    sget({ method: 'DELETE', url: 'http://localhost:' + fastify.server.address().port + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 400)
+                        t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                        done()
+                    })
+                } => {
+                    const response = await fetch(fastifyServer + $path, { method: 'DELETE' })
+                    t.assert.ok(!response.ok)
+                    t.assert.strictEqual(response.status, 400)
+                    t.assert.deepStrictEqual(await response.json(), $expected)
+                }
+            }
+            replace {
+                sget({ method: 'DELETE', headers: $headers, url: 'http://localhost:' + fastify.server.address().port + $path }, (err, response, body) => {
+                    t.assert.ifError(err)
+                    t.assert.strictEqual(response.statusCode, 400)
+                    t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                    done()
+                })
+            } => {
+                const response = await fetch(fastifyServer + $path, { method: 'DELETE', headers: $headers })
+                t.assert.ok(!response.ok)
+                t.assert.strictEqual(response.status, 400)
+                const body = await response.text()
+                t.assert.deepStrictEqual(JSON.parse(body), $expected)
+            }
+            in stmt { test('shorthand - request delete querystring schema error', …) } {
+                replace {
+                    sget({ method: 'DELETE', url: 'http://localhost:' + fastify.server.address().port + $path }, (err, response, body) => {
+                        t.assert.ifError(err)
+                        t.assert.strictEqual(response.statusCode, 400)
+                        t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                        done()
+                    })
+                } => {
+                    const response = await fetch(fastifyServer + $path, { method: 'DELETE' })
+                    t.assert.ok(!response.ok)
+                    t.assert.strictEqual(response.status, 400)
+                    const body = await response.text()
+                    t.assert.deepStrictEqual(JSON.parse(body), $expected)
+                }
+            }
+        }
+    }
+    step "The request with a body now serializes the object itself and sets `Content-Type: application/json`. Before, the `json: true` option of `simple-get` did both and also parsed the reply." {
+        file "test/delete.test.js" {
+            replace {
+                sget({
+                    method: 'DELETE',
+                    url: 'http://localhost:' + fastify.server.address().port + $path,
+                    body: $sent,
+                    json: true
+                }, (err, response, body) => {
+                    t.assert.ifError(err)
+                    t.assert.strictEqual(response.statusCode, 200)
+                    t.assert.deepStrictEqual(body, { hello: 'world' })
+                    done()
+                })
+            } => {
+                const response = await fetch(fastifyServer + $path, {
+                    method: 'DELETE',
+                    body: JSON.stringify($sent),
+                    headers: { 'Content-Type': 'application/json' }
+                })
+                t.assert.ok(response.ok)
+                t.assert.strictEqual(response.status, 200)
+                const body = await response.json()
+                t.assert.deepStrictEqual(body, { hello: 'world' })
+            }
+        }
+    }
+}
+
+step "The `onTimeout` route test now expects the error message `fetch failed`, not `socket hang up`. Look twice: `fetch failed` is the general message of `fetch` for a network error, and the test does not check `err.cause`. The assertion in the `onTimeout` hook still proves that the timeout occurred. If `fetch` succeeds, `t.assert.fail` throws into the same `catch`, and the message check then fails the test." {
+    file "test/route-hooks.test.js" {
+        in stmt { test('onTimeout on route', …) } {
+            replace { (t, testDone) => { $..b } } => { async (t) => { $..b } }
+                replace { 4 } => { 3 }
+            replace {
+                fastify.listen({ port: 0 }, (err, address) => {
+                    t.assert.ifError(err)
+                    t.after(() => fastify.close())
+                    sget({ method: 'GET', url: `${address}/timeout` }, (err, response, body) => {
+                        t.assert.ok(err instanceof Error)
+                        t.assert.strictEqual(err.message, 'socket hang up')
+                        testDone()
+                    })
+                })
+            } => {
+                const address = await fastify.listen({ port: 0 })
+                t.after(() => fastify.close())
+                try {
+                    await fetch(`${address}/timeout`)
+                    t.assert.fail('Should have thrown an error')
+                } catch (err) {
+                    t.assert.ok(err instanceof Error)
+                    t.assert.strictEqual(err.message, 'fetch failed')
+                }
+            }
+        }
+    }
+}
+
+step "The hostname and port test now fails when `listen` on port 8000 or the request fails. Before, its callbacks ignored both errors. The test still does not check the response status. A failed host assertion in the handler becomes a 500 reply, and `fetch` does not reject for that." {
+    file "test/server.test.js" {
+        in stmt { test('Test for hostname and port', …) } {
+            replace { (t, end) => { $..b } } => { async (t) => { $..b } }
+            replace {
+                app.listen({ port: 8000 }, () => {
+                    sget('http://localhost:8000/host', () => { end() })
+                })
+            } => {
+                await app.listen({ port: 8000 })
+                await fetch('http://localhost:8000/host')
+            }
+        }
+    }
+}
+
+step "Two stream tests that use `fastify.inject`, the in-process request, now await its result. An inject error rejects the test, so each plan loses one assertion. The payload checks stay the same." {
+    step "The `onSend` hook test also returns `fastify.close()`. A failed close now fails the test, where before nothing waited for it." {
+        file "test/stream.1.test.js" {
+            in stmt { test('should trigger the onSend hook', …) } {
+                replace { (t, testDone) => { $..b } } => { async (t) => { $..b } }
+                replace { 4 } => { 3 }
+                replace {
+                    fastify.inject($request, (err, res) => {
+                        t.assert.ifError(err)
+                        $..checks
+                        fastify.close()
+                        testDone()
+                    })
+                } => {
+                    const res = await fastify.inject($request)
+                    $..checks
+                    return fastify.close()
+                }
+            }
+        }
+    }
+    step "The async handler test still expects `reply.sent` to be true when the promise of the handler resolves. It also still expects the file content as the payload." {
+        file "test/stream.5.test.js" {
+            in stmt { test('should mark reply as sent before pumping the payload stream into response for async route handler', …) } {
+                replace { (t, done) => { $..b } } => { async (t) => { $..b } }
+                replace { 3 } => { 2 }
+                replace {
+                    fastify.inject($request, (err, res) => {
+                        t.assert.ifError(err)
+                        $..checks
+                        done()
+                    })
+                } => {
+                    const res = await fastify.inject($request)
+                    $..checks
+                }
+            }
+        }
+    }
+}

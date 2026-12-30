@@ -1,0 +1,206 @@
+step "Users can now replace `_.toPath` to change how Underscore reads a property path. The default keeps an array as it is and wraps every other value in a one-element array, so string paths such as `'a.0.b'` stay unsupported." {
+    step "`_.toPath` is the public default. It is assigned to the `_` object when the module loads, as `_.iteratee` is." {
+        add file "modules/toPath.js"
+        file "modules/index.js" {
+            add { export { default as toPath } from './toPath.js'; }
+        }
+    }
+    step "The internal wrapper reads `_.toPath` again at each call. An override therefore takes effect for later calls in all functions that import the wrapper." {
+        add file "modules/_toPath.js"
+    }
+}
+step "The new public function `_.get(object, path, defaultValue)` reads a shallow or deep property without calling methods. It returns `defaultValue` when the value is `undefined`, when a parent is null or undefined, or when the path is an empty array. A stored `null` is returned as it is." {
+    add file "modules/get.js"
+    file "modules/index.js" {
+        add { export { default as get } from './get.js'; }
+    }
+}
+step "`has`, `property`, `propertyOf`, `result` and `invoke` now normalize their path with `_.toPath` instead of an own `isArray` test. `iteratee`, the functions that use it, and `pluck` follow through `property`. With the default `_.toPath` their results stay the same, but an override now changes all of them." {
+    step "`has` sends a single key through the same loop as an array path. The loop reads `obj[key]` after each successful check, so `_.has(obj, 'x')` now runs a getter on `x`. Before, a single key was only checked. No test covers this." {
+        file "modules/has.js" {
+            remove { import isArray from './isArray.js'; }
+            replace { import { hasOwnProperty } from './_setup.js'; } => { import toPath from './_toPath.js'; }
+            in fn has {
+                replace { if (!isArray(path)) { return _has(obj, path); } } => { path = toPath(path); }
+                replace { if (obj == null || !hasOwnProperty.call($a, $b)) { $..r } } => { if (!_has($a, $b)) $..r }
+            }
+        }
+    }
+    step "`property` normalizes the path once, when it creates the accessor. A later override of `_.toPath` does not change an accessor that exists. A single key now goes through `deepGet`, the internal loop that reads nested properties, and no longer through `shallowProperty`." {
+        file "modules/property.js" {
+            remove { import isArray from './isArray.js'; }
+            remove { import shallowProperty from './_shallowProperty.js'; }
+            add { import toPath from './_toPath.js'; }
+            replace { if (!isArray(path)) { return shallowProperty(path); } } => { path = toPath(path); }
+        }
+    }
+    step "`propertyOf` delegates to `get`, so it normalizes the path at each call of the accessor. For a null or undefined object it returns the shared `noop` and not a new empty function." {
+        file "modules/propertyOf.js" {
+            replace { import isArray from './isArray.js'; } => { import noop from './noop.js'; }
+            replace { import deepGet from './_deepGet.js'; } => { import get from './get.js'; }
+            replace { if ($c) { return function(){}; } } => { if ($c) return noop; }
+            replace { !isArray(path) ? obj[path] : deepGet(obj, path) } => { get(obj, path) }
+        }
+    }
+    step "`result` replaces its own array wrapping with the wrapper call." {
+        file "modules/result.js" {
+            remove { import isArray from './isArray.js'; }
+            add { import toPath from './_toPath.js'; }
+            replace { if (!isArray(path)) path = [path]; } => { path = toPath(path); }
+        }
+    }
+    step "`invoke` normalizes each path that is not a function. A single method name now gives an empty `contextPath`, so the method is still looked up on the item itself. The code calls `slice` on the normalized path, so an override that returns an object without `slice` makes `invoke` throw." {
+        file "modules/invoke.js" {
+            remove { import isArray from './isArray.js'; }
+            add { import toPath from './_toPath.js'; }
+            replace { if ($c) $f else if (isArray(path)) { $..b } } => { if ($c) $f else { path = toPath(path); $..b } }
+        }
+    }
+}
+step "The committed bundles `underscore.js` and `underscore-esm.js` carry the same changes. The minified bundles are not rebuilt in this change, so they have neither `_.toPath` nor `_.get`." {
+    step "Both bundles define `toPath`, its internal wrapper under the name `toPath$1`, and `get`, and they export the two public functions." {
+        file "underscore.js", "underscore-esm.js" {
+            add { function toPath(path) { … } }
+            add { _.toPath = toPath; }
+            add { function toPath$1(path) { … } }
+            add { function get(object, path, defaultValue) { … } }
+            add { get: get }
+            add { toPath: toPath }
+        }
+        file "underscore-esm.js" {
+            in stmt { export { VERSION, … } } {
+                add { get } after { functions }
+                add { toPath } after { toArray }
+            }
+        }
+    }
+    step "`deepGet` moves up without a change, to stand before `get`, its first user." {
+        file "underscore.js" { move { function deepGet(obj, path) { … } } to before { function has$1(obj, path) { … } } }
+        file "underscore-esm.js" { move { function deepGet(obj, path) { … } } to before { function has$1(obj, path) { … } } }
+    }
+    step "The path functions get the same edits as their modules, including the additional property read in `has`." {
+        file "underscore.js", "underscore-esm.js" {
+            rewrite { if (!isArray(path)) { return has(obj, path); } } => { path = toPath$1(path); }
+            rewrite { if (obj == null || !hasOwnProperty.call($a, $b)) { $..r } } => { if (!has($a, $b)) $..r }
+            rewrite { if (!isArray(path)) { return shallowProperty(path); } } => { path = toPath$1(path); }
+            rewrite { if ($c) { return function(){}; } } => { if ($c) return noop; }
+            rewrite { !isArray(path) ? obj[path] : deepGet(obj, path) } => { get(obj, path) }
+            rewrite { if (!isArray(path)) path = [path]; } => { path = toPath$1(path); }
+            rewrite { if ($c) $f else if (isArray(path)) { $..b } } => { if ($c) $f else { path = toPath$1(path); $..b } }
+        }
+    }
+    step "The source map of `underscore-esm.js` lists the new modules and maps the changed lines." {
+        file "underscore-esm.js.map" changed {
+            insert "\"modules/toPath.js\",\"modules/_toPath.js\",\"modules/_deepGet.js\",\"modules/get.js\"," after "\"modules/tap.js\","
+            delete "\"modules/_deepGet.js\","
+            insert "\"toPath\"," after "\"isTypedArray\","
+            replace "ACFD;AACA;AACA;AACA,AAAe,SAASG,KAAG" => "ACHD;AACA;AACA,AAAe,SAAS,MAAM,CAAC,IAAI,EAAE;AACrC,EAAE,OAAO,OAAO,CAAC,IAAI,CAAC,GAAG,IAAI,GAAG,CAAC,IAAI,CAAC,CAAC;AACvC,CAAC;AACD,CAAC,CAAC,MAAM,GAAG,MAAM,CAAC;;ACLlB;AACA;AACA,AAAe,SAASG,QAAM,CAAC,IAAI,EAAE;AACrC,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC,IAAI,CAAC,CAAC;AACxB,CAAC;;ACPD;AACA,AAAe,SAAS,OAAO,CAAC,GAAG,EAAE,IAAI,EAAE;AAC3C,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;AAC3B,EAAE,KAAK,IAAI,CAAC,GAAG,CAAC,EAAE,CAAC,GAAG,MAAM,EAAE,CAAC,EAAE,EAAE;AACnC,IAAI,IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,KAAK,CAAC,CAAC;AACnC,IAAI,GAAG,GAAG,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAC;AACvB,GAAG;AACH,EAAE,OAAO,MAAM,GAAG,GAAG,GAAG,KAAK,CAAC,CAAC;AAC/B,CAAC;;ACJD;AACA;AACA;AACA;AACA,AAAe,SAAS,GAAG,CAAC,MAAM,EAAE,IAAI,EAAE,YAAY,EAAE;AACxD,EAAE,IAAI,KAAK,GAAG,OAAO,CAAC,MAAM,EAAEA,QAAM,CAAC,IAAI,CAAC,CAAC,CAAC;AAC5C,EAAE,OAAO,WAAW,CAAC,KAAK,CAAC,GAAG,YAAY,GAAG,KAAK,CAAC;AACnD,CAAC;;ACRD;AACA;AACA;AACA,AAAe,SAASC,KAAG"
+            replace "IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE;AACtB,IAAI,OAAOC,GAAI,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;AAC3B,GAAG;AACH" => "IAAI,GAAGD,QAAM,CAAC,IAAI,CAAC,CAAC;AACtB"
+            replace "IAAI,GAAG,IAAI,IAAI,IAAI,CAAC,cAAc,CAAC,IAAI,CAAC,GAAG,EAAE,GAAG,CAAC,EAAE;AACvD,MAAM,OAAO,KAAK,CAAC;AACnB,KAAK;AACL,IAAI,GAAG,GAAG,GAAG,CAAC,GAAG,CAAC,CAAC;AACnB,GAAG;AACH,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC;AAClB,CAAC;;ACpBD" => "IAAI,CAACE,GAAI,CAAC,GAAG,EAAE,GAAG,CAAC,EAAE,OAAO,KAAK,CAAC;AACtC,IAAI,GAAG,GAAG,GAAG,CAAC,GAAG,CAAC,CAAC;AACnB,GAAG;AACH,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC;AAClB,CAAC;;ACfD"
+            replace "ACVD;AACA,AAAe,SAAS,OAAO,CAAC,GAAG,EAAE,IAAI,EAAE;AAC3C,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;AAC3B,EAAE,KAAK,IAAI,CAAC,GAAG,CAAC,EAAE,CAAC,GAAG,MAAM,EAAE,CAAC,EAAE,EAAE;AACnC,IAAI,IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,KAAK,CAAC,CAAC;AACnC,IAAI,GAAG,GAAG,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAC;AACvB,GAAG;AACH,EAAE,OAAO,MAAM,GAAG,GAAG,GAAG,KAAK,CAAC,CAAC;AAC/B,CAAC;;ACJD;AACA;AACA,AAAe,SAAS,QAAQ,CAAC,IAAI,EAAE;AACvC,EAAE,IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE;AACtB,IAAI,OAAO,eAAe,CAAC,IAAI,CAAC,CAAC;AACjC,GAAG;AACH,EAAE,OAAO,SAAS,GAAG,EAAE;AACvB,IAAI,OAAO,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;AAC9B,GAAG,CAAC;AACJ,CAAC;;ACbD" => "ACPD;AACA;AACA,AAAe,SAAS,QAAQ,CAAC,IAAI,EAAE;AACvC,EAAE,IAAI,GAAGF,QAAM,CAAC,IAAI,CAAC,CAAC;AACtB,EAAE,OAAO,SAAS,GAAG,EAAE;AACvB,IAAI,OAAO,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;AAC9B,GAAG,CAAC;AACJ,CAAC;;ACVD"
+            replace "IAAIJ,YAAU" => "IAAIH,YAAU"
+            replace "IAAI,GAAG,IAAI,IAAI,EAAE;AACnB,IAAI,OAAO,UAAU,EAAE,CAAC;AACxB,GAAG;AACH,EAAE,OAAO,SAAS,IAAI,EAAE;AACxB,IAAI,OAAO,CAAC,OAAO,CAAC,IAAI,CAAC,GAAG,GAAG,CAAC,IAAI,CAAC,GAAG,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;AAC3D,GAAG,CAAC;AACJ,CAAC;;ACTD" => "IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,IAAI,CAAC;AAC/B,EAAE,OAAO,SAAS,IAAI,EAAE;AACxB,IAAI,OAAO,GAAG,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;AAC1B,GAAG,CAAC;AACJ,CAAC;;ACPD"
+            replace "IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE,IAAI,GAAG,CAAC,IAAI,CAAC,CAAC;AACpC,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;AAC3B,EAAE,IAAI,CAAC,MAAM,EAAE;AACf,IAAI,OAAOA,YAAU" => "IAAI,GAAGG,QAAM,CAAC,IAAI,CAAC,CAAC;AACtB,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;AAC3B,EAAE,IAAI,CAAC,MAAM,EAAE;AACf,IAAI,OAAOH,YAAU"
+            replace "MAAM,IAAI,OAAO,CAAC,IAAI,CAAC,EAAE;AAC5B,IAAI,WAAW" => "MAAM;AACT,IAAI,IAAI,GAAGG,QAAM,CAAC,IAAI,CAAC,CAAC;AACxB,IAAI,WAAW"
+            replace "ACvBH;AACA" => "ACxBH;AACA"
+            replace "IAAIA,YAAU,CAAC,QAAQ,CAAC,EAAE;AAC5B,IAAI,IAAI,IAAI" => "IAAIH,YAAU,CAAC,QAAQ,CAAC,EAAE;AAC5B,IAAI,IAAI,IAAI"
+            replace "SAASK,SAAO" => "SAASM,SAAO"
+            insert ";;" before ";ACAhB"
+        }
+    }
+    step "The source map of `underscore.js` gets the same update." {
+        file "underscore.js.map" changed {
+            insert "\"modules/toPath.js\",\"modules/_toPath.js\",\"modules/_deepGet.js\",\"modules/get.js\"," after "\"modules/tap.js\","
+            delete "\"modules/_deepGet.js\","
+            insert "\"toPath\"," after "\"isTypedArray\","
+            replace "ECFD;EACA;EACA;AACA,EAAe,SAASG,KAAG" => "ECHD;EACA;AACA,EAAe,SAAS,MAAM,CAAC,IAAI,EAAE;EACrC,EAAE,OAAO,OAAO,CAAC,IAAI,CAAC,GAAG,IAAI,GAAG,CAAC,IAAI,CAAC,CAAC;EACvC,CAAC;EACD,CAAC,CAAC,MAAM,GAAG,MAAM,CAAC;;ECLlB;EACA;AACA,EAAe,SAASG,QAAM,CAAC,IAAI,EAAE;EACrC,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC,IAAI,CAAC,CAAC;EACxB,CAAC;;ECPD;AACA,EAAe,SAAS,OAAO,CAAC,GAAG,EAAE,IAAI,EAAE;EAC3C,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;EAC3B,EAAE,KAAK,IAAI,CAAC,GAAG,CAAC,EAAE,CAAC,GAAG,MAAM,EAAE,CAAC,EAAE,EAAE;EACnC,IAAI,IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,KAAK,CAAC,CAAC;EACnC,IAAI,GAAG,GAAG,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAC;EACvB,GAAG;EACH,EAAE,OAAO,MAAM,GAAG,GAAG,GAAG,KAAK,CAAC,CAAC;EAC/B,CAAC;;ECJD;EACA;EACA;EACA;AACA,EAAe,SAAS,GAAG,CAAC,MAAM,EAAE,IAAI,EAAE,YAAY,EAAE;EACxD,EAAE,IAAI,KAAK,GAAG,OAAO,CAAC,MAAM,EAAEA,QAAM,CAAC,IAAI,CAAC,CAAC,CAAC;EAC5C,EAAE,OAAO,WAAW,CAAC,KAAK,CAAC,GAAG,YAAY,GAAG,KAAK,CAAC;EACnD,CAAC;;ECRD;EACA;EACA;AACA,EAAe,SAASC,KAAG"
+            replace "IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE;EACtB,IAAI,OAAOC,GAAI,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;EAC3B,GAAG;EACH" => "IAAI,GAAGD,QAAM,CAAC,IAAI,CAAC,CAAC;EACtB"
+            replace "IAAI,GAAG,IAAI,IAAI,IAAI,CAAC,cAAc,CAAC,IAAI,CAAC,GAAG,EAAE,GAAG,CAAC,EAAE;EACvD,MAAM,OAAO,KAAK,CAAC;EACnB,KAAK;EACL,IAAI,GAAG,GAAG,GAAG,CAAC,GAAG,CAAC,CAAC;EACnB,GAAG;EACH,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC;EAClB,CAAC;;ECpBD" => "IAAI,CAACE,GAAI,CAAC,GAAG,EAAE,GAAG,CAAC,EAAE,OAAO,KAAK,CAAC;EACtC,IAAI,GAAG,GAAG,GAAG,CAAC,GAAG,CAAC,CAAC;EACnB,GAAG;EACH,EAAE,OAAO,CAAC,CAAC,MAAM,CAAC;EAClB,CAAC;;ECfD"
+            replace "ECVD;AACA,EAAe,SAAS,OAAO,CAAC,GAAG,EAAE,IAAI,EAAE;EAC3C,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;EAC3B,EAAE,KAAK,IAAI,CAAC,GAAG,CAAC,EAAE,CAAC,GAAG,MAAM,EAAE,CAAC,EAAE,EAAE;EACnC,IAAI,IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,KAAK,CAAC,CAAC;EACnC,IAAI,GAAG,GAAG,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAC;EACvB,GAAG;EACH,EAAE,OAAO,MAAM,GAAG,GAAG,GAAG,KAAK,CAAC,CAAC;EAC/B,CAAC;;ECJD;EACA;AACA,EAAe,SAAS,QAAQ,CAAC,IAAI,EAAE;EACvC,EAAE,IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE;EACtB,IAAI,OAAO,eAAe,CAAC,IAAI,CAAC,CAAC;EACjC,GAAG;EACH,EAAE,OAAO,SAAS,GAAG,EAAE;EACvB,IAAI,OAAO,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;EAC9B,GAAG,CAAC;EACJ,CAAC;;ECbD" => "ECPD;EACA;AACA,EAAe,SAAS,QAAQ,CAAC,IAAI,EAAE;EACvC,EAAE,IAAI,GAAGF,QAAM,CAAC,IAAI,CAAC,CAAC;EACtB,EAAE,OAAO,SAAS,GAAG,EAAE;EACvB,IAAI,OAAO,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;EAC9B,GAAG,CAAC;EACJ,CAAC;;ECVD"
+            replace "IAAIJ,YAAU" => "IAAIH,YAAU"
+            replace "IAAI,GAAG,IAAI,IAAI,EAAE;EACnB,IAAI,OAAO,UAAU,EAAE,CAAC;EACxB,GAAG;EACH,EAAE,OAAO,SAAS,IAAI,EAAE;EACxB,IAAI,OAAO,CAAC,OAAO,CAAC,IAAI,CAAC,GAAG,GAAG,CAAC,IAAI,CAAC,GAAG,OAAO,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;EAC3D,GAAG,CAAC;EACJ,CAAC;;ECTD" => "IAAI,GAAG,IAAI,IAAI,EAAE,OAAO,IAAI,CAAC;EAC/B,EAAE,OAAO,SAAS,IAAI,EAAE;EACxB,IAAI,OAAO,GAAG,CAAC,GAAG,EAAE,IAAI,CAAC,CAAC;EAC1B,GAAG,CAAC;EACJ,CAAC;;ECPD"
+            replace "IAAI,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE,IAAI,GAAG,CAAC,IAAI,CAAC,CAAC;EACpC,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;EAC3B,EAAE,IAAI,CAAC,MAAM,EAAE;EACf,IAAI,OAAOA,YAAU" => "IAAI,GAAGG,QAAM,CAAC,IAAI,CAAC,CAAC;EACtB,EAAE,IAAI,MAAM,GAAG,IAAI,CAAC,MAAM,CAAC;EAC3B,EAAE,IAAI,CAAC,MAAM,EAAE;EACf,IAAI,OAAOH,YAAU"
+            replace "MAAM,IAAI,OAAO,CAAC,IAAI,CAAC,EAAE;EAC5B,IAAI,WAAW" => "MAAM;EACT,IAAI,IAAI,GAAGG,QAAM,CAAC,IAAI,CAAC,CAAC;EACxB,IAAI,WAAW"
+            replace "ECvBH;AACA" => "ECxBH;AACA"
+            replace "IAAIA,YAAU,CAAC,QAAQ,CAAC,EAAE;EAC5B,IAAI,IAAI,IAAI" => "IAAIH,YAAU,CAAC,QAAQ,CAAC,EAAE;EAC5B,IAAI,IAAI,IAAI"
+            replace "SAASK,SAAO" => "SAASM,SAAO"
+            insert ";;" before ";ECAhB"
+        }
+    }
+}
+step "The tests prove the default behavior of the two new functions. No test replaces `_.toPath`, so the customization itself has no test." {
+    step "`_.get` returns shallow and deep values, and keeps `null` and `false`. It uses the fallback for a missing property and ignores it for a defined one. Without a fallback, null objects, null parents and an empty path give `undefined`." {
+        file "test/objects.js" {
+            add { QUnit.test('get', function(assert) { … }); }
+        }
+    }
+    step "`_.toPath` wraps a string and returns the same array object for an array. The new test statement has no final semicolon." {
+        file "test/utility.js" {
+            add { QUnit.test('toPath', function(assert) { … }) }
+        }
+    }
+}
+step "The manual documents both functions." {
+    step "The section on `_.toPath` shows an override for dotted string paths. Its list of affected functions omits `pluck`. It warns that an override makes some keys unreachable." {
+        file "index.html" changed {
+            insert "        <li data-name=\"toPath\">- <a href=\"#toPath\">toPath</a></li>\n" before "        <li data-name=\"has\">"
+            insert "      <p id=\"toPath\">
+        <b class=\"header\">toPath</b><code>_.toPath(path)</code><br>
+        Ensures that <b>path</b> is an array. If <b>path</b> is a string, it is
+        wrapped in a single-element array; if it is an array already, it is
+        returned unmodified.
+      </p>
+      <pre>
+_.toPath('key');
+=&gt; ['key']
+_.toPath(['a', 0, 'b']);
+=&gt; ['a', 0, 'b'] // (same array)
+</pre>
+      <p>
+        <tt>_.toPath</tt> is used internally in <tt>has</tt>, <tt>get</tt>,
+        <tt>invoke</tt>, <tt>property</tt>, <tt>propertyOf</tt> and
+        <tt>result</tt>, as well as in <a href=\"#iteratee\"><b>iteratee</b></a>
+        and all functions that depend on it, in order to normalize deep
+        property paths. You can override <tt>_.toPath</tt> if you want to
+        customize this behavior, for example to enable Lodash-like string path
+        shorthands. Be advised that altering <tt>_.toPath</tt> will unavoidably
+        cause some keys to become unreachable; override at your own risk.
+      </p>
+      <pre>
+// Support dotted path shorthands.
+var originalToPath = _.toPath;
+_.mixin({
+  toPath: function(path) {
+    return _.isString(path) ? path.split('.') : originalToPath(path);
+  }
+});
+_.get({a: [{b: 5}]}, 'a.0.b');
+=&gt; 5
+</pre>
+
+" before "      <p id=\"has\">"
+        }
+    }
+    step "The section on `_.get` shows a simple key, an array path, and the default for a missing property." {
+        file "index.html" changed {
+            insert "        <li data-name=\"get\">- <a href=\"#get\">get</a></li>\n" before "        <li data-name=\"property\">"
+            insert "      <p id=\"get\">
+        <b class=\"header\">get</b><code>_.get(object, path, [default])</code><br>
+        Returns the specified property of <b>object</b>. <b>path</b> may be
+        specified as a simple key, or as an array of object keys or array
+        indexes, for deep property fetching. If the property does not exist or
+        is <tt>undefined</tt>, the optional <b>default</b> is returned.
+      </p>
+      <pre>
+_.get({a: 10}, 'a');
+=&gt; 10
+_.get({a: [{b: 2}]}, ['a', 0, 'b']);
+=&gt; 2
+_.get({a: 10}, 'b', 100);
+=&gt; 100
+</pre>
+
+" before "      <p id=\"has\">"
+        }
+    }
+}

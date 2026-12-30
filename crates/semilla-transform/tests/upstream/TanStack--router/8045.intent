@@ -1,0 +1,387 @@
+step "In development, `<Outlet />` now logs a `console.warn` when it renders inside a `pendingComponent`, an `errorComponent`, or a `notFoundComponent`. The router puts a context marker around each of these fallback components, and `Outlet` reads the marker. The warning names the kind of fallback, and `Outlet` still renders as before. The check covers everything below a fallback, so a valid `Outlet` in a child route under a misplaced one warns too." {
+    step "React reads the marker of the nearest fallback with `useContext` on each render of `Outlet`. A new render of the same misplaced `Outlet` logs the warning again. The hook is conditional, but `NODE_ENV` does not change between renders." {
+        file "packages/react-router/src/Match.tsx" {
+            in const Outlet {
+                add { if (process.env.NODE_ENV !== 'production') { … } } before { const router = useRouter() }
+            }
+        }
+    }
+    step "Solid reads the marker once, when it creates the `Outlet`. Each created `Outlet` in a fallback logs one warning." {
+        file "packages/solid-router/src/Match.tsx" {
+            in const Outlet {
+                add { if (process.env.NODE_ENV !== 'production') { … } } before { const router = useRouter() }
+            }
+        }
+    }
+    step "Vue injects the marker as a computed ref and watches it. The first warning comes at setup, because the watch is `immediate`. If Vue keeps the same `Outlet` while the fallback changes from pending to error, the watch logs a second warning with the new kind." {
+        file "packages/vue-router/src/Match.tsx" {
+            in const Outlet {
+                add { if (process.env.NODE_ENV !== 'production') { … } } before { const router = useRouter() }
+            }
+        }
+    }
+}
+
+step "Each package gets an internal module with the marker: a context that holds the kind of the fallback around the current component. A helper renders a fallback inside this context. The context is `undefined` in production, so each caller must check `NODE_ENV` before it calls the helper." {
+    step "The React helper takes a finished element and puts a context provider around it." {
+        add file "packages/react-router/src/nonRouteComponentContext.tsx"
+    }
+    step "The Solid helper takes a render function, not an element. It calls the function inside the provider, so the fallback is created where the context is visible." {
+        add file "packages/solid-router/src/nonRouteComponentContext.tsx"
+    }
+    step "The Vue helper takes the component and its props, and renders them in the slot of a small provider component. The provider gives a computed ref, not a plain string. An `Outlet` that stays mounted can then see a changed kind." {
+        add file "packages/vue-router/src/nonRouteComponentContext.tsx"
+    }
+}
+
+step "React Router marks its pending, error, and not-found fallbacks in development. Production returns the same elements as before. The marker sits in shared functions, so it also covers router-level default components and direct use of the public `CatchBoundary`." {
+    step "`renderPending` marks the pending component of the route or the router default. All pending fallbacks of `Match`, `Matches`, and `Outlet` come from this function. It still returns `null` without a component, so the choice of a Suspense boundary in `MatchView` does not change." {
+        file "packages/react-router/src/Match.tsx" {
+            in fn renderPending {
+                replace { return PendingComponent ? <PendingComponent /> : null } => {
+                    if (!PendingComponent) {
+                        return null
+                    }
+                    const pendingElement = <PendingComponent />
+                    return process.env.NODE_ENV !== 'production'
+                        ? wrapInNonRouteComponentContext(pendingElement, 'pendingComponent')
+                        : pendingElement
+                }
+            }
+        }
+    }
+    step "`CatchBoundary` marks each error component that it shows, also its default `ErrorComponent`. The public `CatchNotFound` renders its fallback through this boundary. An `Outlet` in a custom `CatchNotFound` fallback therefore warns about an `errorComponent`." {
+        file "packages/react-router/src/CatchBoundary.tsx" {
+            add { import { wrapInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn render in class CatchBoundaryImpl {
+                replace {
+                    return error
+                        ? React.createElement($component, { $..props })
+                        : $children
+                } => {
+                    if (error) {
+                        const element = React.createElement($component, { $..props })
+                        return process.env.NODE_ENV !== 'production'
+                            ? wrapInNonRouteComponentContext(element, 'errorComponent')
+                            : element
+                    }
+                    return $children
+                }
+            }
+        }
+    }
+    step "On the server, `MatchInner` renders the error component directly, without `CatchBoundary`. This path now sets the `errorComponent` marker itself. No new test covers it." {
+        file "packages/react-router/src/Match.tsx" {
+            in const MatchInner {
+                replace { return (<RouteErrorComponent $..attrs />) } => {
+                    const errorElement = (<RouteErrorComponent $..attrs />)
+                    return process.env.NODE_ENV !== 'production'
+                        ? wrapInNonRouteComponentContext(errorElement, 'errorComponent')
+                        : errorElement
+                }
+            }
+        }
+    }
+    step "The not-found boundary in `MatchView` marks its component as `notFoundComponent`. This inner marker replaces the `errorComponent` marker of the boundary around it. On the root route this can be the component of the `notFoundRoute` option. An `Outlet` in that route component warns when this boundary shows it." {
+        file "packages/react-router/src/Match.tsx" {
+            in fn MatchView {
+                replace { return React.createElement(routeNotFoundComponent!, error as any) } => {
+                    const notFoundElement = React.createElement(routeNotFoundComponent!, error as any)
+                    return process.env.NODE_ENV !== 'production'
+                        ? wrapInNonRouteComponentContext(notFoundElement, 'notFoundComponent')
+                        : notFoundElement
+                }
+            }
+        }
+    }
+    step "`renderRouteNotFound` marks the `notFoundComponent` of the route and the `defaultNotFoundComponent` of the router. The built-in `<p>Not Found</p>` gets no marker, because it holds no `Outlet`." {
+        file "packages/react-router/src/renderRouteNotFound.tsx" {
+            add { import { wrapInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn renderRouteNotFound {
+                replace { return <router.options.defaultNotFoundComponent {...data} /> } => {
+                    const notFoundElement = (<router.options.defaultNotFoundComponent {...data} />)
+                    return process.env.NODE_ENV !== 'production'
+                        ? wrapInNonRouteComponentContext(notFoundElement, 'notFoundComponent')
+                        : notFoundElement
+                }
+                replace { return <route.options.notFoundComponent {...data} /> } => {
+                    const notFoundElement = <route.options.notFoundComponent {...data} />
+                    return process.env.NODE_ENV !== 'production'
+                        ? wrapInNonRouteComponentContext(notFoundElement, 'notFoundComponent')
+                        : notFoundElement
+                }
+            }
+        }
+    }
+    step "The React `Outlet` reads the imported context, and `renderPending`, `MatchView`, and `MatchInner` call the imported helper." {
+        file "packages/react-router/src/Match.tsx" {
+            add { import { nonRouteComponentContext, wrapInNonRouteComponentContext } from './nonRouteComponentContext' }
+        }
+    }
+}
+
+step "Solid Router marks the same three kinds of fallback in development. Each place has one development branch and one production branch that writes the old JSX again. A later change to a fallback must edit both branches." {
+    step "The four pending fallbacks in `Match.tsx` get the `pendingComponent` marker: match content, route Suspense, `ClientOnly`, and the root `Outlet` Suspense. The route Suspense still returns `undefined` first when `shouldSkipSuspenseFallback()` is true. The helper also runs when no pending component exists, and then the provider is empty." {
+        file "packages/solid-router/src/Match.tsx" {
+            in let MatchContent {
+                replace { <Dynamic component={resolvePendingComponent()} /> } => {
+                    (() => {
+                        if (process.env.NODE_ENV !== 'production') {
+                            return renderInNonRouteComponentContext(
+                                () => <Dynamic component={resolvePendingComponent()} />,
+                                'pendingComponent',
+                            )
+                        }
+                        return <Dynamic component={resolvePendingComponent()} />
+                    })()
+                }
+            }
+            in const Match {
+                replace {
+                    <Solid.Suspense fallback={
+                        // Data-only SSR renders the inner fallback on the server, so
+                        // avoid adding an extra suspense fallback on the client.
+                        shouldSkipSuspenseFallback() ? undefined : ($pending)
+                    }>$..children</Solid.Suspense>
+                } => {
+                    <Solid.Suspense fallback={(() => {
+                        // Data-only SSR renders the inner fallback on the server, so
+                        // avoid adding an extra suspense fallback on the client.
+                        if (shouldSkipSuspenseFallback()) {
+                            return undefined
+                        }
+                        if (process.env.NODE_ENV !== 'production') {
+                            return renderInNonRouteComponentContext(
+                                () => $pending,
+                                'pendingComponent',
+                            )
+                        }
+                        return $pending
+                    })()}>$..children</Solid.Suspense>
+                }
+                replace {
+                    <ClientOnly fallback={<Dynamic component={resolvePendingComponent()} />}>
+                        <MatchContent />
+                    </ClientOnly>
+                } => {
+                    <ClientOnly fallback={(() => {
+                        if (process.env.NODE_ENV !== 'production') {
+                            return renderInNonRouteComponentContext(
+                                () => (<Dynamic component={resolvePendingComponent()} />),
+                                'pendingComponent',
+                            )
+                        }
+                        return <Dynamic component={resolvePendingComponent()} />
+                    })()}>
+                        <MatchContent />
+                    </ClientOnly>
+                }
+            }
+            in const Outlet {
+                replace { <Dynamic component={router.options.defaultPendingComponent} /> } => {
+                    (() => {
+                        if (process.env.NODE_ENV !== 'production') {
+                            return renderInNonRouteComponentContext(
+                                () => (<Dynamic component={router.options.defaultPendingComponent} />),
+                                'pendingComponent',
+                            )
+                        }
+                        return (<Dynamic component={router.options.defaultPendingComponent} />)
+                    })()
+                }
+            }
+        }
+    }
+    step "`Matches` marks the pending component of its outer Suspense. Without a pending component the fallback stays `null`." {
+        file "packages/solid-router/src/Matches.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn Matches {
+                replace { PendingComponent ? <PendingComponent /> : null } => {
+                    PendingComponent
+                        ? (() => {
+                            if (process.env.NODE_ENV !== 'production') {
+                                return renderInNonRouteComponentContext(
+                                    () => <PendingComponent />,
+                                    'pendingComponent',
+                                )
+                            }
+                            return <PendingComponent />
+                        })()
+                        : null
+                }
+            }
+        }
+    }
+    step "`CatchBoundary` marks each error component that it shows, also its default `ErrorComponent`. As in React, an `Outlet` in a custom `CatchNotFound` fallback warns about an `errorComponent`." {
+        file "packages/solid-router/src/CatchBoundary.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn CatchBoundary {
+                replace { return (<Dynamic $..attrs />) } => {
+                    return process.env.NODE_ENV !== 'production' ? (
+                        renderInNonRouteComponentContext(
+                            () => (<Dynamic $..attrs />),
+                            'errorComponent',
+                        )
+                    ) : (<Dynamic $..attrs />)
+                }
+            }
+        }
+    }
+    step "On the server, `MatchInner` renders the error component directly and now sets the `errorComponent` marker itself. No new test covers this path." {
+        file "packages/solid-router/src/Match.tsx" {
+            in const MatchInner {
+                replace { return (<RouteErrorComponent $..attrs />) } => {
+                    return process.env.NODE_ENV !== 'production' ? (
+                        renderInNonRouteComponentContext(
+                            () => (<RouteErrorComponent $..attrs />),
+                            'errorComponent',
+                        )
+                    ) : (<RouteErrorComponent $..attrs />)
+                }
+            }
+        }
+    }
+    step "The not-found boundary in `Match` marks its component as `notFoundComponent`. On the root route this can be the component of the `notFoundRoute` option." {
+        file "packages/solid-router/src/Match.tsx" {
+            in const Match {
+                replace { return (<Dynamic component={routeNotFoundComponent()} {...notFoundError} />) } => {
+                    return process.env.NODE_ENV !== 'production' ? (
+                        renderInNonRouteComponentContext(
+                            () => (<Dynamic component={routeNotFoundComponent()} {...notFoundError} />),
+                            'notFoundComponent',
+                        )
+                    ) : (<Dynamic component={routeNotFoundComponent()} {...notFoundError} />)
+                }
+            }
+        }
+    }
+    step "`renderRouteNotFound` gets a development branch at its start, which always returns. The branch marks the route component or the router default. The old warning about a missing `notFoundComponent` moves into it with the same text and condition. The code after the branch now runs only in production." {
+        file "packages/solid-router/src/renderRouteNotFound.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn renderRouteNotFound {
+                add {
+                    if (process.env.NODE_ENV !== 'production') {
+                        if (!route.options.notFoundComponent) {
+                            if (router.options.defaultNotFoundComponent) { … }
+                            $warning
+                            return <DefaultGlobalNotFound />
+                        }
+                        …
+                    }
+                } before { if (!route.options.notFoundComponent) { if (router.options.defaultNotFoundComponent) { … } … } } {
+                    move { console.warn(…) } to $warning
+                }
+                remove { if (process.env.NODE_ENV !== 'production') { … } }
+            }
+        }
+    }
+    step "The Solid `Outlet` reads the imported context. It also calls the imported helper for its own pending fallback, as `Match` and `MatchInner` do for theirs." {
+        file "packages/solid-router/src/Match.tsx" {
+            add { import { nonRouteComponentContext, renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+        }
+    }
+}
+
+step "Vue Router marks its pending, error, and not-found fallbacks in development. Production still calls `Vue.h` with the same component and props. In development each fallback gets one more component around it, `NonRouteComponentContextProvider`." {
+    step "`Match` marks the pending element that `ClientOnly` shows on a route with `ssr` set to `false` or `'data-only'`. `MatchInner` marks the component that it renders for the status `pending`. Without a pending component the results stay `undefined` and `null`." {
+        file "packages/vue-router/src/Match.tsx" {
+            rewrite { Vue.h(PendingComponent) } => {
+                process.env.NODE_ENV !== 'production'
+                    ? renderInNonRouteComponentContext(PendingComponent, undefined, 'pendingComponent')
+                    : Vue.h(PendingComponent)
+            }
+        }
+    }
+    step "`Matches` marks the `defaultPendingComponent` of the router in its outer Suspense." {
+        file "packages/vue-router/src/Matches.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in const Matches {
+                replace { Vue.h(router.options.defaultPendingComponent) } => {
+                    process.env.NODE_ENV !== 'production'
+                        ? renderInNonRouteComponentContext(router.options.defaultPendingComponent, undefined, 'pendingComponent')
+                        : Vue.h(router.options.defaultPendingComponent)
+                }
+            }
+        }
+    }
+    step "The render function of the Vue error boundary now returns its children first when there is no error. Otherwise it marks the error component, which gets the same `error` and `reset` props. An `Outlet` in a custom `CatchNotFound` fallback warns about an `errorComponent` here too." {
+        file "packages/vue-router/src/CatchBoundary.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in const VueErrorBoundary {
+                replace {
+                    return () =>
+                        error.value
+                            ? Vue.h($component, { $..props })
+                            : ($children)
+                } => {
+                    return () => {
+                        if (!error.value) {
+                            return $children
+                        }
+                        const errorComponent = $component
+                        const errorProps = { $..props }
+                        return process.env.NODE_ENV !== 'production'
+                            ? renderInNonRouteComponentContext(errorComponent, errorProps, 'errorComponent')
+                            : Vue.h(errorComponent, errorProps)
+                    }
+                }
+            }
+        }
+    }
+    step "`MatchInner` renders the error component of a failed match directly, on the client and on the server. It now sets the `errorComponent` marker and passes the same `error`, `reset`, and `info` props." {
+        file "packages/vue-router/src/Match.tsx" {
+            in const MatchInner {
+                replace { return Vue.h(RouteErrorComponent, { $..props }) } => {
+                    const errorProps = { $..props }
+                    return process.env.NODE_ENV !== 'production'
+                        ? renderInNonRouteComponentContext(RouteErrorComponent, errorProps, 'errorComponent')
+                        : Vue.h(RouteErrorComponent, errorProps)
+                }
+            }
+        }
+    }
+    step "When a component throws `notFound()`, the `CatchNotFound` fallback in `Match` marks the not-found component of the route. An error that belongs to a different route is still thrown again. The root route can use the component of the `notFoundRoute` option here." {
+        file "packages/vue-router/src/Match.tsx" {
+            in const Match {
+                replace { Vue.h(routeNotFoundComponent, error) } => {
+                    process.env.NODE_ENV !== 'production'
+                        ? renderInNonRouteComponentContext(routeNotFoundComponent, error, 'notFoundComponent')
+                        : Vue.h(routeNotFoundComponent, error)
+                }
+            }
+        }
+    }
+    step "`renderRouteNotFound` marks the `notFoundComponent` of the route and the `defaultNotFoundComponent` of the router. The built-in `<p>Not Found</p>` gets no marker." {
+        file "packages/vue-router/src/renderRouteNotFound.tsx" {
+            add { import { renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+            in fn renderRouteNotFound {
+                rewrite { Vue.h($component, data) } => {
+                    process.env.NODE_ENV !== 'production'
+                        ? renderInNonRouteComponentContext($component, data, 'notFoundComponent')
+                        : Vue.h($component, data)
+                }
+            }
+        }
+    }
+    step "The Vue `Outlet` injects the imported context key. Only `Match` and `MatchInner` call the imported helper, because the Vue `Outlet` has no pending fallback of its own." {
+        file "packages/vue-router/src/Match.tsx" {
+            add { import { nonRouteComponentContext, renderInNonRouteComponentContext } from './nonRouteComponentContext' }
+        }
+    }
+}
+
+step "New tests in each package prove the exact warning text for a route-level pending, error, and not-found component. They also prove that `Outlet` in a root route component logs no warning. No new test covers router-level default components, server rendering, direct use of `CatchBoundary`, or a production build." {
+    step "The React tests hold a loader open for the pending case and throw in a loader for the error case. For the not-found case, a route component throws `notFound()`. That case reaches the not-found boundary, not `renderRouteNotFound`. A fourth test renders `Outlet` in the root route component and expects no `console.warn` call." {
+        add file "packages/react-router/tests/Outlet.test.tsx"
+    }
+    step "The Solid tests check the same four cases as the React tests." {
+        add file "packages/solid-router/tests/Outlet.test.tsx"
+    }
+    step "The Vue tests check the same four cases and one more. In that case one component is both `pendingComponent` and `errorComponent`, and its loader rejects while it is pending. The test expects a warning for each of the two kinds." {
+        add file "packages/vue-router/tests/Outlet.test.tsx"
+    }
+}
+
+step "The changeset announces the warning as a patch release of the React, Solid, and Vue router packages. It does not say that the warning appears only in development." {
+    add file ".changeset/friendly-outlets-warn.md"
+}

@@ -1,0 +1,304 @@
+step "Every log line and every `Time` field now gives a time as floating-point seconds since the epoch, not as integer nanoseconds. A consumer that parses `ts` as an integer or as nanoseconds breaks, and no option restores the old unit. The pull request gives the reason: most aggregation and indexing systems accept seconds, but few accept nanoseconds." {
+    step "`timeToSeconds` converts the time to nanoseconds, then to `float64`, then divides by one second. A `float64` cannot hold each nanosecond of a present-day time. Such a timestamp is exact only to about a quarter of a microsecond." {
+        add file "time.go"
+    }
+    step "The JSON encoder writes `ts` in the `'f'` format with the shortest exact digits. Thus a large timestamp never gets an exponent." {
+        file "json_encoder.go" {
+            in fn WriteMessage {
+                replace { strconv.AppendInt($buf, ts.UnixNano(), 10) } => { strconv.AppendFloat($buf, timeToSeconds(e.Time), 'f', -1, 64) }
+            }
+        }
+    }
+    step "`Time` now builds a `Float64` field, so `time.Unix(1, 500000000)` gives `1.5`. Look twice: `AddFloat64` uses the `'g'` format, unlike `ts`. A present-day time in a field therefore prints with an exponent, such as `1.4674176e+09`. No test covers this case. The bark wrapper `zbark` also sends its time values through `Time`." {
+        file "field.go" {
+            in fn Time { replace { Int64(key, val.UnixNano()) } => { Float64(key, timeToSeconds(val)) } }
+            doc fn Time
+        }
+    }
+}
+
+step "Hooks and encoders now receive one `*Entry` with the level, the time, the message, and the serialized context. A hook changes the entry in place, so it can now also change the level and the time. Before, a hook returned a new message and could only add to the context." {
+    step "`newEntry` takes an `Entry` from a pool and sets all its fields, with the current UTC time. `free` returns it to the pool, so a hook that keeps a reference later sees the data of a different message. `Fields` gives a hook the encoder as a `KeyValue`, to add context. `_timeNow` lets a test replace the clock." {
+        add file "entry.go"
+    }
+    step "The `hook` type takes an `*Entry` and returns only an error. `AddCaller` writes the file and line prefix into `e.Message`. `AddStacks` compares `e.Level`, so a level that an earlier hook changed now decides about the stack trace. The text of the caller error stays the same." {
+        file "hook.go" {
+            replace { type hook func(Level, string, KeyValue) (string, error) } => { type hook func(*Entry) error }
+            doc type hook
+            in fn AddCaller {
+                replace { func(_ Level, msg string, _ KeyValue) (string, error) { $..b } } => { func(e *Entry) error { $..b } }
+                replace { return msg, errors.New("failed to get caller") } => { return errCaller }
+                replace { msg... } => { e.Message... }
+                replace { return newMsg, nil } => {
+                    e.Message = newMsg
+                    return nil
+                }
+            }
+            in fn AddStacks {
+                replace { func(msgLevel Level, msg string, kv KeyValue) (string, error) { $..b } } => { func(e *Entry) error { $..b } }
+                replace { msgLevel >= lvl } => { e.Level >= lvl }
+                replace { AddTo(kv) } => { AddTo(e.Fields()) }
+                replace { return msg, nil } => { return nil }
+            }
+        }
+    }
+    step "Both built-in hooks return `errHookNilEntry` for a nil entry and do not panic. The package variables of the hooks now stand in one `var` group, and `_callerSkip` stays 3." {
+        file "hook.go" {
+            replace {
+                // Skip Caller, Logger.log, and the leveled Logger method when using
+                // runtime.Caller.
+                var _callerSkip = 3
+            } => {
+                var (
+                    errHookNilEntry = errors.New("can't call a hook on a nil *Entry")
+                    errCaller = errors.New("failed to get caller")
+                    // Skip Caller, Logger.log, and the leveled Logger method when using
+                    // runtime.Caller.
+                    _callerSkip = 3
+                )
+            }
+            in fn AddCaller {
+                add { if e == nil { return errHookNilEntry } } before { _, filename, line, ok := runtime.Caller(_callerSkip) }
+            }
+            in fn AddStacks {
+                add { if e == nil { return errHookNilEntry } } before { if msgLevel >= lvl { … } }
+            }
+        }
+    }
+    step "`log` creates the entry before the hooks run, so the timestamp no longer includes the time that the hooks take. The epoch time of `StubTime` is also set before the hooks, so a hook can overwrite it. When a hook fails, its error still goes to the error output, and the entry keeps the message as the hook left it. The final `Sync` still depends on the original level, not on a level that a hook sets." {
+        file "logger.go" {
+            in fn log {
+                add { entry := newEntry(lvl, msg, temp) } after { temp.AddFields(fields) }
+                remove { now := time.Now().UTC() }
+                move { if jl.alwaysEpoch { now = time.Unix(0, 0) } } to before { for _, hook := range jl.hooks { … } } {
+                    replace { now } => { entry.Time }
+                }
+                replace {
+                    newMsg, err := hook(lvl, msg, temp)
+                    if err != nil { $..b }
+                    msg = newMsg
+                } => {
+                    if err := hook(entry); err != nil { $..b }
+                }
+                replace { temp.WriteMessage(jl.w, lvl.String(), msg, now) } => { temp.WriteEntry(jl.Output, entry) }
+                add { entry.free() } after { temp.Free() }
+            }
+        }
+    }
+    step "The internal `encoder` interface replaces `WriteMessage` with `WriteEntry(io.Writer, *Entry)`. The JSON encoder now writes the context of `e.enc`, not the fields of its own receiver. An entry with no encoder gives empty `fields`. An entry with a different encoder type panics at the type assertion, which the pull request plans to remove later." {
+        file "encoder.go", "json_encoder.go" { rename fn WriteMessage => WriteEntry }
+        file "encoder.go" {
+            replace { string, string, time.Time } => { *Entry }
+            replace { import ( "io"; "time" ) } => { import "io" }
+        }
+        file "json_encoder.go" {
+            remove { "time" }
+            replace { lvl string, msg string, ts time.Time } => { e *Entry }
+            doc fn WriteMessage
+            in fn WriteMessage {
+                replace { final.safeAddString(msg) } => { final.safeAddString(e.Message) }
+                replace { lvl... } => { e.Level.String()... }
+                replace { final.bytes = append(final.bytes, enc.bytes...) } => {
+                    if e.enc != nil {
+                        final.bytes = append(final.bytes, e.enc.(*jsonEncoder).bytes...)
+                    }
+                }
+            }
+        }
+    }
+    step "`WriteEntry` returns `errNilSink` for a nil writer and `errNilEntry` for a nil entry, and it writes nothing. Before, a nil writer caused a panic. With `Output(nil)`, a log call now reports the error to the error output. `Panic` and `Fatal` then still call `Sync` on the nil output and hit a nil dereference. The new errors and `jsonPool` stand in one `var` group." {
+        file "json_encoder.go" {
+            add { "errors" } after { "encoding/json" }
+            replace { var jsonPool = sync.Pool{ New: $f, } } => {
+                var (
+                    // errNilEntry signals that Encoder.WriteEntry was called with a nil *Entry.
+                    errNilEntry = errors.New("can't encode a nil *Entry")
+                    // errNilSink signals that Encoder.WriteEntry was called with a nil WriteSyncer.
+                    errNilSink = errors.New("can't write encoded message a nil WriteSyncer")
+
+                    jsonPool = sync.Pool{New: $f}
+                )
+            }
+            in fn WriteMessage {
+                add {
+                    if sink == nil { return errNilSink }
+                    if e == nil { return errNilEntry }
+                } before { final := newJSONEncoder() }
+            }
+        }
+    }
+}
+
+step "The new public struct `Meta` holds the logger configuration that does not depend on the implementation. A logger embeds `*Meta` and gets `Level` and `SetLevel` from it. The defaults of `NewJSON` stay the same. The pull request says that other loggers can now easily use the built-in options. The code does not allow this outside the package `zap`, because `Option.apply` is not exported." {
+    step "`NewMeta` gives the defaults: `InfoLevel`, a JSON encoder, standard output, and standard error. `Clone` copies the encoder but shares the level pointer, so `SetLevel` on one logger changes all its clones. It also shares the `Hooks` slice. Only the level is safe for concurrent use." {
+        add file "meta.go"
+        file "meta.go" {
+            add { func NewMeta() *Meta { return &Meta{ lvl: $level, … } } } {
+                file "logger.go" { in fn NewJSON { move { atomic.NewInt32(int32(InfoLevel)) } to $level } }
+            }
+        }
+    }
+    step "`Level` and `SetLevel` move from `jsonLogger` to `Meta` and still use an atomic integer." {
+        move { func (jl *jsonLogger) Level() Level { … } } to file "meta.go" {
+            replace { (jl *jsonLogger) } => { (m *Meta) }
+            replace { jl.level } => { m.lvl }
+            doc fn Level
+        }
+        move { func (jl *jsonLogger) SetLevel(lvl Level) { … } } to file "meta.go" {
+            replace { (jl *jsonLogger) } => { (m *Meta) }
+            replace { jl.level } => { m.lvl }
+            doc fn SetLevel
+        }
+    }
+    step "`jsonLogger` keeps only `alwaysEpoch` beside the embedded `*Meta`. `NewJSON` applies the options to a new `Meta`, and `With` clones the `Meta` of its parent." {
+        file "logger.go" {
+            remove { "github.com/uber-go/atomic" }
+            in struct jsonLogger {
+                replace {
+                    level *atomic.Int32
+                    enc encoder
+                    hooks []hook
+                    errW WriteSyncer
+                    w WriteSyncer
+                } => { *Meta }
+                remove field development
+            }
+            in fn NewJSON {
+                replace {
+                    defaultLevel := atomic.NewInt32(int32(InfoLevel))
+                    jl := &jsonLogger{
+                        enc: newJSONEncoder(),
+                        level: defaultLevel,
+                        errW: os.Stderr,
+                        w: os.Stdout,
+                    }
+                } => { meta := NewMeta() }
+                replace { opt.apply(jl) } => { opt.apply(meta) }
+                replace { return jl } => { return &jsonLogger{Meta: meta} }
+            }
+            in fn With {
+                replace {
+                    &jsonLogger{
+                        level: jl.level,
+                        enc: jl.enc.Clone(),
+                        hooks: jl.hooks,
+                        w: jl.w,
+                        errW: jl.errW,
+                        alwaysEpoch: $epoch,
+                        development: jl.development,
+                    }
+                } => {
+                    &jsonLogger{
+                        Meta: jl.Meta.Clone(),
+                        alwaysEpoch: $epoch,
+                    }
+                }
+            }
+        }
+    }
+    step "The code that reads or sets the configuration uses the exported names of `Meta`: `Encoder`, `Hooks`, `Output`, `ErrorOutput`, and `Development`." {
+        file "logger.go", "options.go" {
+            rename field enc => Encoder
+            rename field w => Output
+            rename field errW => ErrorOutput
+            rename field development => Development
+        }
+        file "logger.go", "hook.go" {
+            rename field hooks => Hooks
+        }
+    }
+    step "Each `Option`, also a `Level` and a `hook`, now changes a `*Meta` and not a `*jsonLogger`." {
+        file "options.go", "hook.go" {
+            rewrite { *jsonLogger } => { *Meta }
+            rename local jl => m
+        }
+    }
+}
+
+step "The test logger `spy.Logger` embeds `*zap.Meta` and loses its public method `SetDevelopment`. A caller now sets the public field `Development`. A child from `With` now shares its level with the parent, so `SetLevel` on one changes both. Before, the child got its own copy of the level." {
+    step "The embedded `Meta` replaces the fields `level` and `development` and the three methods for them. `New` still starts at `InfoLevel`. The level is now atomic, but no lock protects a write of `Development`. The embedded mutex stays, and no method of the logger uses it now." {
+        file "spy/logger.go" {
+            in struct Logger {
+                add { *zap.Meta } after { sync.Mutex }
+                remove { level zap.Level }
+                remove field development
+            }
+            in fn New {
+                replace {
+                    // Use the same defaults as the core logger.
+                    level: zap.NewJSON().Level()
+                } => { Meta: zap.NewMeta() }
+            }
+            remove fn SetDevelopment
+            remove fn Level
+            remove fn SetLevel
+            in fn With {
+                replace { level: l.level } => { Meta: l.Meta.Clone() }
+                remove { development: l.development }
+            }
+            in fn DFatal { replace { l.development } => { l.Development } }
+        }
+    }
+    step "The sampler tests set the field `Development` in place of the removed method." {
+        file "zwrap/sample_test.go" {
+            replace { base.SetDevelopment(development) } => { base.Development = development }
+        }
+    }
+}
+
+step "The new public function `Skip` returns a field that adds nothing to the output. `Error(nil)` now calls it and still gives the same no-op field." {
+    file "field.go" {
+        add fn Skip
+        in fn Error { replace { Field{fieldType: skipType} } => { Skip() } }
+    }
+}
+
+step "The tests cover the time format, the entry, the nil cases, and the no-op field. No test covers a hook that changes the level or the time, or the shared level of spy loggers." {
+    step "The time tests prove that 1 second and 500 milliseconds give `1.5`, both from `timeToSeconds` and in a `Time` field. A `ts` in the year 2100 prints as `4102444800`, with no exponent." {
+        add file "time_test.go"
+        file "field_test.go" {
+            in fn TestTimeField {
+                add { assertFieldJSON(t, `"foo":1.5`, Time("foo", time.Unix(1, int64(500*time.Millisecond)))) }
+            }
+        }
+        file "json_encoder_test.go" { add fn TestJSONWriteEntryLargeTimestamps }
+    }
+    step "`TestNewEntry` stops the clock with `stubNow` and checks the level, the UTC time, and nil fields for a nil encoder. It does not check the message." {
+        add file "entry_test.go"
+    }
+    step "`TestHooksNilEntry` proves that `AddStacks` and `AddCaller` return `errHookNilEntry` for a nil entry, with no panic." {
+        file "hook_test.go" { add fn TestHooksNilEntry }
+    }
+    step "The encoder tests pass an `Entry` to `WriteEntry`. They now also expect `errNilSink` for a nil sink, and `errNilEntry` with no output for a nil entry. The input for `\"ts\":100` changes from 100 nanoseconds to 100 seconds." {
+        file "json_encoder_test.go" {
+            rename fn TestJSONWriteMessage => TestJSONWriteEntry
+            rename fn TestJSONWriteMessageFailure => TestJSONWriteEntryFailure
+            text "WriteMessage returned" => "WriteEntry returned"
+            in fn TestJSONWriteMessage {
+                add {
+                    assert.Equal(t, errNilSink, enc.WriteEntry(nil, &Entry{}), "Expected an error writing to a nil sink.")
+
+                    assert.Equal(t, errNilEntry, enc.WriteEntry(sink, nil), "Expected an error writing a nil message.")
+                    assert.Equal(t, "", sink.String(), "Unexpected output after writing nil message.")
+                } after { sink := bytes.NewBuffer(nil) }
+                replace { enc.WriteMessage(sink, "info", `hello\`, $time) } => { enc.WriteEntry(sink, &Entry{Level: InfoLevel, Message: `hello\`, Time: $time, enc: enc}) }
+                replace { enc.WriteMessage(sink, "debug", "fake msg", time.Unix(0, 100)) } => { enc.WriteEntry(sink, &Entry{Level: DebugLevel, Message: "fake msg", Time: time.Unix(100, 0), enc: enc}) }
+            }
+            in fn TestJSONWriteMessageFailure {
+                replace { enc.WriteMessage(tt.sink, "info", "hello", $time) } => { enc.WriteEntry(tt.sink, &Entry{Level: InfoLevel, Message: "hello", Time: $time, enc: enc}) }
+            }
+        }
+        file "logger_test.go" { rename fn TestJSONLoggerWriteMessageFailure => TestJSONLoggerWriteEntryFailure }
+    }
+    step "`TestSkipField` proves that `Skip` adds no output and that the field can be used again." {
+        file "field_test.go" { add fn TestSkipField }
+    }
+    step "The JSON benchmark creates one `Entry` with no encoder before the loop. The final write therefore no longer copies the nine fields that the loop adds. Do not compare its results with older ones." {
+        file "json_encoder_bench_test.go" {
+            in fn BenchmarkZapJSON {
+                add { e := &Entry{Level: DebugLevel, Message: "fake", Time: time.Unix(0, 0)} } before { b.RunParallel(…) }
+                replace { enc.WriteMessage($sink, "debug", "fake", time.Unix(0, 0)) } => { enc.WriteEntry($sink, e) }
+            }
+        }
+    }
+}

@@ -1,0 +1,301 @@
+step "The two `TestKeyValueMirrorCrossDomains` tests now poll for an expected key state for up to 10 seconds. Before, they read each key once, after a fixed sleep of 10 ms or with no wait. The tests write through one of two linked key-value buckets: `TEST` on the server HUB, or its mirror `MIRROR` on the server LEAF. Look twice at the bucket that each check reads, because most checks now read the other one." {
+    step "`keyExists` reads a key every 10 ms until its value is the expected one, then returns the entry. `keyDeleted` reads until the error is `ErrKeyNotFound`. Any other result counts as a failed attempt, and the test fails with the last error after 10 seconds." {
+        file "test/kv_test.go" {
+            in fn TestKeyValueMirrorCrossDomains {
+                add { keyExists := … } before { conf := … }
+                add { keyDeleted := … } before { conf := … }
+            }
+        }
+        file "jetstream/test/kv_test.go" {
+            in fn TestKeyValueMirrorCrossDomains {
+                add { keyExists := … } before { conf := … }
+                add { keyDeleted := … } before { conf := … }
+            }
+        }
+    }
+    step "After a put or a delete through the mirror (`mkv`), the checks now read the origin bucket (`kv`). Before, they read the mirror itself. So no check now reads a key through `mkv` until the origin bucket gets new writes. In `test/kv_test.go`, the kept comment about propagation to the mirror no longer fits, because the read below it goes to the origin." {
+        file "test/kv_test.go" {
+            in fn TestKeyValueMirrorCrossDomains {
+                replace {
+                    time.Sleep(10 * time.Millisecond)
+                    e, err := mkv.Get("v")
+                    expectOk(t, err)
+                } => {
+                    e := keyExists(t, kv, "v", "vv")
+                }
+                replace {
+                    time.Sleep(10 * time.Millisecond)
+                    _, err = mkv.Get("v")
+                    expectErr(t, err, nats.ErrKeyNotFound)
+                } => {
+                    keyDeleted(t, kv, "v")
+                }
+                replace {
+                    e, err = mkv.Get("name")
+                    expectOk(t, err)
+                    if string(e.Value()) != "rip" {
+                        t.Fatalf("Got wrong value: %q vs %q", e.Value(), "rip")
+                    }
+                } => {
+                    keyExists(t, kv, "name", "rip")
+                }
+            }
+        }
+        file "jetstream/test/kv_test.go" {
+            in fn TestKeyValueMirrorCrossDomains {
+                replace {
+                    e, err := mkv.Get(ctx, "v")
+                    expectOk(t, err)
+                } => {
+                    e := keyExists(t, kv, "v", "vv")
+                }
+                replace {
+                    _, err = mkv.Get(ctx, "v")
+                    expectErr(t, err, jetstream.ErrKeyNotFound)
+                } => {
+                    keyDeleted(t, kv, "v")
+                }
+                replace {
+                    e, err = mkv.Get(ctx, "name")
+                    expectOk(t, err)
+                    if string(e.Value()) != "rip" {
+                        t.Fatalf("Got wrong value: %q vs %q", e.Value(), "rip")
+                    }
+                } => {
+                    keyExists(t, kv, "name", "rip")
+                }
+            }
+        }
+    }
+    step "After a put or a delete through the origin (`rkv`), every check now reads the mirror (`mkv`), so it proves that the mirror receives the change. Before, the checks of `name` and of the deleted `v` read `rkv` itself. The last read of `name`, after the HUB server stops, still uses the mirror and now also retries." {
+        step "In `jetstream/test`, the operation check after the put of `v` uses the entry of `v` that `keyExists` returns." {
+            file "jetstream/test/kv_test.go" {
+                in fn TestKeyValueMirrorCrossDomains {
+                    replace {
+                        e, err = rkv.Get(ctx, "name")
+                        expectOk(t, err)
+                        if string(e.Value()) != "ivan" {
+                            t.Fatalf("Got wrong value: %q vs %q", e.Value(), "ivan")
+                        }
+                    } => {
+                        keyExists(t, mkv, "name", "ivan")
+                    }
+                    replace {
+                        e, err = mkv.Get(ctx, "v")
+                        expectOk(t, err)
+                    } => {
+                        e = keyExists(t, mkv, "v", "vv")
+                    }
+                    replace {
+                        _, err = rkv.Get(ctx, "v")
+                        expectErr(t, err, jetstream.ErrKeyNotFound)
+                    } => {
+                        keyDeleted(t, mkv, "v")
+                    }
+                    replace {
+                        e, err = mkv.Get(ctx, "name")
+                        expectOk(t, err)
+                        if string(e.Value()) != "ivan" {
+                            t.Fatalf("Got wrong value: %q vs %q", e.Value(), "ivan")
+                        }
+                    } => {
+                        keyExists(t, mkv, "name", "ivan")
+                    }
+                }
+            }
+        }
+        step "In `test`, the assignment to `e` is on the wrong call. `e` takes the entry of `name`, and the result of the `v` read is dropped. So the operation check after the put of `v` inspects `name` and no longer checks `v`." {
+            file "test/kv_test.go" {
+                in fn TestKeyValueMirrorCrossDomains {
+                    replace {
+                        time.Sleep(10 * time.Millisecond)
+                        e, err = rkv.Get("name")
+                        expectOk(t, err)
+                        if string(e.Value()) != "ivan" {
+                            t.Fatalf("Got wrong value: %q vs %q", e.Value(), "ivan")
+                        }
+                    } => {
+                        e = keyExists(t, mkv, "name", "ivan")
+                    }
+                    replace {
+                        time.Sleep(10 * time.Millisecond)
+                        e, err = mkv.Get("v")
+                        expectOk(t, err)
+                    } => {
+                        keyExists(t, mkv, "v", "vv")
+                    }
+                    replace {
+                        time.Sleep(10 * time.Millisecond)
+                        _, err = rkv.Get("v")
+                        expectErr(t, err, nats.ErrKeyNotFound)
+                    } => {
+                        keyDeleted(t, mkv, "v")
+                    }
+                    replace {
+                        e, err = mkv.Get("name")
+                        expectOk(t, err)
+                        if string(e.Value()) != "ivan" {
+                            t.Fatalf("Got wrong value: %q vs %q", e.Value(), "ivan")
+                        }
+                    } => {
+                        keyExists(t, mkv, "name", "ivan")
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`TestJetStreamSubscribe` now waits up to 10 seconds for the server to process the acks of `sub3`. Before, it read the consumer state once, and an ack still on its way made the test fail." {
+    step "The check runs every 100 ms. A wrong delivered count or ack floor (the point up to which all messages are acked) now returns an error, which causes a retry. A wrong ack policy still fails the test at once." {
+        file "test/js_test.go" {
+            in fn TestJetStreamSubscribe {
+                text "to check status." => "to check status.\n// We may need to retry this check since the acks sent by the client have to be processed\n// on the server."
+                wrap {
+                    info, _ := sub3.ConsumerInfo()
+                    if info.Config.AckPolicy != nats.AckExplicitPolicy { … }
+                    if info.Delivered.Consumer != uint64(toSend) { … }
+                    if info.AckFloor.Consumer != uint64(toSend) { … }
+                } => {
+                    checkFor(t, 10*time.Second, 100*time.Millisecond, func() error {
+                        …
+                        return nil
+                    })
+                }
+                replace { t.Fatalf("Expected to have received all %d messages, got %d", $..a) } => { return fmt.Errorf("Expected to have received all %d messages, got %d", $..a) }
+                replace { t.Fatalf("Expected to have ack'd all %d messages, got ack floor of %d", $..a) } => { return fmt.Errorf("Expected to have ack'd all %d messages, got ack floor of %d", $..a) }
+            }
+        }
+    }
+    step "`info` is now local to the polling function, so the later check of the durable name declares its own `info`." {
+        file "test/js_test.go" {
+            in fn TestJetStreamSubscribe {
+                replace { info, _ = $call } => { info, _ := $call }
+            }
+        }
+    }
+}
+
+step "The subtest `too many messages without ack` no longer depends on how fast the server acknowledges. With a limit of five pending publishes, the sixth `PublishAsync` must fail with `ErrTooManyStalledMsgs`. Before, an ack that arrived early could free a place and let the sixth publish succeed." {
+    step "The stream now has `NoAck: true`, so the server never acknowledges a publish and all five stay pending." {
+        file "jetstream/test/publish_test.go" {
+            in stmt { t.Run("too many messages without ack", …) } {
+                add { NoAck: true } after { Subjects: []string{"FOO.*"} }
+            }
+        }
+    }
+    step "Each publish now has a stall wait of 10 ms, not 1 ns. This is the time that `PublishAsync` waits for a free place before it returns the error." {
+        file "jetstream/test/publish_test.go" {
+            in fn TestPublishMsgAsyncWithPendingMsgs {
+                rewrite { 1*time.Nanosecond } => { 10*time.Millisecond }
+            }
+        }
+    }
+}
+
+step "Two context tests in `test/context_test.go` change their timing and one expected error." {
+    step "In `testContextRequestWithCancel`, the `slower` handler now replies after 70 ms, not 90 ms. The timer cancels the context 100 ms after each reset, so a slow machine has 30 ms of margin instead of 10 ms. The final `slow` request needs 40 ms and must still be canceled. It now starts with about 30 ms left on the timer, where it had about 10 ms." {
+        file "test/context_test.go" {
+            in fn testContextRequestWithCancel {
+                replace { time.Sleep(90 * time.Millisecond) } => { time.Sleep(70 * time.Millisecond) }
+            }
+        }
+    }
+    step "The same function now fails when a subscribe call returns an error, and it unsubscribes both handlers when it returns. Before, it ignored the errors and left the subscriptions open. The last request reuses the new outer `err`." {
+        file "test/context_test.go" {
+            in fn testContextRequestWithCancel {
+                replace { nc.Subscribe("slow", $cb) } => {
+                    sub1, err := nc.Subscribe("slow", $cb)
+                    if err != nil {
+                        t.Fatalf("Expected to be able to subscribe: %s", err)
+                    }
+                    defer sub1.Unsubscribe()
+                }
+                replace { nc.Subscribe("slower", $cb) } => {
+                    sub2, err := nc.Subscribe("slower", $cb)
+                    if err != nil {
+                        t.Fatalf("Expected to be able to subscribe: %s", err)
+                    }
+                    defer sub2.Unsubscribe()
+                }
+                replace { _, err := $call } => { _, err = $call }
+            }
+        }
+    }
+    step "`TestFlushWithContext` now passes a context with a 10-second deadline that is already canceled, and it expects `context.Canceled`. Before, it passed a context with a timeout of 0 and expected `context.DeadlineExceeded`. No test now covers `FlushWithContext` with an expired deadline." {
+        file "test/context_test.go" {
+            in fn TestFlushWithContext {
+                replace { $f($ctx, 0) } => { $f($ctx, 10*time.Second) }
+                replace { defer cancel() } => { cancel() }
+                comment "A context with a deadline should return when expired." => "// A closed context should error."
+                rewrite { context.DeadlineExceeded } => { context.Canceled }
+            }
+        }
+    }
+}
+
+step "Both `TestObjectList` tests lose the subtest `context timeout`. It called `List` of an object store with a 1 ns timeout and expected `context.DeadlineExceeded`. No test now covers `List` with an expired context. The pull request gives no reason beyond its title about flaky tests." {
+    file "jetstream/test/object_test.go", "test/object_test.go" {
+        in fn TestObjectList {
+            rewrite { t.Run("context timeout", …) } => { }
+        }
+    }
+}
+
+step "Travis CI now tests Go 1.22 and 1.21, and it no longer tests Go 1.20." {
+    step "The version list gets 1.22.x and loses 1.20.x." {
+        file ".travis.yml" changed {
+            insert "- \"1.22.x\"\n" before "- \"1.21.x\"\n- \"1.20.x\""
+            delete "- \"1.20.x\"\n"
+        }
+    }
+    step "The tool installation, the `misspell` and `staticcheck` runs, and the coverage run with its upload move from the 1.21 build to the 1.22 build. The 1.21 build now runs the plain tests with the race detector." {
+        file ".travis.yml" changed {
+            replace "1.21" => "1.22" before " ]]; then\n    go install"
+            replace "1.21" => "1.22" before " ]]; then\n    find"
+            replace "1.21" => "1.22" before " ]]; then ./scripts/cov.sh"
+            replace "1.21" => "1.22" before " ]]; then $HOME"
+        }
+    }
+    step "The extra job against the main branch of `nats-server` runs on Go 1.22.x. The list of jobs that may fail uses the new job name, so a failure of this job still does not fail the build." {
+        file ".travis.yml" changed {
+            replace "1.21" => "1.22" after "include:\n  - name: \"Go: "
+            replace "1.21" => "1.22" after "    go: \""
+            replace "1.21" => "1.22" after "allow_failures:\n  - name: \"Go: "
+        }
+    }
+}
+
+step "The tests now build against newer modules, among them `nats-server` 2.10.11 instead of 2.10.9. Only the test module file `go_test.mod` and its checksums change, so users of the library get no new requirement." {
+    step "The direct test requirements are `compress` 1.17.6, `nats-server` 2.10.11, and `goleak` 1.3.0. The indirect ones are `crypto` 0.19.0 and `sys` 0.17.0." {
+        file "go_test.mod" changed {
+            replace "v1.17.4" => "v1.17.6"
+            replace "v2.10.9" => "v2.10.11"
+            replace "v1.2.1" => "v1.3.0"
+            replace "v0.18.0" => "v0.19.0"
+            replace "v0.16.0" => "v0.17.0"
+        }
+    }
+    step "`go_test.sum` has the entries of the new versions in place of the old ones, for the same five modules." {
+        file "go_test.sum" changed {
+            replace "v1.17.4 h1:Ej5ixsIri7BrIjBkRZLTo6ghwrEtHFk7ijlczPW4fZ4=" => "v1.17.6 h1:60eq2E/jlfwQXtvZEeBUYADs+BwKBWURIY+Gj2eRGjI="
+            replace "v1.17.4/go.mod" => "v1.17.6/go.mod"
+            replace "v2.10.9 h1:VEW43Zz+p+9lARtiPM9ctd6ckun+92ZT2T17HWtwiFI=" => "v2.10.11 h1:yKUiLVincZISpo3A4YljJQ+HfLltGAgoNNJl99KL8I0="
+            replace "v2.10.9/go.mod h1:oorGiV9j3BOLLO3ejQe+U7pfAGyPo+ppD7rpgNF6KTQ=" => "v2.10.11/go.mod h1:dXtOqVWzbMTEj+tUyC/itXjJhW37xh0tUBrTAlqAfx8="
+            replace "v1.2.1 h1:NBol2c7O1ZokfZ0LEU9K6Whx/KnwvepVetCUhtKja4A=" => "v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto="
+            replace "v1.2.1/go.mod h1:qlT2yGI9QafXHhZZLxlSuNsMw3FFLxBr+tBRlmO1xH4=" => "v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE="
+            replace "v0.18.0 h1:PGVlW0xEltQnzFZ55hkuX5+KLyrMYhHld1YHO4AKcdc=" => "v0.19.0 h1:ENy+Az/9Y1vSrlrvBSyna3PITt4tiZLf7sgCjZBX7Wo="
+            replace "v0.18.0/go.mod h1:R0j02AL6hcrfOiy9T4ZYp/rcWeMxM3L6QYxlOuEG1mg=" => "v0.19.0/go.mod h1:Iy9bg/ha4yyC70EfRS8jz+B6ybOBKMaSxLj6P6oBDfU="
+            replace "v0.16.0 h1:xWw16ngr6ZMtmxDyKyIgsE93KNKz5HKmMa3b8ALHidU=" => "v0.17.0 h1:25cE3gD+tdBA7lp7QfhuV+rJiE9YXTcS3VG1SqssI/Y="
+            replace "v0.16.0/go.mod" => "v0.17.0/go.mod"
+        }
+    }
+}
+
+step "In the subtest `with context` of `test/object_test.go`, the expected map uses the short form `{}` for its empty struct values. The map has the same content." {
+    file "test/object_test.go" {
+        in stmt { t.Run("with context", …) } {
+            rewrite { $k: struct{}{} } => { $k: {} }
+        }
+    }
+}

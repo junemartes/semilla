@@ -1,0 +1,72 @@
+step "`tryAcquireAsync` with a wait time now completes its future when a release message and the timeout come at the same moment. Before, the future of `RSemaphore` and `RPermitExpirableSemaphore` could stay open forever. The message took the waiter's listener out of the queue in `RedissonLockEntry`, but the listener stopped because the timeout had expired. The timeout task then also stopped, so nothing completed the future." {
+    step "In `RSemaphore`, a listener that a message polls now always continues; it ignores a failed `cancel()` of the timeout. It subtracts the elapsed time and calls the internal `tryAcquireAsync` again. That call completes the future with `false` when the wait is over, or else sends the script again. The listener no longer gives a permit back to the entry's latch, because it no longer gives up." {
+        file "redisson/src/main/java/org/redisson/RedissonSemaphore.java" {
+            in fn tryAcquireAsync {
+                add comment "// The listener is in the entry until it is polled or the timeout removes it, and only the\n// one that took it out continues. A polled listener always continues then, also when the\n// timeout has fired meanwhile: that timeout finds the listener gone and does nothing" before { Runnable listener = …; }
+                replace {
+                    if ($set && !$cancel) {
+                        entry.getLatch().release();
+                        return;
+                    }
+                } => {
+                    if ($set) {
+                        $cancel;
+                    }
+                }
+            }
+        }
+    }
+    step "The listener of `RPermitExpirableSemaphore` follows the same rule. Before, it gave up when either of its two timeouts could not be cancelled. If the permit-expiration timeout had expired, its task also stopped, because the listener had already cancelled the end-of-wait timeout. Now the listener records in `executed` that it has run, tries to cancel its timeout, and always continues. When the wait is over, the future completes with an empty list, or with `null` in the variants that return one id." {
+        file "redisson/src/main/java/org/redisson/RedissonPermitExpirableSemaphore.java" {
+            in fn tryAcquireAsync {
+                add comment "// The listener is in the entry until it is polled or the timeout removes it, and only the\n// one that took it out continues. A polled listener always continues then, also when the\n// timeout has fired meanwhile: that timeout finds the listener gone and does nothing" before { Runnable listener = …; }
+                replace {
+                    if ($set && !$cancel) {
+                        entry.getLatch().release();
+                        return;
+                    }
+                    if (scheduledFuture != null && !scheduledFuture.cancel()) {
+                        entry.getLatch().release();
+                        return;
+                    }
+                } => {
+                    executed.set(true);
+                    if ($set) {
+                        $cancel;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`RPermitExpirableSemaphore` now arms at most one timeout for each wait. Before, it armed one for the end of the wait, and a second one if the script reported the nearest permit expiration. With two timeouts, each task first cancelled the other timeout and stopped when that failed. If both had expired before either task ran, neither continued and the future stayed open." {
+    file "redisson/src/main/java/org/redisson/RedissonPermitExpirableSemaphore.java" {
+        step "The separate timeout for the nearest permit expiration is gone, with the check for it in the end-of-wait task. The expiration task retried but left the old listener in the entry. A later message could poll that old listener, which then did not retry. The remaining task continues only if it removes the listener itself." {
+            in fn tryAcquireAsync {
+                remove { Timeout scheduledFuture; }
+                remove { if (nearestTimeout != null) { scheduledFuture = … } else { … } }
+                remove { if (scheduledFuture != null && !scheduledFuture.cancel()) { return; } }
+                rename local waitTimeoutFutureRef => futureRef
+                rename local waitTimeoutFuture => scheduledFuture
+            }
+        }
+        step "The delay is the time to the nearest permit expiration if that is shorter than the remaining wait. Otherwise it is the remaining wait. After an expiration timeout, the retry sends the script again if wait time remains." {
+            in fn tryAcquireAsync {
+                add comment "// one timeout for both: the nearest permit expiration, if it comes before the end of the wait" before { long t = time.get(); }
+                add { if (nearestTimeout != null && nearestTimeout < t) { t = nearestTimeout; } } after { long t = time.get(); }
+            }
+        }
+        step "`executed` records that the listener has run. `addListener` can run it at once when the latch has a permit, and then no timeout is armed. If the listener runs between this check and `futureRef.set`, the timeout stays armed. Its task then finds no listener and does nothing. No new test covers a listener that runs before the timeout is armed." {
+            add { import java.util.concurrent.atomic.AtomicBoolean; }
+            in fn tryAcquireAsync {
+                add { AtomicBoolean executed = new AtomicBoolean(); } before { AtomicReference<Timeout> waitTimeoutFutureRef = …; }
+                wrap { Timeout waitTimeoutFuture = …; waitTimeoutFutureRef.set(waitTimeoutFuture); } => { if (!executed.get()) { … } }
+            }
+        }
+    }
+}
+
+step "The new `SemaphoreAsyncWaitTest` checks the async wait of both semaphores without Redis. JMockit mocks replace the executor and the subscription, and a `FakeTimeout` replaces the netty timeout. `FakeTimeout` separates `expire()` from `run()`, so a test can poll the listener between the two. If the wait is over, the future must complete with no permit and no new script. If wait time remains, exactly one new script must be sent, also when the expired timeout was for the nearest permit expiration. Other cases check the delay of the single timeout, a message that cancels the timeout, and a timeout with no message. The tests run these orders on one thread, and no test runs the expiration timeout without a message." {
+    add file "redisson/src/test/java/org/redisson/SemaphoreAsyncWaitTest.java"
+}

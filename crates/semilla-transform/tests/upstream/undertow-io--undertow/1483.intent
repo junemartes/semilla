@@ -1,0 +1,303 @@
+step "Undertow now stops a stream whose data frame stays held for the full write timeout, for example because the HTTP/2 peer sends no window update. Before, only a thread blocked in `awaitWritable` noticed this, so a non-blocking response had no such check. The check is a timer in `AbstractFramedStreamSinkChannel`, the write side of one stream, so it covers HTTP/2, WebSocket and the AJP client. The pull request names CVE-2022-1259 as the reason." {
+    step "`FramePriority` is the protocol rule that decides which frames can go out. When it refuses a frame, `flushSenders` starts the timer and puts the frame in `heldFrames`. The deadline is the current time plus `getAwaitWritableTimeout()`. The timer runs 50 ms after the deadline (`FUZZ_FACTOR`). A held frame that the rule accepts later keeps its deadline until its flush completes. A frame that is accepted at once but waits for the socket gets no timer here." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            in fn flushSenders {
+                add {
+                    // frame not ready for sending, add in held queue and start the timeout task
+                    frame.addReadyForFlushTask();
+                } before { heldFrames.add(frame); }
+            }
+        }
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            add fn addReadyForFlushTask
+            add fn addHandle
+            add field FUZZ_FACTOR
+            add field handle
+            add field flushExpirationTime
+        }
+    }
+    step "When the timer runs, it does nothing if the frame was flushed or the stream is closed or broken. If a later frame has a later deadline, it schedules itself again for the rest. Otherwise it calls `channelForciblyClosed`. Look twice at an HTTP/2 stream that the peer reset while its frame was held: that method returns early, so the timer does not mark it broken or wake a blocked writer." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            add class TimeoutRunnable
+            add field timeoutRunnable
+            in fn AbstractFramedStreamSinkChannel { add { this.timeoutRunnable = new TimeoutRunnable(this); } }
+        }
+    }
+    step "An expired timer logs the new warning 5102 with the timeout before it closes. The effect of the close depends on the protocol. HTTP/2 sends RST_STREAM, unless the connection is going away, and marks only this stream broken. The default, which WebSocket and the AJP client use, breaks the writes of the whole connection." {
+        file "core/src/main/java/io/undertow/UndertowLogger.java" {
+            add {
+                @LogMessage(level = WARN)
+                @Message(id = 5102, value = "Flushing waiting in a frame more than %s miliseconds. The framed channel will be forcibly closed.")
+                void noFrameflushInTimeout(long timeoutMiliseconds);
+            }
+            add comment "// place holder for 5099, 5100 and 5101" after { void failedToNegotiateAtGSSAPI(final HttpServerExchange exchange, final @Cause Throwable e); }
+        }
+    }
+    step "A completed flush resets the deadline to -1 but keeps the timer, so the next held frame can use the same timer. `removeHandle` cancels the timer when the stream ends: after the last frame, in `close`, in the default `channelForciblyClosed`, and in `markBroken`." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            add fn removeHandle
+            in fn flushComplete {
+                add { flushExpirationTime = -1; } before { queueFinalFrame(); }
+                add { removeHandle(); } after { fullyFlushed = true; }
+                add { flushExpirationTime = -1; } after { readyForFlush = false; }
+            }
+            in fn close { add { removeHandle(); } after { if (header != null && header.getByteBuffer() != null) { … } } }
+            in fn channelForciblyClosed { add { removeHandle(); } before { wakeupWaiters(); } }
+            in fn markBroken { add { removeHandle(); } before { if (header != null) { … } } }
+        }
+    }
+}
+
+step "The timeout of a framed stream now comes from the connection option `WRITE_TIMEOUT` when it is greater than 0. Otherwise, or when the read of the option throws, it is the system property `io.undertow.await_writable_timeout`, 600000 ms by default. Before, `getAwaitWritableTimeout` and `awaitWritable()` always used that property. A server that already sets `WRITE_TIMEOUT` therefore gets a different wait with the same configuration." {
+    step "`getAwaitWritableTimeout` reads the option from the underlying connection on each call. It ignores an `IOException` from that read without a log message. A missing, zero or negative value also gives the system property." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            add { import org.xnio.Options; }
+            in fn getAwaitWritableTimeout {
+                wrap { return AWAIT_WRITABLE_TIMEOUT; } => {
+                    Integer timeout = null;
+                    try {
+                        timeout = getChannel().getOption(Options.WRITE_TIMEOUT);
+                    } catch (IOException e) {
+                        // should never happen, ignoring
+                    }
+                    if (timeout != null && timeout > 0) {
+                        return timeout;
+                    } else {
+                        …
+                    }
+                }
+            }
+            doc fn getAwaitWritableTimeout
+        }
+    }
+    step "`awaitWritable()` without arguments now waits for `getAwaitWritableTimeout()` instead of the constant, so a blocked writer and the new timer use the same limit." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            replace { awaitWritable(AWAIT_WRITABLE_TIMEOUT, $unit); } => { awaitWritable(getAwaitWritableTimeout(), $unit); }
+        }
+    }
+}
+
+step "`awaitWritable` still limits its wait, but it no longer fails a held HTTP/2 stream, because the timer above now does this. A blocked HTTP/2 writer no longer gets the `noWindowUpdate` error. It gets a closed-channel error on its next write after the timer breaks the stream." {
+    step "The HTTP/2 stream drops both `awaitWritable` overrides, which waited for a window change after the normal wait and then threw `noWindowUpdate`. Message 204 of `UndertowMessages` goes with them." {
+        file "core/src/main/java/io/undertow/protocols/http2/Http2StreamSinkChannel.java" {
+            remove { public void awaitWritable() throws IOException { … } } unlike fn awaitWritable: "the override goes away; the base method was already there and only its timeout changes"
+            remove { public void awaitWritable(long time, TimeUnit timeUnit) throws IOException { … } }
+            remove { import java.io.InterruptedIOException; }
+            remove { import java.util.concurrent.TimeUnit; }
+            remove { import io.undertow.UndertowMessages; }
+        }
+        file "core/src/main/java/io/undertow/UndertowMessages.java" {
+            remove { IOException noWindowUpdate(long timeoutMiliseconds); }
+        }
+    }
+    step "The base `awaitWritable` now waits once instead of looping until the time is over. A spurious wakeup can therefore return early while the frame is still not flushed. Look twice at a time below 1 ms: it becomes `lock.wait(0)`, which has no time limit. The old loop returned at once in that case." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedStreamSinkChannel.java" {
+            replace {
+                final long initialTime = System.currentTimeMillis();
+                long timeoutInMillis = $ms;
+                long remainingTimeout = timeoutInMillis;
+                //we need to re-check after incrementing the waiters count
+                while($ready && $notClosed && $notBroken && remainingTimeout > 0) {
+                    lock.wait(remainingTimeout);
+                    remainingTimeout = timeoutInMillis - (System.currentTimeMillis() - initialTime);
+                }
+            } => {
+                if($ready && $notClosed && $notBroken) {
+                    lock.wait($ms);
+                }
+            }
+        }
+    }
+}
+
+step "`flowControlLock` guards the flow control window of one stream. It was static, so all HTTP/2 streams of the process shared one lock. Now each stream has its own lock." {
+    file "core/src/main/java/io/undertow/protocols/http2/Http2StreamSinkChannel.java" {
+        replace { private static final Object flowControlLock = $new; } => { private final Object flowControlLock = $new; }
+    }
+}
+
+step "`AbstractFramedChannel`, the connection that carries the frames, changes how it suspends and resumes its reads. The changes close a race in which reads stayed suspended after the application had freed the buffers. Three flags hold the reasons to suspend: the user, too many queued frames, and too many buffers. No test in this change covers this part." {
+    step "The check for too many buffers and the resume in `freed` now use one lock, `lockTooManyQueuedMessages`. Before, `freed` read the flag without a lock, so it could miss a suspend that was in progress and never resume. In spite of its name, the lock guards the flag for buffers. `freed` still leaves the resume to the IO thread, because its caller can hold a stream lock." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            add field lockTooManyQueuedMessages
+            in fn freed {
+                replace {
+                    if (res == maxQueuedBuffers / 2 && receivesSuspendedTooManyBuffers) {
+                        //we need to do the resume in the IO thread, as there is a risk of deadlock otherwise, as the calling thread is an application thread
+                        //and may hold a lock on a stream source channel, see UNDERTOW-1312
+                        getIoThread().execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                synchronized (AbstractFramedChannel.this) {
+                                    if (UndertowLogger.REQUEST_IO_LOGGER.isTraceEnabled()) $trace
+                                    new UpdateResumeState(null, false, null).run();
+                                }
+                            }
+                        });
+                    }
+                } => {
+                    if (res == maxQueuedBuffers / 2) {
+                        synchronized (lockTooManyQueuedMessages) {
+                            if (receivesSuspendedTooManyBuffers) {
+                                if (UndertowLogger.REQUEST_IO_LOGGER.isTraceEnabled()) $trace
+                                //we need to do the resume in the IO thread, as there is a risk of deadlock otherwise, as the calling thread is an application thread
+                                //and may hold a lock on a stream source channel, see UNDERTOW-1312, resume and var update should be delayed to the IO thread
+                                runInIoThread(new UpdateResumeState(null, false, null));
+                            }
+                        }
+                    }
+                }
+            }
+            in fn allocateReferenceCountedBuffer {
+                replace { synchronized (this) $b } => { synchronized (lockTooManyQueuedMessages) $b }
+                comment "we need to re-read in a sync block" => "// although this method is already synched on this by receive, we need to synch on lockTooManyQueuedMessages because of freed"
+            }
+        }
+    }
+    step "A suspend now takes effect at once when the caller is the IO thread. Other callers queue it as before. The flag is set first, and the task gets only nulls, so it acts on the current flags and does not write an old value back." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            add fn runNowOrInIoThread
+            in fn allocateReferenceCountedBuffer {
+                replace { getIoThread().execute(new UpdateResumeState(null, true, null)); } => { runNowOrInIoThread(new UpdateResumeState(null, null, null)); }
+                add comment "// suspend is done asap setting the var to true now" before { receivesSuspendedTooManyBuffers = true; }
+            }
+            in fn suspendReceives {
+                replace { getIoThread().execute(new UpdateResumeState(true, null, null)); } => { runNowOrInIoThread(new UpdateResumeState(null, null, null)); }
+            }
+        }
+    }
+    step "`resumeReceives` still leaves the work to the IO thread. `suspendReceives` and `resumeReceives` now return at once when the user flag already has the requested value. A second `resumeReceives` therefore no longer wakes the reads again." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            in fn suspendReceives {
+                add {
+                    // suspend is done asap setting the suspended var to true now
+                    if (receivesSuspendedByUser) {
+                        // already suspended
+                        return;
+                    }
+                } before { receivesSuspendedByUser = true; }
+            }
+            in fn resumeReceives {
+                add {
+                    // resume is delayed to the IO thread but the var is set to false now
+                    if (!receivesSuspendedByUser) {
+                        // already resumed
+                        return;
+                    }
+                } before { receivesSuspendedByUser = false; }
+                replace { getIoThread().execute(new UpdateResumeState(false, null, null)); } => { runInIoThread(new UpdateResumeState(null, null, null)); }
+            }
+        }
+    }
+    step "`UpdateResumeState` is the task that applies the flags to the socket. It now updates the flags and computes the decision under the channel lock. The suspend or resume of the socket reads is outside this block. When the IO thread calls `suspendReceives`, the caller still holds the channel lock at that point." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            in class UpdateResumeState {
+                replace {
+                    if (user != null) $a
+                    if (buffers != null) $b
+                    if (frames != null) $c
+                    if ($cond) $d else $e
+                } => {
+                    boolean suspend;
+                    synchronized (AbstractFramedChannel.this) {
+                        if (user != null) $a
+                        if (buffers != null) $b
+                        if (frames != null) $c
+                        suspend = $cond;
+                    }
+                    if (suspend) $d else $e
+                }
+            }
+        }
+    }
+}
+
+step "Two threads that close the same view of a `ReferenceCountedPooled` buffer now release it only once. Before, both could see `free` as false and decrease the reference count twice, which could free the buffer while other views still used it. `free` is now volatile, and `close` checks it again under a lock on the view. The `close` of the main buffer has no such protection." {
+    file "core/src/main/java/io/undertow/util/ReferenceCountedPooled.java" {
+        replace { boolean free = false; } => { volatile boolean free = false; }
+        wrap {
+            free = true;
+            ReferenceCountedPooled.this.freeInternal();
+        } => {
+            synchronized (this) {
+                if (free) return;
+                …
+            }
+        }
+    }
+}
+
+step "Small cleanups in `AbstractFramedChannel` keep the behavior, except that one trace message is gone." {
+    step "Lambdas and method references replace the anonymous `Runnable` classes. `flush` uses the new `runNowOrInIoThread` for the same choice of thread as before. The `catch` of `RejectedExecutionException` in the read listener goes away, because `runInIoThread` already catches it from the IO thread." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            in fn flushSenders {
+                replace {
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            flushSenders();
+                        }
+                    }
+                } => { this::flushSenders }
+            }
+            in fn flush {
+                replace {
+                    if(channel.getIoThread() == Thread.currentThread()) {
+                        flushSenders();
+                    } else {
+                        runInIoThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                flushSenders();
+                            }
+                        });
+                    }
+                } => { runNowOrInIoThread(this::flushSenders); }
+            }
+            in class FrameReadListener {
+                replace {
+                    try {
+                        runInIoThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                $call;
+                            }
+                        });
+                    } catch (RejectedExecutionException e) {
+                        IoUtils.safeClose(AbstractFramedChannel.this);
+                    }
+                } => { runInIoThread(() -> $call); }
+            }
+            in class FrameCloseListener {
+                replace {
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            $call;
+                        }
+                    }
+                } => { () -> $call }
+            }
+            doc fn runInIoThread
+        }
+    }
+    step "The trace message \"Invoking receive listener\" is commented out, so trace logs no longer show each call of the receive listener." {
+        file "core/src/main/java/io/undertow/server/protocol/framed/AbstractFramedChannel.java" {
+            in class FrameReadListener {
+                remove { UndertowLogger.REQUEST_IO_LOGGER.tracef("Invoking receive listener: %s - receiver: %s", listener, receiver); }
+                add comment "//UndertowLogger.REQUEST_IO_LOGGER.tracef(\"Invoking receive listener: %s - receiver: %s\", listener, receiver);" before { ChannelListeners.invokeChannelListener(AbstractFramedChannel.this, listener); }
+            }
+        }
+    }
+}
+
+step "`Http2WindowUpdateTimeoutTestCase` checks the timeout from a real HTTP/2 client that has a 2048-byte window and delays its reads. The server sets `WRITE_TIMEOUT` to 5 seconds. With a delay of 10 seconds, the client must get an `IOException` that says the stream was reset, and no body. With one delay of 100 ms, or a delay of 500 ms between reads, the full body must arrive. The success cases run with a blocking and a non-blocking handler. `testNonBlockingTimeout` passes `true` for `blocking`, so it repeats the blocking test. No test here proves the timeout for a non-blocking response, or for WebSocket and AJP." {
+    add file "core/src/test/java/io/undertow/client/http/Http2WindowUpdateTimeoutTestCase.java"
+}
+
+step "The `java.*` imports of `ReferenceCountedPooled` now stand before the `io.undertow` imports. The set of imports is the same." {
+    file "core/src/main/java/io/undertow/util/ReferenceCountedPooled.java" {
+        move { import io.undertow.UndertowMessages; } to after { import java.util.concurrent.atomic.AtomicIntegerFieldUpdater; }
+        move { import io.undertow.connector.PooledByteBuffer; } to after { import java.util.concurrent.atomic.AtomicIntegerFieldUpdater; }
+    }
+}

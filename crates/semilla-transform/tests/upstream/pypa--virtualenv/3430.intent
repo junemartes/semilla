@@ -1,0 +1,175 @@
+step "`download_wheel` now checks a wheel before the wheel enters the house, the app-data directory of wheels that later environments reuse. Before, pip wrote directly into the house, so a wheel that failed the digest check stayed there. Now a failed or rejected download leaves the house unchanged. Each call, also from the periodic update, downloads the archive again, because pip no longer finds an earlier copy in its target directory." {
+    file "src/virtualenv/seed/wheels/acquire.py" {
+        step "pip downloads into a new `download-*` directory inside `to_folder`. The context manager deletes this directory on success and on each exception. `to_folder` is created when it is missing. The choice to verify still reads the caller's environment, not the copy that `pip_wheel_env_run` returns." {
+            add { from tempfile import TemporaryDirectory }
+            in fn download_wheel {
+                move {
+                    verify_against_pypi = _uses_default_index(env)
+                    env = pip_wheel_env_run(search_dirs, app_data, env)
+                } to after { LOGGER.debug("download wheel %s %s to %s", …) }
+                comment "pip has no interface in python" => ""
+                add { to_folder.mkdir(parents=True, exist_ok=True) }
+                wrap {
+                    cmd = […]
+                    …
+                    return result
+                } => {
+                    with TemporaryDirectory(dir=to_folder, prefix="download-") as staging:
+                        …
+                }
+                replace { str(to_folder) } => { staging }
+            }
+        }
+        step "`_downloaded_wheel` identifies the wheel from the staging directory and no longer from the output of pip. It raises `RuntimeError` unless the directory holds exactly one regular file that is not a symlink. The file name must also parse as a wheel, match the normalized distribution name, and satisfy the version specifier if there is one. The old fallback to the newest matching wheel in the house is gone, so only tests still call `find_compatible_in_house`." {
+            add { from packaging.utils import canonicalize_name }
+            in fn download_wheel {
+                replace { _find_downloaded_wheel(distribution, version_spec, for_py_version, to_folder, out) } => { _downloaded_wheel(Path(staging), distribution, version_spec) }
+                remove { if result is None: … }
+            }
+            remove fn _find_downloaded_wheel
+            add fn _downloaded_wheel
+        }
+        step "A wheel whose `Requires-Python` excludes `for_py_version` now raises `RuntimeError`. This check opens the archive, and it runs after the digest check. With a custom index there is no digest check, so a damaged archive fails here with the error of the zip reader." {
+            in fn download_wheel {
+                add { if not result.support_py(for_py_version): … }
+            }
+        }
+        step "After all checks, one rename moves the wheel into `to_folder`, and the function returns the wheel at its new path. The rename overwrites a file of the same name. The debug message `downloaded wheel` is gone." {
+            in fn download_wheel {
+                remove { LOGGER.debug("downloaded wheel %s", result.name) }
+                replace { return result } => {
+                    destination: Final = to_folder / result.name
+                    result.path.replace(destination)
+                    return Wheel(destination)
+                }
+            }
+        }
+    }
+}
+
+step "The pip seeder (`--seeder pip`) now installs only wheels that `get_wheel` selected, and it always passes `--no-index`. Before, `--download` left the index enabled for `pip install`, so pip could install an archive that virtualenv had not verified. Look twice at `--download`: it now also changes which version the seeder installs." {
+    file "src/virtualenv/seed/embed/pip_invoke.py" {
+        step "The seeder passes its `--download` setting to `get_wheel` instead of `False`, so its downloads go through the checks of `download_wheel`. For the default version `bundle`, `--download` now fetches the newest release instead of the version that virtualenv found locally. With `--download`, an exact version that is not available locally is now downloaded; before, it failed with `could not get wheel`. The message does not name these two effects." {
+            in fn get_pip_install_cmd {
+                replace { download=False } => { download=self.download }
+            }
+        }
+        step "`--no-index` is now a fixed argument, so this `pip install` does not query an index, also with `--download`." {
+            in fn get_pip_install_cmd {
+                remove { if not self.download: … }
+                move { "--no-index" } to after { "--ignore-installed" }
+            }
+        }
+        step "Each selected wheel is copied into a temporary directory, which is the only `--find-links` value on the command line. Before, pip received the full parent directory of each wheel and could select a different archive there. The directory exists until the install ends, because `yield` is inside the `with` block. The code does not remove a `PIP_FIND_LINKS` value that the user has in the environment." {
+            add { from shutil import copyfile }
+            add { from tempfile import TemporaryDirectory }
+            move { from pathlib import Path } to before { from subprocess import Popen }
+            in fn get_pip_install_cmd {
+                remove { folders = set() }
+                wrap {
+                    for dist, version in self.distribution_to_versions().items(): …
+                    …
+                    yield cmd
+                } => {
+                    # Only the selected archives may participate in pip's filename-based selection.
+                    with TemporaryDirectory(prefix="virtualenv-seed-") as folder:
+                        cmd.extend(["--find-links", folder])
+                        …
+                }
+                replace { folders.add(str(wheel.path.parent)) } => { copyfile(wheel.path, Path(folder) / wheel.name) }
+                remove { for folder in sorted(folders): … }
+            }
+        }
+    }
+}
+
+step "The download tests now use real wheel bytes and a real target directory, and they prove that a rejected wheel does not reach that directory. No test covers a symlink, more than one file, a wrong distribution, or the overwrite of an existing wheel." {
+    file "tests/unit/seed/wheels/test_acquire.py" {
+        step "The fixture `download_process` replaces `Popen` with a fake pip that writes the embedded pip wheel into the `-d` directory. It also fakes the PyPI response with the correct digest, so `verify_wheel_digest` runs for real. A test can change the payload after the digest is computed to cause a mismatch." {
+            add { import hashlib }
+            add { import json }
+            add { from io import BytesIO }
+            in use subprocess { add { Popen } }
+            add { from ssl import SSLContext }
+            add fn download_process
+        }
+        step "A good download ends in the target directory with the same bytes, and no staging directory remains. The test covers the specifiers `None`, an empty string, and an exact version. It replaces the test of the removed fallback, which chose a wheel from the target directory when the output of pip named none." {
+            remove fn test_download_wheel_bad_output
+            in use virtualenv.seed.wheels.util { remove { discover_wheels } }
+            add fn test_download_wheel_uses_staged_archive
+        }
+        step "Each of these failures leaves the target directory empty: pip writes no file, the version is wrong, or the wheel does not support Python 2.7." {
+            replace fn test_download_wheel_not_found_raises
+            add fn test_download_wheel_rejects_wrong_version
+            add fn test_download_wheel_rejects_unsupported_python
+        }
+        step "When pip exits with 7, the error keeps the output and the exit code, and the file that pip wrote is deleted. The test now compares only the first three command arguments. No test now compares the full list of `pip download` options." {
+            move { def test_download_fails(…) -> None: … } to after { def test_download_wheel_skips_local_pip_module(…) -> None: … } { replace fn test_download_fails }
+        }
+        step "The check that pip runs with `PYTHONIOENCODING=utf-8` stays, now with the new fixture." {
+            replace fn test_download_wheel_python_io_encoding
+        }
+        step "One extra byte in the wheel causes a digest error, and the target directory stays empty. The old test only checked that the mocked digest function raised." {
+            remove fn test_download_wheel_verifies_digest
+            add fn test_download_wheel_keeps_failed_verification_out_of_cache
+        }
+        step "With `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, or `PIP_INDEX` set, a wheel that differs from the PyPI digest is still accepted." {
+            remove fn test_download_wheel_skips_digest_check_for_custom_index
+            add fn test_download_wheel_preserves_custom_index_policy
+        }
+    }
+}
+
+step "The pip seeder tests still check the packages that a real install leaves in the environment, but no longer the arguments of pip. No test makes this seeder download a wheel: the bootstrap test passes `--download`, but it asks for `embed` versions, which `get_wheel` never downloads." {
+    file "tests/unit/seed/embed/test_pip_invoke.py" {
+        step "The bootstrap test checks that pip and setuptools are installed, except the one that `--no-pip` or `--no-setuptools` excludes. It no longer inspects the `--find-links` arguments and no longer uses an extra search directory. It also loses its `slow` mark." {
+            remove { import itertools }
+            remove { from shutil import copy2 }
+            remove { from virtualenv.seed.embed.pip_invoke import PipInvoke }
+            remove { from virtualenv.seed.wheels.bundle import load_embed_wheel }
+            replace fn test_base_bootstrap_via_pip_invoke
+        }
+        step "With `--no-download`, the unavailable version `0.0.0` of pip raises `could not get wheel for distribution pip`." {
+            add fn test_pip_invoke_reports_unavailable_wheel
+        }
+        step "`pip freeze --all` in the new environment prints `pip==<version>` and not a file URL. This shows that the seeder installs by version pin and not by archive path." {
+            in use virtualenv.seed.wheels.embed { replace { BUNDLE_FOLDER } => { get_embed_wheel }; remove { BUNDLE_SUPPORT } }
+            add fn test_pip_invoke_freeze_uses_version_pin unlike { f" { sys . version_info . … } }: "the new test looks up the embedded pip version; the old test selected the bundled wheels to copy"
+        }
+    }
+}
+
+step "The docstring of `download_wheel` and a changelog entry describe the new behavior. The docstring drops the parameter descriptions. It names the exceptions and says that a rejected wheel does not reach `to_folder`." {
+    file "src/virtualenv/seed/wheels/acquire.py" { doc fn download_wheel }
+    add file "docs/changelog/3430.bugfix.rst"
+}
+
+step "The two source files get small cleanups with no effect at run time." {
+    step "Local variables that are assigned once get a `Final` annotation. In the seeder, `wheel` and `msg` have it inside a loop, which a strict type checker can reject." {
+        file "src/virtualenv/seed/wheels/acquire.py" {
+            in fn download_wheel {
+                rewrite { $n = $v } => { $n: Final = $v } where $n in { to_download, verify_against_pypi, cmd, process, result }
+            }
+        }
+        file "src/virtualenv/seed/embed/pip_invoke.py" {
+            in use typing { add { Final } }
+            in fn get_pip_install_cmd {
+                rewrite { $n = $v } => { $n: Final = $v } where $n in { cmd, wheel, msg }
+            }
+        }
+    }
+    step "`CalledProcessError` gets the output of pip as direct keyword arguments, with the same values as before." {
+        file "src/virtualenv/seed/wheels/acquire.py" {
+            in fn download_wheel {
+                remove { kwargs = {"output": out, "stderr": err} }
+                replace { **kwargs } => { output=out, stderr=err }
+            }
+        }
+    }
+    step "The seeder imports `Version` from `wheels.util`, the module that defines it." {
+        file "src/virtualenv/seed/embed/pip_invoke.py" {
+            in use virtualenv.seed.wheels { remove { Version } }
+            add { from virtualenv.seed.wheels.util import Version }
+        }
+    }
+}

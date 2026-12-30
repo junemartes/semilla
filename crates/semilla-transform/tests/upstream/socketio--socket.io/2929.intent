@@ -1,0 +1,37 @@
+step "The new example `examples/custom-parsers` sends the same three payloads through four Socket.IO parsers, so a reader can compare the packet sizes. A parser is the `Encoder` and `Decoder` pair that the server and the client accept in the option `parser`. The change adds only this example and does not touch the library. No test runs the example." {
+    step "`server.js` serves `public/` on `PORT` or 3000, and starts four Socket.IO servers on the fixed ports 3001 to 3004. They use the default, msgpack, JSON, and custom schemapack parsers in this order. After a connection, each server waits 1, 2, 3, or 4 seconds, in the same order. It then emits `string` (`'0'` to `'999'`), `numeric` (0 to 999), and `binary` (a `Buffer` of 1000 bytes)." {
+        add file "examples/custom-parsers/src/server.js"
+    }
+    step "Each browser client connects to one of the four servers with the parser that this server uses. It logs each payload that it receives. It also logs the size of each raw message from Engine.IO, the transport layer below Socket.IO. This size is `length` for a string and `byteLength` for binary data. The size of a string is thus a count of characters, not of bytes." {
+        add file "examples/custom-parsers/src/client1.js"
+        add file "examples/custom-parsers/src/client2.js"
+        add file "examples/custom-parsers/src/client3.js"
+        add file "examples/custom-parsers/src/client4.js"
+    }
+}
+
+step "`custom-parser.js` shows how to write a parser with `schemapack`, a library that packs an object into binary data by a fixed schema. It supports only the three events of this example, so it is not a general parser. A reader who copies it must look at the limits of the encoder and of the decoder." {
+    step "The three schemas each hold a numeric `_id`, the payload, and the namespace `nsp`. The `numeric` schema stores `uint16` values, which is enough for 0 to 999. `errorPacket` is the packet that the decoder emits after a failure. It has no `nsp`, so a server that decodes bad data finds no socket for it in `Client#ondecoded` and drops it without an `error` event." {
+        add file "examples/custom-parsers/src/custom-parser.js"
+    }
+    step "`Encoder` packs a packet of type `EVENT` with the schema of its event name, and writes each other packet type as JSON. An event with a different name throws `unknown event name`. The binary form keeps only the first argument and the namespace. It drops more arguments and the packet `id`, so an event cannot ask for an acknowledgement." {
+        file "examples/custom-parsers/src/custom-parser.js" { add class Encoder }
+    }
+    step "`Decoder` parses a string as JSON, and reads the first byte of other data to select the schema. It emits `decoded` with the packet, or with `errorPacket` for bad JSON, an unknown `_id`, or a schema failure. The `binary` event gets `decoded.data.buffer`. This is the whole `ArrayBuffer` under the decoded value, so it holds extra bytes if that value is a view on a larger buffer." {
+        file "examples/custom-parsers/src/custom-parser.js" { add class Decoder }
+    }
+}
+
+step "`npm start` builds the browser bundles and then starts the server." {
+    step "`package.json` runs webpack before `node ./src/server.js`. It takes `socket.io` and `socket.io-client` from their GitHub repositories with no pinned version. A later change in those repositories can thus change or break the example." {
+        add file "examples/custom-parsers/package.json"
+    }
+    step "Webpack writes one bundle for each client into `public/`, and `index.html` loads all four. One open page thus runs the four clients at the same time. No `.gitignore` rule covers the generated `*.bundle.js` files, so Git shows them as untracked after a build." {
+        add file "examples/custom-parsers/support/webpack.config.js"
+        add file "examples/custom-parsers/public/index.html"
+    }
+}
+
+step "The README explains how to start the example, lists the measured bytes for each packet, and compares the four parsers. It says that the JSON parser does not support binary payloads, but its table gives 3625 bytes for that case. It describes the string and numeric payloads as 1 to 1000, but the server sends 0 to 999. It calls `schemapack` the most efficient in speed and size, but the example measures no speed." {
+    add file "examples/custom-parsers/README.md"
+}

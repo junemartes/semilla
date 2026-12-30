@@ -1,0 +1,292 @@
+step "A singleton class, for example `MyApp`, gets a method `scope()` that returns a `SingletonScope`, a separate registry of singleton instances. Inside `with scope():`, `instance()` on `MyApp` or a subclass uses this registry and not the process-global `_instance`. Before, code that called `instance()` always got the process-global object. When no active scope covers the class, the old code of `instance()` runs unchanged." {
+    file "traitlets/config/configurable.py" {
+        step "`instance()` first looks for an active scope that covers the class. If the scope has no instance for the class, it creates one and registers it for the class and its singleton parents. If the registered object is not an instance of the class, it raises `MultipleInstanceError`, as the global path does." {
+            in fn instance {
+                add { scope = cls._current_scope() }
+                add { if scope is not None: … }
+            }
+            doc fn instance
+        }
+        step "`SingletonScope` holds the registry, which stays after the `with` block, so a second activation finds the same instances. `get` walks the MRO of the class and returns the first registered instance, or None. `add` registers an instance that the caller built, also for its singleton parents. `add` replaces an existing entry with no error, and it accepts an instance that the scope does not cover." {
+            add class SingletonScope
+            add const CT
+            add { import contextlib }
+        }
+        step "The active scopes are a tuple in a `ContextVar`, so an activation in one thread or asyncio task does not change the others. A task created inside a scope inherits it and shares its registry. Activation appends the scope, and the exit restores the previous tuple, also after an exception. `_current_scope` searches from the innermost scope and returns the first one that covers the class." {
+            add const _active_scopes
+            add fn _current_scope
+            add { from contextvars import ContextVar }
+        }
+        step "`scope()` is a new public class method of each singleton class, and it only builds the scope. The caller must call the result to activate it, as in `with MyApp.scope()():`. On `SingletonConfigurable` itself, the scope covers every singleton. A scope of an `Application` subclass does not cover `Application`, so `Application.instance()` there still uses the global registry." {
+            add fn scope
+        }
+    }
+}
+
+step "`initialized()` and `clear_instance()` also use the innermost active scope that covers the class. They then ignore the process-global `_instance`. With no such scope, they work as before." {
+    file "traitlets/config/configurable.py" {
+        step "`initialized()` is False inside a scope until the scope has an instance for the class, even when a global one exists. `traitlets.log.get_logger()` calls `Application.initialized()`. Thus it returns the fallback `traitlets` logger in a scope that covers `Application`, until that scope has an application." {
+            in fn initialized {
+                add { scope = cls._current_scope() }
+                add { if scope is not None: … }
+            }
+            doc fn initialized
+        }
+        step "In a scope, `clear_instance()` removes every entry whose object is an instance of the class. This includes the entries of subclasses. The global path clears only the class and its parents, so a parent call there leaves `_instance` of the subclass set. No test covers this difference." {
+            in fn clear_instance {
+                add { scope = cls._current_scope() }
+                add { if scope is not None: … }
+            }
+            doc fn clear_instance
+        }
+    }
+}
+
+step "The activation of a scope emits a `RuntimeWarning` when `sys.flags.thread_inherit_context` is set, the default on free-threaded Python. A thread started inside the scope then inherits it and does not use the global registry. The warning also appears for the recommended pattern, where each thread activates its own scope. Look twice at `stacklevel=3` in `SingletonScope.__call__`: it names a line in `contextlib`, not the `with` line of the caller." {
+    file "traitlets/config/configurable.py" {
+        add fn _threads_inherit_context
+        add { import sys }
+    }
+}
+
+step "`SingletonScope` becomes a public name of `traitlets.config`, and the API reference lists its members." {
+    file "traitlets/config/__init__.py" {
+        add { "SingletonScope" }
+    }
+    file "docs/source/config-api.rst" changed {
+        insert ".. autoclass:: SingletonScope\n    :members:\n\n" before ".. autoclass:: LoggingConfigurable"
+    }
+}
+
+step "The tests prove the isolation of a scope and the restore of the global instance after it. The inheritance of a scope by a real child thread has no test." {
+    file "tests/config/test_configurable.py" {
+        step "The tests check that `instance()` in a scope creates a new object, leaves `_instance` alone, and finds the same object on re-entry. They check that a scope of `SingletonConfigurable` covers two unrelated singletons, and that a narrower scope leaves an unrelated singleton global. Nested scopes restore the outer instance, also after an exception. A pre-seeded subclass instance is returned for its parent. When the scope holds a parent instance, `instance()` on the subclass raises `MultipleInstanceError`. In a scope, `initialized()` is False before the first creation, and `clear_instance()` keeps the global instance. An asyncio task inherits the scope. A child thread gets the global instance, but this test is skipped when `thread_inherit_context` is set. The warning test replaces `_threads_inherit_context` with a mock, and it does not check the reported line." {
+            add class TestSingletonScope
+        }
+        step "The new tests need `MultipleInstanceError` and four modules of the standard library." {
+            replace { from $m import $a, $b, SingletonConfigurable } => { from $m import ($a, $b, MultipleInstanceError, SingletonConfigurable,) }
+            add { import asyncio }
+            add { import sys }
+            add { import threading }
+            add { import warnings }
+        }
+    }
+}
+
+step "The configuration guide gets a section about singleton scopes, marked as new in 5.17. The old paragraph \"Having described these main concepts\" now falls under the last new heading, \"Injecting a specific instance\"." {
+        step "The introduction shows how to create, activate, and re-enter a scope. It states the rules for coverage, nesting, and direct construction: `MyApp()` never uses a registry." {
+            file "docs/source/config.rst" changed { insert "Singleton scopes
+----------------
+
+.. versionadded:: 5.17
+
+By default :meth:`~traitlets.config.SingletonConfigurable.instance` resolves
+against a single, process-global registry. A :class:`~traitlets.config.SingletonScope`
+provides an isolated registry that is active only for a dynamic extent (the
+current thread or :mod:`asyncio` task), leaving the global one untouched. This is
+useful when you need to run code that internally calls ``.instance()`` — code you
+do not control — against a fresh set of singletons, for example in a test or when
+serving concurrent requests.
+
+Create a scope from the base class whose subtree it should cover with
+:meth:`~traitlets.config.SingletonConfigurable.scope`, then activate it as a
+context manager:
+
+.. sourcecode:: python
+
+    a = MyApp.instance()  # process-global instance
+
+    scope = MyApp.scope()  # covers MyApp and its subclasses
+    with scope():
+        third_party_function()  # its internal MyApp.instance() calls...
+        b = MyApp.instance()  # ...resolve to this fresh instance
+        assert b is not a
+    assert MyApp.instance() is a  # global untouched, exception-safe
+
+    scope.get(MyApp)  # -> b, retrieve what was created in-scope
+    with scope():  # re-entering resumes the same registry
+        assert MyApp.instance() is b
+
+Key semantics:
+
+- **Coverage is defined by the base class.** ``Foo.scope()`` only intercepts
+  ``.instance()`` for ``Foo`` and its subclasses; unrelated singletons keep
+  resolving against the global registry. Pick a narrower base to limit the blast
+  radius, or ``SingletonConfigurable`` itself for a complete blank slate (see
+  below).
+- **No fallback to the global.** Inside a scope, the first ``.instance()`` call
+  creates a fresh instance registered in the scope; :meth:`instance` never reads,
+  creates, or mutates the process-global ``_instance``, and
+  :meth:`~traitlets.config.SingletonConfigurable.initialized` is ``False`` until
+  that first in-scope creation.
+- **Pre-seeding.** :meth:`~traitlets.config.SingletonScope.add` registers an
+  instance you built yourself, so that ``.instance()`` returns *that* object
+  inside the scope (see :ref:`singleton-scope-injection`).
+- **Nesting and propagation.** Scopes nest; the innermost active scope covering a
+  class wins, and blocks restore in LIFO order (even on exceptions). Because the
+  active scope lives in a :class:`~contextvars.ContextVar`, an :mod:`asyncio` task
+  created inside a scope inherits it. A new :class:`threading.Thread` started
+  inside a scope inherits it only when :data:`sys.flags.thread_inherit_context`
+  is set (see the caveat below); otherwise the thread falls through to the global
+  registry.
+- **Direct construction is never intercepted.** ``MyApp()`` always builds a new,
+  unregistered object, in or out of a scope.
+
+" before "Having described these main concepts" }
+        }
+        step "The thread part warns that a free-threaded build passes the scope to child threads. Its example gives each worker thread its own scope and instance on every build. It does not say that this example also triggers the `RuntimeWarning` there." {
+            file "docs/source/config.rst" changed { insert ".. warning::
+
+   **Free-threaded builds inherit the scope in child threads.** Whether a newly
+   started :class:`threading.Thread` inherits the parent's active scope is
+   governed by :data:`sys.flags.thread_inherit_context`. On the default
+   GIL-enabled build this flag is *false*, so a child thread starts with an empty
+   :class:`~contextvars.Context` and its ``.instance()`` calls fall through to the
+   process-global registry. On the free-threaded build (e.g. ``3.14t``) the flag
+   defaults to *true*, so a child thread starts with a copy of the parent's
+   context and therefore resolves ``.instance()`` **within** the parent's scope.
+   (The same is true on any build launched with ``-X thread_inherit_context=1``.)
+
+   Do not rely on child threads escaping a scope. Activating a scope while this
+   flag is enabled emits a :class:`RuntimeWarning`. If you need per-thread
+   isolation, have each thread activate its *own* scope rather than depending on
+   non-inheritance — that pattern (below) works identically on both builds.
+
+Giving each worker thread its own isolated singleton works on every build: have
+every thread activate its own scope. Any ``.instance()`` calls made by that
+thread — directly or deep inside code it calls — then resolve to a per-thread
+instance, while the process-global singleton is left untouched:
+
+.. sourcecode:: python
+
+    import threading
+    from traitlets.config import SingletonConfigurable
+
+
+    class MyApp(SingletonConfigurable):
+        pass
+
+
+    seen = {}
+
+
+    def worker(name):
+        scope = MyApp.scope()  # a fresh registry, private to this thread
+        with scope():  # activate it for this thread's extent
+            app = MyApp.instance()  # created once, here...
+            assert MyApp.instance() is app  # ...and reused within the thread
+            seen[name] = app
+
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    # each thread got its own distinct instance
+    assert len({id(app) for app in seen.values()}) == 3
+    # and none of them is the process-global singleton
+    assert all(app is not MyApp.instance() for app in seen.values())
+
+" before "Having described these main concepts" }
+        }
+        step "The part \"A complete blank slate\" shows that `SingletonConfigurable.scope()` isolates every singleton at once. It explains the double call `scope()()` and advises a narrower base class when one subtree is enough." {
+            file "docs/source/config.rst" changed { insert "A complete blank slate
+**********************
+
+.. versionadded:: 5.17
+
+Because coverage is just ``issubclass(cls, base)``, scoping the root class —
+:class:`~traitlets.config.SingletonConfigurable` itself — covers *every*
+singleton in the process at once. This gives you a clean-room registry in which
+no singleton has been created yet, which is what you usually want when running a
+test, or any self-contained piece of work, in full isolation:
+
+.. sourcecode:: python
+
+    from traitlets.config import SingletonConfigurable
+
+
+    class Foo(SingletonConfigurable):
+        pass
+
+
+    class Bar(SingletonConfigurable):
+        pass
+
+
+    foo, bar = Foo.instance(), Bar.instance()  # process-global instances
+
+    with SingletonConfigurable.scope()():  # covers every singleton
+        # nothing has been created in here yet
+        assert not Foo.initialized()
+        assert not Bar.initialized()
+
+        assert Foo.instance() is not foo  # every subtree resolves fresh
+        assert Bar.instance() is not bar
+
+    # the process-global registry was never read, created, or mutated
+    assert Foo.instance() is foo
+    assert Bar.instance() is bar
+
+Note the double call: ``SingletonConfigurable.scope()`` *builds* the scope and
+``()`` *activates* it. Bind it to a name if you want to inspect the registry
+afterwards or re-enter it later::
+
+    blank = SingletonConfigurable.scope()
+    with blank():
+        ...
+    blank.get(Foo)  # what was created inside
+
+Since this covers everything, it is the widest possible blast radius: prefer a
+narrower base when you only need to isolate one subtree.
+
+" before "Having described these main concepts" }
+        }
+        step "The part \"Injecting a specific instance\" shows how `add` makes `App.instance()` return a prepared object, such as a test double that is a subclass of `App`." {
+            file "docs/source/config.rst" changed { insert ".. _singleton-scope-injection:
+
+Injecting a specific instance
+*****************************
+
+.. versionadded:: 5.17
+
+Inside a scope, the first ``.instance()`` call constructs a fresh object of the
+class it was called on. When you need ``.instance()`` to hand back a *particular*
+object instead — a test double, a subclass, or something built by a factory —
+pre-seed the registry with :meth:`~traitlets.config.SingletonScope.add`. This is
+the only way to control *which* object uncontrolled code receives:
+
+.. sourcecode:: python
+
+    class App(SingletonConfigurable):
+        pass
+
+
+    class FakeApp(App):  # a stand-in used only by the test
+        pass
+
+
+    fake = FakeApp()
+
+    scope = App.scope()
+    scope.add(fake)  # register before anything resolves
+    with scope():
+        third_party_function()  # its internal App.instance() returns `fake`
+        assert App.instance() is fake
+
+``add`` writes through to the singleton ancestors of the instance's class, the
+same way the classic global path does, so the object is also returned when
+resolving via a parent class (``App.instance()`` above, not just
+``FakeApp.instance()``).
+
+" before "Having described these main concepts" }
+        }
+}
+
+step "The pre-commit hook `prettier` now uses the Node.js of the system, because `language_version` is `system`. The hook needs an installed Node.js. The message does not name this change." {
+    file ".pre-commit-config.yaml" changed {
+        insert "        language_version: system\n" after "        types_or: [yaml, html, json]\n"
+    }
+}

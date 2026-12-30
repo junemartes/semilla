@@ -1,0 +1,72 @@
+step "On Koa, a request that the authorization checker allows now waits for the controller action. The checker is the user function that decides if an `@Authorized` action can run. Before, the authorization middleware called `next()` but did not return its promise. Koa could then send its default 404 response before the action set the body." {
+    file "src/driver/koa/KoaDriver.ts" {
+        in fn registerAction {
+            step "The inner function `handleError` runs for each checker result, also for an allowed one. It now returns the promise of `next()`, so the promise chain of an async checker waits for the action. With an async checker, a later rejection from `next()` now also reaches the `.catch` below and `this.handleError`." {
+                replace { next(); } => { return next(); }
+            }
+            step "For a checker that returns a plain boolean, the middleware now returns the result of `handleError`, so Koa waits for the action here too. For a denied request with `defaultErrorHandler: false`, the rejected promise now reaches Koa. Before, nothing handled that rejection." {
+                replace { handleError(checkResult); } => { return handleError(checkResult); }
+            }
+        }
+    }
+}
+
+step "A checker that throws synchronously now gets the same error response as a checker that returns a rejected promise. With default error handling, an `HttpError` gives its `httpCode`, a plain `Error` gives 500, and a JSON controller gets a JSON body. Before, the exception left the middleware, so the driver did not write this response. A missing `authorizationChecker` still throws outside the new `try`." {
+    step "On Express, the `catch` calls `this.handleError`, which writes the response and then calls `next(error)`. Express error middleware thus still receives the error, but by default the response is already sent." {
+        file "src/driver/express/ExpressDriver.ts" {
+            in fn registerAction {
+                wrap { const checkResult = …; const handleError = …; if (isPromiseLike(checkResult)) { … } else { … } } => {
+                    try { … } catch (error) {
+                        this.handleError(error, actionMetadata, action);
+                    }
+                }
+            }
+        }
+    }
+    step "On Koa, the `catch` returns the promise of `this.handleError`, so Koa waits for the error response. Look twice: with default error handling, `this.handleError` resolves after it writes the response. An outer Koa middleware with its own `try`/`catch` no longer sees a synchronous checker error. With `defaultErrorHandler: false`, the error still rejects and reaches it." {
+        file "src/driver/koa/KoaDriver.ts" {
+            in fn registerAction {
+                wrap { const checkResult = …; const handleError = …; if (isPromiseLike(checkResult)) { … } else { … } } => {
+                    try { … } catch (error) {
+                        return this.handleError(error, actionMetadata, action);
+                    }
+                }            }
+        }
+    }
+}
+
+step "On Express, the inner `handleError` no longer returns the result of `this.handleError` for a denied request. No caller used that value, so the response stays the same." {
+    file "src/driver/express/ExpressDriver.ts" {
+        in fn registerAction {
+            replace { return this.handleError($..args); } => { this.handleError($..args); }
+        }
+    }
+}
+
+step "The tests now run sync and async checkers on both Express and Koa, for allowed requests and for thrown errors. No test covers a sync checker that returns `false`, or `defaultErrorHandler: false` with a checker." {
+    file "test/functional/auth-decorator.spec.ts" {
+        step "A sync checker that returns `true` gives status 200 and the body of the action, with and without roles. This is a copy of the async suite, whose title now says `(async)`." {
+            copy { describe("Controller responds with value when Authorization succeeds", function () { … }); } to before { describe("Authorized Decorators Http Status Code", function () { … }); } {
+                replace { "Controller responds with value when Authorization succeeds" } => { "Controller responds with value when Authorization succeeds (sync)" }
+                replace { async (action: Action, roles?: string[]) => { $..body } } => { (action: Action, roles?: string[]) => { $..body } }
+            }
+            replace { "Controller responds with value when Authorization succeeds" } => { "Controller responds with value when Authorization succeeds (async)" }
+        }
+        step "The suite for an async checker that throws now throws `NotAcceptableError` and expects status 406 with that error name. Before, it threw a plain `Error` and expected 500. The test thus proves that the driver uses `httpCode`, but no checker test covers the 500 fallback now." {
+            in use "../../src/index" { add { NotAcceptableError } after { getMetadataArgsStorage } }
+            replace { "Authorization checker allows to throw" } => { "Authorization checker allows to throw (async)" }
+            replace { new Error('Custom Error') } => { new NotAcceptableError("Custom Error") }
+            replace { 500 } => { 406 }
+            replace { "Error" } => { "NotAcceptableError" }
+        }
+        step "A sync checker that throws `NotAcceptableError` must give the same 406 response and JSON body on both drivers. This suite is a copy of the async one without `async`." {
+            copy { describe("Authorization checker allows to throw", function() { … }); } {
+                replace { "Authorization checker allows to throw" } => { "Authorization checker allows to throw (sync)" }
+                replace { async (action: Action, roles?: string[]) => { $..body } } => { (action: Action, roles?: string[]) => { $..body } }
+                replace { new Error('Custom Error') } => { new NotAcceptableError("Custom Error") }
+                replace { 500 } => { 406 }
+                replace { "Error" } => { "NotAcceptableError" }
+            }
+        }
+    }
+}

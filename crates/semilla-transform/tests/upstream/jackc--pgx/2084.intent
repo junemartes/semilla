@@ -1,0 +1,31 @@
+step "The new package `multitracer` lets one connection or pool report to several tracers. `ConnConfig.Tracer` accepts only one `pgx.QueryTracer`, so a caller can now set it to `multitracer.New(a, b)`. Existing code in pgx does not change." {
+    step "`Tracer` holds one exported slice for each of the seven tracer interfaces of `pgx` and `pgxpool`. Each method calls the tracers of its slice in slice order, and does nothing when the slice is empty. `Tracer` always implements all seven interfaces, so pgx always sees a batch tracer. When a caller closes rows from a batch `Query`, a query-only tracer inside `Tracer` gets no `TraceQueryEnd`; set directly, it gets one." {
+        add file "multitracer/tracer.go"
+    }
+    step "`New` puts each argument in `QueryTracers`, and by type assertion in the slice of each other interface that it implements. Each argument must implement `pgx.QueryTracer`; for a tracer that does not, a caller can fill the exported slices directly. `New` does not reject a `nil` argument: it goes into `QueryTracers`, and the first traced query panics." {
+        file "multitracer/tracer.go" { add fn New }
+    }
+    step "Each `Start` method passes the context that one tracer returns to the next tracer, and returns the last one. pgx passes that final context to the later methods of the operation, which give it to every tracer. If two tracers store a value under the same context key, both read the value of the later tracer. The `End` methods use the same order as the `Start` methods, not the reverse order." {
+        file "multitracer/tracer.go" {
+            add fn TraceQueryStart
+            add fn TraceQueryEnd
+            add fn TraceBatchStart
+            add fn TraceBatchQuery
+            add fn TraceBatchEnd
+            add fn TraceCopyFromStart
+            add fn TraceCopyFromEnd
+            add fn TracePrepareStart
+            add fn TracePrepareEnd
+            add fn TraceConnectStart
+            add fn TraceConnectEnd
+            add fn TraceAcquireStart
+            add fn TraceAcquireEnd
+        }
+    }
+}
+step "`TestNew` proves how `New` sorts its arguments. A tracer with all seven interfaces must appear in all seven slices. A tracer with only the query and `CopyFrom` methods must appear in those two slices, after the full tracer. No test calls a `Trace…` method of `Tracer`, so the call order and the passing of the context have no test." {
+    add file "multitracer/tracer_test.go"
+}
+step "The package documentation of `pgx` names `multitracer.Tracer` as the way to combine several tracers." {
+    file "doc.go" { text "ConnConfig.Tracer." => "ConnConfig.Tracer. To combine several tracers you can use the multitracer.Tracer." }
+}

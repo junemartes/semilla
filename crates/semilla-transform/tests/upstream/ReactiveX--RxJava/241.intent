@@ -1,0 +1,69 @@
+step "The new public class `ReplaySubject` keeps every value that it receives. It sends all of them to each new observer, also when the observer subscribes after the end. The existing `DefaultSubject` sends only the events that arrive after the subscription. Look twice at `onNext` after the end: a later observer still receives that value, and no test detects this." {
+    step "`create()` is the only way to make a `ReplaySubject`. A new observer first gets the history outside the lock, then the stored error or completion, or a place among the live observers. The history has no limit and is never cleared. `onNext`, `onCompleted`, and `onError` call the live observers while they hold the lock, so a slow observer blocks the subject. `onError` does nothing after an end, but `onNext` has no such check. The nested `UnitTest` proves the replay after completion, after an error, and in the middle of a sequence. It also proves that an observer gets nothing after it unsubscribes. `testCompleted` and `testError` send \"four\" after the end, but their checks do not see that the later observer receives it." {
+        file "rxjava-core/src/main/java/rx/subjects/ReplaySubject.java" {
+            add class ReplaySubject
+        }
+    }
+    step "The new file has the license header and imports JUnit and Mockito, because the tests are in the production source file." {
+        add file "rxjava-core/src/main/java/rx/subjects/ReplaySubject.java"
+    }
+}
+
+step "New tests record the current behavior of `DefaultSubject`, which has no change in its production code. The message speaks of a merge with `PublishedSubject`, but no such class is in the old tree." {
+    file "rxjava-core/src/main/java/rx/subjects/DefaultSubject.java" {
+        step "`testCompleted` and `testError` prove that a live observer gets three values once and only the first end event. They do not check that the later value \"four\" stays away. A second observer subscribes after the end and still gets later events. The check for it, `assertNeverObserver`, is commented out with `todo bug?`, so this helper has no caller." {
+            in class UnitTest {
+                add field testException
+                add fn testCompleted
+                add fn assertCompletedObserver
+                add fn assertNeverObserver
+                add fn testError
+                add fn assertErrorObserver
+            }
+        }
+        step "`testSubscribeMidSequence` proves that an observer that subscribes after \"two\" gets only \"three\" and the completion. `testUnsubscribeFirstObserver` proves that an observer gets nothing after it unsubscribes, while a second observer continues." {
+            in class UnitTest {
+                add fn testSubscribeMidSequence
+                add fn assertCompletedStartingWithThreeObserver
+                add fn testUnsubscribeFirstObserver
+                add fn assertObservedUntilTwo
+            }
+        }
+        step "`testUnsubscribe` proves that an observer can unsubscribe inside its own callback. It runs the new helper `UnsubscribeTester` with one completion, one error, and one value. Each run uses a new `DefaultSubject`." {
+            in class UnitTest {
+                add fn testUnsubscribe
+            }
+        }
+        step "The tests need Mockito for the mock observers and `Func0` for the function that creates the subject." {
+            add { import static org.mockito.Matchers.*; }
+            add { import static org.mockito.Mockito.*; }
+            add { import org.mockito.Mockito; }
+            add { import rx.util.functions.Func0; }
+        }
+    }
+}
+
+step "The new package-private test helper `UnsubscribeTester` checks that observers can unsubscribe inside a callback. The tests of `ReplaySubject` and `DefaultSubject` use it." {
+    step "For each event type, `test` subscribes two observers to one new subject and causes the event once. Each observer unsubscribes in its callback, and `assertPassed` fails if an observer did not get the event. A `null` generator skips its event type. The helper fails if an event arrives after the unsubscribe. The two test classes cause only one event for each subject, so they do not prove that later events stop. An observer that gets its event during `subscribe` has no subscription yet, so it does not unsubscribe and `assertPassed` fails." {
+        add file "rxjava-core/src/main/java/rx/subjects/UnsubscribeTester.java"
+    }
+}
+
+step "The package-private test helper `Tester` in `rx.operators` is now `OperatorTester`. Its code does the same as before." {
+    step "The class, its constructor, and its file get the new name. The tests of `observeOn`, `subscribeOn`, and `take` use it." {
+        file "rxjava-core/src/main/java/rx/operators/Tester.java" => "rxjava-core/src/main/java/rx/operators/OperatorTester.java"
+        rename Tester => OperatorTester
+    }
+    step "The file gets the Apache license header that it did not have. A comment in the class now says that the final place of `OperatorTester` and `UnsubscribeTester` is not decided. A public `rx.testing` package is one option." {
+        file "rxjava-core/src/main/java/rx/operators/Tester.java" {
+            add comment "/**\n * Copyright 2013 Netflix, Inc.\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n * http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */" before { package rx.operators; }
+            text "without breaking backwards compatibility.\n" => "without breaking backwards compatibility.\n     * \n     * benjchristensen => I'm procrastinating the decision of where and how these types of classes (see rx.subjects.UnsubscribeTester) should exist.\n     * If they are only for internal implementations then I don't want them as part of the API.\n     * If they are truly useful for everyone to use then an \"rx.testing\" package may make sense.\n"
+        }
+    }
+}
+
+step "The empty lines of the license header in `DefaultSubject.java` get a space at the end. The text of the license stays the same." {
+    file "rxjava-core/src/main/java/rx/subjects/DefaultSubject.java" {
+        text "\n *\n" => "\n * \n"
+    }
+}

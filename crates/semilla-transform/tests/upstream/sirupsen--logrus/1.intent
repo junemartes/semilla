@@ -1,0 +1,144 @@
+step "The repository gets its first Go code: the package `logrus`, a logger that writes each event as a message plus named fields. Before, it held only a README. A caller creates a `Logger`, adds fields, and calls a method for a level such as `Info`. One global variable, `Level`, filters the events of all loggers." {
+    step "`Fields` is the map that holds the data of one event. The levels run from `LevelPanic` (0) to `LevelDebug` (5), so a higher number means more output. `Level` starts at `LevelInfo`, which hides only debug events. It is a plain package variable: no logger can have its own level, and no lock protects a change of it." {
+        add file "logrus.go"
+    }
+    step "`New` returns a `Logger` that writes to stdout as text, with no hooks. A hook is code of the caller that runs after an event of a chosen level. A caller changes `Out`, `Formatter`, and `Hooks` directly, because there are no setter methods. The private mutex `mu` serializes the writes to `Out`." {
+        add file "logger.go"
+        file "logger.go" { add fn New }
+    }
+    step "`WithField` and `WithFields` on a `Logger` create a new `Entry`, the object that collects the fields of one event. The `Logger` itself keeps no fields, so later events do not get them." {
+        file "logger.go" { add fn WithField; add fn WithFields }
+    }
+    step "On an `Entry`, `WithField` and `WithFields` write into its own map and return the same entry. An entry that a caller keeps thus collects every later field. No lock protects the map, so two goroutines must not share one entry." {
+        add file "entry.go"
+        file "entry.go" { add fn NewEntry; add fn WithField; add fn WithFields }
+    }
+    step "`log` sets `time`, `level`, and `msg`, then formats the entry and writes it to `Out` under the mutex. It overwrites caller fields with these three names. A format or write error goes only to stderr. After a format error, `log` writes nothing to `Out`, but the hooks still fire." {
+        file "entry.go" { add fn log }
+    }
+    step "`Reader` and `String` return the formatted entry and pass on a formatter error. With the default text formatter, both panic on an entry that was never logged, because `level` is not set yet." {
+        file "entry.go" { add fn Reader; add fn String }
+    }
+}
+
+step "`Entry` and `Logger` get print methods for the levels, with `f` and `ln` forms named like those of the standard library. Three results need a second look: `Errorf` logs at the info level, `Panic` normally panics with an empty string, and the `ln` forms add no spaces between strings." {
+    step "Each of these methods does nothing when `Level` is lower than its own level. Otherwise it writes the event first and then fires the hooks of that level. `Print` is the same as `Info`. The methods ignore the error that `Hooks.Fire` returns, so a failed hook leaves no trace." {
+        file "entry.go" { add fn Debug; add fn Info; add fn Print; add fn Warn; add fn Error }
+    }
+    step "`Fatal` logs the event, fires the hooks, and exits with status 1. The exit is outside the level check. With `Level` at `LevelPanic`, the program therefore stops with no log line and no hook." {
+        file "entry.go" { add fn Fatal }
+    }
+    step "`Panic` logs the event, fires the hooks, and panics with the string that `log` returns. `log` reads that string after `io.Copy` has emptied the buffer, so a successful write gives an empty panic value. The last `panic` with the real message never runs, because no level is lower than `LevelPanic`." {
+        file "entry.go" { add fn Panic }
+    }
+    step "The `f` methods format the message with `fmt.Sprintf` and call the plain method of their level. `Warningf` is a second name for `Warnf`." {
+        file "entry.go" { add fn Debugf; add fn Infof; add fn Printf; add fn Warnf; add fn Warningf; add fn Fatalf; add fn Panicf }
+    }
+    step "`Errorf` calls `Print`, not `Error`. Its events get the level `info` and fire the info hooks, so an error hook never sees them. With `Level` at `LevelError` or `LevelWarn`, they disappear. No test covers this." {
+        file "entry.go" { add fn Errorf }
+    }
+    step "The `ln` methods use `fmt.Sprint`, not `fmt.Sprintln`. `Println(\"a\", \"b\")` thus logs `ab`, while the standard library prints `a b`. `Errorln` does call `Error`, unlike `Errorf`." {
+        file "entry.go" { add fn Debugln; add fn Infoln; add fn Println; add fn Warnln; add fn Warningln; add fn Errorln; add fn Fatalln; add fn Panicln }
+    }
+    step "Each print method of `Logger` creates an empty `Entry` and calls the entry method of the same level. `Logger.Errorf` thus also logs at the info level. The `Warning` forms call the `Warn` forms. `Entry` has `Warningf` and `Warningln`, but no plain `Warning`." {
+        file "logger.go" {
+            add fn Debugf; add fn Infof; add fn Printf; add fn Warnf; add fn Warningf; add fn Errorf; add fn Fatalf; add fn Panicf
+            add fn Debug; add fn Info; add fn Print; add fn Warn; add fn Warning; add fn Error; add fn Fatal; add fn Panic
+            add fn Debugln; add fn Infoln; add fn Println; add fn Warnln; add fn Warningln; add fn Errorln; add fn Fatalln; add fn Panicln
+        }
+    }
+}
+
+step "`StandardLogger` is meant as the parameter type for libraries that accept either a standard library logger or a logrus logger. It accepts neither, because it requires a method `Printfln`. `log.Logger`, `Logger`, and `Entry` have only `Println`, so a caller that passes one of them gets a compile error." {
+    file "logrus.go" { add interface StandardLogger }
+}
+
+step "A `Formatter` turns an entry into the bytes that the logger writes. The package has a text formatter, which is the default, and a JSON formatter. The text formatter loses the message, the level, and the time when stdout is not a terminal. The pull request text promises different logging in development and production, but no code selects a formatter by environment." {
+    step "`Formatter` has one method, `Format`. A caller can assign its own type to `Logger.Formatter`." {
+        add file "formatter.go"
+    }
+    step "`Format` of `TextFormatter` prints a four-letter level, the seconds since program start, the message, and then the other fields sorted by name. It prints the first three only when `os.Stdout` is a terminal, even if `Out` is a different writer. Without a terminal, a plain `Info(\"x\")` writes only an empty line. The field names keep their color codes in both cases." {
+        file "text_formatter.go" { add fn Format }
+    }
+    step "The colors separate the levels: `warning` is yellow, `fatal` and `panic` are red, and all others are blue, also `error`. Nothing uses the constants `green` and `nocolor`. The terminal check adds the dependency `github.com/burke/ttyutils`." {
+        add file "text_formatter.go"
+    }
+    step "`miniTS` gives the text formatter its short timestamp: whole seconds since the package was initialized." {
+        file "entry.go" { add var baseTimestamp; add fn init; add fn miniTS }
+    }
+    step "`JSONFormatter` writes all fields, including `time`, `level`, and `msg`, as one JSON object per line. It returns an error for a value that JSON cannot hold, such as a channel. The logger then reports the error on stderr and writes no line for the event." {
+        add file "json_formatter.go"
+    }
+}
+
+step "A `Hook` lets a caller run its own code after an event of chosen levels, for example to report errors to a different service. The pull request text says that warnings, fatal messages, and panics go to Airbrake. The package contains no such hook, so a caller must write and register one." {
+    step "A hook names its levels in `Levels` and does its work in `Fire`. `Fire` gets the entry after the write and outside the mutex, so a hook can log with the same logger." {
+        add file "hooks.go"
+    }
+    step "`Add` calls `Levels` once and registers the hook for each level in the result. No lock protects the map, so a caller must add hooks before other goroutines log." {
+        file "hooks.go" { add fn Add }
+    }
+    step "`Fire` of the hook map runs the hooks of one level in the order of registration, in the goroutine that logs. The first hook that fails stops the later hooks for that event." {
+        file "hooks.go" { add fn Fire }
+    }
+}
+
+step "The tests log through `JSONFormatter` into a buffer and decode the result. They prove that `Print` and `Info` write the level `info`, that `Warn` writes `warning`, and that the message arrives unchanged. They do not cover the text formatter, hooks, level filtering, `Errorf`, `Fatal`, or `Panic`. They need the package `github.com/stretchr/testify`." {
+    add file "logrus_test.go"
+}
+
+step "The example program logs events with fields through the default text formatter. Its endless loop runs only once, because the last call in the body is `Fatal`, which exits with status 1." {
+    add file "examples/text.go"
+}
+
+step "The README now describes the structured logger instead of the earlier design with built-in Airbrake reports and logger prefixes. Several of its examples do not match the code: `AddHook`, `SetFormatter`, and `AsError` do not exist, and no code adds the field `file`." {
+    step "The introduction now calls the package structured and completely compatible with the standard library logger. The `ln` methods and `StandardLogger` do not keep that claim." {
+        file "README.md" changed {
+            insert "structured " after "simple, opinionated "
+            replace " for Go. It has three debugging\nlevels:" => " for Go which is\ncompletely API compatible with the standard library logger."
+        }
+    }
+    step "The list of the levels Debug, Info, Warning, and Fatal goes away, with its promise that warnings and fatal messages go to Airbrake." {
+        file "README.md" changed {
+            delete "* `LevelDebug`: Debugging, usually turned off for deploys.\n* `LevelInfo`: Info, useful for monitoring in production.\n* `LevelWarning`: Warnings that should definitely be noted. These are sent to\n  `airbrake`.\n* `LevelFatal`: Fatal messages that causes the application to crash. These are\n  sent to `airbrake`.\n\n"
+        }
+    }
+    step "The section Fields tells the reader to put variable data into fields instead of into the message text. Its example passes `&logrus.Fields{…}`, but `WithFields` takes the map itself, so the example does not compile." {
+        file "README.md" changed {
+            replace "## Usage" => "#### Fields"
+            replace "The global logging level is set by: `logrus.Level = logrus.{LevelDebug,LevelWarning,LevelFatal}`." => "Logrus encourages careful, informative logging. It encourages the use of logging\nfields instead of long, unparseable error messages. For example, instead of:\n`log.Fatalf(\"Failed to send event %s to topic %s with key %d\")`, you should log\nthe much more discoverable:\n\n```go\nlog = logrus.New()\nlog.WithFields(&logrus.Fields{\n  \"event\": event,\n  \"topic\": topic,\n  \"key\": key\n}).Fatal(\"Failed to send event\")\n```\n\nWe've found this API forces you to think about logging in a way that produces\nmuch more useful logging messages. The `WithFields` call is optional.\n\nIn general, with Logrus using any of the `printf`-family functions should be\nseen as a hint you want to add a field, however, you can still use the\n`printf`-family functions with Logrus."
+        }
+    }
+    step "The section Hooks replaces the note about the Airbrake settings and shows Airbrake as an example of a hook. The example calls `log.AddHook` with a level name and a function. The code instead needs a `Hook` value and `log.Hooks.Add`." {
+        file "README.md" changed {
+            replace "Note that for `airbrake` to work, `airbrake.Endpoint` and `airbrake.ApiKey`\nshould be set." => "#### Hooks\n\nYou can add hooks for logging levels. For example to send errors to an exception\ntracking service:\n\n```go\nlog.AddHook(\"error\", func(entry logrus.Entry) {\n  err := airbrake.Notify(errors.New(entry.String()))\n  if err != nil {\n    log.WithFields(logrus.Fields{\n      \"source\": \"airbrake\",\n      \"endpoint\": airbrake.Endpoint,\n    }).Info(\"Failed to send error to Airbrake\")\n  }\n})\n```"
+        }
+    }
+    step "The section Level logging lists six levels and shows one call for each on a logger value. It replaces the text about a global logger and the calls on the package, such as `logrus.Debug`, which the code does not have." {
+        file "README.md" changed {
+            replace "There is a global logger, which new loggers inherit their settings from when\ncreated (see example below), such as the place to redirect output. Logging can\nbe done with the global logging module:" => "#### Level logging\n\nLogrus has six levels: Debug, Info, Warning, Error, Fatal and Panic."
+            replace "logrus.Debug(\"Something debugworthy happened: %s\", importantStuff)\nlogrus.Info(\"Something infoworthy happened: %s\", importantStuff)\n\nlogrus.Warning(\"Something bad happened: %s\", importantStuff)\n// Reports to Airbrake\n\nlogrus.Fatal(\"Something fatal happened: %s\", importantStuff)\n// Reports to Airbrake\n// Then exits\n" => "log.Debug(\"Useful debugging information.\")\nlog.Info(\"Something noteworthy happened!\")\nlog.Warn(\"You should probably take a look at this.\")\nlog.Error(\"Something failed but I'm not quitting.\")\nlog.Fatal(\"Bye.\")\nlog.Panic(\"I'm bailing.\")\n"
+        }
+    }
+    step "A code example sets the global `Level` and names info as the default. This replaces the advice to give each type its own logger with a prefix, and the `Walrus` example for it. The code has no prefix and no `NewLogger`." {
+        file "README.md" changed {
+            replace "Types are encouraged to include their own logging object. This allows to set a\ncontext dependent prefix to know where a certain message is coming from, without\ncluttering every single message with this." => "You can set the logging level:"
+            replace "type Walrus struct {\n  TuskSize uint64\n  Sex      bool\n  logger logrus.Logger\n}\n\nfunc NewWalrus(tuskSize uint64, sex bool) *Walrus {\n  return &Walrus{\n    TuskSize: tuskSize,\n    Sex: bool,\n    logger: logrus.NewLogger(\"Walrus\"),\n  }\n}\n\nfunc (walrus *Walrus) Mate(partner *Walrus) error {\n  if walrus.Sex == partner.Sex {\n    return errors.New(\"Incompatible mating partner.\")\n  }\n\n  walrus.logger.Info(\"Walrus with tusk sizes %d and %d are mating!\", walrus.TuskSize, partner.TuskSize)\n  // Generates a logging message: <timestamp> [Info] [Walrus] Walrus with tusk sizes <int> and <int> are mating!\n\n  // Walrus mating happens here\n\n  return nil\n}\n" => "// Will log anything that is info or above, default.\nlogrus.Level = LevelInfo\n"
+        }
+    }
+    step "The section Entries lists four automatic fields: `time`, `msg`, `level`, and `file`. The code sets only the first three. It sets `time` when the event is logged, not when the entry is created as the text says." {
+        file "README.md" changed {
+            insert "\n#### Entries\n\nBesides the fields added with `WithField` or `WithFields` some fields are\nautomatically added to all logging events:\n\n1. `time`. The timestamp when the entry was created.\n2. `msg`. The logging message passed to `{Info,Warn,Error,Fatal,Panic}` after\n   the `AddFields` call. E.g. `Failed to send event.`\n3. `level`. The logging level. E.g. `info`.\n4. `file`. The file (and line) where the logging entry was created. E.g.,\n   `main.go:82`.\n" at end
+        }
+    }
+    step "The section Environments says that the application itself must choose a formatter for production or development. Its example calls `log.SetFormatter`, but the code needs an assignment to `log.Formatter`." {
+        file "README.md" changed {
+            insert "\n#### Environments\n\nLogrus has no notion of environment. If you wish for hooks and formatters to\nonly be used in specific environments, you should handle that yourself. For\nexample, if your application has a global variable `Environment`, which is a\nstring representation of the environment you could do:\n\n```go\ninit() {\n  // do something here to set environment depending on an environment variable\n  // or command-line flag\n\n  if Environment == \"production\" {\n    log.SetFormatter(logrus.JSONFormatter)\n  } else {\n    // The TextFormatter is default, you don't actually have to do this.\n    log.SetFormatter(logrus.TextFormatter)\n  }\n}\n```\n" at end
+        }
+    }
+    step "The section Formats describes the two formatters and a custom one. It says that text output has no colors without a terminal, but the code still colors the field names. The custom example passes a function to `SetFormatter`, while the code needs a type with a `Format` method." {
+        file "README.md" changed {
+            insert "\n#### Formats\n\nThe built in logging formatters are:\n\n* `logrus.TextFormatter`. Logs the event in colors if stdout is a tty, otherwise\n  without colors.\n* `logrus.JSONFormatter`. Logs fields as JSON.\n\nYou can define your formatter taking an entry. `entry.Data` is a `Fields` type\nwhich is a `map[string]interface{}` with all your fields as well as the default\nones (see Entries above):\n\n```go\nlog.SetFormatter(func(entry *logrus.Entry) {\n  serialized, err = json.Marshal(entry.Data)\n  if err != nil {\n    return nil, log.WithFields(&logrus.Fields{\n      \"source\": \"log formatter\",\n      \"entry\": entry.Data\n    }).AsError(\"Failed to serialize log entry to JSON\")\n  }\n})\n```\n" at end
+        }
+    }
+}

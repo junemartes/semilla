@@ -1,0 +1,136 @@
+step "C++ callers of `Ucl::parse` can now register their own macros and choose what happens to a duplicate key. The new last argument `duplicate_strategy` defaults to `UCL_DUPLICATE_APPEND`, the only strategy of these overloads before. `parse_from_file` gets neither option, and no test covers the new overloads. Look twice at null input: `parse (const char *, err)` loses its null check." {
+    file "include/ucl++.h" {
+        step "`macro_handler_s` holds the C callback of one macro: a plain handler, or a context handler that also receives the top object. Callers pass a vector of tuples with the macro name, this struct, and a user data pointer. The vector is a non-const reference, so a caller cannot pass a temporary." {
+            add { #include <tuple> }
+            add { typedef struct { … } macro_handler_s; }
+        }
+        step "The overload for a string with a variable map now takes the macros and registers them before the parse. A macro with both handlers uses only `handler`, and a macro with none is skipped without an error. A null user data pointer is replaced by the parser itself, so the callback can call the parser functions. The text is now parsed with the chosen strategy and the default priority of the parser." {
+            replace { static Ucl parse (const std::string &in, const std::map<std::string, std::string> &vars, std::string &err) { $..body } } => {
+                static Ucl parse (const std::string &in, const std::map<std::string, std::string> &vars,
+                    std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros,
+                    std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { $..body }
+            } {
+                replace { [&vars] (ucl_parser *parser) { $..old } } => {
+                    [&vars, &macros] (ucl_parser *parser) {
+                        $..old
+                        for (const auto & macro : macros) {
+                            if( std::get<1>(macro).handler != NULL ) {
+                                ucl_parser_register_macro (parser, std::get<0>(macro).c_str(), std::get<1>(macro).handler,
+                                    ((std::get<2>(macro) == NULL) ? reinterpret_cast<void*>(parser) : std::get<2>(macro)) );
+                            }
+                            else if( std::get<1>(macro).ctx_handler != NULL ) {
+                                ucl_parser_register_context_macro (parser, std::get<0>(macro).c_str(), std::get<1>(macro).ctx_handler,
+                                    ((std::get<2>(macro) == NULL) ? reinterpret_cast<void*>(parser) : std::get<2>(macro)) );
+                            }
+                        }
+                    }
+                }
+                replace { [&in] (ucl_parser *parser) { return ucl_parser_add_chunk (parser, $data, $size); } } => {
+                    [&in, &duplicate_strategy] (struct ucl_parser *parser) -> bool {
+                        return ucl_parser_add_chunk_full (parser, $data, $size,
+                            (unsigned int)ucl_parser_get_default_priority (parser), duplicate_strategy, UCL_PARSE_UCL);
+                    }
+                }
+            }
+        }
+        step "The overload for a string with a `variable_replacer`, the callback object that supplies variable values, changes in the same way. It uses the same rules for the two handlers, the user data, the strategy, and the priority." {
+            replace { static Ucl parse (const std::string &in, const variable_replacer &replacer, std::string &err) { $..body } } => {
+                static Ucl parse (const std::string &in, const variable_replacer &replacer,
+                    std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros,
+                    std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { $..body }
+            } {
+                replace { [&replacer] (ucl_parser *parser) { $..old } } => {
+                    [&replacer, &macros] (ucl_parser *parser) {
+                        $..old
+                        for (const auto & macro : macros) {
+                            if( std::get<1>(macro).handler != NULL )
+                            {
+                                ucl_parser_register_macro (parser, std::get<0>(macro).c_str(), std::get<1>(macro).handler,
+                                    ((std::get<2>(macro) == NULL) ? reinterpret_cast<void*>(parser) : std::get<2>(macro)) );
+                            }
+                            else if( std::get<1>(macro).ctx_handler != NULL )
+                            {
+                                ucl_parser_register_context_macro (parser, std::get<0>(macro).c_str(), std::get<1>(macro).ctx_handler,
+                                    ((std::get<2>(macro) == NULL) ? reinterpret_cast<void*>(parser) : std::get<2>(macro)) );
+                            }
+                        }
+                    }
+                }
+                replace { [&in] (ucl_parser *parser) { return ucl_parser_add_chunk (parser, $data, $size); } } => {
+                    [&in, &duplicate_strategy] (struct ucl_parser *parser) -> bool {
+                        return ucl_parser_add_chunk_full (parser, $data, $size,
+                            (unsigned int)ucl_parser_get_default_priority (parser), duplicate_strategy, UCL_PARSE_UCL);
+                    }
+                }
+            }
+        }
+        step "The string overloads without macros keep their old arguments and add the optional strategy. With variables or a replacer, they pass an empty macro vector to the overloads above. A new overload takes macros with no variables." {
+            replace { static Ucl parse (const std::string &in, std::string &err) { return parse (in, $vars, err); } } => {
+                static Ucl parse (const std::string &in, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { return parse (in, $vars, err, duplicate_strategy); }
+            }
+            add { static Ucl parse (const std::string &in, const std::map<std::string, std::string> &vars, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { … } } before { static Ucl parse (const std::string &in, const std::map<std::string, std::string> &vars, std::string &err) { … } } unlike fn parse: "a new forwarder with an empty macro vector; the `const char *` overload with the null check stays"
+            add { static Ucl parse (const std::string &in, std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { … } } before { static Ucl parse (const std::string &in, const std::map<std::string, std::string> &vars, std::string &err) { … } } unlike fn parse: "a new overload for macros; the overload with no macros stays"
+            add { static Ucl parse (const std::string &in, const variable_replacer &replacer, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { … } } before { static Ucl parse (const std::string &in, const variable_replacer &replacer, std::string &err) { … } }
+        }
+        step "`parse (const char *, err)` no longer handles a null input. Before, it called the `const char *` overload with variables, which set `err` to \"null input\" and returned a null object. That overload has no strategy argument, so the new call with four arguments selects the `std::string` overload. A null pointer then goes into the `std::string` constructor, which is undefined behavior." {
+            replace { static Ucl parse (const char *in, std::string &err) { return parse (in, $vars, err); } } => {
+                static Ucl parse (const char *in, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { return parse (in, $vars, err, duplicate_strategy); }
+            }
+        }
+        step "New `const char *` overloads take macros alone, with variables, or with a replacer. For a null pointer, they set `err` to \"null input\" and return a null object. The replacer overload without macros keeps this check and gains the strategy. The overload with variables and no macros does not gain it." {
+            replace { static Ucl parse (const char *in, const variable_replacer &replacer, std::string &err) { $check return parse ($text, replacer, err); } } => {
+                static Ucl parse (const char *in, const variable_replacer &replacer, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { $check return parse ($text, replacer, err, duplicate_strategy); }
+            }
+            add { static Ucl parse (const char *in, std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros, std::string &err, enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND) { … } } unlike fn parse: "a new forwarder for macros with no variables; the overload with variables stays"
+            copy { static Ucl parse (const char *in, const std::map<std::string, std::string> &vars, std::string &err) { … } } to before { static Ucl parse (const char *in, const variable_replacer &replacer, std::string &err) { … } } {
+                add { std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros }
+                add { enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND }
+                replace { parse ($text, vars, err) } => { parse ($text, vars, macros, err, duplicate_strategy) }
+            }
+            copy { static Ucl parse (const char *in, const variable_replacer &replacer, std::string &err) { … } } to after { static Ucl parse (const char *in, const variable_replacer &replacer, std::string &err) { … } } {
+                add { std::vector< std::tuple< std::string /*name*/, macro_handler_s, void * /*userdata*/ > > &macros }
+                add { enum ucl_duplicate_strategy duplicate_strategy = UCL_DUPLICATE_APPEND }
+                replace { parse ($text, replacer, err) } => { parse ($text, replacer, macros, err, duplicate_strategy) }
+            }
+        }
+    }
+}
+
+step "Macro handlers get four new C functions to work with the parser during a parse. They can insert text, look at the next character, skip it, and read the enclosing objects. No test covers these functions. Look twice at `ucl_parser_insert_chunk`, which has an unsafe failure path." {
+    step "`ucl_parser_insert_chunk` parses `data` at once into the current object, before the rest of the current chunk. A chunk is one input buffer of the parser. The insert reuses the priority, strategy, and format of the current chunk, and it needs no file name. It returns false when the parser is null, when no top object exists yet, or when the parse fails." {
+        file "include/ucl.h" { add { UCL_EXTERN bool ucl_parser_insert_chunk (struct ucl_parser *parser, const unsigned char *data, size_t len); } after { UCL_EXTERN bool ucl_parser_add_chunk_priority (…); } }
+    }
+    step "The function sets the nesting level of the current stack entry to that of its parent and does not restore it. The end of a nested object in `data` then does not close the current object too, but an unmatched `}` still does. The cleanup removes the first chunk even when the add failed before it queued one. Null `data` with a nonzero `len` therefore frees the chunk of the caller, and the parser can then read through a null pointer. After a parse error in `data`, the function restores the old parser state, so the outer parse continues if the handler ignores the false result." {
+        file "src/ucl_parser.c" { add fn ucl_parser_insert_chunk }
+    }
+    step "`ucl_parser_chunk_peek` returns the next unread character of the current chunk. It returns 0 when there is no parser, no chunk, or no character left. `ucl_parser_chunk_skip` moves past that character and updates the line and column. It returns false in the same cases." {
+        file "src/ucl_parser.c" {
+            add fn ucl_parser_chunk_peek
+            add fn ucl_parser_chunk_skip
+        }
+        file "include/ucl.h" {
+            add { UCL_EXTERN unsigned char ucl_parser_chunk_peek (struct ucl_parser *parser); } before { UCL_EXTERN const char *ucl_parser_get_error (…); }
+            add { UCL_EXTERN bool ucl_parser_chunk_skip (struct ucl_parser *parser); } before { UCL_EXTERN const char *ucl_parser_get_error (…); }
+        }
+    }
+    step "`ucl_parser_get_current_stack_object` returns the open object that is `depth` levels above the innermost one, where 0 is the innermost. It returns NULL when the stack is too short. It also returns NULL when any entry on the way is not an object, for example inside an array. The function increases the reference count, so the caller must release the result." {
+        file "src/ucl_parser.c" { add fn ucl_parser_get_current_stack_object }
+        file "include/ucl.h" { add { UCL_EXTERN ucl_object_t* ucl_parser_get_current_stack_object (struct ucl_parser *parser, unsigned int depth); } after { UCL_EXTERN ucl_object_t* ucl_parser_get_object (…); } }
+    }
+}
+
+step "A failed C++ parse no longer passes a null error text to `err.assign`, which could crash. The text is null when, for example, a macro handler returns false and sets no error. The call now returns a null object and leaves `err` unchanged. An empty `err` therefore does not prove success." {
+    file "include/ucl++.h" {
+        in fn parse_with_strategy_function {
+            replace { err.assign (ucl_parser_get_error (parser)); } => {
+                const char *error = ucl_parser_get_error (parser); //Assigning here without checking result first causes a
+                if( error != NULL ) err.assign(error);             //	crash if ucl_parser_get_error returns NULL
+            }
+        }
+    }
+}
+
+step "The new C function `ucl_parser_get_default_priority` returns the priority that chunks get when the caller gives none, or -1 for a null parser. `Ucl::parse` needs it because `ucl_parser_add_chunk_full` requires an explicit priority. The priority of the parsed text therefore stays the same as before." {
+    file "src/ucl_parser.c" { add fn ucl_parser_get_default_priority }
+    file "include/ucl.h" { add { UCL_EXTERN int ucl_parser_get_default_priority (struct ucl_parser *parser); } after { UCL_EXTERN bool ucl_parser_set_default_priority (…); } }
+}

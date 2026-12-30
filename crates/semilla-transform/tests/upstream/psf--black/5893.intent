@@ -1,0 +1,341 @@
+step "Black's parser now enters a whole chain of nested grammar rules in one step per token. Before, `Parser._addtoken` pushed a stack frame for one rule, looked up the token again, and repeated this down to the rule that takes the token. The chain depends only on the grammar, the current state, and the token label, so `_compile_grammar` now computes it once per grammar. The goal is faster parsing, with the same accepted source and the same resulting tree." {
+    file "src/blib2to3/pgen2/parse.py" {
+        step "A transition is now a state number for a direct shift, or a `PushChain`. The chain holds the next state of the current rule, the outer frames to push as `StackEntry` tuples, and the last frame, which receives the token. The last part is `None` when no frame must stay on the stack. The new types take the place of `DFA` and `DFAS`, two aliases that this file did not use." {
+            replace {
+                DFA = list[list[tuple[int, int]]]
+                DFAS = tuple[DFA, dict[int, int]]
+            } => {
+                StackNode = NL | list[NL] | None
+                StackEntry = tuple["CompiledDFA", int, int, StackNode]
+                LastPushStep = tuple["CompiledDFA", int, int]
+                PushChain = tuple[int, tuple[StackEntry, ...], LastPushStep | None]
+            }
+            replace { Union[int, tuple[int, "CompiledDFA", int]] } => { int | PushChain }
+        }
+        step "The first pass collects the single-step transitions of every rule in `raw_dfas`. It must finish first, because a chain can go through rules that come later in the grammar. As before, the first arc that claims a label wins." {
+            in fn _compile_grammar {
+                add {
+                    # First pass: collect raw single-step transitions and accept flags.
+                    raw_dfas: dict[int, list[tuple[dict[int, int | tuple[int, int]], bool, bool]]] = {}
+                } before { for sym, (states, _first) in dfas.items(): … }
+                add { raw_states: list[tuple[dict[int, int | tuple[int, int]], bool, bool]] = [] } before { for state_idx, arcs in enumerate(states): … }
+                replace { trans: dict[int, Union[int, tuple[int, CompiledDFA, int]]] = {} } => { raw_trans: dict[int, int | tuple[int, int]] = {} }
+                replace {
+                    if t >= 256:
+                        target_dfa = compiled[t]
+                        entry = (t, target_dfa, newstate)
+                        for first_lbl in dfas[t][1]:
+                            if first_lbl not in trans:
+                                trans[first_lbl] = entry
+                    elif i == 0 and newstate == state_idx:
+                        can_accept = True
+                    elif i != 0:
+                        if i not in trans:
+                            trans[i] = newstate
+                } => {
+                    if t >= 256:
+                        entry = (t, newstate)
+                        for first_lbl in dfas[t][1]:
+                            if first_lbl not in raw_trans:
+                                raw_trans[first_lbl] = entry
+                    elif i == 0 and newstate == state_idx:
+                        can_accept = True
+                    elif i != 0 and i not in raw_trans:
+                        raw_trans[i] = newstate
+                }
+                add { raw_states.append((raw_trans, can_accept, accept_only)) } after { accept_only = can_accept and len(arcs) == 1 }
+                add { raw_dfas[sym] = raw_states } after { for state_idx, arcs in enumerate(states): … }
+            }
+        }
+        step "The second pass follows each push from state 0 of the pushed rule until a rule shifts the token itself. It leaves out each frame whose next state is accept-only, which means that the rule can only end there. Such a frame would get one child and hand it to its parent unchanged. The lookup `cur_raw[0][0][ilabel]` has no fallback: a first set that disagrees with the transitions raises `KeyError` when the grammar is compiled." {
+            in fn _compile_grammar {
+                add {
+                    # Second pass: precompute full deterministic push chains down to the
+                    # terminal shift, eliding intermediate accept-only frames (which start
+                    # with 0 children, receive 1 child, and immediately pop it unchanged).
+                    for sym, raw_states in raw_dfas.items():
+                        $..head
+                        for raw_trans, can_accept, accept_only in raw_states:
+                            trans: dict[int, int | PushChain] = {}
+                            for ilabel, action in raw_trans.items(): …
+                            $..tail
+                } after { for sym, (states, _first) in dfas.items(): … } {
+                    move { c_states = compiled[sym] } to $head
+                    move { c_states.append((trans, can_accept, accept_only)) } to $tail
+                }
+            }
+        }
+        step "`_addtoken` pushes the frames of the chain, puts the token in the last frame, and returns. That frame needs no pop, because the compiler leaves out accept-only frames. When the whole chain was left out, the token goes directly into the current frame. Only then, and after a direct shift, does the loop that pops accept-only frames run." {
+            in fn _addtoken {
+                replace {
+                    if action is None:
+                        $..accept
+                    elif isinstance(action, int):
+                        # Shift a token; we're done with it
+                        if is_backtracking:
+                            stack[-1] = (dfa, action, DUMMY_NODE)
+                        else:
+                            newnode = Leaf(type, value or "", context=context)
+                            children = node[3]
+                            assert children is not None
+                            children.append(newnode)
+                            stack[-1] = (dfa, action, node)
+                        # Pop while we are in an accept-only state
+                        state = action
+                        $..finish
+                    else:
+                        # Push a nonterminal symbol
+                        t, itsdfa, newstate = action
+                        if is_backtracking:
+                            stack[-1] = (dfa, newstate, DUMMY_NODE)
+                            stack.append((itsdfa, 0, DUMMY_NODE))
+                        else:
+                            stack[-1] = (dfa, newstate, node)
+                            stack.append((itsdfa, 0, (t, None, context, [])))
+                } => {
+                    if action is None:
+                        $..accept
+                    else:
+                        if isinstance(action, int):
+                            # Shift a token directly into the current frame
+                            newstate = action
+                            if is_backtracking:
+                                stack[-1] = (dfa, newstate, -1, None)
+                            else:
+                                newnode = Leaf(type, value or "", context=context)
+                                if children is None:
+                                    stack[-1] = (dfa, newstate, sym_type, newnode)
+                                elif isinstance(children, list):
+                                    children.append(newnode)
+                                    stack[-1] = (dfa, newstate, sym_type, children)
+                                else:
+                                    stack[-1] = (dfa, newstate, sym_type, [children, newnode])
+                        else:
+                            # Execute a precompiled push chain and shift the token
+                            newstate, prefix_entries, last_step = action
+                            if last_step is not None:
+                                last_dfa, last_state, last_type = last_step
+                                if is_backtracking:
+                                    stack[-1] = (dfa, newstate, -1, None)
+                                    if prefix_entries:
+                                        stack.extend(prefix_entries)
+                                    stack.append((last_dfa, last_state, -1, None))
+                                else:
+                                    stack[-1] = (dfa, newstate, sym_type, children)
+                                    if prefix_entries:
+                                        stack.extend(prefix_entries)
+                                    stack.append((
+                                        last_dfa,
+                                        last_state,
+                                        last_type,
+                                        Leaf(type, value or "", context=context),
+                                    ))
+                                self.last_token = type
+                                return False
+                            if is_backtracking:
+                                stack[-1] = (dfa, newstate, -1, None)
+                            else:
+                                newnode = Leaf(type, value or "", context=context)
+                                if children is None:
+                                    stack[-1] = (dfa, newstate, sym_type, newnode)
+                                elif isinstance(children, list):
+                                    children.append(newnode)
+                                    stack[-1] = (dfa, newstate, sym_type, children)
+                                else:
+                                    stack[-1] = (dfa, newstate, sym_type, [children, newnode])
+                        # Pop while we are in an accept-only state
+                        state = newstate
+                        $..finish
+                }
+            }
+        }
+    }
+}
+
+step "A stack frame of the parser no longer allocates a node tuple and a child list when it is pushed. It is now the flat tuple `(dfa, state, sym_type, children)`. `children` is `None` for no child, the node itself for one child, and a list from the second child on. Most expression rules get only one child, so most frames never need a list." {
+    file "src/blib2to3/pgen2/parse.py" {
+        step "`setup` starts the stack with one frame for the start rule. The frame has no child yet." {
+            in fn setup {
+                replace {
+                    # Each stack entry is a tuple: (dfa, state, node).
+                    # A node is a tuple: (type, value, context, children),
+                    # where children is a list of nodes or None, and context may be None.
+                    newnode: RawNode = (start, None, None, [])
+                    stackentry = (self._compiled_dfas[start], 0, newnode)
+                    self.stack: list[tuple[CompiledDFA, int, RawNode]] = [stackentry]
+                } => {
+                    # Each stack entry is a tuple: (dfa, state, sym_type, children).
+                    # children is None (0 children), an NL (1 child), or list[NL] (2+ children).
+                    self.stack: list[StackEntry] = [(self._compiled_dfas[start], 0, start, None)]
+                }
+            }
+        }
+        step "While the parser tries a soft keyword both ways, it builds no nodes. The copied frames now carry the type `-1` and no children in place of the shared `DUMMY_NODE`." {
+            remove const DUMMY_NODE
+            replace {
+                def stack_copy(
+                    stack: list[tuple[CompiledDFA, int, RawNode]],
+                ) -> list[tuple[CompiledDFA, int, RawNode]]:
+                    """Nodeless stack copy."""
+                    return [(dfa, label, DUMMY_NODE) for dfa, label, _ in stack]
+            } => {
+                def stack_copy(stack: list[StackEntry]) -> list[StackEntry]:
+                    """Nodeless stack copy."""
+                    return [(dfa, label, -1, None) for dfa, label, _, _ in stack]
+            }
+        }
+        step "Both pop paths of `_addtoken` read the new frame. A single child replaces its rule, as before. A list or no child makes a `Node` of the rule's type. The parent frame then stores the result as its only child, appends it to its list, or starts a list with its second child." {
+            in fn _addtoken {
+                replace {
+                    dfa, state, node = stack[-1]
+                    transitions, can_accept, _ = dfa[state]
+                } => {
+                    dfa, state, sym_type, children = stack[-1]
+                    transitions, can_accept, _ = dfa[state]
+                }
+                replace {
+                    if is_backtracking:
+                        stack.pop()
+                    else:
+                        pop_type, _, _, pop_children = stack.pop()[2]
+                        assert pop_children is not None
+                        popped: NL = (
+                            pop_children[0]
+                            if len(pop_children) == 1
+                            else Node(pop_type, pop_children)
+                        )
+                        if stack:
+                            parent_children = stack[-1][2][3]
+                            assert parent_children is not None
+                            parent_children.append(popped)
+                        else:
+                            self.rootnode = popped
+                } => {
+                    stack.pop()
+                    if not is_backtracking:
+                        if isinstance(children, list):
+                            popped: NL = Node(sym_type, children)
+                        elif children is not None:
+                            popped = children
+                        else:
+                            popped = Node(sym_type, [])
+                        if stack:
+                            p_dfa, p_state, p_type, p_children = stack[-1]
+                            if p_children is None:
+                                stack[-1] = (p_dfa, p_state, p_type, popped)
+                            elif isinstance(p_children, list):
+                                p_children.append(popped)
+                            else:
+                                stack[-1] = (
+                                    p_dfa,
+                                    p_state,
+                                    p_type,
+                                    [p_children, popped],
+                                )
+                        else:
+                            self.rootnode = popped
+                }
+                replace {
+                    if is_backtracking:
+                        stack.pop()
+                    else:
+                        pop_type, _, _, pop_children = stack.pop()[2]
+                        assert pop_children is not None
+                        popped = (
+                            pop_children[0]
+                            if len(pop_children) == 1
+                            else Node(pop_type, pop_children)
+                        )
+                        if stack:
+                            parent_children = stack[-1][2][3]
+                            assert parent_children is not None
+                            parent_children.append(popped)
+                        else:
+                            self.rootnode = popped
+                } => {
+                    _, _, pop_type, pop_children = stack.pop()
+                    if not is_backtracking:
+                        if isinstance(pop_children, list):
+                            popped = Node(pop_type, pop_children)
+                        elif pop_children is not None:
+                            popped = pop_children
+                        else:
+                            popped = Node(pop_type, [])
+                        if stack:
+                            p_dfa, p_state, p_type, p_children = stack[-1]
+                            if p_children is None:
+                                stack[-1] = (p_dfa, p_state, p_type, popped)
+                            elif isinstance(p_children, list):
+                                p_children.append(popped)
+                            else:
+                                stack[-1] = (
+                                    p_dfa,
+                                    p_state,
+                                    p_type,
+                                    [p_children, popped],
+                                )
+                        else:
+                            self.rootnode = popped
+                }
+                replace {
+                    if not stack:
+                        # Done parsing!
+                        return True
+                    dfa, state, node = stack[-1]
+                } => {
+                    if not stack:
+                        # Done parsing!
+                        return True
+                    dfa, state, _, _ = stack[-1]
+                }
+            }
+        }
+    }
+}
+
+step "`Parser` no longer accepts the `convert` argument, and the attribute `Parser.convert` is gone. A caller that still passes a second argument now gets a `TypeError`. The parser already ignored the value, and Black's own driver never passed it. The message of the pull request does not name this change." {
+    file "src/blib2to3/pgen2/parse.py" {
+        step "The constructor loses the parameter, the attribute, and the paragraphs about them. The class docstring still shows `Parser(grammar, [converter])`, and the constructor docstring still names a converter function. Both are now wrong." {
+            in fn __init__ in class Parser {
+                remove { convert: Convert | None = None }
+                remove {
+                    # See note in docstring above. TL;DR this is ignored.
+                    self.convert = convert or lam_sub
+                }
+            }
+            doc fn __init__ in class Parser
+        }
+        step "`lam_sub` was only the default for that argument. The type alias `Convert` stays, but no code uses it now." {
+            remove fn lam_sub
+        }
+    }
+}
+
+step "The methods `classify`, `shift`, `push`, and `pop` of `Parser` are removed. `addtoken` and `_addtoken` already did this work inline, and nothing in the repository called the methods. Outside code that calls them now fails with `AttributeError`." {
+    file "src/blib2to3/pgen2/parse.py" {
+        step "`classify` turned a token into its grammar labels. `addtoken` keeps the same rule: a soft keyword, such as `match`, gets two labels only at the start of the input or after a token that can come before a statement." {
+            remove fn classify
+        }
+        step "`shift`, `push`, and `pop` changed the stack in the old frame layout. `shift` and `pop` were the last users of the function `convert` from `pytree`. Its import in this file stays and is now unused." {
+            remove fn shift
+            remove fn push
+            remove fn pop
+        }
+    }
+}
+
+step "A new test checks the compiled chains and parses four samples. For all three default grammars, no frame of a chain is accept-only, and the outer frames start with no child. The samples cover empty input, deep parentheses, and soft keywords used as keywords and as names. They compare only the text of the tree, so a wrong nesting of nodes would not fail this test." {
+    file "tests/test_black.py" {
+        add fn test_pgen2_precompiled_push_chains
+    }
+}
+
+step "Small cleanups in the parser module change no behavior. The pull request adds no entry to `CHANGES.md`, although its message marks that point as done and says that the entry will follow." {
+    file "src/blib2to3/pgen2/parse.py" {
+        step "The alias `Convert` uses `|` in place of `Union`. No code in the file needs the import of `Union` now. The comment \"not really matter\" on `Recorder.context` is deleted." {
+            replace { Union[Node, Leaf] } => { Node | Leaf }
+            in use typing { remove { Union } }
+            comment "not really matter" => ""
+        }
+    }
+}

@@ -1,0 +1,162 @@
+step "Under the Maven test runner Surefire, `FormatException` and `ChecksumException` are now new objects that can carry a cause. Outside Surefire both classes still return one shared instance, and a cause that the caller passes is lost. The core library decides this from a system property when `ReaderException`, their base class, loads. So a test run and a production run now take different paths." {
+    step "`isStackTrace` is true when the system property `surefire.test.class.path` exists. Look twice: `fillInStackTrace` still returns null, so these exceptions have no stack trace of their own in either mode. Only the trace of a cause becomes visible. The field is `protected` in a public class, so subclasses can read it." {
+        file "core/src/main/java/com/google/zxing/ReaderException.java" {
+            add field isStackTrace
+            add { ReaderException(Throwable cause) { super(cause); } }
+        }
+    }
+    step "`getFormatInstance()` returns a new exception when `isStackTrace` is true, and the shared instance otherwise. The new overload with a `Throwable` does the same and keeps the cause only in the new exception. The comment in the empty constructor goes away." {
+        file "core/src/main/java/com/google/zxing/FormatException.java" {
+            add { private FormatException(Throwable cause) { super(cause); } }
+            comment "do nothing" => ""
+            in fn getFormatInstance {
+                wrap { return instance; } => { if (isStackTrace) { return new FormatException(); } else { … } }
+            }
+            add { public static FormatException getFormatInstance(Throwable cause) { … } }
+        }
+    }
+    step "`ChecksumException` gets the same two modes and the same overload. No code calls `getChecksumInstance(Throwable)` yet." {
+        file "core/src/main/java/com/google/zxing/ChecksumException.java" {
+            add { private ChecksumException(Throwable cause) { super(cause); } }
+            in fn getChecksumInstance {
+                wrap { return instance; } => { if (isStackTrace) { return new ChecksumException(); } else { … } }
+            }
+            add { public static ChecksumException getChecksumInstance(Throwable cause) { … } }
+        }
+    }
+    step "When Reed-Solomon error correction fails, the Aztec decoder now passes the `ReedSolomonException` as the cause. Before, it dropped that exception. The caller still gets a `FormatException`." {
+        file "core/src/main/java/com/google/zxing/aztec/decoder/Decoder.java" {
+            in fn correctBits {
+                rename local ignored => ex
+                in arm { ignored } { add { ex } }
+            }
+        }
+    }
+}
+
+step "`BitMatrix.toString()` now ends each row with the line separator of the platform, not always with `\\n`. On Windows the Aztec `EncoderTest.testEncode` helper therefore fails, because it compares this text with literals that use `\\n`. Look twice: `toString()` can fail on older Android devices, because `System.lineSeparator()` needs API level 19 and the app allows level 15. Two new public overloads let the caller choose the cell strings and the separator." {
+    file "core/src/main/java/com/google/zxing/common/BitMatrix.java" {
+        add { public String toString(String setString, String unsetString, String lineSeparator) { $..body } } {
+            move { StringBuilder result = new StringBuilder(height * (width + 1)); … return result.toString(); } to $body {
+                replace { "X " : "  " } => { setString : unsetString }
+                replace { '\n' } => { lineSeparator }
+            }
+        }
+        in fn toString { add { return toString("X ", "  "); } }
+        add { public String toString(String setString, String unsetString) { … } }
+    }
+}
+
+step "`BitMatrix`, the bit grid that holds a barcode, gets public methods to read a matrix from text, clear one bit, and combine two matrices. In this change only the tests call `parse`, `unset`, and `xor`." {
+    step "`parse` builds a matrix from text, where `setString` stands for a true cell and `unsetString` for a false cell. `\\n` and `\\r` end a row, empty lines are skipped, and the last row needs no line end. Null text, unknown text, rows of different lengths, and text with no cell throw `IllegalArgumentException`. Look twice: when the rest of the text is shorter than the cell string under comparison, `substring` throws `StringIndexOutOfBoundsException` instead. No test covers that case." {
+        file "core/src/main/java/com/google/zxing/common/BitMatrix.java" { add fn parse }
+    }
+    step "`unset` sets one bit to false. Like `set`, it does not check the coordinates itself." {
+        file "core/src/main/java/com/google/zxing/common/BitMatrix.java" { add fn unset }
+    }
+    step "`xor` flips each bit of this matrix whose bit in `mask` is set. A mask with a different width or height throws `IllegalArgumentException`. The buffer `rowArray` gets its size in words, but `BitArray` counts bits. So `getRow` allocates a new array for every row when the width is more than 1; the result is still correct." {
+        file "core/src/main/java/com/google/zxing/common/BitMatrix.java" { add fn xor }
+    }
+    step "`getRowSize` makes the number of `int` words in each row public. `xor` compares it for both matrices." {
+        file "core/src/main/java/com/google/zxing/common/BitMatrix.java" { add fn getRowSize }
+    }
+}
+
+step "The Aztec writer test runs again, now with a fixed random sequence and with an error count that the code can correct. It was ignored as flaky." {
+    step "`testAztecWriter` is active again and repeats its full body 1000 times. The random sequence continues between the repeats, so each one draws new positions for the errors." {
+        file "core/src/test/java/com/google/zxing/aztec/encoder/EncoderTest.java" {
+            in fn testAztecWriter {
+                remove { @Ignore("Flaky test for unknown reasons -- disabling for now") }
+                wrap { testWriter("\u20AC 1 sample data.", "ISO-8859-1", 25, true, 2); … assertEquals(matrix, expectedMatrix); } => { for (int i = 0; i < 1000; i++) { … } }
+            }
+        }
+    }
+    step "`testWriter` now flips half as many bits: `eccPercent / 2` percent of the code words, not `eccPercent` percent. The decoder must still return the original text." {
+        file "core/src/test/java/com/google/zxing/aztec/encoder/EncoderTest.java" {
+            in fn testWriter {
+                replace { $errors / 100 } => { $errors / 100 / 2 }
+                text "up to eccPercent errors" => "up to eccPercent/2 errors"
+            }
+        }
+    }
+    step "All tests of the class take their random numbers from one `java.util.Random`, which `beforeTest` creates with seed 0 before each test. Before, each call of `getPseudoRandom` made a new `SecureRandom` from fixed seed bytes. On some platforms Java adds system randomness to that seed, so the errors could differ in each run. The imports of `SecureRandom` and `Ignore` stay with no use." {
+        file "core/src/test/java/com/google/zxing/aztec/encoder/EncoderTest.java" {
+            add { import org.junit.Before; }
+            add field random
+            add fn beforeTest
+            in fn getPseudoRandom {
+                replace { new SecureRandom(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}) } => { random }
+            }
+        }
+    }
+}
+
+step "The PDF417 tests `testMaxErrors` and `testTooManyErrors` now corrupt an exact number of codewords and use the real correction limit. `testTooManyErrors`, ignored before as flaky on OpenJDK 7, runs again." {
+    step "`corrupt` now calls the helper of `ReedSolomonTestCase`, which becomes public. That helper draws again when the random value equals the old value. The removed copy counted such a draw as an error, so a test could get fewer real errors than it asked for." {
+        file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+            in fn corrupt { replace { private } => { public } }
+        }
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/AbstractErrorCorrectionTestCase.java" {
+            add { import com.google.zxing.common.reedsolomon.ReedSolomonTestCase; }
+            in fn corrupt {
+                replace { BitSet corrupted = new BitSet(received.length); for (int j = 0; j < howMany; j++) { int location = random.nextInt(received.length); if (corrupted.get(location)) { j--; } else { corrupted.set(location); received[location] = random.nextInt(929); } } } => { ReedSolomonTestCase.corrupt(received, howMany, random, 929); }
+            }
+        }
+    }
+    step "`getRandom` returns `new Random(0)` in place of a `SecureRandom` with fixed seed bytes. So each run now corrupts the same positions with the same values." {
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/AbstractErrorCorrectionTestCase.java" {
+            remove { import java.security.SecureRandom; }
+            in fn getRandom {
+                replace { new SecureRandom(new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF}) } => { new Random(0) }
+            }
+        }
+    }
+    step "`ERROR_LIMIT` is now the number of error correction codewords, 64, and no longer 61 from the formula for the level. So `testMaxErrors` must correct 32 errors, not 30. The erasure limit also grows from 61 to 64, but both erasure tests stay ignored." {
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+            remove field EC_LEVEL
+            replace { (1 << (EC_LEVEL + 1)) - 3 } => { ECC_BYTES }
+        }
+    }
+    step "`testTooManyErrors` runs again and expects a `ChecksumException` for `MAX_ERRORS + 1` errors. The number stays 33, because the limit rose by 2 and the margin fell from 3 to 1." {
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+            in fn testTooManyErrors {
+                remove { @Ignore("Unresolved flakiness with OpenJDK 7 only") }
+                comment "+3 since the algorithm" => ""
+                replace { MAX_ERRORS + 3 } => { MAX_ERRORS + 1 }
+            }
+        }
+    }
+    step "The commented-out sample data from ISO 15438, Annex Q goes away. No test used it." {
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+            replace {
+                /** See ISO 15438, Annex Q */
+                //private static final int[] PDF417_TEST =
+                //    { 5, 453, 178, 121, 239 };
+                //private static final int[] PDF417_TEST_WITH_EC =
+                //    { 5, 453, 178, 121, 239, 452, 327, 657, 619 };
+
+                private static final int[] PDF417_TEST = $data;
+            } => {
+                private static final int[] PDF417_TEST = $data;
+            }
+        }
+    }
+}
+
+step "New tests cover the Aztec decoder with too many errors and the new `BitMatrix` methods." {
+    step "`DecoderTest` parses two fixed 27 by 27 symbols and decodes each as a compact Aztec code with 4 layers and 16 data codewords. Both must throw `FormatException`; a successful decode fails the test. The tests do not check that the exception has a cause." {
+        add file "core/src/test/java/com/google/zxing/aztec/decoder/DecoderTest.java"
+    }
+    step "`testParse` proves that mixed line ends, a missing last line end, and cell strings of two characters give the expected matrix. An unknown character must throw `IllegalArgumentException`. A matrix written with the three-argument `toString` must parse back to an equal matrix. Rows of different lengths have no test." {
+        file "core/src/test/java/com/google/zxing/common/BitMatrixTestCase.java" { add fn testParse }
+    }
+    step "`testUnset` proves that `unset` clears a set bit and that a second call changes nothing." {
+        file "core/src/test/java/com/google/zxing/common/BitMatrixTestCase.java" { add fn testUnset }
+    }
+    step "`testXOR` checks `xor` for all 12 listed pairs of 3 by 3 matrices. A 3 by 3 and a 4 by 4 matrix must throw `IllegalArgumentException` in both directions. No `xor` test has a matrix wider than 32, where a row needs more than one word." {
+        file "core/src/test/java/com/google/zxing/common/BitMatrixTestCase.java" {
+            add { @Test public void testXOR() { … } }
+            add { private static void testXOR(BitMatrix dataMatrix, BitMatrix flipMatrix, BitMatrix expectedMatrix) { … } }
+        }
+    }
+}

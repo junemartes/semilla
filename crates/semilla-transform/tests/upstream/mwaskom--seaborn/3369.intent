@@ -1,0 +1,160 @@
+step "Seaborn now accepts a data frame of another library, such as polars, as `data`. It converts an object with a `__dataframe__` method to pandas through the dataframe interchange protocol. The conversion covers the objects interface, `FacetGrid`, `PairGrid`, and long-form calls (with `x` or `y`) of the functions built on `VectorPlotter`, such as `scatterplot` and `histplot`. Wide-form calls, `regplot`, and `heatmap` do not convert `data`. Look twice: at the converted places, `data` that is not a data frame, a `Mapping`, or `None` now raises `TypeError`." {
+    step "Two new functions in the data module check and convert `data`. `PlotData`, the internal table of plot variables, calls them for each dataset." {
+        file "seaborn/_core/data.py" {
+            step "`handle_data_source` is the gate for `data`. A pandas frame, a `Mapping`, and `None` pass unchanged. An object with `__dataframe__` is converted. Any other type, such as a list or an array, raises `TypeError`." {
+                add fn handle_data_source
+            }
+            step "`convert_dataframe_to_pandas` converts all columns, also those that the plot does not use. It raises `TypeError` when pandas has no `pd.api.interchange`, and any exception of the conversion becomes a `RuntimeError`. With pandas older than 2.0.2, it warns about known issues and continues. The warning has `stacklevel=2`, so it points to `handle_data_source` and not to the code of the user." {
+                add fn convert_dataframe_to_pandas
+                add { import warnings }
+                add { from seaborn.utils import _version_predates }
+            }
+            step "`PlotData` passes `data` through the gate before it reads the variables. `source_data` holds the converted frame, so a layer that inherits it needs no second conversion." {
+                in fn __init__ in class PlotData {
+                    add { data = handle_data_source(data) }
+                }
+            }
+        }
+    }
+    step "`Plot(df)` now takes a first positional argument with `__dataframe__` as `data`. Before, `Plot` took such an object as the `x` vector, unless it was a pandas frame or a `Mapping`." {
+        file "seaborn/_core/plot.py" {
+            in fn _resolve_positionals {
+                replace { isinstance($..known) } => { (
+                    isinstance($..known)
+                    or hasattr(args[0], "__dataframe__")
+                ) }
+                comment "TODO need some clearer way" => ""
+            }
+        }
+    }
+    step "`FacetGrid` and `PairGrid` convert `data` before they use it. `pairplot` does not gain this support: it still raises `TypeError` for `data` that is not a pandas frame. Look twice: with `x` or `y`, `relplot` and `displot` still give the original `data` to `pd.DataFrame` to fill `g.data`. That call does not go through `handle_data_source`, and no test covers it with an interchange object." {
+        file "seaborn/axisgrid.py" {
+            add { from ._core.data import handle_data_source }
+            in fn __init__ in class FacetGrid { add { data = handle_data_source(data) } }
+            in fn __init__ in class PairGrid { add { data = handle_data_source(data) } }
+        }
+    }
+}
+
+step "`VectorPlotter`, the base class of many plot functions, now reads long-form input through `PlotData`. Its own parser is gone, so these functions and the objects interface share one set of rules. Look twice: the rules of `PlotData` differ for variable names, null data, and errors." {
+    file "seaborn/_base.py" {
+        step "`assign_variables` takes the frame and the names from `PlotData` when `x` or `y` is given. Wide-form input, with no `x` and no `y`, keeps its old path. That path does not call `handle_data_source`, so it does not use the interchange protocol." {
+            in fn assign_variables {
+                replace { plot_data, variables = self._assign_variables_wideform(…) } => { frame, names = self._assign_variables_wideform(…) }
+                replace { plot_data, variables = self._assign_variables_longform(
+                    data, **variables,
+                ) } => { plot_data = PlotData(data, variables)
+                frame = plot_data.frame
+                names = plot_data.names }
+                add comment "# When dealing with long-form input, use the newer PlotData\n# object (internal but introduced for the objects interface)\n# to centralize / standardize data consumption logic." before { self.input_format = "long" }
+                replace { self.plot_data = plot_data } => { self.plot_data = frame }
+                replace { self.variables = variables } => { self.variables = names }
+                replace { plot_data[v] } => { frame[v] }
+                replace { for v in variables } => { for v in names }
+            }
+        }
+        step "Three behaviors go away with the old parser. It kept a key such as `3` or `(\"a\", \"y\")` as the name, but `PlotData` stores `str(key)`. It gave a `Series` with no name the name `None`, but `PlotData` stores the string `\"None\"`, which can become an axis label. It dropped a variable with only null values from `variables`, but `PlotData` keeps it. The `ValueError` for an unknown column also has a new text, which says if `data` was passed." {
+            remove fn _assign_variables_longform
+        }
+        step "The module imports `PlotData`. Its other imports from seaborn change from relative to absolute paths and import the same names." {
+            add { from seaborn._core.data import PlotData }
+            replace { from ._decorators import (…) } => { from seaborn._decorators import (…) }
+            replace { from .palettes import (…) } => { from seaborn.palettes import (…) }
+            replace { from .utils import (…) } => { from seaborn.utils import (…) }
+        }
+    }
+}
+
+step "`countplot` sets the constant `1` for the other axis only when the given `x` or `y` has elements. `PlotData` ignores an empty vector, so `countplot(x=[])` would leave only a scalar, which cannot make a frame. Look twice: `list(x)` raises `TypeError` for a column name that is a number, such as `x=0`, and no test covers this. `catplot(kind=\"count\")` still sets `1` without this condition. With `x=[]`, it thus gives `PlotData` only a scalar, and pandas raises `ValueError`." {
+    file "seaborn/categorical.py" {
+        in fn countplot {
+            replace { x = 1 } => { x = 1 if list(y) else None }
+            replace { y = 1 } => { y = 1 if list(x) else None }
+        }
+    }
+}
+
+step "`rugplot` clears `data` after the deprecated `axis` parameter copies it to `x` or `y`. Without this, a vector would also reach `PlotData` as `data` and raise `TypeError`." {
+    file "seaborn/distributions.py" {
+        in fn rugplot { add { data = None } }
+    }
+}
+
+step "The type annotations and the comments of the data code describe the wider input. These edits do not change the result of a plot." {
+    step "`DataSource`, the annotation of `data` in the objects interface, becomes a union with `object`. The new comment gives the reason: the author knows no abstract class for an object with `__dataframe__`. A type checker thus accepts any value, and only the runtime check refuses a bad one." {
+        file "seaborn/_core/typing.py" {
+            replace { DataSource = Union[DataFrame, Mapping[Hashable, Vector], None] } => { DataSource = Union[object, Mapping, None] }
+            add comment "# A DataSource can be an object implementing __dataframe__, or a Mapping\n# (and is optional in all contexts where it is used).\n# I don't think there's an abc for \"has __dataframe__\", so we type as object\n# but keep the (slightly odd) Union alias for better user-facing annotations." before { DataSource = … }
+            move { from collections.abc import Hashable, Iterable } to before { from datetime import … } {
+                replace { Hashable, Iterable } => { Iterable, Mapping }
+            }
+            in use typing { remove { Mapping } }
+            in use pandas { remove { DataFrame } }
+        }
+    }
+    step "`PlotData._assign_variables` declares that it gets a pandas frame, a `Mapping`, or `None`. Its branch for absent `data` is inverted with the same result. Its docstring now lists a `TypeError` for a bad data source, but `handle_data_source` raises it before this method runs." {
+        file "seaborn/_core/data.py" {
+            in fn _assign_variables {
+                replace { data: DataSource } => { data: DataFrame | Mapping | None }
+                replace { if data is not None:
+                    source_data = data
+                else:
+                    # Data is optional; all variables can be defined as vectors
+                    # But simplify downstream code by always having a usable source data object
+                    source_data = {} } => { if data is None:
+                    # Data is optional; all variables can be defined as vectors
+                    # But simplify downstream code by always having a usable source data object
+                    source_data = {}
+                else:
+                    source_data = data }
+                comment "TODO Generally interested" => ""
+            }
+            doc fn _assign_variables
+        }
+    }
+    step "The comment on `frames` now gives its reason: `Plot.pair` needs one frame for each x/y variable after scaling. A comment in `join` loses a spelling error." {
+        file "seaborn/_core/data.py" {
+            comment "TODO this is a hack" => ""
+            add comment "# The reason we possibly have a dictionary of frames is to support the\n# Plot.pair operation, post scaling, where each x/y variable needs its\n# own frame. This feels pretty clumsy and there are a bunch of places in\n# the client code with awkard if frame / elif frames constructions.\n# It would be great to have a cleaner abstraction here." before { self.frames = {} }
+            text "upsteam" => "upstream"
+        }
+    }
+}
+
+step "The tests prove the interchange path with a mock object that is not a pandas frame. No test uses a frame of another library, and no test expects the warning for pandas older than 2.0.2. The changed expectations show the new rules for names, errors, and empty `data`." {
+    step "`MockInterchangeableDataFrame` holds a pandas frame and forwards only `__dataframe__` to it. The fixture `mock_long_df` wraps `long_df` in it." {
+        file "tests/conftest.py" {
+            add class MockInterchangeableDataFrame
+            add fn mock_long_df
+        }
+    }
+    step "The `PlotData` tests check that the converted columns equal those of `long_df`, also when one variable is a pandas `Series`. A list as `data` raises `TypeError`, and a broken `__dataframe__` raises `RuntimeError`. The test of the `TypeError` for a pandas with no interchange support runs only on such a pandas." {
+        file "tests/_core/test_data.py" {
+            add fn test_bad_type
+            add fn test_data_interchange
+            add fn test_data_interchange_failure
+            add fn test_data_interchange_support_test
+        }
+    }
+    step "`test_empty_data_input` now passes `{}` or an empty pandas frame. Its old inputs `[]` and `np.array([])` now raise `TypeError` as `data`." {
+        file "tests/_core/test_data.py" {
+            replace { [[], np.array([]), $frame] } => { [{}, $frame] }
+        }
+    }
+    step "`Plot(mock_long_df, x=\"x\")` must store a `source_data` frame that is equal to `long_df`." {
+        file "tests/_core/test_plot.py" { add fn test_positional_interchangeable_dataframe }
+    }
+    step "`FacetGrid` and `PairGrid` must make the correct shape of axes from the mock. Each axes must have the expected number of scatter collections." {
+        file "tests/test_axisgrid.py" {
+            add fn test_data_interchange in class TestFacetGrid
+            add fn test_data_interchange in class TestPairGrid
+        }
+    }
+    step "The `VectorPlotter` tests now expect the rules of `PlotData`. A number or a tuple as a key gives the name `str(name)`. The error for an unknown column now has ``for `hue` `` where it had ``for parameter `hue` ``." {
+        file "tests/test_base.py" {
+            in fn test_long_numeric_name { replace { == name } => { == str(name) } }
+            in fn test_long_hierarchical_index { replace { == name } => { == str(name) } }
+            replace { "Could not interpret value `what` for parameter `hue`" } => { "Could not interpret value `what` for `hue`" }
+        }
+    }
+}

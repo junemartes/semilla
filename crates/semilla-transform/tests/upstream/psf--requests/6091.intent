@@ -1,0 +1,324 @@
+step "Requests can be installed only on Python 3.7 or later. Before, `setup.py` accepted Python 2.7 and 3.6. Users who cannot upgrade Python must pin `requests<2.28`." {
+    file "setup.py" {
+        step "`python_requires` is now `>=3.7, <4`, so pip refuses this version on Python 2.7 and 3.6. The upper bound is new: before, the value had no limit for Python 4." {
+            replace { ">=2.7, !=3.0.*, !=3.1.*, !=3.2.*, !=3.3.*, !=3.4.*, !=3.5.*" } => { ">=3.7, <4" }
+        }
+        step "When `setup.py` itself runs on a Python below 3.7, it writes an error to stderr and exits with code 1. The error names the required and the current version, and it gives the `<2.28` pin. The check covers each command of `setup.py`, but it runs only after the import of `setuptools`." {
+            add { CURRENT_PYTHON = sys.version_info[:2] } after { from setuptools.command.test import test as TestCommand }
+            add { REQUIRED_PYTHON = (3, 7) }
+            add { if CURRENT_PYTHON < REQUIRED_PYTHON: … }
+        }
+        step "The classifiers no longer list Python 2, 2.7, and 3.6. They now list `3 :: Only` and 3.11. The GitHub workflow already tests 3.11 in the job `3.11-dev`, but `tox.ini` has no environment for it." {
+            remove { 'Programming Language :: Python :: 2' }
+            remove { 'Programming Language :: Python :: 2.7' }
+            remove { 'Programming Language :: Python :: 3.6' }
+            add { 'Programming Language :: Python :: 3.11' }
+            add { 'Programming Language :: Python :: 3 :: Only' }
+        }
+    }
+}
+
+step "The package metadata has no Python 2 dependencies. On Python 3 the required packages and their version ranges stay the same." {
+    file "setup.py" {
+        step "`charset_normalizer` and `idna>=2.5,<4` lose their `python_version` marker, because each supported Python needs them. `chardet` and the `idna<3` range were only for Python 2, so they go." {
+            replace { 'charset_normalizer~=2.0.0; python_version >= "3"' } => { 'charset_normalizer~=2.0.0' }
+            remove { 'chardet>=3.0.2,<5; python_version < "3"' }
+            remove { 'idna>=2.5,<3; python_version < "3"' }
+            replace { 'idna>=2.5,<4; python_version >= "3"' } => { 'idna>=2.5,<4' }
+        }
+        step "The `socks` extra no longer adds `win_inet_pton`. That entry applied only to Windows with Python 2.7." {
+            remove { 'socks:sys_platform == "win32" and python_version == "2.7"': ['win_inet_pton'] }
+        }
+    }
+    step "The `universal` flag goes, so a wheel build no longer marks the wheel for both Python 2 and Python 3." {
+        file "setup.cfg" changed {
+            delete "[bdist_wheel]\nuniversal = 1\n\n"
+        }
+    }
+    step "`[metadata]` now lists two extras and the four requirements. This is a second, manual copy of the ranges in `setup.py`, so a later change must edit both. The `security` extra of `setup.py` is not in the list." {
+        file "setup.cfg" changed {
+            insert "provides-extra =\n    socks\n    use_chardet_on_py3\nrequires-dist =\n    certifi>=2017.4.17\n    charset_normalizer~=2.0.0\n    idna>=2.5,<4\n    urllib3>=1.21.1,<1.27\n" at end
+        }
+    }
+}
+
+step "`requests.compat`, the module that hid the differences between Python 2 and 3, now has only the Python 3 definitions. Each name that it gave on Python 3 stays importable with the same value, also `is_py2` and `is_py3`." {
+    file "requests/compat.py" {
+        step "The Python 2 branch goes, and the body of the `is_py3` branch moves to the top level of the module. The choice of `JSONDecodeError` now stands first, directly after the import of `json`. It still comes from `simplejson` when that package is installed, and from `json` otherwise." {
+            replace {
+                if is_py2:
+                    from urllib import (
+                        quote, unquote, quote_plus, unquote_plus, urlencode, getproxies,
+                        proxy_bypass, proxy_bypass_environment, getproxies_environment)
+                    from urlparse import urlparse, urlunparse, urljoin, urlsplit, urldefrag
+                    from urllib2 import parse_http_list
+                    import cookielib
+                    from Cookie import Morsel
+                    from StringIO import StringIO
+                    # Keep OrderedDict for backwards compatibility.
+                    from collections import Callable, Mapping, MutableMapping, OrderedDict
+
+                    builtin_str = str
+                    bytes = str
+                    str = unicode
+                    basestring = basestring
+                    numeric_types = (int, long, float)
+                    integer_types = (int, long)
+                    JSONDecodeError = ValueError
+                elif is_py3:
+                    $..imports
+                    if has_simplejson:
+                        $..simple
+                    else:
+                        $..standard
+                    $..types
+            } => {
+                if has_simplejson:
+                    $..simple
+                else:
+                    $..standard
+                # ---------
+                # Legacy Imports
+                # ---------
+                $..imports
+                $..types
+            }
+            comment "Specifics" => ""
+        }
+        step "A new comment marks the part that chooses between `simplejson` and `json`." {
+            add comment "# json/simplejson module import resolution" before { has_simplejson = False }
+        }
+        step "The module text now says that the module remains for backwards compatibility until the next major version." {
+            doc file "requests/compat.py"
+        }
+    }
+}
+
+step "The library code no longer has branches for Python 2. On Python 3 the results stay the same, because each removed branch did not run or only led to the code that stays. The modules also stop importing the version flags, so `requests.utils.is_py3` and similar indirect names no longer exist." {
+    step "`to_native_string` always decodes a value that is not a `str`. The Python 2 branch, which encoded it, goes. The module now uses the builtin `str`, the same object that `compat` gave on Python 3." {
+        file "requests/_internal_utils.py" {
+            in use ".compat" { remove { is_py2 }; remove { str } }
+            replace {
+                if is_py2:
+                    out = string.encode(encoding)
+                else:
+                    $..keep
+            } => {
+                $..keep
+            }
+        }
+    }
+    step "For a chunked upload, `HTTPAdapter.send` now calls `getresponse()` once with no argument. Before, it tried `buffering=True`, and on Python 3 the `TypeError` led to this same call." {
+        file "requests/adapters.py" {
+            replace {
+                try:
+                    # For Python 2.7, use buffering of HTTP responses
+                    r = low_conn.getresponse(buffering=True)
+                except TypeError:
+                    # For compatibility with Python 3.3+
+                    r = $keep
+            } => {
+                r = $keep
+            }
+        }
+    }
+    file "requests/models.py" {
+        step "`prepare_url` converts a URL that is not `bytes` with `str(url)`. It no longer encodes the URL parts to UTF-8 byte strings, which only Python 2 needed." {
+            replace { unicode(url) if is_py2 else str(url) } => { str(url) }
+            remove {
+                if is_py2:
+                    if isinstance(scheme, str):
+                        scheme = scheme.encode('utf-8')
+                    …
+            }
+        }
+        step "`Response.json` always raises `RequestsJSONDecodeError` with the message, the document, and the position. The Python 2 form had only the message." {
+            replace {
+                if is_py2: # e is a ValueError
+                    raise RequestsJSONDecodeError(e.message)
+                else:
+                    $..keep
+            } => {
+                $..keep
+            }
+        }
+        step "The module no longer imports `sys` and `is_py2`. It uses the builtin `str` and `bytes`, which are the same objects that `compat` gave on Python 3." {
+            remove { import sys }
+            in use ".compat" { remove { str }; remove { bytes }; remove { is_py2 } }
+        }
+    }
+    file "requests/sessions.py" {
+        step "`preferred_clock`, the clock for the elapsed time of a request, is `time.perf_counter` on Windows with no fallback to `time.clock`. Other systems still use `time.time`." {
+            replace {
+                try:  # Python 3.4+
+                    preferred_clock = time.perf_counter
+                except AttributeError:  # Earlier than Python 3.
+                    preferred_clock = time.clock
+            } => {
+                preferred_clock = time.perf_counter
+            }
+        }
+        step "`get_redirect_target` always encodes the `Location` header as latin1 before it decodes the bytes as UTF-8. Before, a check of `is_py3` guarded the encoding." {
+            replace { if is_py3: location = $keep } => { location = $keep }
+            in use ".compat" { remove { is_py3 } }
+        }
+    }
+    file "requests/utils.py" {
+        step "On Windows, `proxy_bypass_registry` imports only `winreg`. It still returns `False` when the import fails." {
+            replace {
+                if is_py3:
+                    import winreg
+                else:
+                    import _winreg as winreg
+            } => {
+                import winreg
+            }
+            in use ".compat" { remove { is_py3 } }
+        }
+        step "`atomic_open` calls `os.replace` directly. Before, it chose `os.rename` on Python 2." {
+            remove { replacer = os.rename if sys.version_info[0] == 2 else os.replace }
+            replace { replacer(tmp_name, filename) } => { os.replace(tmp_name, filename) }
+        }
+    }
+    step "The docstring example of `_implementation` now shows CPython 3.10.3 in place of 2.7.5." {
+        file "requests/help.py" { doc fn _implementation }
+    }
+}
+
+step "`setup.py` gets a small cleanup with no effect on the package." {
+    file "setup.py" {
+        step "`here`, the folder of `setup.py`, is now set directly before its only use, the path of `__version__.py`." {
+            move { here = os.path.abspath(os.path.dirname(__file__)) } to after { about = {} }
+        }
+        step "The package list `['requests']` stands directly in the `setup` call. The variable `packages`, which had no other use, goes." {
+            remove const packages
+            replace { packages=packages } => { packages=['requests'] }
+        }
+        step "The comment with the link to `github.com/kennethreitz/setup.py` goes. The `#!` line above it stays." {
+            comment "Learn more: https://github.com/kennethreitz/setup.py" => "#!/usr/bin/env python"
+        }
+    }
+}
+
+step "The tests run only as Python 3 code. They keep their expected values, and no test covers the new version check in `setup.py`." {
+    step "The test helper `u` now always returns its argument and gives a `DeprecationWarning`. Before, it decoded escapes on Python 2 and gave no warning. No test in this tree calls it after this change." {
+        file "tests/compat.py" {
+            replace { from requests.compat import is_py3 } => { import warnings }
+            replace {
+                if is_py3:
+                    def u(s):
+                        return s
+                else:
+                    def u(s):
+                        return s.decode('unicode-escape')
+            } => {
+                def u(s):
+                    warnings.warn(
+                        (
+                            "This helper function is no longer relevant in Python 3. "
+                            "Usage of this alias should be discontinued as it will be "
+                            "removed in a future release of Requests."
+                        ),
+                        DeprecationWarning,
+                    )
+                    return s
+            }
+        }
+    }
+    file "tests/test_requests.py" {
+        step "Calls of `u(…)` become plain string literals. On Python 3 the tests send the same values." {
+            rewrite { u($s) } => { $s }
+            in use ".compat" { remove { u } }
+        }
+        step "One of two `ValueError` checks for string `data` together with `files` goes. Without `u(…)` it was equal to the check above it, which stays." {
+            remove {
+                with pytest.raises(ValueError):
+                    requests.post(url, data=u('[{"some": "data"}]'), files={'some': f})
+            }
+        }
+        step "`test_json_decode_persists_doc_attr` loses its skip for Python 2. It still proves that the JSON error keeps the `doc` attribute." {
+            remove { @pytest.mark.skipif(not is_py3, reason="doc attribute is only present on py3") }
+        }
+        step "The imports of `is_py3`, of the `compat` name `str`, and of the `division` feature go. The builtin `str` and the Python 3 division take their place with the same behavior." {
+            remove { from __future__ import division }
+            replace { from requests.compat import JSONDecodeError, is_py3, MutableMapping } => { from requests.compat import JSONDecodeError, MutableMapping }
+            replace { Morsel, cookielib, getproxies, str, urlparse, builtin_str } => { Morsel, cookielib, getproxies, urlparse, builtin_str }
+        }
+        step "The `u` prefix goes from the credentials, the reason phrases, a header value, and the URLs of the first test in `TestPreparingURLs`. The prefix has no meaning on Python 3, so inputs and expected results stay equal. Other strings in the file keep it." {
+            rewrite { u'имя' } => { 'имя' }
+            rewrite { u'пароль' } => { 'пароль' }
+            rewrite { u'unicode URL' } => { 'unicode URL' }
+            rewrite { u'Komponenttia ei löydy' } => { 'Komponenttia ei löydy' }
+            rewrite { u'fbbq' } => { 'fbbq' }
+            rewrite { u'http://ジェーピーニック.jp' } => { 'http://ジェーピーニック.jp' }
+            rewrite { u'http://xn--hckqz9bzb1cyrb.jp/' } => { 'http://xn--hckqz9bzb1cyrb.jp/' }
+            rewrite { u'http://xn--n3h.net/' } => { 'http://xn--n3h.net/' }
+            rewrite { u'http://straße.de/straße' } => { 'http://straße.de/straße' }
+            rewrite { u'http://xn--strae-oqa.de/stra%C3%9Fe' } => { 'http://xn--strae-oqa.de/stra%C3%9Fe' }
+            rewrite { u'http://Königsgäßchen.de/straße' } => { 'http://Königsgäßchen.de/straße' }
+            rewrite { u'http://xn--knigsgchen-b4a3dun.de/stra%C3%9Fe' } => { 'http://xn--knigsgchen-b4a3dun.de/stra%C3%9Fe' }
+            rewrite { u'http://[1200:0000:ab00:1234:0000:2552:7777:1313]:12345/' } => { 'http://[1200:0000:ab00:1234:0000:2552:7777:1313]:12345/' }
+        }
+    }
+    step "The Windows registry test for proxy bypass imports only `winreg`, as `requests.utils` now does." {
+        file "tests/test_utils.py" {
+            replace {
+                if compat.is_py3:
+                    import winreg
+                else:
+                    import _winreg as winreg
+            } => {
+                import winreg
+            }
+        }
+    }
+    step "The test server calls `listen()` with the default backlog of Python in place of 5. The removed comment asked for this change at the end of Python 2.7 support." {
+        file "tests/testserver/server.py" {
+            replace {
+                # NB: when Python 2.7 is no longer supported, the argument
+                # can be removed to use a default backlog size
+                sock.listen(5)
+            } => {
+                sock.listen()
+            }
+        }
+    }
+}
+
+step "The automatic test runs no longer cover a Python version older than 3.7." {
+    step "The GitHub workflow drops Python 2.7, 3.6, and the `pypy3` job. PyPy 3.7 on Linux stays as the only PyPy job, and the comment now names it." {
+        file ".github/workflows/run-tests.yml" changed {
+            delete "\"2.7\", \"3.6\", "
+            replace "# pypy3 on Mac OS" => "# pypy-3.7 on Mac OS"
+            delete "          - python-version: pypy3\n            os: ubuntu-latest\n            experimental: false\n"
+        }
+    }
+    step "`tox` drops the environments for 2.7 and 3.6 and gets a new one for 3.10." {
+        file "tox.ini" changed "py{27,36,37,38,39}-{default,use_chardet_on_py3}" => "py{37,38,39,310}-{default, use_chardet_on_py3}"
+    }
+}
+
+step "The documents announce the end of support for Python 2.7 and 3.6." {
+    step "The change log gets a `Deprecations` part for the next release. It names Python 2.7 and Python 3.6, including `pypy3`." {
+        file "HISTORY.md" changed {
+            insert "**Deprecations**\n\n- ⚠️ Requests has officially dropped support for Python 2.7. ⚠️\n- Requests has officially dropped support for Python 3.6 (including pypy3).\n\n" before "2.27.1 (2022-01-05)\n"
+        }
+    }
+    step "The README, the start page of the documentation, and the FAQ now give Python 3.7+ as the supported versions." {
+        file "README.md" changed "Python 2.7 & 3.6+" => "Python 3.7+"
+        file "docs/index.rst" changed "Python 2.7 & 3.6+" => "Python 3.7+"
+        file "docs/community/faq.rst" changed "Python 2.7 & 3.6+" => "Python 3.7+"
+    }
+    step "The FAQ answer about Python 2 changes from yes to no, as of Requests 2.28.0. It gives the pin `requests<2.28` and a link to issue 6023. It now recommends Python 3.8+, although 3.7 is still supported." {
+        file "docs/community/faq.rst" changed {
+            replace "Yes! We understand that we have a large user base with varying needs. Through\n**at least** Requests 2.27.x, we will be providing continued support for Python\n2.7. However, this support is likely to end some time in 2022.\n" => "No! As of Requests 2.28.0, Requests no longer supports Python 2.7. Users who\nhave been unable to migrate should pin to `requests<2.28`. Full information\ncan be found in `psf/requests#6023 <https://github.com/psf/requests/issues/6023>`_.\n"
+            replace "migrate to Python 3.7+ now" => "migrate to Python 3.8+ now"
+        }
+    }
+    step "The FAQ entry about hostname errors says that Python 3 has SNI, the TLS extension that names the host. The link for Python before 2.7.9 goes. The start of the entry still gives Python 2.7 as a possible cause." {
+        file "docs/community/faq.rst" changed {
+            replace "Python3 and Python 2.7.9+ include native support for SNI in their SSL modules.\nFor information on using SNI with Requests on Python < 2.7.9 refer to this\n`Stack Overflow answer`_.\n" => "Python 3 already includes native support for SNI in their SSL modules.\n"
+            delete ".. _`Stack Overflow answer`: https://stackoverflow.com/questions/18578439/using-requests-with-tls-doesnt-give-sni-support/18579484#18579484\n"
+        }
+    }
+}

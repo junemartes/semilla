@@ -1,0 +1,182 @@
+step "A property without a colon can now read a hash (a Stylus object) member, as in `color $c.colors[0]`. Before, `looksLikeSelector` took the `ident.ident` in such a property for a selector, so the parser then expected a block. Look twice: a nested selector such as `a.foo:hover` or `a.foo[href]` is now read as a property. A property such as `color $p.color` above a line `font a, b` is still read as a selector." {
+    file "lib/parser.js" {
+        in fn looksLikeSelector {
+            step "At an `ident.ident`, a scan of the tokens after it looks for the first stop token. `indent`, `{`, `,`, or a `selector` token means a selector. `=`, `;`, `:`, `[`, `if`, `outdent`, `eos`, `media`, or `atrule` means a property. `newline` does not stop the scan, so the lines below can decide the result." {
+                replace { var i = 1, brace; } => { var i = 1, node, brace; }
+                add {
+                    // Hash values inside properties
+                    if (i > 1 && 'ident' === this.lookahead(i - 1).type && …) { … }
+                } before { if ('.' == this.lookahead(i).type && 'ident' == this.lookahead(i + 1).type) return true; }
+            }
+            step "The old rule stays as the fallback, now with braces. It applies when no `ident` stands directly before the `.`, as in `.foo` after a space." {
+                replace { if ('.' == $..a) $s:stmt } => { if ('.' == $..a) { $s } }
+            }
+        }
+    }
+}
+
+step "The node of a hash literal now also keeps the node of each key, with its source position. Before, it kept only the key text and the value. Nothing in `lib` reads the key nodes except `clone` and `toJSON`." {
+    file "lib/nodes/object.js" {
+        step "`setValue` is the new name of `set`. `set` stays as an alias, so existing callers work as before." {
+            replace { Object.prototype.set = $f } => { Object.prototype.setValue = $f }
+            add {
+                /**
+                 * Alias for `setValue` for compatible API
+                 */
+                Object.prototype.set = Object.prototype.setValue;
+            } after { Object.prototype.set = … }
+        }
+        step "`keys` maps the key text to its node, and the new public method `setKey` fills it. `set` and `setValue` do not fill it. An object from `json()`, or a member that a later assignment adds, therefore has a value with no entry in `keys`." {
+            add { this.keys = {}; }
+            add {
+                /**
+                 * Set `key` to `val`.
+                 *
+                 * @param {String} key
+                 * @param {Node} val
+                 * @return {Object} for chaining
+                 * @api public
+                 */
+
+                Object.prototype.setKey = …;
+            } after { Object.prototype.set = … }
+        }
+        step "`clone` also clones the key nodes. `toJSON` has a new `keys` property in its output." {
+            replace { for (var key in this.vals) { $..b } } => { var key; for (key in this.vals) { $..b } }
+            add { for (key in this.keys) { … } }
+            add { keys: this.keys }
+        }
+    }
+    file "lib/parser.js" {
+        in fn object {
+            step "The parser stores the value and the key node of each pair in a hash literal. The key text and the error for a bad key stay the same." {
+                replace { var obj = new nodes.Object, id, val, comma; } => { var obj = new nodes.Object, id, val, comma, hash; }
+                replace { if (!id) $s:stmt } => { if (!id) { $s } }
+                replace { id = id.val.hash; } => { hash = id.val.hash; }
+                replace { obj.set(id, val); } => { obj.setValue(hash, val); obj.setKey(hash, id.val); }
+            }
+        }
+    }
+}
+
+step "The first token after a joined line now gets a position after the line break, not before it. The lexer joins lines with `\\r` after a `\\` at the line end and around some commas and brackets. Before, this token had the position of the `\\r`, on the line above. The message does not name this change, and no test in the diff checks a position." {
+    file "lib/lexer.js" {
+        step "`eol` consumes the `\\r`, sets the column to 1, and skips the indentation. `advance` then keeps the position of the token that `eol` returns. A side effect: the indentation after a `\\` line break no longer gives a `space` token." {
+            in fn eol {
+                add { this.column = 1; }
+                add { while(this.space()); }
+            }
+            in fn advance {
+                replace { this.eol() } => {
+                    (function () {
+                        var token = this.eol();
+
+                        if (token) {
+                            column = token.column;
+                            line = token.lineno;
+                        }
+
+                        return token;
+                    }).call(this)
+                }
+            }
+        }
+        step "A line break next to a comma now keeps its tabs and its place, when the match holds only commas, tabs, and newlines. A match with spaces still becomes `,\\r`, as before, so the column after a space indentation stays wrong. Look twice: only the first newline becomes `\\r`. A blank line after the comma now leaves a real newline for the lexer." {
+            in fn comment in fn Lexer {
+                replace { val + '\r' } => { ((val === ',' && /^[,\t\n]+$/.test(str)) ? str.replace(/\n/, '\r') : val + '\r') }
+            }
+        }
+    }
+}
+
+step "Some syntax nodes now have the column of their first token, and some also have its line. Before, a node had the position of the last token that the parser had consumed when it made the node. No test in the diff checks these positions." {
+    file "lib/parser.js" {
+        step "In `stmt`, a selector that starts with a token such as `.`, `&`, `>`, or `:` takes the line and column of that token. A keyframe selector such as `10%` does the same. A selector that starts with an identifier, `+`, or `..` does not get this change." {
+            in fn stmt {
+                replace { var type = $e.type; } => { var tok = $e, selector; }
+                replace { switch (type) { case 'keyframes': $..b } } => { switch (tok.type) { case 'keyframes': $..b } }
+                replace { this[type]() } => { this[tok.type]() }
+                replace { switch (type) { case 'color': $..b } } => { switch (tok.type) { case 'color': $..b } }
+                in arm { '/' } {
+                    replace { return $e; } => {
+                        selector = $e;
+                        selector.column = tok.column;
+                        selector.lineno = tok.lineno;
+                        return selector;
+                    }
+                }
+                replace { if (this.looksLikeKeyframe()) return $e; } => {
+                    if (this.looksLikeKeyframe()) {
+                        selector = $e;
+                        selector.column = tok.column;
+                        selector.lineno = tok.lineno;
+                        return selector;
+                    }
+                }
+            }
+        }
+        step "An `if` and an `else if` take the column of the `if` keyword. Their line does not change, and `unless` stays as it was." {
+            in fn if {
+                replace { this.expect('if'); } => { var token = this.expect('if'); }
+                replace { var node = $n, cond, block; } => { var node = $n, cond, block, item; }
+                add { node.column = token.column; } after { var node = new nodes.If(this.expression()), cond, block; }
+                replace { if ($a) { $..b } else { $..c } } => { token = $a; if (token) { $..b } else { $..c } }
+                replace { node.elses.push(new nodes.If($..a)); } => { item = new nodes.If($..a); item.column = token.column; node.elses.push(item); }
+            }
+        }
+        step "A `@keyframes` node takes the column of its keyword, but not the line." {
+            in fn keyframes { add { keyframes.column = tok.column; } }
+        }
+        step "The node of an assignment takes the line and column of the variable name. Before, it had the position of the end of the value." {
+            in fn assignment {
+                replace { var op, node, name = $e.name; } => { var op, node, ident = $e, name = ident.name; }
+                add { node.lineno = ident.lineno; }
+                add { node.column = ident.column; }
+            }
+        }
+    }
+}
+
+step "The `variables` case now proves that hash members work in properties with no colon, in a media query, and in the condition of an `if` block." {
+    step "The input defines three hashes, and `$p` reads its two background colors from `$c`. It uses members with and without an index. It also proves that `a.margins,` above `em` is still a selector, also with a nested `&-pin`." {
+        file "test/cases/variables.styl" changed {
+            insert "a = {\n  margins: 10px 20px 30px 40px\n}\n" at start
+            insert "$c = {\n  colors: #ccc #ddd\n  border: 10px 20px 30px\n}\n\n$p = {\n  show: true\n  color: #fff\n  pinBorder: 10px\n  backGroundColor: $c.colors[1]\n  backGroundColor2: $c.colors[0]\n  widthBreakPoint: 1024px\n}\n" before "size = 14px"
+            insert "\n  color $p.color\n  background 10px $p.backGroundColor\n\n  @media screen and (max-width $p.widthBreakPoint)\n    background 20px $p.backGroundColor2\n\n  margin size\n\na.margins,\nem\n  padding 10px $c.border[1]\n  margins a.margins[0] a.margins[1] a.margins[2] a.margins[3]\n\n  &-pin\n    absolute top - ($p.pinBorder[0] + 1px)\n    background-color $p.backGroundColor\n    if $p.show\n      top 10px\n\n.test\n  background-color $p.backGroundColor\n  height 10px\n  line-height @height\n\n  &_some\n    color red\n" at end
+        }
+    }
+    step "The expected CSS has the resolved values, such as `color: #fff` for `$p.color` and `max-width: 1024px` in the media query." {
+        file "test/cases/variables.css" changed {
+            insert "\n  color: #fff;\n  background: 10px #ddd;\n  margin: 14px;" after "border: 1px solid #fff;"
+            insert "\n@media screen and (max-width: 1024px) {\n  a {\n    background: 20px #ccc;\n  }\n}\na.margins,\nem {\n  padding: 10px 20px;\n  margins: 10px 20px 30px 40px;\n}\na.margins-pin,\nem-pin {\n  absolute: top -11px;\n  background-color: #ddd;\n  top: 10px;\n}\n.test {\n  background-color: #ddd;\n  height: 10px;\n  line-height: 10px;\n}\n.test_some {\n  color: #f00;\n}\n" at end
+        }
+    }
+}
+
+step "The doc comment of `clone` loses a trailing space. The many whitespace edits in `lib/lexer.js` and `lib/parser.js` are the same cleanup and change no behavior." {
+    file "lib/nodes/object.js" {
+        replace {
+            /**
+             * Return a clone of this node.
+             * 
+             * @return {Node}
+             * @api public
+             */
+
+            Object.prototype.clone = $f
+        } => {
+            /**
+             * Return a clone of this node.
+             *
+             * @return {Node}
+             * @api public
+             */
+
+            Object.prototype.clone = $f
+        }
+    }
+}
+
+step "Git now ignores `.idea`, the settings folder of the JetBrains editors." {
+    file ".gitignore" changed { insert ".idea\n" at end }
+}

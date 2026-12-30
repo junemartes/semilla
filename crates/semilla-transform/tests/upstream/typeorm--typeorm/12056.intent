@@ -1,0 +1,112 @@
+step "A failed query on MySQL or MariaDB now rejects with a `QueryFailedError` whose stack includes the async functions that awaited `query`. Before, a driver callback created this error, so its stack did not lead back to the caller. Look twice at two side effects: `query` now waits for `afterQuery` subscribers, and its `catch` also handles errors that subscribers throw." {
+    step "`query` awaits `databaseConnection.promise().query(…)` in place of a callback inside `new Promise`, and it throws the error from its own `catch`. A custom `driver` option whose connections have no `promise()` method now fails on each query. The old `finally` ran before the callback, so it never waited for the promises of `afterQuery` subscribers. Now `query` settles after them, and a rejected one makes `query` reject, even after a successful query. The `catch` also covers the code after the query. If an `afterQuery` subscriber throws after a successful query, the code logs a query error and sends a second event with `success: false`. The caller then gets a `QueryFailedError`, unless the subscriber throws again, and a slow query is logged twice. The timeout payload and the order of the log calls and the event stay the same for a database error." {
+        file "src/driver/mysql/MysqlQueryRunner.ts" {
+            in fn query {
+                replace {
+                    const queryStartTime = $now
+                    return new Promise(async (ok, fail) => {
+                        try {
+                            const enableQueryTimeout = $enable
+                            const maxQueryExecutionTime = $max
+                            const queryPayload = $payload
+                            databaseConnection.query(
+                                queryPayload,
+                                parameters,
+                                (err: any, raw: any) => {
+                                    // log slow queries if maxQueryExecution time is set
+                                    const maxQueryExecutionTime = this.driver.options.maxQueryExecutionTime
+                                    const queryEndTime = Date.now()
+                                    const queryExecutionTime = queryEndTime - queryStartTime
+                                    if ($isSlow) $logSlow
+                                    if (err) {
+                                        $logError
+                                        $sendError
+                                        return fail($failure)
+                                    }
+                                    $sendSuccess
+                                    const result = new QueryResult()
+                                    $..fill
+                                    if (useStructuredResult) { ok(result) } else { ok(result.raw) }
+                                },
+                            )
+                        } catch (err) {
+                            fail(err)
+                        } finally {
+                            $wait
+                        }
+                    })
+                } => {
+                    const maxQueryExecutionTime = $max
+                    const enableQueryTimeout = $enable
+                    const queryPayload = $payload
+                    const queryStartTime = $now
+                    try {
+                        const [raw] = await databaseConnection.promise().query(queryPayload, parameters)
+                        const queryExecutionTime = Date.now() - queryStartTime
+                        if ($isSlow) $logSlow
+                        $sendSuccess
+                        const result = new QueryResult()
+                        $..fill
+                        return useStructuredResult ? result : result.raw
+                    } catch (err) {
+                        const queryExecutionTime = Date.now() - queryStartTime
+                        if (maxQueryExecutionTime && queryExecutionTime > maxQueryExecutionTime)
+                            this.driver.dataSource.logger.logQuerySlow(queryExecutionTime, query, parameters, this)
+                        $logError
+                        $sendError
+                        throw $failure
+                    } finally {
+                        $wait
+                    }
+                }
+            }
+        }
+    }
+}
+step "A failed query on SQL Server now also rejects with a `QueryFailedError` whose stack includes the async functions that awaited `query`. A failed query now sends one `afterQuery` event, with `success: false`. Before, it first sent an event with `success: true` and then the failure event. The message does not name this change of the events, and no test covers it." {
+    file "src/driver/sqlserver/SqlServerQueryRunner.ts" {
+        in fn query {
+            step "`query` awaits the promise of `request.query(query)`, and a `.catch` on it wraps the driver error in `QueryFailedError`. The success event and its slow-query check now run only when the query succeeds. An error that they throw now reaches the outer `catch`, because they no longer run in a driver callback. If an `afterQuery` subscriber throws there, the code logs a query error, sends a failure event, and rejects with the subscriber's error." {
+                replace {
+                    const queryStartTime = Date.now()
+                    const raw = await new Promise<any>((ok, fail) => {
+                        request.query(query, (err: any, raw: any) => {
+                            // log slow queries if maxQueryExecution time is set
+                            const maxQueryExecutionTime = this.driver.options.maxQueryExecutionTime
+                            const queryEndTime = Date.now()
+                            const queryExecutionTime = queryEndTime - queryStartTime
+                            $sendSuccess
+                            if ($isSlow) { $..logSlow }
+                            if (err) { fail($failure) }
+                            ok(raw)
+                        })
+                    })
+                } => {
+                    queryStartTime = Date.now()
+                    const raw = await request.query(query).catch((err: Error) => { throw $failure })
+                    // log slow queries if maxQueryExecution time is set
+                    const queryExecutionTime = Date.now() - queryStartTime
+                    $sendSuccess
+                    if ($isSlow) { $..logSlow }
+                }
+            }
+            step "The `catch` block keeps the slow-query log for a failed query, before the error log as in the old code. The limit and the start time are now declared before the `try`, so that both paths can read them. `queryStartTime` stays `undefined` when the code fails before it sends the query, for example when it gets no connection. Such a failure logs no slow query." {
+                move { const maxQueryExecutionTime = this.driver.options.maxQueryExecutionTime } to after { const broadcasterResult = new BroadcasterResult() } { comment "log slow queries" => "" }
+                add { let queryStartTime: number | undefined }
+                add { const queryExecutionTime = queryStartTime ? Date.now() - queryStartTime : undefined }
+                add { if (maxQueryExecutionTime && queryExecutionTime !== undefined && queryExecutionTime > maxQueryExecutionTime) { … } }
+            }
+            step "One conditional `return` replaces the `if` and `else`. The caller still gets the full `QueryResult` when `useStructuredResult` is true, and only `result.raw` otherwise." {
+                replace { if (useStructuredResult) { return result } else { return result.raw } } => { return useStructuredResult ? result : result.raw }
+            }
+        }
+    }
+}
+step "New tests require that the `stack` of a rejected query contains the name of the async function that started it. They run on each enabled test database, not only on MySQL and SQL Server. They do not check the `afterQuery` events, the slow-query log, or the wait for subscribers." {
+    step "One test runs a `SELECT` from a table that does not exist through `queryRunner.query`. The other inserts two `Human` rows with the same `id` through a repository, so the stack must also pass through the insert code. Each test looks for the name of its local function in the stack." {
+        add file "test/functional/query-runner/error-stack-trace.test.ts"
+    }
+    step "`Human` is the entity of the insert test. Its `id` is a primary key that the test sets itself, so a second row with `id` 1 fails." {
+        add file "test/functional/query-runner/entity/Human.ts"
+    }
+}

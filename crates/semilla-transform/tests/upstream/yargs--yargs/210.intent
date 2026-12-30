@@ -1,0 +1,204 @@
+step "A program can now choose the language of the yargs help and error texts, or override single texts. The default stays English, and only one default message changes (next step). Some built-in texts stay hard-coded, such as `Show help`, `Show version number`, and `Path to JSON config file`. The main risk is the npm package: it does not include the new locale files." {
+    step "`locale(name)` selects a locale, and `updateLocale(obj)` overrides texts by key. `updateStrings` is a second name for `updateLocale`. Each method returns `self`, so calls can be chained. yargs passes the arguments on and does not check them." {
+        file "index.js" {
+            add { self.locale = function (locale) { … } } before { self.getUsageInstance = function () { … } }
+            add { self.updateStrings = self.updateLocale = function (obj) { … } } before { self.getUsageInstance = function () { … } }
+        }
+    }
+    step "Each yargs instance creates one `y18n` object, from the new translation library of the same name. It reads `locales/`, starts with `en`, and does not write to the locale files. `reset()` does not create it again, so a chosen locale and overrides stay active in the nested parser of a command." {
+        file "index.js" {
+            add { var Y18n = require('y18n') }
+            add { var y18n = Y18n({ … }) } after { var validation = null }
+        }
+        file "package.json" changed {
+            insert ",\n    \"y18n\": \"^3.0.0\"" after "\"window-size\": \"^0.1.1\""
+        }
+    }
+    step "`en.json` holds each translatable text under its English key. A message with a singular and a plural has the forms `one` and `other` under its singular key. Look twice: the `files` list in `package.json` does not name `locales`. After an install from npm, `locale('pirate')` therefore finds no locale file." {
+        add file "locales/en.json"
+    }
+    step "`pirate.json` is the first other locale. It translates only the three section titles, the `required` tag, and the message for missing required arguments. It has no entry for the other keys." {
+        add file "locales/pirate.json"
+    }
+}
+
+step "When exactly one required argument is missing, the error now says `Missing required argument: x`. Before, it always said `Missing required arguments:`. A program that matches the old text of this error for one argument no longer finds it. Custom messages from `demand` still follow the list of names on new lines." {
+    file "lib/validation.js" {
+        in stmt { self.requiredArguments = … } {
+            replace { 'Missing required arguments: ' + $names + customMsg } => {
+                __n(
+                    'Missing required argument: %s',
+                    'Missing required arguments: %s',
+                    Object.keys(missing).length,
+                    $names + customMsg
+                )
+            }
+        }
+    }
+}
+
+step "The help output now looks up its fixed words with `__`, the translate function of `y18n`. The default English output stays the same. Descriptions, command names, and examples from the program are not translated." {
+    step "`Usage`, the module that builds the help, receives the `y18n` object as a new second parameter." {
+        file "index.js" {
+            replace { Usage(self) } => { Usage(self, y18n) }
+        }
+        file "lib/usage.js" {
+            replace { (yargs) } => { (yargs, y18n) }
+            add { var __ = y18n.__ } before { var self = {} }
+        }
+    }
+    step "The titles `Commands:`, `Options:`, and `Examples:` are translated when the help is built." {
+        file "lib/usage.js" {
+            replace { 'Commands:' } => { __('Commands:') }
+            replace { 'Options:' } => { __('Options:') }
+            replace { 'Examples:' } => { __('Examples:') }
+        }
+    }
+    step "In the tags after an option, only the word is translated. The brackets, and the space after `choices:` and `default:`, stay in the code. A `normalize` option still shows the tag of `string`." {
+        file "lib/usage.js" {
+            replace { '[boolean]' } => { '[' + __('boolean') + ']' }
+            replace { '[count]' } => { '[' + __('count') + ']' }
+            rewrite { '[string]' } => { '[' + __('string') + ']' }
+            replace { '[array]' } => { '[' + __('array') + ']' }
+            replace { '[required]' } => { '[' + __('required') + ']' }
+            replace { '[choices: ' } => { '[' + __('choices:') + ' ' }
+            replace { '[default: ' } => { '[' + __('default:') + ' ' }
+        }
+    }
+    step "`generated-value` stands for a default that comes from a function with no name. `default()` translates it at once, not when the help is built. So `locale()` or `updateLocale()` must come before `default()` to change this text." {
+        file "lib/usage.js" {
+            replace { 'generated-value' } => { __('generated-value') }
+        }
+    }
+}
+
+step "The other validation and parser errors also go through `y18n`. Their default English text stays the same. Values now fill `%s` places in a full sentence, so a translation can change the words around them." {
+    step "`Validation`, the module that checks the parsed arguments, receives `y18n` as a new third parameter. It uses `__` for plain texts and `__n` for texts with a singular and a plural." {
+        file "index.js" {
+            replace { Validation(self, usage) } => { Validation(self, usage, y18n) }
+        }
+        file "lib/validation.js" {
+            replace { (yargs, usage) } => { (yargs, usage, y18n) }
+            add { var __ = y18n.__ } before { var self = {} }
+            add { var __n = y18n.__n } before { var self = {} }
+        }
+    }
+    step "The errors for too few and too many non-option arguments pass the actual count and the limit as values. A custom message from `demand` still replaces both errors, without translation." {
+        file "lib/validation.js" {
+            in stmt { self.nonOptionCount = … } {
+                replace { 'Not enough non-option arguments: got ' + $got + ', need at least ' + $min } => { __('Not enough non-option arguments: got %s, need at least %s', $got, $min) }
+                replace { 'Too many non-option arguments: got ' + $got + ', maximum of ' + $max } => { __('Too many non-option arguments: got %s, maximum of %s', $got, $max) }
+            }
+        }
+    }
+    step "The errors for missing argument values and for unknown arguments already had a singular and a plural. One `__n` call now replaces the two branches of each. An empty list still causes no error." {
+        file "lib/validation.js" {
+            in stmt { self.missingArgumentValue = … } {
+                replace {
+                    if (missingRequiredArgs.length === 1) {
+                        usage.fail('Missing argument value: ' + missingRequiredArgs[0])
+                    } else if (missingRequiredArgs.length > 1) {
+                        var message = 'Missing argument values: ' + $names
+                        usage.fail(message)
+                    }
+                } => {
+                    if (missingRequiredArgs.length > 0) {
+                        usage.fail(__n(
+                            'Missing argument value: %s',
+                            'Missing argument values: %s',
+                            missingRequiredArgs.length,
+                            $names
+                        ))
+                    }
+                }
+            }
+            in stmt { self.unknownArguments = … } {
+                replace {
+                    if (unknown.length === 1) {
+                        usage.fail('Unknown argument: ' + unknown[0])
+                    } else if (unknown.length > 1) {
+                        usage.fail('Unknown arguments: ' + $names)
+                    }
+                } => {
+                    if (unknown.length > 0) {
+                        usage.fail(__n(
+                            'Unknown argument: %s',
+                            'Unknown arguments: %s',
+                            unknown.length,
+                            $names
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    step "The error for a value outside `choices` translates its title and each `Argument: …, Given: …, Choices: …` line separately. The line break and the indent stay in the code." {
+        file "lib/validation.js" {
+            in stmt { self.limitedChoices = … } {
+                replace { 'Invalid values:' } => { __('Invalid values:') }
+                replace { ('\n  Argument: ' + $name + ', Given: ' + $given + ', Choices: ' + $choices) } => {
+                    '\n  ' + __('Argument: %s, Given: %s, Choices: %s', $name, $given, $choices)
+                }
+            }
+        }
+    }
+    step "A failed `check` function still prints its source code after the translated text. A string that the function returns is still shown as it is. For failed implications, only the title is translated." {
+        file "lib/validation.js" {
+            replace { 'Argument check failed: ' + $source } => { __('Argument check failed: %s', $source) }
+            replace { 'Implications failed:\n' } => { __('Implications failed:') + '\n' }
+        }
+    }
+    step "The parser translates its two errors: too few values for an `nargs` option, and a config file that it cannot load. It needs `y18n` as a third parameter. Code that calls `lib/parser` directly with two arguments now throws a `TypeError`." {
+        file "index.js" {
+            replace { Parser(args, options) } => { Parser(args, options, y18n) }
+        }
+        file "lib/parser.js" {
+            replace { function (args, opts) { $..body } } => { function (args, opts, y18n) { $..body } }
+            add { var __ = y18n.__ } before { var error = null }
+            replace { 'not enough arguments following: ' + key } => { __('not enough arguments following: %s', key) }
+            replace { 'invalid json config file: ' + configPath } => { __('invalid json config file: %s', configPath) }
+        }
+    }
+}
+
+step "The tests cover the singular error, one text of the `pirate` locale, and an override through each method name. No test covers translated errors, translated plurals, or the locale after `reset()`." {
+    step "The usage tests with one missing argument now expect `Missing required argument:`. The test with the two missing arguments `x, y` keeps the plural." {
+        file "test/usage.js" {
+            rewrite { 'Missing required arguments: y' } => { 'Missing required argument: y' }
+            rewrite { 'Missing required arguments: x' } => { 'Missing required argument: x' }
+            replace { 'Missing required arguments: bar' } => { 'Missing required argument: bar' }
+            rewrite { 'arguments:' } => { 'argument:' }
+        }
+    }
+    step "Two patterns in the yargs tests drop the final `s`. They now accept the singular and the plural, so they do not prove which form appears." {
+        file "test/yargs.js" {
+            replace { /required arguments/ } => { /required argument/ }
+            replace { /Missing required arguments/ } => { /Missing required argument/ }
+        }
+    }
+    step "The locale tests check only the `Commands:` title in the help. `locale('pirate')` must print `Choose yer command:`. `updateLocale` and `updateStrings` must each print the given replacement. The file now also installs the `should` assertions of `chai` itself." {
+        file "test/yargs.js" {
+            add { require('chai').should() }
+            add { describe('locale', function () { … }) }
+        }
+    }
+    step "Two new help tests prove that a `count` option shows `[count]` and an `array` option shows `[array]`." {
+        file "test/usage.js" {
+            add { describe('count', function () { … }) }
+            add { describe('array', function () { … }) }
+        }
+    }
+}
+
+step "The README documents the new methods. Its older examples still show `Missing required arguments:` for one missing argument, which no longer matches the output." {
+    step "The `.locale(locale)` section shows the output with the `pirate` locale and lists the two supported locales. It tells translators to start from `locales/en.json` and to send a pull request." {
+        file "README.md" changed {
+            insert ".locale(locale)\n---------------\n\nSet a locale other than the default `en` locale:\n\n```js\nvar argv = require('yargs')\n  .usage('./$0 - follow ye instructions true')\n  .option('option', {\n    alias: 'o',\n    describe: \"'tis a mighty fine option\",\n    demand: true\n  })\n  .command('run', \"Arrr, ya best be knowin' what yer doin'\")\n  .example('$0 run foo', \"shiver me timbers, here's an example for ye\")\n  .help('help')\n  .locale('pirate')\n  .argv\n```\n\n***\n\n```shell\n./test.js - follow ye instructions true\n\nChoose yer command:\n  run  Arrr, ya best be knowin' what yer doin'\n\nOptions for me hearties!\n  --option, -o  'tis a mighty fine option                         [requi-yar-ed]\n  --help        Show help                                              [boolean]\n\nEx. marks the spot:\n  test.js run foo  shiver me timbers, here's an example for ye\n\nYe be havin' to set the followin' argument land lubber: option\n```\n\nLocales currently supported:\n\n* **en:** American English.\n* **pirate:** American Pirate.\n\nTo submit a new translation for yargs:\n\n1. use `./locales/en.json` as a starting point.\n2. submit a pull request with the new locale file.\n\n" before ".argv\n-----\n"
+        }
+    }
+    step "The section for `.updateLocale(obj)` and `.updateStrings(obj)` shows how to replace the `Commands:` title. It does not describe the `one` and `other` forms that a message with a plural needs." {
+        file "README.md" changed {
+            insert ".updateLocale(obj)\n------------------\n.updateStrings(obj)\n------------------\n\nOverride the default strings used by yargs with the key/value\npairs provided in `obj`:\n\n```js\nvar argv = require('yargs')\n  .command('run', 'the run command')\n  .help('help')\n  .updateStrings({\n    'Commands:': 'My Commands -->\\n'\n  })\n  .argv\n```\n\n***\n\n```shell\nMy Commands -->\n\n  run  the run command\n\nOptions:\n  --help  Show help                                                    [boolean]\n```\n\n" before ".argv\n-----\n"
+        }
+    }
+}

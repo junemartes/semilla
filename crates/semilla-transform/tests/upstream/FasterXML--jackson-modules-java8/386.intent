@@ -1,0 +1,176 @@
+step "A new opt-in module feature, `ALWAYS_WRITE_SUBSECOND_DIGITS`, makes date-time strings always carry at least 3 sub-second digits. With it, `2017-09-14T04:28:48Z` becomes `2017-09-14T04:28:48.000Z`. It covers values of `Instant`, `OffsetDateTime`, `ZonedDateTime`, and `LocalDateTime` in their default format. The default is off, so existing output stays the same." {
+    step "The feature is a constant of `JavaTimeFeature`, the on/off switches of `JavaTimeModule`. Its Javadoc promises 6 or 9 digits for higher precision, but only `Instant` keeps to that. The other three types write any count from 3 to 9, so `.123400` becomes `.1234`. The Javadoc also says that the ISO format of `LocalTime` omits the seconds, but `LocalTimeSerializer` uses `ISO_LOCAL_TIME`, which writes them." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/JavaTimeFeature.java" {
+            replace { ONE_BASED_MONTHS(false) } => {
+                ONE_BASED_MONTHS(false),
+
+                /**
+                 * Feature that determines whether sub-second digits are always written when
+                 * serializing {@link java.time.Instant}, {@link java.time.OffsetDateTime},
+                 * {@link java.time.ZonedDateTime} and {@link java.time.LocalDateTime} <b>values</b>
+                 * as ISO-8601 Strings using the default format.
+                 *<p>
+                 * When disabled (the default), the JDK-provided ISO formatters are used and
+                 * a zero sub-second value is omitted altogether -- {@code 2017-09-14T04:28:48Z}
+                 * -- which means that output width varies with the value, breaking systems
+                 * that expect fixed-precision timestamps (or that sort timestamps as text).
+                 *<p>
+                 * When enabled, at least 3 (millisecond) sub-second digits are always written,
+                 * zero-padded if necessary -- {@code 2017-09-14T04:28:48.000Z}. Higher precision
+                 * is preserved: a value with microsecond or nanosecond precision is written with
+                 * 6 or 9 digits respectively, so no information is lost.
+                 *<p>
+                 * Only affects the default format: an explicit {@code DateTimeFormatter} or
+                 * a {@link com.fasterxml.jackson.annotation.JsonFormat} pattern takes precedence,
+                 * as does writing values as numeric timestamps.
+                 *<p>
+                 * Also note that this only applies to values, and NOT to {@link java.util.Map}
+                 * keys: date/time keys keep being written using the JDK-provided ISO formatters,
+                 * so a zero sub-second value is still omitted there. Types other than the four
+                 * listed above -- notably {@link java.time.LocalTime} and
+                 * {@link java.time.OffsetTime}, whose ISO formats also omit the seconds field --
+                 * are likewise unaffected.
+                 *<p>
+                 * Default setting is disabled, for backwards compatibility.
+                 *
+                 * @since 2.23
+                 */
+                ALWAYS_WRITE_SUBSECOND_DIGITS(false)
+            }
+        }
+    }
+    step "`JavaTimeModule` now passes its features to the four value serializers when a mapper registers it. Before, it registered the shared `INSTANCE` objects, and it still does when the feature is off. Map keys do not change, because the key serializers get no features. The older `JSR310Module` does not use the feature." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/JavaTimeModule.java" {
+            in fn setupModule {
+                rewrite { $s.INSTANCE } => { $s.INSTANCE.withFeatures(_features) } where $s in { InstantSerializer, LocalDateTimeSerializer, OffsetDateTimeSerializer, ZonedDateTimeSerializer }
+            }
+        }
+    }
+}
+
+step "With the feature on, `InstantSerializer` inserts `.000` before the final `Z` when the nanosecond part of the value is 0. Any other value already has 3, 6, or 9 digits from `Instant.toString()` and passes through. A formatter with a time zone would fail for `Instant.MIN` and `Instant.MAX`, so the code edits the text instead." {
+    file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/InstantSerializer.java" {
+        step "`formatValue` pads only when no explicit formatter is set, so a `@JsonFormat` pattern wins. Numeric timestamps never reach this method. If the text does not end in `Z`, it stays without padding and no error occurs." {
+            add { import com.fasterxml.jackson.databind.SerializerProvider; }
+            add fn formatValue before { protected JSR310FormattedSerializerBase<Instant> withFormat(…) { … } }
+        }
+        step "The new public `withFeatures` returns a padding copy when the feature is on, and the same object when it is off." {
+            add { import com.fasterxml.jackson.core.util.JacksonFeatureSet; }
+            add { import com.fasterxml.jackson.datatype.jsr310.JavaTimeFeature; }
+            add { protected InstantSerializer(InstantSerializer base, boolean alwaysWriteSubsecondDigits) { … } } after { protected InstantSerializer(InstantSerializer base, Boolean useTimestamp, Boolean useNanoseconds, DateTimeFormatter formatter) { … } }
+            add { public InstantSerializer withFeatures(JacksonFeatureSet<JavaTimeFeature> features) { … } } after { protected InstantSerializer(InstantSerializer base, Boolean useTimestamp, Boolean useNanoseconds, DateTimeFormatter formatter) { … } }
+        }
+        step "`_alwaysWriteSubsecondDigits` holds the setting and is false for `INSTANCE`. The copy constructors keep it, so a property with `@JsonFormat(shape = STRING)` and no pattern still gets the padding." {
+            add field _alwaysWriteSubsecondDigits
+            add { _alwaysWriteSubsecondDigits = false; }
+            add { _alwaysWriteSubsecondDigits = base._alwaysWriteSubsecondDigits; } after { super(base, useTimestamp, base._useNanoseconds, formatter, shape); }
+            add { _alwaysWriteSubsecondDigits = base._alwaysWriteSubsecondDigits; } after { super(base, useTimestamp, useNanoseconds, formatter); }
+        }
+    }
+}
+
+step "With the feature on, the serializers of `OffsetDateTime`, `ZonedDateTime`, and `LocalDateTime` use new default formatters with 3 to 9 sub-second digits. The JDK formatters drop trailing zeros, so `.100` was written as `.1` and is now `.100`. An explicit formatter or pattern still wins, and numeric output does not change." {
+    step "`SubSecondFormatters` holds one replacement for each of `ISO_LOCAL_DATE_TIME`, `ISO_OFFSET_DATE_TIME`, and `ISO_ZONED_DATE_TIME`. Each one writes the seconds and then a fraction of at least 3 and at most 9 digits, so no precision is lost. They set the strict resolver style and the ISO chronology, as the JDK constants do. The zoned one adds the region in brackets when the value has a region." {
+        add file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/SubSecondFormatters.java"
+    }
+    step "`OffsetDateTimeSerializer.withFeatures` returns a copy with the new offset formatter as its default. It returns the same object when the feature is off." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/OffsetDateTimeSerializer.java" {
+            add { import com.fasterxml.jackson.core.util.JacksonFeatureSet; }
+            add { import com.fasterxml.jackson.datatype.jsr310.JavaTimeFeature; }
+            add { protected OffsetDateTimeSerializer(OffsetDateTimeSerializer base, DateTimeFormatter defaultFormat) { … } }
+            add { public OffsetDateTimeSerializer withFeatures(JacksonFeatureSet<JavaTimeFeature> features) { … } }
+        }
+    }
+    step "`ZonedDateTimeSerializer` has two default formats, with and without the zone id, and `withFeatures` replaces both. Look twice at a direct call on a serializer from the public constructor `ZonedDateTimeSerializer(DateTimeFormatter)`. That constructor stores the custom formatter as the default format, so `withFeatures` replaces it when the feature is on. The module calls it only on `INSTANCE`." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/ZonedDateTimeSerializer.java" {
+            add { import com.fasterxml.jackson.core.util.JacksonFeatureSet; }
+            add { import com.fasterxml.jackson.datatype.jsr310.JavaTimeFeature; }
+            add { protected ZonedDateTimeSerializer(ZonedDateTimeSerializer base, DateTimeFormatter defaultFormat, DateTimeFormatter zoneIdFormat) { … } } after { protected ZonedDateTimeSerializer(ZonedDateTimeSerializer base, Boolean useTimestamp, Boolean useNanoseconds, DateTimeFormatter formatter, JsonFormat.Shape shape, Boolean writeZoneId) { … } }
+            add { public ZonedDateTimeSerializer withFeatures(JacksonFeatureSet<JavaTimeFeature> features) { … } }
+        }
+    }
+    step "`_zoneIdFormat` is the formatter for output with the zone id, such as `…48.000+02:00[Europe/Budapest]`. It is null when the feature is off, and then `serialize` uses `ISO_ZONED_DATE_TIME` as before. The copy constructor for format overrides keeps it." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/ZonedDateTimeSerializer.java" {
+            add field _zoneIdFormat
+            add { _zoneIdFormat = null; }
+            add { _zoneIdFormat = base._zoneIdFormat; }
+            add fn _zoneIdFormatter
+            in fn serialize { replace { DateTimeFormatter.ISO_ZONED_DATE_TIME } => { _zoneIdFormatter() } }
+        }
+    }
+    step "`LocalDateTimeSerializer` now keeps its default formatter in a field, and `withFeatures` returns a copy with the new local formatter there. When the feature is off, the field holds `ISO_LOCAL_DATE_TIME`, the value that `_defaultFormatter()` returned before. Look twice: `DateTimeFormatter` is not `Serializable`, so Java serialization of the plain `LocalDateTimeSerializer` now fails also with the feature off." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/LocalDateTimeSerializer.java" {
+            add { import com.fasterxml.jackson.core.util.JacksonFeatureSet; }
+            add { import com.fasterxml.jackson.datatype.jsr310.JavaTimeFeature; }
+            replace { super(LocalDateTime.class, f); } => { super(LocalDateTime.class, f, DateTimeFormatter.ISO_LOCAL_DATE_TIME); }
+            in fn _defaultFormatter { replace { DateTimeFormatter.ISO_LOCAL_DATE_TIME } => { _defaultFormat } }
+            add { protected LocalDateTimeSerializer(LocalDateTimeSerializer base, DateTimeFormatter defaultFormat) { … } }
+            add { public LocalDateTimeSerializer withFeatures(JacksonFeatureSet<JavaTimeFeature> features) { … } }
+        }
+    }
+}
+
+step "The default format moves from `InstantSerializerBase` up to its parent `JSR310FormattedSerializerBase`. `LocalDateTimeSerializer` extends only that parent and now uses the field too. It stays separate from `_formatter`, because a non-null `_formatter` forces string output even when `WRITE_DATES_AS_TIMESTAMPS` is on. Output does not change from this step." {
+    step "The private field `defaultFormat` becomes the protected field `_defaultFormat`. It may be null, and then the subclass chooses the fallback." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/InstantSerializerBase.java" {
+            move { private final DateTimeFormatter defaultFormat; } to class JSR310FormattedSerializerBase in file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/JSR310FormattedSerializerBase.java" {
+                replace { private } => {
+                    /**
+                     * Format to use when no explicit {@link #_formatter} is configured. Unlike
+                     * {@code _formatter}, a non-null value here does NOT force serialization as a
+                     * JSON String -- which is exactly why the two cannot be collapsed into one.
+                     *<p>
+                     * May be {@code null}, in which case the sub-class decides the fallback
+                     * (typically either a JDK {@code ISO_*} constant or {@code value.toString()}).
+                     *
+                     * @since 2.23
+                     */
+                    protected
+                }
+                rename defaultFormat => _defaultFormat
+            }
+            in fn formatValue { replace { defaultFormat } => { _defaultFormat } }
+        }
+    }
+    step "The constructors of the base class set the field. The old two-argument constructor passes null, and the copy constructor for format overrides keeps the value of its source." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/JSR310FormattedSerializerBase.java" {
+            add { protected JSR310FormattedSerializerBase(Class<T> supportedType, DateTimeFormatter formatter) { this(supportedType, formatter, null); } } unlike fn JSR310FormattedSerializerBase: "it keeps the old two-argument signature and only delegates; the one-argument constructor stays as it is"
+            replace { protected JSR310FormattedSerializerBase($..p) { super(supportedType); $..b } } => {
+                /**
+                 * @since 2.23
+                 */
+                protected JSR310FormattedSerializerBase($..p, DateTimeFormatter defaultFormat) { super(supportedType); $..b _defaultFormat = defaultFormat; }
+            }
+            add { _defaultFormat = base._defaultFormat; } after { _shape = shape; }
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/InstantSerializerBase.java" {
+            replace { super(supportedType, null); this.defaultFormat = defaultFormat; } => { super(supportedType, null, defaultFormat); }
+            remove { defaultFormat = base.defaultFormat; }
+        }
+    }
+    step "A new copy constructor in each of the two base classes replaces only the default format and keeps every other setting. The `withFeatures` methods of the three formatter-based serializers use it." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/JSR310FormattedSerializerBase.java" {
+            add { protected JSR310FormattedSerializerBase(JSR310FormattedSerializerBase<?> base, DateTimeFormatter defaultFormat) { … } } unlike fn JSR310FormattedSerializerBase: "it replaces the default format and keeps the overrides; the old copy constructor stays and does the opposite"
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/ser/InstantSerializerBase.java" {
+            add { protected InstantSerializerBase(InstantSerializerBase<T> base, DateTimeFormatter defaultFormat) { … } } unlike fn InstantSerializerBase: "it replaces the default format and keeps the overrides; the old copy constructor stays and does the opposite"
+        }
+    }
+}
+
+step "The 12 new tests prove the padded output for all four types, with and without the zone id for `ZonedDateTime`. `Instant` keeps 3, 6, and 9 digits, still works at `MIN` and `MAX`, and reads back equal. A numeric `Instant` and an explicit pattern on an `OffsetDateTime` stay as they were. Only some tests compare with the default output, although the message says that each one does. No test covers map keys, or a fraction such as `.1234` for the three types that use the new formatters." {
+    add file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/ser/AlwaysWriteSubSecondDigits76Test.java"
+}
+
+step "The release notes announce the feature for 2.23.0 under issue #76 and credit the reporter and the contributor." {
+    file "release-notes/VERSION-2.x" changed "No changes since 2.22\n" => "#76: Missing milliseconds, when serializing Java 8 date-time if they are zeros (Add\n  `JavaTimeFeature.ALWAYS_WRITE_SUBSECOND_DIGITS`)\n (reported by @rycler)\n (fix contributed by Seonwoo J)\n"
+    file "release-notes/CREDITS-2.x" changed {
+        insert "\nRyan (@rycler)\n * Reported #76: Missing milliseconds, when serializing Java 8 date-time, if they are zeros\n  (2.23.0)\n\nSeonwoo Jung (@seonwooj0810)\n * Contributed fix for #76: Missing milliseconds, when serializing Java 8 date-time,\n   if they are zeros\n  (2.23.0)\n" at end
+    }
+}
+
+step "The Javadoc of the shape setting in `JSR310DateTimeDeserializerBase` used `{@Link …}`, which is not a valid tag. It is now `{@link …}`." {
+    file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/JSR310DateTimeDeserializerBase.java" {
+        text "{@Link JsonFormat.Shape}" => "{@link JsonFormat.Shape}"
+    }
+}

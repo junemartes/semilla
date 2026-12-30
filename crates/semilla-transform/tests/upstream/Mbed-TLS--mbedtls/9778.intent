@@ -1,0 +1,83 @@
+step "The PSA Crypto API gets four beta functions for an interruptible public-key export, but they are only stubs. No key is exported yet: `setup`, `complete` and `abort` always return `PSA_ERROR_NOT_SUPPORTED`. The new header text already describes the finished behavior, so it and the code disagree." {
+    step "The header declares the operation type and the functions `get_num_ops`, `setup`, `complete` and `abort`. A caller starts with `setup` and repeats `complete` while it returns `PSA_OPERATION_INCOMPLETE`. `abort` can stop the operation at any time. `setup` takes a `psa_key_id_t`, but `psa_export_public_key` takes a `mbedtls_svc_key_id_t`. The two types differ when `MBEDTLS_PSA_CRYPTO_KEY_ID_ENCODES_OWNER` is defined. The text for `complete` does not list `PSA_ERROR_NOT_SUPPORTED`, which is the only status that the stub returns." {
+        file "tf-psa-crypto/include/psa/crypto.h" {
+            add {
+                /**
+                 *  \defgroup interruptible_export_public_key Interruptible public-key export
+                 * @{
+                 */
+                …
+                psa_status_t psa_export_public_key_iop_abort(psa_export_public_key_iop_t *operation);
+                /**@}*/
+            } after { psa_status_t psa_generate_key_iop_abort(psa_generate_key_iop_t *operation); /**@}*/
+            }
+        }
+    }
+    step "The operation structure holds only a client handle in a client-only build, and only a driver `id` in every other build. It has no field for the number of ops, the key or an error state. The initializer macro and `psa_export_public_key_iop_init` set the one field to 0. Both branches of the `#if` define the same initializer." {
+        file "tf-psa-crypto/include/psa/crypto_struct.h" {
+            add struct psa_export_public_key_iop_s
+            add {
+                #if defined(MBEDTLS_PSA_CRYPTO_CLIENT) && !defined(MBEDTLS_PSA_CRYPTO_C)
+                #define PSA_EXPORT_PUBLIC_KEY_IOP_INIT { 0 }
+                #else
+                #define PSA_EXPORT_PUBLIC_KEY_IOP_INIT { 0 }
+                #endif
+            }
+            add fn psa_export_public_key_iop_init
+        }
+    }
+    step "Each stub ignores its arguments: `get_num_ops` always returns 0, and `complete` returns its error without a write to `*data_length`. Look twice at `abort`, which fails even for a new or inactive operation. Its header text calls that use safe and does not list `PSA_ERROR_NOT_SUPPORTED`. The existing `psa_generate_key_iop_abort` returns `PSA_SUCCESS` when the build has no support." {
+        file "tf-psa-crypto/core/psa_crypto.c" {
+            add comment "/****************************************************************/\n/* Interruptible ECC Export Public-key */\n/****************************************************************/" after { psa_status_t psa_export_public_key(…) { … } }
+            add fn psa_export_public_key_iop_get_num_ops before { static psa_status_t psa_validate_key_policy(…) { … } }
+            add fn psa_export_public_key_iop_setup before { static psa_status_t psa_validate_key_policy(…) { … } }
+            add fn psa_export_public_key_iop_complete before { static psa_status_t psa_validate_key_policy(…) { … } }
+            add fn psa_export_public_key_iop_abort before { static psa_status_t psa_validate_key_policy(…) { … } }
+        }
+    }
+}
+
+step "The header text of the existing interruptible key agreement and key generation changes. No code of these two operations changes." {
+    step "The text of `psa_key_agreement_iop_abort` and `psa_generate_key_iop_abort` no longer lists `PSA_ERROR_NOT_SUPPORTED`. Both functions return `PSA_SUCCESS` when the build has no support for the operation." {
+        file "tf-psa-crypto/include/psa/crypto.h" {
+            text "psa_key_agreement_iop_t to use\n *\n * \\retval #PSA_SUCCESS\n *          The operation was aborted successfully.\n *\n * \\retval #PSA_ERROR_NOT_SUPPORTED \\emptydescription\n" => "psa_key_agreement_iop_t to use\n *\n * \\retval #PSA_SUCCESS\n *          The operation was aborted successfully.\n"
+        }
+    }
+    step "The text of `psa_generate_key_iop_complete` now says that an operation that is not active can cause `PSA_ERROR_BAD_STATE`. It wrongly asked for an inactive operation before. The text of `psa_key_agreement_iop_complete` has the same error and keeps it." {
+        file "tf-psa-crypto/include/psa/crypto.h" {
+            in fn psa_generate_key_iop_complete { text "it must be inactive" => "it must be active" }
+        }
+    }
+    step "The description of `struct psa_generate_key_iop_s` now names key generation. It named key agreement before." {
+        file "tf-psa-crypto/include/psa/crypto_struct.h" {
+            doc struct psa_generate_key_iop_s
+        }
+    }
+    step "Three edits correct only the markup of the key generation text: a stray list marker before `\\code`, an empty line in a warning, and a missing `\\c` before a function name." {
+        file "tf-psa-crypto/include/psa/crypto.h" {
+            text "\n * - \\code\n *   psa_generate_key_iop_t operation = PSA" => "\n *   \\code\n *   psa_generate_key_iop_t operation = PSA"
+            text "promises.\n *\n *                              This is a helper provided to help you tune the\n *                              value passed to \\c\n *                              psa_interruptible_set_max_ops().\n *\n * \\param operation             The \\c psa_generate_key_iop_t" => "promises.\n *                              This is a helper provided to help you tune the\n *                              value passed to \\c\n *                              psa_interruptible_set_max_ops().\n *\n * \\param operation             The \\c psa_generate_key_iop_t"
+            text "\n *                              psa_generate_key_iop_complete() is safe." => "\n *                              \\c psa_generate_key_iop_complete() is safe."
+        }
+    }
+}
+
+step "The generated test wrappers now cover `setup`, `complete` and `abort` of the new export. No test calls the new functions, so nothing proves the stub results." {
+    step "The macros in the header send test calls of the three functions to their wrappers. They exist only in builds with `MBEDTLS_PSA_CRYPTO_C` and `MBEDTLS_TEST_HOOKS`. `get_num_ops` gets no wrapper." {
+        file "tests/include/test/psa_test_wrappers.h" {
+            add { psa_status_t mbedtls_test_wrap_psa_export_public_key_iop_abort(psa_export_public_key_iop_t *arg0_operation); }
+            add macro psa_export_public_key_iop_abort
+            add { psa_status_t mbedtls_test_wrap_psa_export_public_key_iop_complete(psa_export_public_key_iop_t *arg0_operation, uint8_t *arg1_data, size_t arg2_data_size, size_t *arg3_data_length); }
+            add macro psa_export_public_key_iop_complete
+            add { psa_status_t mbedtls_test_wrap_psa_export_public_key_iop_setup(psa_export_public_key_iop_t *arg0_operation, psa_key_id_t arg1_key); }
+            add macro psa_export_public_key_iop_setup
+        }
+    }
+    step "Each wrapper calls the real function and returns its status. The wrapper of `complete` also poisons the output buffer during the call, so a memory checker can find a direct access to it. It does not do this when `MBEDTLS_PSA_ASSUME_EXCLUSIVE_BUFFERS` is defined." {
+        file "tests/src/psa_test_wrappers.c" {
+            add fn mbedtls_test_wrap_psa_export_public_key_iop_abort
+            add fn mbedtls_test_wrap_psa_export_public_key_iop_complete
+            add fn mbedtls_test_wrap_psa_export_public_key_iop_setup
+        }
+    }
+}

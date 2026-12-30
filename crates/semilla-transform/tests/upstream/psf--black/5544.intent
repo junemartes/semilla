@@ -1,0 +1,125 @@
+step "With string processing enabled, Black no longer puts redundant parentheses around a long string element that it cannot split. This applies to a string that stands alone between commas in a list, set, or tuple. Before, one space anywhere in the string was enough to get the parentheses, also a space inside an f-string expression. Look twice at a new failure: Black can now fail on a file with a `RuntimeError` when it splits a line that starts with `r\"C:\\New folder\"`." {
+    file "src/black/trans.py" {
+        step "`_prefer_paren_wrap_match` finds the string elements that must get parentheses before a split. It now returns `None` when the string has no valid split index and no custom splits (split points kept from merged strings), and the line has no comments. `StringParenWrapper` then adds no parentheses, and `StringSplitter` no longer waits for them. A line with a comment keeps the old result, because the wrap moves the comment to the opening parenthesis." {
+            in fn _prefer_paren_wrap_match in class BaseStringSplitter {
+                add {
+                    if (
+                        not self.can_be_split(LL[0].value)
+                        and not self.has_custom_splits(LL[0].value)
+                        and not line.comments
+                    ):
+                        return None
+                } before { matching_nodes = … }
+            }
+        }
+        step "The method now needs the comments of the line and the methods of the instance. So it is no longer static, and it takes the `Line` instead of its leaves. Both callers pass `line`. A line with no leaves now returns `None` instead of an `IndexError`." {
+            in fn _prefer_paren_wrap_match in class BaseStringSplitter {
+                remove { @staticmethod }
+                replace { LL: list[Leaf] } => { self, line: Line }
+                add { LL = line.leaves }
+                wrap { LL[0].type != token.STRING } => { not LL or … }
+            }
+            rewrite { self._prefer_paren_wrap_match(LL) } => { self._prefer_paren_wrap_match(line) }
+        }
+        step "`can_be_split` tells whether a string has at least one index where `StringSplitter` can split it. A string shorter than 12 characters, prefix and quotes included, never qualifies. For an unescaped `\\N` with no later `}`, the scan for named escapes raises `RuntimeError`, which `run_transformer` does not catch. The scan now also runs on a short string at the start of a line that Black splits, and no test covers this case." {
+            add fn can_be_split in class BaseStringSplitter
+        }
+    }
+}
+
+step "The rules for a valid split index move from `StringSplitter` to its base class `BaseStringSplitter`. The match and the split now use the same rules. The indices that `StringSplitter` accepts do not change." {
+    file "src/black/trans.py" {
+        step "`_is_valid_split_index` holds the checks that were in the local function `passes_all_checks`, which now only calls it. An index needs a space at it or an East Asian stop before it, and no escape. It must leave 6 characters on each side and lie outside each f-string expression and `\\N{...}` escape. The size and the illegal ranges are now tested first." {
+            in fn _get_break_idx in class StringSplitter {
+                remove fn breaks_unsplittable_expression
+                doc fn passes_all_checks
+                move {
+                    is_space = string[i] == " "
+                    …
+                    return ((is_space or is_split_safe) and is_not_escaped and is_big_enough and not breaks_unsplittable_expression(i))
+                } => {
+                    return self._is_valid_split_index(string, i, _illegal_split_indices)
+                } to fn _is_valid_split_index in class BaseStringSplitter {
+                    add {
+                        """
+                        Returns:
+                            True iff @i meets all requirements to be a valid split index in @string.
+                        """
+                    } before { is_space = … }
+                    add {
+                        if i < self.MIN_SUBSTR_SIZE or len(string) - i < self.MIN_SUBSTR_SIZE:
+                            return False
+                    } before { is_space = … }
+                    add {
+                        if i in illegal_split_indices:
+                            return False
+                    } before { is_space = … }
+                    replace { is_valid_index(i - 1) } => { i > 0 }
+                    add {
+                        if not (is_space or is_split_safe):
+                            return False
+                    } before { is_not_escaped = True }
+                    replace { is_valid_index(j) } => { j >= 0 }
+                    remove { is_big_enough = … }
+                    replace {
+                        return ((is_space or is_split_safe) and is_not_escaped and is_big_enough and not breaks_unsplittable_expression(i))
+                    } => {
+                        return is_not_escaped
+                    }
+                }
+            }
+        }
+        step "The minimum size of 6 and the three methods that find the illegal ranges move without a change. The ranges are the f-string expressions and the `\\N{...}` escapes." {
+            move { MIN_SUBSTR_SIZE: Final = 6 } to after { STRING_OPERATORS: Final = […] }
+            move fn _iter_nameescape_slices to class BaseStringSplitter
+            move fn _iter_fexpr_slices to class BaseStringSplitter
+            move fn _get_illegal_split_indices to class BaseStringSplitter
+        }
+        step "`BaseStringSplitter` now inherits `CustomSplitMapMixin`, the store of the split points that the user wrote. The new condition needs its `has_custom_splits`. Both subclasses already inherit the mixin, so they get no new state." {
+            in class BaseStringSplitter { add { CustomSplitMapMixin } after { StringTransformer } }
+        }
+    }
+}
+
+step "The tests prove the result of `can_be_split` and the formatted output." {
+    step "`test_can_be_split` expects false for short strings and for a long string with no space. It also expects false when the only spaces are in an f-string expression, in a `\\N{...}` escape, or less than 6 characters from the start. An ordinary sentence gives true." {
+        file "tests/test_trans.py" {
+            in use black.trans { add { StringSplitter } before { iter_fexpr_spans } }
+            add fn test_can_be_split
+        }
+    }
+    step "The format case expects no parentheses around three unsplittable strings with the `--unstable` flag. Only the list case needs the new condition. The two `f(...)` cases also pass without it, because `_prefer_paren_wrap_match` never matches a direct argument of a call. The three cases contain no `\\N{...}` escape and no comment." {
+        file "tests/data/cases/preview_long_strings__edge_case.py" {
+            add {
+                f(
+                    f'longstringwithnospacesinthestringbitbutwithspacesintheformattyfstringbithere{ 1 }',
+                )
+                …
+                [
+                    f'longstringwithnospacesinthestringbitbutwithspacesintheformattyfstringbithere{ 1 }',
+                ]
+            } after {
+                msg += "This long string should be split at some point right close to or around hereeeeeeee"
+                msg += "This long string should not be split at any point ever since it is just righttt"
+            }
+            add {
+                f(
+                    f"longstringwithnospacesinthestringbitbutwithspacesintheformattyfstringbithere{ 1 }",
+                )
+                …
+                [
+                    f"longstringwithnospacesinthestringbitbutwithspacesintheformattyfstringbithere{ 1 }",
+                ]
+            } after {
+                msg += (…)
+                msg += "This long string should not be split at any point ever since it is just righttt"
+            }
+        }
+    }
+}
+
+step "The changelog announces that Black avoids redundant parentheses around unsplittable strings when string processing is enabled." {
+    file "CHANGES.md" changed {
+        insert "- Avoid adding redundant parentheses around unsplittable strings when string processing\n  is enabled (#5544)\n" after "- Remove redundant parentheses around lists and list comprehensions (#5431)\n"
+    }
+}

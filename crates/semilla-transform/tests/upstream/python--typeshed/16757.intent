@@ -1,0 +1,50 @@
+step "Type checkers now know the API of `python-gnupg`, a Python wrapper around the `gpg` program. Typeshed hosts the stubs because upstream is a single module and does not want to become a package only for typing. The main part is `GPG`, the client class whose methods sign, verify, encrypt, decrypt, and manage keys. The stubs contain types only, and the change adds no test cases for them." {
+    step "Most operations of `GPG` return a result object, for example `Sign`, `Verify`, `Crypt`, or `ImportResult`. `sign`, `verify`, `encrypt`, and `decrypt` take the data as `str` or a bytes-like object, and their options are keyword-only. The `*_file` variants for these four accept the same options by position. They take a binary reader or a `str` path, so a checker rejects a `pathlib.Path` there. `import_keys_file` takes no reader, only a path as `str`, `bytes`, or a path object. `export_keys` has four overloads: `armor=True` gives `str`, `armor=False` gives `bytes`, and a plain `bool` gives `str | bytes`. The `output` argument does not change that return type. `recv_keys`, `send_keys`, and `auto_locate_key` reject `extra_args=None`, but the other methods with `extra_args` accept it." {
+        file "stubs/python-gnupg/gnupg.pyi" { add class GPG }
+    }
+}
+
+step "The result classes tell a caller which attributes each `gpg` operation fills. Many attributes can be `None`, so a strict checker asks for a test before use. Look twice at `Crypt.status`, which drops the `None` that its base class `Verify` allows." {
+    step "`StatusHandler` is the base of all result classes. The stub declares `data`, `stderr`, and `returncode` on every instance. A comment says that they are set only once the `gpg` subprocess has run. A checker therefore does not report a read that comes too early." {
+        file "stubs/python-gnupg/gnupg.pyi" { add class StatusHandler }
+    }
+    step "These classes hold the results of signature and encryption operations. `Verify` has the signature data, the trust level constants 0 to 5, and `valid`. `Crypt` extends `Verify` with `ok` and `status_detail`. It narrows `status` from `str | None` to `str`. `Sign` describes a new signature, and all attributes that it declares can be `None`. `TextHandler` is a base of `Crypt` and `Sign`, and the stub declares no members for it." {
+        file "stubs/python-gnupg/gnupg.pyi" {
+            add class Verify
+            add class TextHandler
+            add class Crypt
+            add class Sign
+        }
+    }
+    step "`ImportResult` has one `int` counter for each import outcome, the list of `fingerprints`, and a `summary` text. `SendResult` is the result of `send_keys`. It adds no attributes and no `__bool__`, so the stub shows no success flag." {
+        file "stubs/python-gnupg/gnupg.pyi" {
+            add class ImportResult
+            add class SendResult
+        }
+    }
+    step "The results of key listings are lists: `SearchKeys` extends `list` with one `dict[str, Any]` for each key. A checker therefore does not verify the field names or the value types of a key. `ListKeys` adds `key_map` and methods for more record types, with `pub` and `sec` as aliases of `key`. `ScanKeys` declares its own `sub`." {
+        file "stubs/python-gnupg/gnupg.pyi" {
+            add class SearchKeys
+            add class ListKeys
+            add class ScanKeys
+        }
+    }
+    step "These classes hold the results of changes to keys and of `auto_locate_key`. `GenKey` and `AddSubkey` type `fingerprint` as `str`, but `status` can be `None`. `DeleteResult` always has a `str` status, and `TrustResult` inherits it unchanged. `ExportResult` extends `GenKey`, but `export_keys` returns `str` or `bytes` and not this class. `AutoLocateKey` declares no `__bool__`, and its `fingerprint` can be `None`." {
+        file "stubs/python-gnupg/gnupg.pyi" {
+            add class GenKey
+            add class AddSubkey
+            add class ExportResult
+            add class DeleteResult
+            add class TrustResult
+            add class AutoLocateKey
+        }
+    }
+}
+
+step "The rest of the `gnupg` stub declares the module-level names and the private type aliases of the signatures. `_KeyIds` allows one `str` or a list, tuple, set, or frozenset, because the runtime treats any other iterable as a single key id. `_TrustLevel` limits `trust_keys` to six literal names. `STARTUPINFO` can be a class only on Windows, and `UNSAFE` exists only on other systems." {
+    add file "stubs/python-gnupg/gnupg.pyi"
+}
+
+step "The metadata makes the folder a typeshed distribution for `python-gnupg` `~=0.5.7` and names its upstream repository. It sets no `ignore-missing-stub`, so `stubtest`, the comparison with the real module, also reports public names that the stub lacks. It also sets no `ci-platforms`, so `stubtest` runs in CI only on Linux. The Windows branch of the stub gets no such comparison." {
+    add file "stubs/python-gnupg/METADATA.toml"
+}

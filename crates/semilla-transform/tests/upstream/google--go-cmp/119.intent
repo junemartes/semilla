@@ -1,0 +1,438 @@
+step "`PathStep`, the public interface for one step from the root to a node, gets a method `Values`. It returns the x and y values after that step. A path filter can now read the values at each step of its `Path`, not only the type, the field, or the key." {
+    file "cmp/path.go" {
+        step "`Values` returns an invalid `reflect.Value` for the side that has no such slice element or map entry. An unexported field that `AllowUnexported` does not permit gives two valid values for which `CanInterface` is false." {
+            in interface PathStep {
+                add { Values() (vx, vy reflect.Value) }
+            }
+        }
+        step "`PathStep` loses its private method `isPathStep`, which the message does not say. A type outside the package can now implement `PathStep`. The method on `pathStep` stays, but no interface asks for it." {
+            in interface PathStep {
+                remove { isPathStep() }
+            }
+        }
+        step "Each step stores its two values in `vx` and `vy`, and the default `Values` returns them unchanged." {
+            in struct pathStep {
+                add { vx, vy reflect.Value }
+            }
+            add { func (ps pathStep) Values() (vx, vy reflect.Value) { return ps.vx, ps.vy } } after { func (ps pathStep) Type() reflect.Type { … } }
+        }
+    }
+}
+
+step "`Diff` no longer reports a slice or array of numbers or booleans as one difference when its elements differ much. Before, one entry with both full values replaced the element entries when the edit distance was more than a quarter of the two lengths together. Now each different element gets its own entry, so the output can be much longer. The message calls this a regression and leaves the batching to a later change of the reporter." {
+    file "cmp/compare.go" {
+        in fn compareSlice {
+            remove { isPrimitive := false … if isPrimitive && es.Dist() > (vx.Len()+vy.Len())/4 { … } }
+        }
+    }
+}
+
+step "`compareAny`, the recursive comparison of one node, now takes one `PathStep` in place of two values. It reads the type and the values from the step, and it does the push and the pop of the path itself. Each caller only fills a step and passes it." {
+    file "cmp/compare.go" {
+        step "`compareAny` puts the step on the path and tells each reporter before it compares. The `defer` calls undo this at each return, and now also when a panic leaves the function." {
+            in fn compareAny {
+                replace { (vx, vy reflect.Value) } => { (step PathStep) }
+                wrap { s.recChecker.Check(s.curPath) } => {
+                    // Update the path stack.
+                    s.curPath.push(step)
+                    defer s.curPath.pop()
+                    for _, r := range s.reporters {
+                        r.PushStep(step)
+                        defer r.PopStep()
+                    }
+                    …
+                } unlike { s . curPath . push ( … ) }: "this push replaces the one in the removed pushStep; the compared push only prepared a trial comparison"
+            }
+            remove fn pushStep
+            remove fn popStep
+        }
+        step "The type now comes from the step, so the check for two different types goes away. A node with one missing value is still unequal before any option runs. So `FilterPath` still cannot ignore a missing element, and a new TODO says this." {
+            in fn compareAny {
+                add { t := step.Type() }
+                add { vx, vy := step.Values() }
+                comment "Rule 0: Differing types" => "// TODO: Removing this check allows us FilterPath to operate on missing\n// slice elements and map entries."
+                remove { if vx.Type() != vy.Type() { s.report(false); return } t := vx.Type() }
+            }
+        }
+        step "The root, a pointer, and an interface each make one step with the type and the two values. The order of the calls to a reporter stays the same." {
+            in fn Equal {
+                replace { s.pushStep(&pathStep{typ: t}, vx, vy); s.compareAny(vx, vy); s.popStep() } => { s.compareAny(&pathStep{t, vx, vy}) }
+            }
+            in fn compareAny {
+                replace { s.pushStep(&indirect{pathStep{$type}}, vx, vy); s.compareAny(vx, vy); s.popStep() } => { s.compareAny(&indirect{pathStep{$type, vx, vy}}) }
+                replace { s.pushStep(&typeAssertion{pathStep{$type}}, vx, vy); s.compareAny(vx, vy); s.popStep() } => { s.compareAny(&typeAssertion{pathStep{$type, vx, vy}}) }
+            }
+        }
+        step "A struct fills one shared step for each field and passes it." {
+            in fn compareStruct {
+                remove { vvx, vvy := vx.Field(i), vy.Field(i) }
+                add { step.vx = vx.Field(i) }
+                add { step.vy = vy.Field(i) }
+                replace { s.pushStep(step, vvx, vvy); s.compareAny(vvx, vvy); s.popStep() } => { s.compareAny(step) }
+            }
+        }
+        step "`statelessCompare`, the trial comparison that reports nothing, takes a step too. Its callers no longer push the step before the call." {
+            in fn statelessCompare {
+                replace { (vx, vy reflect.Value) } => { (step PathStep) }
+                replace { s.compareAny(vx, vy) } => { s.compareAny(step) }
+            }
+        }
+    }
+}
+
+step "A slice comparison fills one shared step for each pair of indexes. It first finds the edit script, the list of kept, removed, added, and changed elements, and then passes each entry to `compareAny`." {
+    file "cmp/compare.go" {
+        in fn compareSlice {
+            step "`withIndexes` sets both values and both indexes. A negative index means that the side has no element: the value is invalid and the key is -1." {
+                replace { &sliceIndex{pathStep{$type}, 0, 0} } => { &sliceIndex{pathStep: pathStep{typ: $type}} }
+                add { withIndexes := func(ix, iy int) *sliceIndex { … } } after { step := &sliceIndex{…} }
+            }
+            step "The search for the edit script compares each pair through `withIndexes`." {
+                rename local es => edits
+                replace { step.xkey, step.ykey = ix, iy; s.curPath.push(step); ret := s.statelessCompare(vx.Index(ix), vy.Index(iy)); s.curPath.pop(); return ret } => { return s.statelessCompare(withIndexes(ix, iy)) }
+            }
+            step "An element that only one side has is still reported as unequal, by the check for invalid values in `compareAny`." {
+                replace { step.xkey, step.ykey = ix, -1; vvx := vx.Index(ix); s.pushStep(step, vvx, nothing); s.report(false); s.popStep() } => { s.compareAny(withIndexes(ix, -1)) }
+                replace { step.xkey, step.ykey = -1, iy; vvy := vy.Index(iy); s.pushStep(step, nothing, vvy); s.report(false); s.popStep() } => { s.compareAny(withIndexes(-1, iy)) }
+            }
+            step "An equal pair is now compared a second time in full; before, it was one `report(true)`. Reporters now see the nodes inside it, and an ignored element arrives as ignored, not as equal. The equal count of a nested slice can also change, and that count helps to pair the elements of the outer slice." {
+                replace { step.xkey, step.ykey = ix, iy; vvx, vvy := vx.Index(ix), vy.Index(iy); s.pushStep(step, vvx, vvy); if e == diff.Identity { s.report(true) } else { s.compareAny(vvx, vvy) }; s.popStep() } => { s.compareAny(withIndexes(ix, iy)) }
+            }
+        }
+        step "The shared invalid value `nothing` has no more users." {
+            remove { var nothing = reflect.Value{} }
+        }
+    }
+}
+
+step "A map comparison passes each entry to `compareAny`, also an entry that only one map has. That entry is still unequal." {
+    file "cmp/compare.go" {
+        in fn compareMap {
+            step "The step holds the two entry values. The check for invalid values in `compareAny` replaces the two cases for an entry that one map lacks." {
+                replace { pathStep{t.Elem()} } => { pathStep{typ: t.Elem()} }
+                add { step.vx = vx.MapIndex(k) }
+                add { step.vy = vy.MapIndex(k) }
+                remove { vvx, vvy := vx.MapIndex(k), vy.MapIndex(k) }
+                remove { s.pushStep(step, vvx, vvy) }
+                replace { s.popStep() } => { s.compareAny(step) }
+            }
+            step "A NaN key still panics, but now before its step is on the path. So the path in the panic message ends at the map and no longer shows the NaN key. No test covers this message." {
+                replace {
+                    switch {
+                    case vvx.IsValid() && vvy.IsValid():
+                        s.compareAny(vvx, vvy)
+                    case vvx.IsValid() && !vvy.IsValid():
+                        s.report(false)
+                    case !vvx.IsValid() && vvy.IsValid():
+                        s.report(false)
+                    default:
+                        $..body
+                    }
+                } => {
+                    if !step.vx.IsValid() && !step.vy.IsValid() {
+                        $..body
+                    }
+                }
+                comment "both vvx and vvy" => "// It is possible for both vx and vy to be invalid if the\n// key contained a NaN value in it.\n//\n// Even with the ability to retrieve NaN keys in Go 1.12,\n// there still isn't a sensible way to compare the values since\n// a NaN key may map to multiple unordered values.\n// The most reasonable way to compare NaNs would be to compare the\n// set of values. However, this is impossible to do efficiently\n// since set equality is provably an O(n^2) operation given only\n// an Equal function. If we had a Less function or Hash function,\n// this could be done in O(n*log(n)) or O(n), respectively.\n//\n// Rather than adding complex logic to deal with NaNs, make it\n// the user's responsibility to compare such obscure maps."
+            }
+        }
+    }
+}
+
+step "An unexported field without permission still panics unless an option ignores it. The values now stay valid, and the code finds the case with `CanInterface`. On Go 1.8 and 1.9, a reflect bug can make `CanInterface` true for an embedded pointer to an unexported struct. There, two structs with such a nil pointer now compare as equal with no panic." {
+    step "The forced access to an unexported field moves from `tryExporting` to `Values` of the struct field step. With `mayForce`, the new name of `force`, it returns read-write values. Without it, it returns the restricted values, where the old code returned invalid ones." {
+        file "cmp/path.go" {
+            add {
+                func (sf structField) Values() (vx, vy reflect.Value) {
+                    if !sf.unexported {
+                        return sf.vx, sf.vy // CanInterface reports true
+                    }
+
+                    // Forcibly obtain read-write access to an unexported struct field.
+                    if sf.mayForce {
+                        $..retrieve
+                        return vx, vy // CanInterface reports true
+                    }
+                    return sf.vx, sf.vy // CanInterface reports false
+                }
+            } {
+                file "cmp/compare.go" {
+                    in fn tryExporting {
+                        move { vx = retrieveUnexportedField(sf.pvx, sf.field); vy = retrieveUnexportedField(sf.pvy, sf.field) } to $retrieve { comment "Forcibly obtain" => "" }
+                    }
+                }
+            }
+        }
+        file "cmp/compare.go" {
+            remove fn tryExporting
+            remove { vx, vy = s.tryExporting(vx, vy) }
+        }
+        file "cmp/path.go", "cmp/compare.go" {
+            rename field force => mayForce
+        }
+    }
+    step "`invalid`, the internal option that stands for values that a value filter cannot take, is now `validator`. `tryOptions` adds it, and `FilterValues` returns it, also when `CanInterface` is false." {
+        file "cmp/compare.go" {
+            in fn tryOptions {
+                replace { !vx.IsValid() || !vy.IsValid() } => { !vx.IsValid() || !vx.CanInterface() || !vy.IsValid() || !vy.CanInterface() }
+                replace { invalid{} } => { validator{} }
+                text "append invalid if" => "append a validator if"
+            }
+        }
+        file "cmp/options.go" {
+            rename invalid => validator
+            in fn valuesFilter.filter {
+                replace { !vx.IsValid() || !vy.IsValid() } => { !vx.IsValid() || !vx.CanInterface() || !vy.IsValid() || !vy.CanInterface() }
+            }
+            text "ignore | invalid |" => "ignore | validator |"
+            comment "Keep invalid" => "// Keep validator"
+        }
+    }
+    step "`validator` panics only for a valid value that `CanInterface` refuses. For a missing element it reports a difference, but `compareAny` returns before the options in that case. So this last line cannot run yet." {
+        file "cmp/options.go" {
+            in fn invalid.apply {
+                replace { (s *state, _, _ reflect.Value) } => { (s *state, vx, vy reflect.Value) }
+                wrap {
+                    const help = "consider using AllowUnexported or cmpopts.IgnoreUnexported"
+                    panic(…)
+                } => {
+                    // Unable to Interface implies unexported field without visibility access.
+                    if (vx.IsValid() && !vx.CanInterface()) || (vy.IsValid() && !vy.CanInterface()) {
+                        …
+                    }
+
+                    // Implies missing slice element or map entry.
+                    s.report(vx.IsValid() == vy.IsValid())
+                }
+            }
+            doc struct invalid
+        }
+    }
+}
+
+step "The check that a user function is deterministic now waits for the first call before it starts the second. Before, the two calls could overlap, so the race detector could find a function that changes its input. Now they never overlap, although the comment there still promises this detection. The message does not name this change." {
+    file "cmp/compare.go" {
+        step "For a transformer, the check fills the values of the `transform` step and compares through it, so `callTRFunc` takes that step. It still compares the second result with itself, so that a NaN raises no false alarm." {
+            in fn callTRFunc {
+                replace { (f, v reflect.Value) } => { (f, v reflect.Value, step *transform) }
+                add { got := <-c }
+                replace { got := <-c; !s.statelessCompare(got, want).Equal() } => { step.vx, step.vy = got, want; !s.statelessCompare(step).Equal() }
+                replace { if !s.statelessCompare(want, want).Equal() { … } } => { if step.vx, step.vy = want, want; !s.statelessCompare(step).Equal() { … } }
+            }
+        }
+        step "For a comparer, a value filter, or an `Equal` method, only the order of the two calls changes." {
+            in fn callTTBFunc {
+                add { got := <-c }
+                replace { if got := <-c; $differs { $..body } } => { if $differs { $..body } }
+            }
+        }
+    }
+    step "A transformer makes its step first and gives it to both calls. It then stores the two results in the step and compares them." {
+        file "cmp/options.go" {
+            in fn transformer.apply {
+                replace { pathStep{tr.fnc.Type().Out(0)} } => { pathStep{typ: tr.fnc.Type().Out(0)} }
+                comment "Update path before calling the Transformer" => ""
+                remove { s.curPath.push(step) }
+                replace { s.callTRFunc(tr.fnc, vx) } => { s.callTRFunc(tr.fnc, vx, step) }
+                replace { s.callTRFunc(tr.fnc, vy) } => { s.callTRFunc(tr.fnc, vy, step) }
+                replace { s.curPath.pop(); s.pushStep(step, vvx, vvy); s.compareAny(vvx, vvy); s.popStep() } => { step.vx, step.vy = vvx, vvy; s.compareAny(step) }
+            }
+        }
+    }
+}
+
+step "A reporter, the internal receiver of the comparison events, now gets only the step in `PushStep`. It reads the values from `Values` of that step." {
+    file "cmp/options.go" {
+        step "The interface drops the two value parameters. Its new comment says that the step itself is valid only until its pop, but its values are valid for the full traversal. It also says that the order of map entries is unspecified, although `compareMap` still sorts the keys." {
+            in fn reporter {
+                doc fn PushStep
+                replace { (ps PathStep, x, y reflect.Value) } => { (PathStep) }
+            }
+            in interface reporterIface {
+                replace { (PathStep, reflect.Value, reflect.Value) } => { (PathStep) }
+            }
+        }
+    }
+    file "cmp/report.go" {
+        step "The reporter behind `Diff` no longer keeps its own stack of values. For an unequal node it reads them from the last step of its path." {
+            remove { curVals [][2]reflect.Value }
+            in fn PushStep {
+                replace { (ps PathStep, x, y reflect.Value) } => { (ps PathStep) }
+                remove { r.curVals = append(r.curVals, [2]reflect.Value{x, y}) }
+            }
+            in fn Report {
+                replace { vs := r.curVals[len(r.curVals)-1] } => { vx, vy := r.curPath.Last().Values() }
+                replace { r.report(vs[0], vs[1], r.curPath) } => { r.report(vx, vy, r.curPath) }
+            }
+            in fn PopStep {
+                remove { r.curVals = r.curVals[:len(r.curVals)-1] }
+            }
+        }
+    }
+}
+
+step "The internal functions that take a type and two values now take the type first. This order has no effect on a comparison." {
+    file "cmp/compare.go" {
+        step "The order changes in `tryOptions`, `tryMethod`, and the functions for structs, slices, and maps, together with their calls." {
+            rewrite { (vx, vy reflect.Value, t reflect.Type) } => { (t reflect.Type, vx, vy reflect.Value) }
+            rewrite { s.$f(vx, vy, t) } => { s.$f(t, vx, vy) }
+            replace { opts.filter(s, vx, vy, t) } => { opts.filter(s, t, vx, vy) }
+        }
+    }
+    file "cmp/options.go" {
+        step "The private method `filter` of `Option` and each implementation of it change in the same way." {
+            rewrite { (s *state, vx, vy reflect.Value, t reflect.Type) } => { (s *state, t reflect.Type, vx, vy reflect.Value) }
+            rewrite { (_ *state, _, _ reflect.Value, _ reflect.Type) } => { (_ *state, _ reflect.Type, _, _ reflect.Value) }
+            rewrite { ($s *state, _, _ reflect.Value, t reflect.Type) } => { ($s *state, t reflect.Type, _, _ reflect.Value) }
+            rewrite { $o.filter(s, vx, vy, t) } => { $o.filter(s, t, vx, vy) }
+        }
+    }
+}
+
+step "The tests check the new `Diff` output and expect no panic for the nil pointer case on Go 1.8 and 1.9. No test calls `Values` directly." {
+    file "cmp/compare_test.go" {
+        step "`Diff(nil, nil)` must give no difference." {
+            add { {
+                label: label,
+                x:     nil,
+                y:     nil,
+            } } before { { label: label, x: 1, y: 1, } }
+        }
+        step "Two different MD5 sums must now give one entry for each different byte, with separate entries for removed and added bytes. Before, the test expected one entry with both arrays." {
+            replace { `
+{[16]uint8}:
+	-: [16]uint8{0x0c, 0xc1, 0x75, 0xb9, 0xc0, 0xf1, 0xb6, 0xa8, 0x31, 0xc3, 0x99, 0xe2, 0x69, 0x77, 0x26, 0x61}
+	+: [16]uint8{0x92, 0xeb, 0x5f, 0xfe, 0xe6, 0xae, 0x2f, 0xec, 0x3a, 0xd7, 0x1c, 0x77, 0x75, 0x31, 0x57, 0x8f}` } => { `
+{[16]uint8}[0]:
+	-: 0x0c
+	+: 0x92
+{[16]uint8}[1]:
+	-: 0xc1
+	+: 0xeb
+{[16]uint8}[2]:
+	-: 0x75
+	+: 0x5f
+{[16]uint8}[3]:
+	-: 0xb9
+	+: 0xfe
+{[16]uint8}[4]:
+	-: 0xc0
+	+: 0xe6
+{[16]uint8}[5]:
+	-: 0xf1
+	+: 0xae
+{[16]uint8}[6]:
+	-: 0xb6
+	+: 0x2f
+{[16]uint8}[7]:
+	-: 0xa8
+	+: 0xec
+{[16]uint8}[8]:
+	-: 0x31
+	+: 0x3a
+{[16]uint8}[9]:
+	-: 0xc3
+	+: 0xd7
+{[16]uint8}[10]:
+	-: 0x99
+	+: 0x1c
+{[16]uint8}[11->?]:
+	-: 0xe2
+	+: <non-existent>
+{[16]uint8}[12->?]:
+	-: 0x69
+	+: <non-existent>
+{[16]uint8}[?->12]:
+	-: <non-existent>
+	+: 0x75
+{[16]uint8}[?->13]:
+	-: <non-existent>
+	+: 0x31
+{[16]uint8}[14]:
+	-: 0x26
+	+: 0x57
+{[16]uint8}[15]:
+	-: 0x61
+	+: 0x8f` }
+        }
+        step "Ten integers that a transformer turns into NaN must give ten entries. Each entry shows the NaN results, where the single old entry showed the two integer slices." {
+            replace { `
+{[]int}:
+	-: []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	+: []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}` } => { `
+λ({[]int}[0]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[1]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[2]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[3]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[4]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[5]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[6]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[7]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[8]):
+	-: float64(NaN)
+	+: float64(NaN)
+λ({[]int}[9]):
+	-: float64(NaN)
+	+: float64(NaN)` }
+        }
+        step "Two empty structs with an embedded nil pointer to an unexported struct must panic only on Go 1.10 and later. On Go 1.8 and 1.9, the helper `wantPanicNotGo110` expects no panic and no difference." {
+            add { "runtime" }
+            in fn embeddedTests {
+                add { wantPanicNotGo110 := func(s string) string { … } }
+                replace { { label: $l, x: ts.ParentStructG{}, y: $y, wantPanic: $text, } } => { { label: $l, x: ts.ParentStructG{}, y: $y, wantPanic: wantPanicNotGo110($text), } }
+                replace { { label: $l, x: ts.ParentStructI{}, y: $y, wantPanic: $text, } } => { { label: $l, x: ts.ParentStructI{}, y: $y, wantPanic: wantPanicNotGo110($text), } }
+            }
+        }
+    }
+}
+
+step "The public documentation now describes equality for each kind of value, and it describes the methods of the path steps." {
+    step "The text of `Equal` drops the rule that values of different types are never equal, but such values still compare as unequal when no option applies. It now has separate paragraphs for structs, slices, maps, and pointers with interfaces. The text for slices and maps no longer says that the lengths must agree, although the code still requires it." {
+        file "cmp/compare.go" { doc fn Equal }
+    }
+    step "The text of `FilterValues` now says that the filter returns false for an invalid value. The code returns `validator` there instead, but `compareAny` handles invalid values before any filter runs." {
+        file "cmp/options.go" { doc fn FilterValues }
+    }
+    step "Each public method of the step interfaces, except `String`, now has its own comment above it. The results of `SplitKeys` get the names `ix` and `iy`." {
+        file "cmp/path.go" {
+            comment "Resulting type after performing" => ""
+            in interface PathStep { add comment "// Type is the resulting type after performing the path step." before { Type() reflect.Type } }
+            in interface StructField {
+                add comment "// Name is the field name." before { Name() string }
+                add comment "// Index is the index of the field in the parent struct type.\n// See reflect.Type.Field." before { Index() int }
+            }
+            in interface SliceIndex {
+                comment "May return -1 if in a split state" => ""
+                add comment "// Key is the index key; it may return -1 if in a split state" before { Key() int }
+                text "SplitKeys returns the indexes" => "SplitKeys are the indexes"
+                replace { (x int, y int) } => { (ix, iy int) }
+            }
+            in interface MapIndex { add comment "// Key is the value of the map key." before { Key() reflect.Value } }
+            in interface Transform {
+                add comment "// Name is the name of the Transformer." before { Name() string }
+                add comment "// Func is the function pointer to the transformer function." before { Func() reflect.Value }
+            }
+            in fn SplitKeys { replace { (x, y int) } => { (ix, iy int) } }
+        }
+    }
+}
+
+step "`go.mod` no longer has the line `go 1.8`, so the module states no Go version. The message gives no reason for this." {
+    file "go.mod" changed { delete "\ngo 1.8\n" }
+}

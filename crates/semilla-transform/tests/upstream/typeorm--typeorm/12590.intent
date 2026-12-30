@@ -1,0 +1,66 @@
+step "The ancestor and descendant queries of `TreeRepository` work again when the closure table has a schema. The closure table is the extra table that stores each ancestor and descendant pair of a tree. If two closure tables have one name in different schemas, one of the two trees now joins the wrong table without an error. The message says that the change should address such name collisions." {
+    step "`innerJoin` now gets `target`, which is the closure table name without schema or database. Before, it got `tablePath`, such as `my_schema.category_closure`. The query builder reads a string with a dot as `alias.relation`, so it threw `\"my_schema\" alias was not found`. The SQL still names the full path, because the join finds the metadata by `target` and takes `tablePath` from it." {
+        file "src/repository/TreeRepository.ts" {
+            // Look twice: `DataSource.entityMetadatasMap` has `target` as its key, and the last metadata with one key wins.
+            // Two closure tables with one name in schemas `a` and `b` have equal targets. Both trees then join the table of the last one.
+            // Before, such a query threw an error. Now it can read the wrong table, and no test covers this case.
+            rewrite { this.metadata.closureJunctionTable.tablePath } => { this.metadata.closureJunctionTable.target }
+        }
+    }
+}
+
+step "The new option `closureTableSchema` of `@Tree(\"closure-table\", options)` puts the closure table in its own schema. Without the option, the closure table stays in the schema of its entity, as before." {
+    step "`closureTableSchema` is optional. It has no effect on the table path in drivers that ignore schemas, such as Spanner and MySQL." {
+        file "src/metadata/types/ClosureTreeOptions.ts" {
+            in interface ClosureTreeOptions { add { closureTableSchema?: string } }
+        }
+    }
+    step "The builder of the closure metadata takes the first defined schema: the option, then the parent entity, then the data source. The last fallback changes no result. `EntityMetadata.build` already applies the schema of the data source to the parent and to the closure table." {
+        file "src/metadata-builder/ClosureJunctionEntityMetadataBuilder.ts" {
+            add { import type { DataSourceOptions } from "../data-source/DataSourceOptions" }
+            in fn build {
+                add { type SchemaCapableOptions = Extract<DataSourceOptions, { schema?: string }>
+                    const { schema: dataSourceSchema } = this.dataSource.driver.options as SchemaCapableOptions } before { const entityMetadata = … }
+                replace { schema: parentClosureEntityMetadata.schema } => {
+                    schema: parentClosureEntityMetadata.treeOptions?.closureTableSchema ?? parentClosureEntityMetadata.schema ?? dataSourceSchema
+                }
+            }
+        }
+    }
+}
+
+step "New tests prove the tree queries and the schema of the closure table for each source of the schema. The schema suites run only on CockroachDB, SQL Server, Postgres, and Spanner. Oracle and SAP also accept a `schema` option, but these suites leave them out." {
+    step "The functional suite saves small trees and checks `findAncestors`, `findDescendants`, and `findTrees` against a real database. It runs with no schema, an entity schema, a data source schema, a closure schema, and different schemas for the entity and its closure table. Every entity class has its own table name, so no case has two closure tables with one name." {
+        add file "test/functional/tree-tables/closure-table/schema-handling/schema-handling.test.ts" unlike { let dataSources : DataSource [ ] }: "only the usual setup of a suite is equal; these tests run tree queries, and the old test did not"
+    }
+    step "The entities of the functional suite differ only in the schema that `@Entity` and `@Tree` give. `ICategory` is their common shape, so one suite function accepts each class." {
+        add file "test/functional/tree-tables/closure-table/schema-handling/entity/Category.interface.ts"
+        add file "test/functional/tree-tables/closure-table/schema-handling/entity/Category.ts" unlike file "test/github-issues/10263/entity/Space.ts": "an entity with no schema; only the usual parts of a small tree entity are equal"
+        add file "test/functional/tree-tables/closure-table/schema-handling/entity/CategoryWithSchema.ts" unlike file "test/github-issues/10263/entity/Space.ts": "an entity for the query tests; only the usual parts of a small tree entity are equal"
+        add file "test/functional/tree-tables/closure-table/schema-handling/entity/CategoryWithSchemaInClosure.ts" unlike class Space: "an entity for the new option; only the usual members of a small tree entity are equal"
+        add file "test/functional/tree-tables/closure-table/schema-handling/entity/CategoryWithDifferentSchemaForClosure.ts" unlike class Space: "an entity for the new option; only the usual members of a small tree entity are equal"
+    }
+    step "The metadata suite checks the closure metadata itself. It expects one ancestor and one descendant column for each primary column, and a `level` column only when the entity has a tree level column. It then checks `schema` and `tablePath` for no schema, an entity schema, a data source schema, and `closureTableSchema`. Only the case with the entity schema also reads the created table from the database." {
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/closure-junction-metadata.test.ts" unlike { let dataSources : DataSource [ ] }: "only the usual setup of a suite is equal; the new suite covers more schema sources and drivers"
+    }
+    step "The entities of the metadata suite cover a plain tree, a tree with a level column, an entity schema, and a closure schema. The last two export their schema name for the assertions." {
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/entity/Category.interface.ts"
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/entity/Category.ts" unlike file "test/github-issues/10263/entity/Space.ts": "an entity with no schema; only the usual parts of a small tree entity are equal"
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/entity/CategoryWithLevel.ts" unlike class Space: "an entity with a level column; only the usual members of a small tree entity are equal"
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/entity/CategoryWithSchema.ts" unlike file "test/github-issues/10263/entity/Space.ts": "it has the role of `Space` in the new suite, but its name, table, schema, and interface are new"
+        add file "test/functional/metadata-builder/closure-junction-entity-metadata/entity/CategoryWithSchemaInClosure.ts" unlike file "test/github-issues/10263/entity/Space.ts": "an entity for the new option; only the usual parts of a small tree entity are equal"
+    }
+    step "The Postgres test of issue 10263 goes away. It checked that the closure metadata inherits the schema of the entity. The metadata suite now checks this for an entity schema on all four drivers." {
+        remove file "test/github-issues/10263/issue-10263.test.ts"
+        remove file "test/github-issues/10263/entity/Space.ts"
+    }
+}
+
+step "The page on tree entities documents `closureTableSchema` and corrects two errors about the other options." {
+        step "The text now spells `descendantColumnName` correctly. It says that `closureTableName` is the input of `closureJunctionTableName` in the naming strategy, not the final table name. It also gives the defaults of `closureTableSchema`: the schema of the entity, then the schema of the data source." {
+            file "docs/docs/entity/4-tree-entities.md" changed "`descandantColumnName` are callback functions, which receive the primary column's metadata and return the column's name." => "`descendantColumnName` are callback functions, which receive the primary column's metadata and return the column's name. `closureTableName` is the argument passed to the DataSource's naming strategy's closureJunctionTableName and defaults to parent entity's `tableNameWithoutPrefix`. `closureTableSchema` specifies the schema name where the closure table has to be saved in and defaults to the parent entity's schema (if provided to the parent Entity's decorator options) or the dataSource schema."
+        }
+        step "The example passes `category`, because the default naming strategy adds `_closure`. The old value `category_closure` gave the table `category_closure_closure`. The example also sets a closure schema." {
+            file "docs/docs/entity/4-tree-entities.md" changed "    closureTableName: \"category_closure\",\n" => "    closureTableName: \"category\",\n    closureTableSchema: \"closures_schema\",\n"
+        }
+}

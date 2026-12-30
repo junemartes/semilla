@@ -1,0 +1,18 @@
+step "Remove the `example.xml` sample, which showed how to create Guice bindings from an XML file. The message calls it outdated and gives no more detail. The sample was the only content of `examples/`, so that folder disappears. No Maven or Bazel build file in the tree names the sample, and no other code uses it." {
+    step "`XmlBeanModule` was the reusable part: a Guice module that read `<bean>` and `<property>` elements and bound each bean type to a provider. The provider called the no-argument constructor and then one setter for each property. The module parsed the XML with the `safesax` library. No other file in the tree imports that library." {
+        remove file "examples/src/example/xml/XmlBeanModule.java"
+    }
+    step "`Main` was the program that ran the sample. It installed `XmlBeanModule` with `phone.xml`, which declares a `Phone` bean with a `contacts` property. It then threw an `AssertionError` if the `Phone` had no contacts." {
+        remove file "examples/src/example/xml/Main.java"
+        remove file "examples/src/example/xml/phone.xml"
+    }
+    step "These types were the demo model. `Phone` holds a `Contacts`, and `Main` bound `Contacts` to `SimCard`. `SimCard` and `FlashMemory` both returned an empty list of `Contact`. Nothing used `FlashMemory` or the annotations `FromFlash` and `FromSim`, not even the sample." {
+        remove file "examples/src/example/xml/Phone.java"
+        remove file "examples/src/example/xml/Contacts.java"
+        remove file "examples/src/example/xml/Contact.java"
+        remove file "examples/src/example/xml/SimCard.java"
+        remove file "examples/src/example/xml/FlashMemory.java"
+        remove file "examples/src/example/xml/FromFlash.java"
+        remove file "examples/src/example/xml/FromSim.java"
+    }
+}

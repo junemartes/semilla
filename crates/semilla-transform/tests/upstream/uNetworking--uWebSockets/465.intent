@@ -1,0 +1,422 @@
+step "With `USE_MICRO_UV`, uUV (the project's own epoll replacement for libuv) now runs async and idle handles, besides polls and timers. Before, `uv_async_send` did nothing, `uv_default_loop` returned null, and `uv_close` ignored timers and asyncs. Look twice at `uv_run`: it can block forever after the last handle closes. No test covers this build." {
+    step "`uv_run` runs while `numEvents`, the count of handles that are not closed yet, is above 0. Each pass serves close callbacks, polls, asyncs, idlers and timers, in this order. The old loop returned at once when a close callback removed the last poll. The new loop goes on to `epoll_wait`. With no timer and no idler the delay is -1, so that call can block without end. Callbacks can close or stop handles, because the close, async, idle and timer phases work on copies. `uv_run` also ignores `SIGPIPE` for the whole process." {
+        file "src/uUV.h" {
+            move { inline void uv_run(uv_loop_t *loop, int mode) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                add { signal(SIGPIPE, SIG_IGN); int iter = 0; } before { while (loop->polls) { … } }
+                replace { while (loop->polls) { $..b } } => { while (loop->numEvents) { $..b } }
+                add { ++iter; } before { for (std::pair<uv_handle_t *, uv_handle_cb> c : loop->closing) { … } }
+                replace {
+                    for (std::pair<uv_handle_t *, uv_handle_cb> c : loop->closing) {
+                        loop->polls--;
+                        $call;
+
+                        if (!loop->polls) {
+                            loop->closing.clear();
+                            return;
+                        }
+                    }
+                    loop->closing.clear();
+                } => {
+                    // Close any events that are ready to close
+                    if (loop->closing.size()) {
+                        // Make a copy so that its ok to call uv_close in the callbacks
+                        std::vector<std::pair<uv_handle_t *, uv_close_cb>> closingCopy = loop->closing;
+                        loop->closing.clear();
+
+                        for (std::pair<uv_handle_t *, uv_close_cb> c : closingCopy) {
+                            loop->numEvents--;
+                            c.first->flags &= ~UV_HANDLE_CLOSING;
+                            c.first->flags |= UV_HANDLE_CLOSED;
+                            $call;
+                        }
+                    }
+                }
+                add {
+                    // Wait for events to be ready
+                    loop->timepoint = std::chrono::system_clock::now();
+                } before { int delay = -1; }
+                replace { if (loop->timers.size()) { delay = $m; } } => {
+                    if (loop->idlers.size()) {
+                        delay = 0;
+                    } else if (loop->timers.size()) {
+                        delay = $m;
+                    }
+                }
+                replace { loop->timers[0].timepoint - loop->timepoint } => { loop->timers.back()->timepoint - loop->timepoint }
+                rewrite { 64 } => { 1024 }
+                add comment "// Handle polling events" before { for (int i = 0; i < numFdReady; i++) { … } }
+                wrap { int status = -bool(readyEvents[i].events & EPOLLERR); callbacks[poll->cbIndex](poll, status, readyEvents[i].events); } => {
+                    if (poll) {
+                        …
+                    } else { // async wakeup event has nullptr
+                        loop->async_mutex.lock();
+                        uint64_t val;
+                        int r = read(loop->asyncWakeupFd, &val, sizeof(val));
+                        loop->async_mutex.unlock();
+                    }
+                }
+                rename callbacks => poll_callbacks
+                add {
+                    // Handle async events
+                    if (loop->asyncs.size()) { … }
+                    // Handle idle events
+                    if (loop->idlers.size()) { std::unordered_set<uv_idle_t *> readyIdlers = loop->idlers; … }
+                } after { for (int i = 0; i < numFdReady; i++) { … } }
+                replace {
+                    $now:stmt
+                    while (loop->timers.size() && loop->timers[0].timepoint < loop->timepoint) {
+                        loop->timers[0].cb(loop->timers[0].timer);
+                        uv_timer_t *timer = loop->timers[0].timer;
+                        int repeat = loop->timers[0].nextDelay;
+                        uv_timer_cb cb = loop->timers[0].cb;
+                        loop->timers.erase(loop->timers.begin());
+                        if (repeat) {
+                            uv_timer_start(timer, cb, repeat, repeat);
+                        }
+                    }
+                } => {
+                    // Handle timer events
+                    if (loop->timers.size()) {
+                        $now
+                        // Copy ready timers to separate vector so callbacks can safely modify the original
+                        std::vector<uv_timer_t *> readyTimers;
+                        while (loop->timers.size() && std::chrono::duration_cast<std::chrono::milliseconds>(loop->timers.back()->timepoint - loop->timepoint).count() <= 0) {
+                            readyTimers.push_back(loop->timers.back());
+                            loop->timers.pop_back();
+                        }
+                        for (uv_timer_t* timer : readyTimers) {
+                            if (timer->flags & UV_HANDLE_RUNNING) {
+                                timer_callbacks[timer->cbIndex](timer);
+                                // Have to check for running again in case timer was stopped in callback
+                                if (timer->repeat && timer->flags & UV_HANDLE_RUNNING) {
+                                    uv_timer_enqueue(timer, timer->repeat);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The first entry of `loops`, the table of all loops, is now always the default loop. `uv_default_loop` creates it on first use, and `uv_loop_new` creates it before its own loop. The loop counter `loopHead` gets an explicit start value of 0. Each loop watches an `eventfd`, so another thread can wake `epoll_wait`. `uv_loop_delete` clears the table entry but never closes this `eventfd`, so each deleted loop leaks one descriptor." {
+        file "src/uUV.h" {
+            move { static uv_loop_t *uv_default_loop() { … } } to after { struct uv_loop_t { … } } {
+                replace { static uv_loop_t *uv_default_loop() { return nullptr; } } => { uv_loop_t *uv_default_loop(); }
+            }
+            move { inline uv_loop_t *uv_loop_new() { … } } to file "src/uUV.cpp" {
+                rename uv_loop_new => uv_loop_helper
+                replace { loop->polls = 0; } => {
+                    loop->numEvents = 0;
+
+                    loop->asyncWakeupFd = eventfd(0, EFD_SEMAPHORE | EFD_NONBLOCK);
+                    struct epoll_event wakeupEvents;
+                    wakeupEvents.events = EPOLLHUP | EPOLLERR | EPOLLIN | EPOLLET;
+                    wakeupEvents.data.ptr = nullptr;
+                    epoll_ctl(loop->efd, EPOLL_CTL_ADD, loop->asyncWakeupFd, &wakeupEvents);
+                }
+            }
+            move { inline void uv_loop_delete(uv_loop_t *loop) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                add { epoll_ctl(loop->efd, EPOLL_CTL_DEL, loop->asyncWakeupFd, nullptr); }
+                add { loops[loop->index] = nullptr; }
+            }
+        }
+        file "src/uUV.cpp" {
+            add { #include <sys/eventfd.h> }
+            replace { int loopHead; } => { int loopHead = 0; }
+        }
+        file "src/uUV.h", "src/uUV.cpp" {
+            add { inline void init() { … } … uv_loop_t *uv_loop_new() { … } } before { inline void uv_loop_delete(uv_loop_t *loop) { … } }
+        }
+    }
+    step "`uv_async_send` now works across threads. It sets `run` under the loop mutex and writes to the `eventfd`, and `uv_run` then calls the callback once on the loop thread. Several sends before that pass give one call. `uv_async_init` and `uv_close` change the `asyncs` set without this mutex." {
+        file "src/uUV.h" {
+            replace { static void uv_async_init(uv_loop_t *loop, uv_async_t *async, uv_async_cb cb) { async->type = 2; } } => { void uv_async_init(uv_loop_t *loop, uv_async_t *async, uv_async_cb cb); }
+            move { static void uv_async_send(uv_async_t *async) { … } } to after { static void uv_async_init(uv_loop_t *loop, uv_async_t *async, uv_async_cb cb) { … } } {
+                replace {
+                    static void uv_async_send(uv_async_t *async) {
+                        // todo
+                    }
+                } => { void uv_async_send(uv_async_t *async); }
+            }
+        }
+        file "src/uUV.cpp" {
+            add fn uv_async_init
+            add fn uv_async_send
+            add { void uv_close(uv_async_t *handle, uv_close_cb cb) { uv_loop_t *loop = handle->get_loop(); … } }
+            add { bool uv_is_closing(uv_async_t *handle) { … } }
+        }
+    }
+    step "Idle handles are new in uUV. While one is started, `uv_run` polls with delay 0 and calls its callback on each pass, so the loop uses a full core. `uv_close` does not stop an idle handle: the caller must call `uv_idle_stop` first, or the loop keeps a pointer to a closed handle." {
+        file "src/uUV.h" {
+            add { struct uv_idle_t : uv_handle_t { … } … bool uv_is_closing(uv_idle_t *handle); } before { struct uv_poll_t : uv_handle_t { … } }
+        }
+        file "src/uUV.cpp" {
+            add fn uv_idle_init
+            add fn uv_idle_start
+            add fn uv_idle_stop
+            add { void uv_close(uv_idle_t *handle, uv_close_cb cb) { uv_loop_t *loop = handle->get_loop(); … } }
+            add { bool uv_is_closing(uv_idle_t *handle) { … } }
+        }
+    }
+    step "A timer now holds its own deadline and repeat time, and the loop keeps only pointers, sorted from the farthest deadline to the soonest. Before, `uv_run` erased the first list entry after each callback, so a callback that stopped its own timer made it erase a different one. `uv_close` on a timer now runs the close callback, which the old code dropped. It does not take the timer out of the list, so callers must call `uv_timer_stop` first, as all callers in `src` do." {
+        file "src/uUV.h" {
+            move { static void uv_timer_init(uv_loop_t *loop, uv_timer_t *timer) { … } } to file "src/uUV.cpp" {
+                remove { static }
+                replace { timer->type = 1; timer->loop = loop; } => { timer->loopIndex = loop->index; loop->numEvents++; }
+            }
+            move { static void uv_timer_start(uv_timer_t *timer, uv_timer_cb cb, int timeout, int repeat) { … } } to file "src/uUV.cpp" {
+                comment "optimera" => ""
+                replace { static void uv_timer_start(uv_timer_t *timer, uv_timer_cb cb, int timeout, int repeat) $b:block } => { void uv_timer_enqueue(uv_timer_t *timer, int timeout) $b }
+                replace { std::chrono::system_clock::time_point timepoint = timer->loop->timepoint + $d; } => { timer->timepoint = timer->get_loop()->timepoint + $d; }
+                replace {
+                    // sortera!
+                    timer->loop->timers.push_back({cb, timer, timepoint, repeat});
+
+                    std::sort(timer->loop->timers.begin(), timer->loop->timers.end(), [](const Timepoint &a, const Timepoint &b) {
+                        return a.timepoint < b.timepoint;
+                    });
+                } => {
+                    // sort timers from farthest to soonest so we can pop from back in O(1)
+                    uv_loop_t *loop = timer->get_loop();
+                    if (loop->timers.size() && timeout) {
+                        loop->timers.insert(
+                            std::upper_bound(loop->timers.begin(), loop->timers.end(), timer, [](uv_timer_t* a, uv_timer_t* b) {
+                                return a->timepoint > b->timepoint;
+                            }),
+                            timer
+                        );
+                    }
+                    else
+                        loop->timers.push_back(timer);
+                }
+            }
+            remove { static void uv_timer_stop(uv_timer_t *timer) { … } }
+        }
+        file "src/uUV.cpp" {
+            add { void uv_timer_start(uv_timer_t *timer, uv_timer_cb cb, int timeout, int repeat) { … } … bool uv_is_closing(uv_timer_t *handle) { … } }
+        }
+    }
+    step "The poll functions keep their behavior and move out of the header. `uv_close`, `uv_is_closing` and `uv_fileno` now take a `uv_poll_t *`, so the old check of the handle type goes away. A closed poll is still marked by `fd == -1`." {
+        file "src/uUV.h" {
+            move { inline int uv_poll_init_socket(uv_loop_t *loop, uv_poll_t *poll, uv_os_sock_t socket) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                replace { loop->polls++; } => { loop->numEvents++; }
+            }
+            move { inline int uv_poll_start(uv_poll_t *poll, int events, uv_poll_cb cb) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                rename cbHead => pollCbHead
+                rename callbacks => poll_callbacks
+                replace { loops[poll->loopIndex] } => { poll->get_loop() }
+            }
+            move { inline int uv_poll_stop(uv_poll_t *poll) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                replace { loops[poll->loopIndex] } => { poll->get_loop() }
+            }
+            move { inline void uv_close(uv_handle_t *handle, uv_handle_cb cb) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                replace { uv_handle_t *handle, uv_handle_cb cb } => { uv_poll_t *handle, uv_close_cb cb }
+                replace { if (handle->type == 0) { $a:stmt $b:stmt poll->get_loop()->closing.push_back({handle, cb}); } } => {
+                    uv_loop_t *loop = handle->get_loop();
+
+                    $a
+                    $b
+                    loop->closing.push_back({(uv_handle_t *) handle, cb});
+                }
+            }
+            move { inline bool uv_is_closing(uv_handle_t *handle) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                replace { uv_handle_t *handle } => { uv_poll_t *handle }
+                replace { ((uv_poll_t *) handle)->fd } => { handle->fd }
+            }
+            move { inline int uv_fileno(uv_handle_t *handle) { … } } to file "src/uUV.cpp" {
+                remove { inline }
+                replace { uv_handle_t *handle } => { uv_poll_t *handle }
+                replace { ((uv_poll_t *) handle)->fd } => { handle->fd }
+            }
+        }
+    }
+    step "Each handle type now has its own table of 128 callbacks: `async_callbacks`, `idle_callbacks`, `poll_callbacks` and `timer_callbacks`. A handle keeps only a one-byte index into its table. The counters `asyncCbHead`, `idleCbHead`, `pollCbHead` and `timerCbHead` give the next free entry. As before, nothing checks the limit, so callback number 129 of one type writes past the table." {
+        file "src/uUV.cpp" {
+            remove { uv_poll_cb callbacks[128]; int cbHead; }
+            add {
+                #define CALLBACK_ARR_SIZE 128
+                … int timerCbHead = 0;
+            }
+        }
+        file "src/uUV.h" {
+            remove { extern uv_loop_t *loops[128]; … extern int cbHead; }
+            in struct uv_poll_t {
+                move { uv_poll_cb get_poll_cb() { … } } to file "src/uUV.cpp" {
+                    replace { uv_poll_cb get_poll_cb() } => { uv_poll_cb uv_poll_t::get_poll_cb() const }
+                    replace { callbacks[cbIndex] } => { poll_callbacks[cbIndex] }
+                }
+                add { uv_poll_cb get_poll_cb() const; }
+            }
+        }
+    }
+    step "All handles now share one base with `data`, `flags` and `loopIndex`. `get_loop` is a member of this base, so a timer finds its loop by index and needs no `loop` pointer. The timer data that `Timepoint` held is now in `uv_timer_t`. The members have a fixed order to keep the structs small, and a comment warns about it. `uv_loop_t` gets the two sets, the mutex, the `eventfd` and the counter `numEvents` that the parts above use." {
+        file "src/uUV.h" {
+            move { struct uv_handle_t; } to before { struct uv_loop_t; }
+            add { struct uv_async_t; struct uv_idle_t; } after { struct uv_loop_t; }
+            add { struct uv_timer_t; } after { struct uv_poll_t; }
+            move { struct uv_handle_t { … } } to after { typedef void (*uv_timer_cb)(uv_timer_t *handle); } {
+                add comment "/*\n * All struct members are specifically ordered to optimize packing! Be careful\n * when making changes.\n *\n * Member size reference:\n * std::mutex .................................... 40 bytes\n * std::chrono::system_clock::time_point ......... 8 bytes\n * std::vector ................................... 24 bytes\n * std::unordered_set ............................ 56 bytes\n * epoll_event ................................... 12 bytes\n */\n\n// 16 bytes" before { struct uv_handle_t { … } }
+                replace { unsigned char type = 0; } => {
+                    void *data;
+                    unsigned char flags = 0;
+                    unsigned char loopIndex;
+
+                    uv_loop_t *get_loop() const;
+                }
+            }
+            remove struct Timepoint
+            add comment "// 224 bytes" before { struct uv_loop_t { … } }
+            in struct uv_loop_t {
+                add { std::unordered_set<uv_async_t *> asyncs; std::unordered_set<uv_idle_t *> idlers; } before { int efd; }
+                move { std::vector<Timepoint> timers; } to before { int efd; } { replace { Timepoint } => { uv_timer_t * } }
+                move { std::vector<std::pair<uv_handle_t *, uv_handle_cb>> closing; } to before { int efd; } { replace { uv_handle_cb } => { uv_close_cb } }
+                add { std::mutex async_mutex; } before { int efd; }
+                move { std::chrono::system_clock::time_point timepoint; } to before { int efd; }
+                replace { int polls; } => { int numEvents; }
+                add { int asyncWakeupFd; } after { int polls; }
+            }
+            move { struct uv_async_t : uv_handle_t { … } } to before { static void uv_async_init(uv_loop_t *loop, uv_async_t *async, uv_async_cb cb) { … } } {
+                add comment "// 16 bytes" before { struct uv_async_t : uv_handle_t { … } }
+                replace { void *data; } => { unsigned char cbIndex; bool run = false; }
+            }
+            move { struct uv_timer_t : uv_handle_t { … } } to after { struct uv_poll_t : uv_handle_t { … } } {
+                add comment "// 24 bytes" before { struct uv_timer_t : uv_handle_t { … } }
+                replace { void *data; uv_loop_t *loop; } => {
+                    unsigned char cbIndex;
+                    int repeat;
+                    std::chrono::system_clock::time_point timepoint;
+                }
+            }
+            add comment "// 32 bytes" before { struct uv_poll_t : uv_handle_t { … } }
+            in struct uv_poll_t {
+                remove { void *data; }
+                remove { unsigned char loopIndex; }
+                move { unsigned char cbIndex; } to before { epoll_event event; }
+                move { int fd; } to before { epoll_event event; }
+                move { uv_loop_t *get_loop() { … } } to file "src/uUV.cpp" {
+                    replace { uv_loop_t *get_loop() } => { uv_loop_t *uv_handle_t::get_loop() const }
+                }
+            }
+        }
+    }
+    step "The header now only declares the functions, so programs that include it no longer compile their own copies of the loop. The includes are in alphabetical order, except `unordered_set`, which is last." {
+        file "src/uUV.h" {
+            add { uv_loop_t *uv_loop_new(); void uv_loop_delete(uv_loop_t *loop); } after { static uv_loop_t *uv_default_loop() { … } }
+            add { void uv_close(uv_async_t *handle, uv_close_cb cb); bool uv_is_closing(uv_async_t *handle); } after { static void uv_async_send(uv_async_t *async) { … } }
+            add { int uv_poll_init_socket(uv_loop_t *loop, uv_poll_t *poll, uv_os_sock_t socket); … int uv_fileno(uv_poll_t *handle); }
+            add { void uv_timer_init(uv_loop_t *loop, uv_timer_t *timer); … void uv_run(uv_loop_t *loop, int mode); } after { struct uv_timer_t : uv_handle_t { … } }
+            move { #include <arpa/inet.h> } to before { #include <fcntl.h> }
+            replace {
+                #include <fcntl.h>
+                #include <sys/socket.h>
+            } => {
+                #include <fcntl.h>
+                #include <mutex>
+            }
+            move { #include <netdb.h> } to before { #include <netinet/in.h> }
+            move { #include <signal.h> } to after { #include <netinet/tcp.h> }
+            move { #include <sys/epoll.h> } to after { #include <signal.h> }
+            move { #include <sys/types.h> } to before { #define UV_VERSION_MINOR 3 }
+            move { #include <unistd.h> } to before { #define UV_VERSION_MINOR 3 }
+            move { #include <algorithm> } to before { #include <vector> }
+            move { #include <chrono> } to before { #include <vector> }
+            add { #include <unordered_set> }
+        }
+    }
+    step "Both files get a `uUV` namespace only as a comment, so all names of uUV stay global." {
+        file "src/uUV.h" {
+            add comment "//namespace uUV {" before { struct uv_loop_t; }
+            add comment "//} // namespace uUV" before { #endif }
+        }
+        file "src/uUV.cpp" {
+            add comment "//namespace uUV {" before { uv_loop_t *loops[128]; }
+            add comment "//}" before { #endif }
+        }
+    }
+    step "uUV gains names of libuv: the error codes `UV_EINVAL` and `UV_EBADF`, the event `UV_DISCONNECT`, and the type `uv_close_cb` in place of `uv_handle_cb`. No code in the project uses these three constants yet. `UV_DISCONNECT` is 4, which is also `EPOLLOUT`, so here it means the same as `UV_WRITABLE`. Three new flags with the prefix `UV_HANDLE_` mark a handle as closing, closed or running." {
+        file "src/uUV.h" {
+            add { const int UV_EINVAL = -1; … const unsigned char UV_HANDLE_RUNNING = 0x01 << 2; } before { static const int UV_WRITABLE = EPOLLOUT; }
+            replace { static const int UV_WRITABLE = EPOLLOUT; } => { const int UV_WRITABLE = EPOLLOUT; }
+            replace { static const int UV_READABLE = EPOLLIN | EPOLLHUP; } => { const int UV_READABLE = EPOLLIN | EPOLLHUP; }
+            add { const int UV_DISCONNECT = 4; }
+            replace { static const int UV_RUN_DEFAULT = 0; } => { const int UV_RUN_DEFAULT = 0; }
+            replace { typedef void (*uv_handle_cb)($..p); } => { typedef void (*uv_close_cb)($..p); }
+            add { typedef void (*uv_idle_cb)(uv_idle_t *handle); }
+            move { typedef void (*uv_poll_cb)(uv_poll_t *poll, int status, int events); } to before { typedef void (*uv_timer_cb)(uv_timer_t *handle); }
+        }
+    }
+}
+
+step "The library now calls `uv_close` and `uv_is_closing` with the typed handle, without a cast to `uv_handle_t *`. This also affects the default libuv build, and it breaks it: the header declares four typed `uv_is_closing` functions, but no file defines them for libuv. `Socket::isClosed` calls one of them, so a program that links the library gets an undefined symbol." {
+    step "`uUV.h` is now the only include for both builds. Without `USE_MICRO_UV` it includes `uv.h` and adds typed declarations of `uv_close` and `uv_is_closing`." {
+        file "src/Networking.h" {
+            remove { #ifdef USE_MICRO_UV }
+            remove {
+                #else
+                #include <uv.h>
+                #endif
+            }
+        }
+        file "src/uUV.h" {
+            add {
+                #ifndef USE_MICRO_UV
+                … #else
+            } after { #define UUV_H }
+            add { #endif } before { #endif }
+        }
+    }
+    step "For libuv, `uUV.cpp` defines only the four `uv_close` functions. Each one casts the handle and calls the function of libuv. A build that uses `Group.cpp`, `Node.h` or `Socket.h` must now also compile `uUV.cpp`." {
+        file "src/uUV.cpp" {
+            remove { #ifdef USE_MICRO_UV }
+            add { #ifndef USE_MICRO_UV } after { #include "uUV.h" }
+            add { void uv_close(uv_async_t *handle, uv_close_cb cb) { uv_close((uv_handle_t *) handle, cb); } }
+            add { void uv_close(uv_idle_t *handle, uv_close_cb cb) { uv_close((uv_handle_t *) handle, cb); } }
+            add { void uv_close(uv_poll_t *handle, uv_close_cb cb) { uv_close((uv_handle_t *) handle, cb); } }
+            add { void uv_close(uv_timer_t *handle, uv_close_cb cb) { uv_close((uv_handle_t *) handle, cb); } }
+            add { #else }
+        }
+    }
+    step "The callers drop the cast, and their close callbacks stay the same. `tests/main.cpp` still passes a `uv_handle_t *`, so it no longer compiles with `USE_MICRO_UV`." {
+        file "src/Group.cpp", "src/Node.h", "src/Socket.h" {
+            rewrite { uv_close((uv_handle_t *) $h, $cb) } => { uv_close($h, $cb) } where $h != { &listenData->listenTimer }
+        }
+        file "src/Socket.h" {
+            replace { uv_is_closing((uv_handle_t *) p) } => { uv_is_closing(p) }
+        }
+    }
+}
+
+step "A listening socket now stays on its poll when `accept` fails with `EAGAIN` or `EWOULDBLOCK`, which means that no connection waits. Before, each failure of `accept` in the poll callback closed the poll and tried again with a timer after one second. Other errors still switch to the timer." {
+    file "src/Node.h" {
+        replace { if (!TIMER) { $..b } } => { if (!TIMER && errno != EAGAIN && errno != EWOULDBLOCK) { $..b } }
+    }
+}
+
+step "`Group::stopListening` now closes the retry timer itself. Before, it passed the address of the pointer `listenTimer`, so `uv_close` worked on memory of `ListenData`, which the next statement deletes. This path runs only when the group stops while `accept` waits on the timer." {
+    file "src/Group.cpp" {
+        replace { uv_close((uv_handle_t *) &listenData->listenTimer, $cb) } => { uv_close(listenData->listenTimer, $cb) }
+    }
+}
+
+step "The `Makefile` and CMake builds now compile `uUV.cpp`, and `make experimental` builds the library with uUV in place of libuv. The Meson build, `nodejs/Makefile`, `nodejs/dist/binding.gyp` and `benchmarks/Makefile` do not list `uUV.cpp`, so they miss the new `uv_close` functions. Meson also does not install `uUV.h`, which the installed `Networking.h` now includes." {
+    step "`make experimental` sets `USE_MICRO_UV` and writes the same `libuWS.so` as the normal target. It needs Linux, because uUV uses `epoll` and `eventfd`." {
+        file "Makefile" changed {
+            insert " src/uUV.cpp" after "src/Socket.cpp"
+            insert "CPP_EXPERIMENTAL := -DUSE_MICRO_UV\n" after "-undefined dynamic_lookup\n"
+            insert "experimental:\n\tg++ $(CPP_SHARED) $(CPP_EXPERIMENTAL) -s -o libuWS.so\n" before "Linux:\n"
+        }
+    }
+    step "CMake also installs `uUV.h`, because `Networking.h` now always includes it." {
+        file "CMakeLists.txt" changed {
+            insert " src/uUV.cpp" after "src/Socket.cpp"
+            insert " src/uUV.h" after "src/uWS.h"
+        }
+    }
+}

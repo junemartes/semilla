@@ -1,0 +1,219 @@
+step "Ten test classes that exist only as a base for other tests now carry the decorator `abstract_base_test`, which skips the base and runs its subclasses. Before, `UnixSocketTest` had its own check in `setUp`, and the other nine were plain mixins that did not extend a test case. The goal is better type checking and support for other test runners such as pytest. Only test code changes." {
+    step "`abstract_base_test` returns a subclass of the decorated class. Its `setUpClass` raises `SkipTest` when the class is that wrapper itself, so a subclass runs as normal. The wrapper does not copy the name of the decorated class, so the base reports itself as `AbstractBaseWrapper`. No runtime check finds a subclass that forgets to implement a method." {
+        file "tornado/test/util.py" {
+            add const _TestCaseType
+            comment "noqa: F401" => ""
+            add const ABT_SKIP_MESSAGE
+            add fn abstract_base_test
+        }
+    }
+    step "Tornado's own test runner drops each skip whose reason is exactly `ABT_SKIP_MESSAGE`, so abstract bases do not appear in its skip count or its list of reasons. Other runners still report these skips, and can show more of them than before." {
+        file "tornado/test/runtests.py" {
+            add { from tornado.test.util import ABT_SKIP_MESSAGE }
+            in fn test_runner_factory {
+                add class TornadoTextTestResult
+                add { kwargs["resultclass"] = TornadoTextTestResult }
+            }
+        }
+    }
+    step "`UnixSocketTest` uses the decorator in place of the type check in `setUp`. With `unittest`, the skip now happens once for the class and not once for each test. The reason text stays the same." {
+        file "tornado/test/httpserver_test.py" {
+            in use tornado.test.util { add { abstract_base_test } after { skipOnTravis } }
+            add { @abstract_base_test } before { class UnixSocketTest(AsyncTestCase): … }
+            in class UnixSocketTest {
+                remove { if type(self) is UnixSocketTest: … }
+            }
+        }
+    }
+}
+
+step "One class, `SSLTest`, replaces the four HTTPS server test classes for SSLv23, SSLv3, TLSv1 and `SSLContext`. The three version classes all ran with the same default options, so their removal loses no real coverage. The removal of `SSLContextTest` does lose coverage." {
+    step "`BaseSSLTest` becomes `SSLTest` and takes the four tests of `SSLTestMixin`. Its `get_ssl_options` now passes `ssl.PROTOCOL_TLS_SERVER`. In the old version classes, `BaseSSLTest` came first in the base list, so the `get_ssl_options` of `AsyncHTTPSTestCase` won and the chosen version never reached the server." {
+        file "tornado/test/httpserver_test.py" {
+            replace {
+                class BaseSSLTest(AsyncHTTPSTestCase):
+                    $..app
+                class SSLTestMixin:
+                    $..tests
+            } => {
+                class SSLTest(AsyncHTTPSTestCase):
+                    $..app
+                    $..tests
+            }
+            replace { self.get_ssl_version() } => { ssl.PROTOCOL_TLS_SERVER }
+            remove { def get_ssl_version(self): raise NotImplementedError() }
+        }
+    }
+    step "The version classes go away with the skip for OpenSSL before 1.0. `SSLContextTest` goes away too. It was the only test in this file that gave `HTTPServer` a ready `SSLContext` in place of a dict of options, and no test here replaces it." {
+        file "tornado/test/httpserver_test.py" {
+            remove const skipIfOldSSL
+            comment "Python's SSL implementation differs" => ""
+            remove class SSLv23Test
+            remove class SSLv3Test
+            remove class TLSv1Test
+            remove class SSLContextTest
+            remove { from tornado.netutil import ssl_options_to_context }
+        }
+    }
+}
+
+step "The two mixins whose tests run against both an HTTP and an HTTPS server are now abstract `AsyncTestCase` classes. Their final classes must list `AsyncHTTPTestCase` or `AsyncHTTPSTestCase` first, so that the real `fetch` and `get_http_port` win over the stubs of the mixin." {
+    step "`TestIOStreamWebMixin` declares stubs that raise `NotImplementedError` for the methods it calls. Its `get_app` becomes `mixin_get_app`, because the `get_app` of the HTTP base would now hide it. Each final class defines a `get_app` that calls `mixin_get_app`." {
+        file "tornado/test/iostream_test.py" {
+            in use tornado.httpclient { add { HTTPResponse } after { AsyncHTTPClient } }
+            in use tornado.test.util { add { abstract_base_test } after { ignore_deprecation } }
+            replace { class TestIOStreamWebMixin: $..body } => {
+                @abstract_base_test
+                class TestIOStreamWebMixin(AsyncTestCase):
+                    $..body
+            }
+            in class TestIOStreamWebMixin {
+                add comment "# We want to run these tests with both AsyncHTTPTestCase and AsyncHTTPSTestCase,\n# but this leads to some tricky inheritance situations. We want this class's\n# get_app, but the test classes's get_http_port and fetch. There's no way to make\n# the method resolution order to do what we want in all cases, so the current\n# state is that that AsyncHTTP(S)TestCase must be the first base class of the\n# final class, and that class must define a get_app method that calls mixin_get_app.\n#\n# Alternatives include defining this class in a factory that can change the base class\n# or refactoring to use composition instead of inheritance for the http components." before { def _make_client_iostream(self): … }
+                rename fn get_app => mixin_get_app
+                add fn get_http_port unlike fn get_ssl_version: "a stub for a method of the HTTP base; only the raise is the same"
+                add fn fetch
+            }
+            replace { TestIOStreamWebMixin, AsyncHTTPTestCase } => { AsyncHTTPTestCase, TestIOStreamWebMixin }
+            replace { TestIOStreamWebMixin, AsyncHTTPSTestCase } => { AsyncHTTPSTestCase, TestIOStreamWebMixin }
+            add fn get_app in class TestIOStreamWebHTTP unlike fn get_app: "a new call of the mixin method; the other one builds its own application"
+            add fn get_app in class TestIOStreamWebHTTPS unlike fn get_app: "a new call of the mixin method; the other one builds its own application"
+        }
+    }
+    step "`SimpleHTTPClientTestMixin` gets the same treatment, with more stubs because its tests also use `get_url`, `get_protocol` and `get_http_server`." {
+        file "tornado/test/simple_httpclient_test.py" {
+            in use tornado.httpclient { add { HTTPResponse } after { AsyncHTTPClient } }
+            add { from tornado.httpserver import HTTPServer }
+            replace { from tornado.test.util import $a, $b, $c } => {
+                from tornado.test.util import (
+                    abstract_base_test,
+                    $a,
+                    $b,
+                    $c,
+                )
+            }
+            replace { class SimpleHTTPClientTestMixin: $..body } => {
+                @abstract_base_test
+                class SimpleHTTPClientTestMixin(AsyncTestCase):
+                    $..body
+            }
+            in class SimpleHTTPClientTestMixin {
+                add { def get_http_port … def get_http_server } before { def create_client(self, **kwargs): … } unlike fn get_ssl_version: "stubs for methods of the HTTP base; only the raise is the same"
+                rename fn get_app => mixin_get_app
+            }
+            replace { SimpleHTTPClientTestMixin, AsyncHTTPTestCase } => { AsyncHTTPTestCase, SimpleHTTPClientTestMixin }
+            replace { SimpleHTTPClientTestMixin, AsyncHTTPSTestCase } => { AsyncHTTPSTestCase, SimpleHTTPClientTestMixin }
+            add fn get_app in class SimpleHTTPClientTestCase unlike fn get_app: "a new call of the mixin method; the other one builds its own application"
+            add fn get_app in class SimpleHTTPSClientTestCase unlike fn get_app: "a new call of the mixin method; the other one builds its own application"
+        }
+    }
+    step "`test_ipv6` now adds its IPv6 socket to the result of `get_http_server()`. In `AsyncHTTPTestCase` that method builds a new `HTTPServer` on each call. The IPv6 request therefore goes to a second server for the same application, which `tearDown` does not stop." {
+        file "tornado/test/simple_httpclient_test.py" {
+            replace { self.http_server.add_socket(sock) } => { self.get_http_server().add_socket(sock) }
+        }
+    }
+}
+
+step "Seven more mixins become abstract test classes, and their final classes inherit the test case through them. The tests in the final classes stay the same. The message says that the change covers every use of the pattern, but `BaseStreamingRequestFlowControlTest` in `web_test.py` is still a plain mixin." {
+    step "`TestReadWriteMixin` and `TestIOStreamMixin` hold the stream tests. The plain, SSL and `SSLContext` stream classes now list only `TestIOStreamMixin` as a base." {
+        file "tornado/test/iostream_test.py" {
+            replace { class TestReadWriteMixin: $..body } => {
+                @abstract_base_test
+                class TestReadWriteMixin(AsyncTestCase):
+                    $..body
+            }
+            replace { class TestIOStreamMixin(TestReadWriteMixin): $..body } => {
+                @abstract_base_test
+                class TestIOStreamMixin(TestReadWriteMixin):
+                    $..body
+            }
+            rewrite { TestIOStreamMixin, AsyncTestCase } => { TestIOStreamMixin }
+        }
+    }
+    step "`_ResolverTestMixin` checks a lookup of `localhost`, and `_ResolverErrorTestMixin` checks that a bad host raises `IOError`. Both now extend `AsyncTestCase`, and each of their six subclasses lists only its mixin." {
+        file "tornado/test/netutil_test.py" {
+            in use tornado.test.util { add { abstract_base_test } after { skipIfNoNetwork } }
+            replace { class _ResolverTestMixin: $..body } => {
+                @abstract_base_test
+                class _ResolverTestMixin(AsyncTestCase):
+                    $..body
+            }
+            replace { class _ResolverErrorTestMixin: $..body } => {
+                @abstract_base_test
+                class _ResolverErrorTestMixin(AsyncTestCase):
+                    $..body
+            }
+            rewrite { AsyncTestCase, _ResolverTestMixin } => { _ResolverTestMixin }
+            rewrite { AsyncTestCase, _ResolverErrorTestMixin } => { _ResolverErrorTestMixin }
+        }
+    }
+    step "In the WebSocket tests, `CompressionTestMixin` extends `WebSocketBaseTestCase`, and `MaskFunctionMixin` extends `unittest.TestCase`. `UncompressedTestMixin` is abstract too. The final classes drop the second base." {
+        file "tornado/test/websocket_test.py" {
+            add { from tornado.test.util import abstract_base_test }
+            replace { class CompressionTestMixin: $..body } => {
+                @abstract_base_test
+                class CompressionTestMixin(WebSocketBaseTestCase):
+                    $..body
+            }
+            replace { class UncompressedTestMixin(CompressionTestMixin): $..body } => {
+                @abstract_base_test
+                class UncompressedTestMixin(CompressionTestMixin):
+                    $..body
+            }
+            rewrite { UncompressedTestMixin, WebSocketBaseTestCase } => { UncompressedTestMixin }
+            replace { CompressionTestMixin, WebSocketBaseTestCase } => { CompressionTestMixin }
+            replace { class MaskFunctionMixin: $..body } => {
+                @abstract_base_test
+                class MaskFunctionMixin(unittest.TestCase):
+                    $..body
+            }
+            rewrite { MaskFunctionMixin, unittest.TestCase } => { MaskFunctionMixin }
+        }
+    }
+}
+
+step "`GeneratorCapClientTest` replaces a mixin that had only one user. It runs the same four tests of the capitalize client, and creates `GeneratorCapClient` directly instead of through the attribute `client_class`." {
+    file "tornado/test/concurrent_test.py" {
+        step "The mixin `ClientTestMixin` takes the new name and extends `AsyncTestCase`, so the subclass `GeneratorClientTest` is not needed. The type checker comments go away because `self` is now a real test case." {
+            replace { class ClientTestMixin: $..body } => {
+                class GeneratorCapClientTest(AsyncTestCase):
+                    $..body
+            }
+            remove { client_class = None }
+            replace { self.client_class(port=port) } => { GeneratorCapClient(port=port) }
+            in class ClientTestMixin { comment "type: ignore" => "" }
+            remove class GeneratorClientTest
+            remove { import typing }
+        }
+    }
+}
+
+step "Test methods and helper methods drop the annotation `self: typing.Any`, because their class is now a real test case. Type checkers can now check the use of `self` in them. `MaskFunctionMixin.test_mask` keeps the annotation although its class changed." {
+    file "tornado/test/concurrent_test.py", "tornado/test/httpserver_test.py", "tornado/test/iostream_test.py", "tornado/test/netutil_test.py", "tornado/test/simple_httpclient_test.py", "tornado/test/websocket_test.py" {
+        rewrite { self: typing.Any } => { self } except in fn test_mask
+    }
+}
+
+step "The names of the two Unix socket test classes now match what they test. Before, they were the wrong way round: `UnixSocketTestAbstract` used a socket file, and `UnixSocketTestFile` used the abstract namespace of Linux. The tests in them do not change, but a filter by class name now selects the other one." {
+    file "tornado/test/httpserver_test.py" {
+        rename UnixSocketTestAbstract => UnixSocketTestFile
+        rename UnixSocketTestFile => UnixSocketTestAbstract
+    }
+}
+
+step "In `test_reuse_port`, a local variable no longer hides the module `socket`, and a type comment becomes an annotation. The behavior that the test checks stays the same." {
+    file "tornado/test/netutil_test.py" {
+        step "The socket that reserves the port is now `sock`. The test still closes it before the loop reuses the name `sock` for each bound socket." {
+            in fn test_reuse_port {
+                replace { socket, port = $call } => { sock, port = $call }
+                replace { socket.close() } => { sock.close() }
+            }
+        }
+        step "The annotation of `sockets` uses `typing.List` in place of a type comment, so the guarded import of `List` goes away." {
+            in fn test_reuse_port {
+                replace { sockets = [] } => { sockets: typing.List[socket.socket] = [] }
+                comment "type: List" => ""
+            }
+            remove { if typing.TYPE_CHECKING: … }
+        }
+    }
+}

@@ -1,0 +1,34 @@
+step "The new program `hashing/md5.cpp` computes the MD5 digest of a byte string held in memory. The digests are correct on a little-endian machine only, because the byte-order helpers do nothing on a big-endian one. The caller gets each digest as a `void*` to heap memory, and no code in the file frees it." {
+    step "The namespace `hashing::md5` offers `hash` for a string, `hash_bs` for raw bytes, and `sig2hex` for the 32 lowercase hex digits. `hash_bs` copies the input and pads it with 0x80, zeroes, and the 64-bit length in bits, up to a multiple of 64 bytes. An input with 56 or more bytes in its last chunk gets one more chunk. Each chunk runs 64 operations that update the 128-bit state, and the final state becomes the digest. `toLittleEndian32` and `toLittleEndian64` reverse the bytes only when `isBigEndian` is false. `hash_bs` needs that reversal on every machine, so a big-endian machine gets wrong message words and a wrong length field. The comment \"Machine works on little endian\" stands on the path that a big-endian machine takes. The digest comes from `new uint8_t[16]`, but the documentation does not tell the caller to free it." {
+        file "hashing/md5.cpp" { add namespace hashing }
+    }
+    step "The file comment explains the padding, the chunks, and the state of the algorithm, and it calls MD5 cryptographically weak. It also states that this version takes a complete byte string, not a stream or a message of unknown length. The includes do not name `<cstdint>`, so `uint32_t` and the other fixed-width types must come through another header." {
+        add file "hashing/md5.cpp"
+    }
+}
+step "Each start of the program runs the self-test and then asks the user for messages. The CMake file of `hashing` builds every `.cpp` file there, so the program needs no build change. The program waits for input after the test, so an automatic run must supply a message line and then an `n` line." {
+    step "`test` compares four digests with fixed hex values: the empty string, the \"quick brown fox\" sentence without and with a final period, and a 62-character string. The 62-character input covers the padding that needs a second chunk. No test covers the boundary lengths 55, 56, and 64, or an input of more than 64 bytes. The checks are `assert` calls, so a build with `NDEBUG` checks nothing." {
+        file "hashing/md5.cpp" { add fn test }
+    }
+    step "`interactive` reads one line, prints its digest, and repeats the question \"Want to enter another message?\" until the answer is exactly `y` or `n`. It does not check whether `std::getline` fails. When the input ends without an `n` answer, the question loop prints forever. Each message also leaks its 16-byte digest." {
+        file "hashing/md5.cpp" { add fn interactive }
+    }
+    step "`main` calls `test` first, so a failed assertion stops the program before the first question. It returns 0 after the user answers `n`." {
+        file "hashing/md5.cpp" { add fn main unlike fn main: "the entry point of a new program, which also starts the interactive loop; the main of the selection sort stays" }
+    }
+}
+step "The file index `DIRECTORY.md` lists the MD5 program under the hashing entries, between linear probing and quadratic probing." {
+    file "DIRECTORY.md" changed {
+        insert "  * [Md5](https://github.com/TheAlgorithms/C-Plus-Plus/blob/master/hashing/md5.cpp)\n" before "  * [Quadratic Probing Hash Table]"
+    }
+}
+step "The parameter list of `findMinIndex` in the recursive selection sort now takes two lines. Only the white space changes, so the function behaves as before." {
+    file "sorting/selection_sort_recursive.cpp" {
+        in fn findMinIndex {
+            replace { const std::vector<T> &in_arr, uint64_t current_position = 0 } => {
+                const std::vector<T> &in_arr,
+                uint64_t current_position = 0
+            }
+        }
+    }
+}

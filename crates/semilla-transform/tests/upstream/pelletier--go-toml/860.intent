@@ -1,0 +1,87 @@
+step "A caller of `unstable.Parser` can now set `KeepComments` to get `Comment` nodes in the AST. Before, the parser checked each comment and then dropped it. The default is false and gives the same nodes as before, also for `Unmarshal`, which does not set it. The benchmarks in the message show `Unmarshal` 1.66 % slower in the geometric mean." {
+    step "`KeepComments` is a public field, and `Reset` does not clear it. The new field has no doc comment. The type doc loses the sentence that the parser gives no nodes for comments or whitespace. Whitespace still has no nodes." {
+        file "unstable/parser.go" {
+            in struct Parser { add field KeepComments }
+            doc struct Parser
+        }
+    }
+    step "`parseComment` always scans the comment, so an invalid character fails with or without the option. It pushes a node only when `KeepComments` is true, and returns `invalidReference` otherwise. Before a Windows line end, `Data` and `Raw` also include the `\\r`, which no test covers. `scanComment` loses its `nolint:unparam` mark, because a caller now uses its first result." {
+        file "unstable/parser.go" { add fn parseComment }
+        file "unstable/scanner.go" { doc fn scanComment }
+    }
+    step "With the option, `NextExpression` returns a comment that is alone on its line as an expression of its own. Before, it skipped that line. A caller that switches on the kind of an expression must now handle `Comment`." {
+        file "unstable/parser.go" {
+            in fn parseExpression {
+                in stmt { if b[0] == '#' } { replace { _, rest, err := scanComment(b) } => { ref, rest, err := p.parseComment(b) } }
+            }
+        }
+    }
+    step "A comment after a table header or a key-value on the same line becomes the next sibling of that node. The caller finds it with `Expression().Next()`, not with another `NextExpression` call." {
+        file "unstable/parser.go" {
+            in fn parseExpression {
+                in stmt { if len(b) > 0 && b[0] == '#' } {
+                    replace { _, rest, err := scanComment(b) } => { cref, rest, err := p.parseComment(b) }
+                    add { if cref != invalidReference { p.builder.Chain(ref, cref) } } before { return ref, rest, err }
+                }
+            }
+        }
+    }
+    step "Inside an array, `parseOptionalWhitespaceCommentNewline` collects all comments up to the next value, comma, or bracket into one group. The first comment is the root of the group. The second is its child, and later ones are siblings of the second. Empty lines do not split a group, and the function returns `invalidReference` when it kept no comment." {
+        file "unstable/parser.go" {
+            in fn parseOptionalWhitespaceCommentNewline {
+                replace { ([]byte, error) } => { (reference, []byte, error) }
+                add { rootCommentRef := invalidReference … addComment := func(ref reference) { … } } before { for len(b) > 0 { … } }
+                add { var ref reference } before { _, b, err = scanComment(b) }
+                replace { _, b, err = scanComment(b) } => { ref, b, err = p.parseComment(b) }
+                add { if ref != invalidReference { addComment(ref) } } after { _, b, err = scanComment(b); if err != nil { … } }
+                rewrite { return nil, err } => { return invalidReference, nil, err }
+                replace { return b, nil } => { return rootCommentRef, b, nil }
+            }
+        }
+    }
+    step "`parseValArray` adds each comment group to the children of the `Array` node, in source order with the values. With the option, a caller that reads each child as an element must skip `Comment` nodes. The doc of `Node` still says that an array has one child per element." {
+        file "unstable/parser.go" {
+            in fn parseValArray {
+                add { cref := invalidReference } before { b, err = p.parseOptionalWhitespaceCommentNewline(b); if err != nil { … }; if len(b) == 0 { … } }
+                rewrite { b, err = p.parseOptionalWhitespaceCommentNewline(b) } => { cref, b, err = p.parseOptionalWhitespaceCommentNewline(b) }
+                add { if cref != invalidReference { addChild(cref) } } before { if len(b) == 0 { … } }
+                in stmt { if b[0] == ',' } { add { if cref != invalidReference { addChild(cref) } } after { if err != nil { … } } }
+                add { if cref != invalidReference { addChild(cref) } } before { first = false }
+            }
+        }
+    }
+    step "`addChild` holds the code that links a value to the array, and now also links comments. It tests `lastChild` instead of `first`, because a comment can be the first child. `first` still means that no value was read, so `[ # c` and then a comma still fails with \"array cannot start with comma\"." {
+        file "unstable/parser.go" {
+            in fn parseValArray {
+                add comment "// First indicates whether the parser is looking for the first element\n// (non-comment) of the array." before { first := true }
+                replace { var lastChild reference } => { lastChild := invalidReference }
+                add { addChild := func(valueRef reference) { $..body } } after { var lastChild reference } {
+                    move { if first { … } else { … }
+                        lastChild = valueRef } to $body {
+                        replace { first } => { lastChild == invalidReference }
+                    }
+                }
+                add { addChild(valueRef) } after { valueRef, b, err = p.parseVal(b); if err != nil { … } }
+            }
+        }
+    }
+}
+
+step "The new method `Parser.Shape` turns the `Range` of a node into a start and an end `Position`. A position has a byte offset, a line, and a column. A node with no `Raw` range, such as `Table`, `KeyValue`, `Array`, or `Integer`, gives 1:1 for both ends. The message says that a later change will fix these nodes." {
+    step "`Position` counts lines and columns from 1, and the offset from 0. The column counts bytes, not characters. `Shape` holds two positions, and `End` is the position just after the last byte." {
+        file "unstable/parser.go" {
+            add struct Position
+            add struct Shape
+        }
+    }
+    step "`position` counts the newlines before the offset, so each call reads the input from its start. `Shape` calls it two times. Look twice at `raw[r.Length:]`: when the range ends at the capacity of the input slice, Go keeps the old pointer for the empty slice. `End` is then equal to `Start`. The example does not cover this, because its document ends with a newline." {
+        file "unstable/parser.go" {
+            add fn position
+            add fn Shape
+        }
+    }
+}
+
+step "`ExampleParser_comments` compares the full printed AST of one document with `KeepComments` on. It proves the place of comments alone on a line, after a table, a key-value, or an array table, and inside a multi-line array. It also checks the `Shape` of each node, including 1:1 for nodes with no range. It does not test comments with Windows line ends or a comment at the end of the input." {
+    file "unstable/parser_test.go" { add fn ExampleParser_comments }
+}

@@ -1,0 +1,167 @@
+step "The specs can now run in a real browser, and Grunt can run them on 11 browsers at Sauce Labs, a hosted browser service. Before, they ran only in Node. The remote run needs the environment variable `SAUCE_USERNAME`. No library code changes." {
+    step "The page `spec/index.html` loads the built `dist/handlebars.js` and the spec bundle `tmp/tests.js`, so a build and the task `tests` must run first. The spec helpers write to `global`, which this page does not define, so another script must supply it. With `headless=true` in the URL, the page hides suite titles and passed tests. The check for leaked globals is off in Firefox, because the test harness leaks there." {
+        add file "spec/index.html"
+    }
+    step "The new task `tests` joins the files directly in `spec/` into `tmp/tests.js`. It leaves out `require.js`, which tests the `require()` hook of Node. `clean` now also deletes `tmp`, so each `build` removes an old bundle." {
+        file "Gruntfile.js" {
+            add { concat: { … } }
+            replace { ["dist", "lib/handlebars/compiler/parser.js"] } => { ['tmp', 'dist', 'lib/handlebars/compiler/parser.js'] }
+            add { this.registerTask('tests', ['concat:tests']); }
+            add { grunt.loadNpmTasks('grunt-contrib-concat'); }
+        }
+        file "package.json" changed {
+            insert "    \"grunt-contrib-concat\": \"~0.3.0\",\n" before "    \"grunt-contrib-copy\""
+        }
+    }
+    step "The task `connect` serves the repository root on port 9999, so the page can load files from `node_modules`, `dist`, and `tmp`. The host name `*` does not limit the server to localhost." {
+        file "Gruntfile.js" {
+            add { connect: { … } }
+            add { grunt.loadNpmTasks('grunt-contrib-connect'); }
+        }
+        file "package.json" changed {
+            insert "    \"grunt-contrib-connect\": \"~0.5.0\",\n" before "    \"grunt-contrib-copy\""
+        }
+    }
+    step "The task `sauce` builds the bundle, starts the server, and opens the page in the remote browsers, two at a time. The list has Chrome, Opera, Firefox (current and 3.6), Safari 6 and 7, and Internet Explorer 7 to 11. Without `SAUCE_USERNAME`, `sauce` is an empty task list that tests nothing and reports no error." {
+        file "Gruntfile.js" {
+            add { 'saucelabs-mocha': { … } }
+            add { grunt.loadNpmTasks('grunt-saucelabs'); }
+            add { grunt.registerTask('sauce', process.env.SAUCE_USERNAME ? ['tests', 'connect', 'saucelabs-mocha'] : []); }
+        }
+        file "package.json" changed {
+            insert "    \"grunt-saucelabs\": \"~4.1.2\",\n" before "    \"es6-module-packager\""
+        }
+    }
+}
+
+step "On Travis, only the Node 0.10 job now runs the browser tests, records the metrics, and publishes the latest build. Before, the 0.8 and the 0.10 job each ran `default`, `metrics`, and `publish:latest`. The 0.8 job now runs only `default`." {
+    step "The new task `travis` chooses the work from the variable `PUBLISH`. When it is set, the order is `default`, `sauce`, `metrics`, `publish:latest`, so the browser tests come before the publication. When it is not set, only `default` runs." {
+        file "Gruntfile.js" {
+            add { grunt.registerTask('travis', process.env.PUBLISH ? ['default', 'sauce', 'metrics', 'publish:latest'] : ['default']); }
+        }
+    }
+    step "Travis calls the task `travis`. Node 0.10 moves from the version list to a `matrix` entry that sets `PUBLISH=true` and two new encrypted variables. The file does not show the names of these two variables. Travis also caches `node_modules` between builds." {
+        file ".travis.yml" changed {
+            delete "  - \"0.10\"\n"
+            replace "default metrics publish:latest" => "travis"
+            insert "matrix:\n  include:\n    - node_js: \"0.10\"\n      env:\n        - PUBLISH=true\n        - secure: pLTzghtVll9yGKJI0AaB0uI8GypfWxLTaIB0ZL8//yN3nAEIKMhf/RRilYTsn/rKj2NUa7vt2edYILi3lttOUlCBOwTc9amiRms1W8Lwr/3IdWPeBLvLuH1zNJRm2lBAwU4LBSqaOwhGaxOQr6KHTnWudhNhgOucxpZfvfI/dFw=\n        - secure: yERYCf7AwL11D9uMtacly/THGV8BlzsMmrt+iQVvGA3GaY6QMmfYqf6P6cCH98sH5etd1Y+1e6YrPeMjqI6lyRllT7FptoyOdHulazQe86VQN4sc0EpqMlH088kB7gGjTut9Z+X9ViooT5XEh9WA5jXEI9pXhQJNoIHkWPuwGuY=" after "39rpBKLuT\n\n"
+            insert "cache:\n  directories:\n    - node_modules" after "Q7Q8LXaJ\n\n"
+        }
+    }
+    step "The two existing encrypted variables stay for all jobs. Each value goes on one line, without the quotes and the inner line breaks. The other characters are the same." {
+        file ".travis.yml" changed {
+            delete "! '" before "PJaukuvk"
+            replace "Lrq\n\n      tJO8" => "LrqtJO8"
+            replace "TMb+\n\n      KkCWN" => "TMb+KkCWN"
+            delete "'" after "FnAYwPhaHbATFrmdt9fdg="
+            delete "! '" before "mBcGL2tn"
+            insert "MRXDtMV1LyLiuKYb1pHj1IyeadEahcLYFfGygF4LG7Yzp4NWHtRzQ7Q8LXaJV7dXDboYCFkn2a8/Rtx1YSVh/sCONf5UoRC+MUIqrj4UiHN9r3s=" after "IQKVcMv8tvOc7i5dOzZ39rpBKLuT"
+            delete "      MRXDtMV1LyLiuKYb1pHj1IyeadEahcLYFfGygF4LG7Yzp4NWHtRzQ7Q8LXaJ"
+            delete "      V7dXDboYCFkn2a8/Rtx1YSVh/sCONf5UoRC+MUIqrj4UiHN9r3s='"
+        }
+    }
+}
+
+step "The specs no longer use the assertion library `should`. They call small global functions that also work in the browser page, where `require` does not exist. The specs keep the same inputs and expected values. Look twice at `shouldThrow`, which now decides if an expected error is correct." {
+    step "`shouldCompileTo`, `equals`, and `equal` now compare with `!==` and throw a plain `Error` with both values in its text. The package `should` and its global go away." {
+        file "spec/env/common.js" {
+            remove { global.should = require('should'); }
+            replace { result.should.equal(expected, $m); } => { if (result !== expected) { throw new Error($m); } }
+            replace { a.should.equal(b, msg || ''); } => { if (a !== b) { throw new Error("'" + b + "' should === '" + a + "'" + (msg ? ": " + msg : '')); } }
+        }
+        file "package.json" changed {
+            delete "    \"should\": \"~1.2.2\",\n"
+        }
+    }
+    step "The new `shouldThrow(callback, type, msg)` fails when the callback does not throw. It also fails when the error is not an instance of `type`, or when its message does not fit `msg`. A regular expression must match the message, and a string must equal it. The failure texts `Type failure` and `Message failure` do not show the original error." {
+        file "spec/env/common.js" { add const shouldThrow after { global.equals = global.equal = … } }
+    }
+    step "The specs for invalid templates and unknown helpers now call `shouldThrow` with `Error`. They still prove only that an error occurs, not which one. In the spec for a quote inside a parameter, the template string moves out of the callback." {
+        rewrite { (function() { $..body }).should.throw(Error) } => { shouldThrow(function() { $..body }, Error) }
+        file "spec/helpers.js" {
+            move { var string   = 'Message: {{hello wo"rld"}}'; } to before { (function() { var string = 'Message: {{hello wo"rld"}}'; … }).should.throw(Error); }
+        }
+    }
+    step "The specs that expect a certain message now pass it as the third argument. The parser specs and the `null` template spec also require an `Error`. The `helperMissing` spec passes `undefined` as the type, so it checks only the message. The partial specs require a `Handlebars.Exception` with exactly the given text." {
+        file "spec/parser.js" {
+            rewrite { (function() { $..body }).should.throw($msg) } => { shouldThrow(function() { $..body }, Error, $msg) }
+        }
+        file "spec/helpers.js" {
+            replace { (function() { $..body }).should.throw(/Missing helper: 'link_to'/) } => { shouldThrow(function() { $..body }, undefined, /Missing helper: 'link_to'/) }
+        }
+        file "spec/partials.js" {
+            rewrite { (function() { $..body }).should.throw(Handlebars.Exception, $msg) } => { shouldThrow(function() { $..body }, Handlebars.Exception, $msg) }
+        }
+        file "spec/regressions.js" {
+            replace { (function() { $..body }).should.throw("You must pass a string or Handlebars AST to Handlebars.precompile. You passed null") } => { shouldThrow(function() { $..body }, Error, 'You must pass a string or Handlebars AST to Handlebars.precompile. You passed null') }
+        }
+    }
+    step "The tokenizer specs use two local functions in place of methods on `should.Assertion`. `shouldBeToken` compares the name and the text of one token. `shouldMatchTokens` compares the token names in order. As before, it loops over the result only, so a result with too few tokens passes." {
+        file "spec/tokenizer.js" {
+            remove { var should = require('should'); }
+            replace { should.Assertion.prototype.match_tokens = function(tokens) { this.obj.forEach(function(value, index) { value.name.should.equal(tokens[index]); }); }; } => {
+                function shouldMatchTokens(result, tokens) {
+                  for (var index = 0; index < result.length; index++) {
+                    equals(result[index].name, tokens[index]);
+                  }
+                }
+            }
+            replace { should.Assertion.prototype.be_token = function(name, text) { this.obj.should.eql({name: name, text: text}); }; } => {
+                function shouldBeToken(result, name, text) {
+                  equals(result.name, name);
+                  equals(result.text, text);
+                }
+            }
+            rewrite { $result.should.match_tokens($tokens) } => { shouldMatchTokens($result, $tokens) }
+            rewrite { $token.should.be_token($name, $text) } => { shouldBeToken($token, $name, $text) }
+        }
+    }
+    step "The parser, utility, and `each` specs pass the actual value and the expected value to `equals`. The `SafeString` spec now does its `instanceof` check by hand and throws when the check fails." {
+        file "spec/parser.js", "spec/utils.js" {
+            rewrite { $actual.should.equal($expected) } => { equals($actual, $expected) }
+        }
+        file "spec/builtins.js" {
+            replace { ($..check).should.equal(true, $msg) } => { equals($..check, true, $msg) }
+        }
+        file "spec/utils.js" {
+            replace { safe.should.be.instanceof(Handlebars.SafeString); } => { if (!(safe instanceof Handlebars.SafeString)) { throw new Error('Must be instance of SafeString'); } }
+            replace { (safe == "testing 1, 2, 3").should.equal(true, "SafeString is equivalent to its underlying string") } => { equals(safe == 'testing 1, 2, 3', true, 'SafeString is equivalent to its underlying string') }
+        }
+    }
+    step "The `require()` specs now compare the two loaded templates with `equal` in place of `eql` from `should`. A path with and without its extension must give the identical template function. The check of the rendered text stays an equality check." {
+        file "spec/require.js" {
+            rewrite { template.should.eql($other) } => { equal(template, $other) }
+            rewrite { result.should.equal(expected) } => { equal(result, expected) }
+        }
+    }
+}
+
+step "Small cleanups in the spec files change no assertion." {
+    step "Two helper objects in `helpers.js` lose the comma after their last property. Internet Explorer 7, one of the remote browsers, does not accept such a comma." {
+        file "spec/helpers.js" {
+            in stmt { it("Scoped names take precedence over helpers", …) } { replace { { goodbye: $g, cruel: $c, } } => { { goodbye: $g, cruel: $c } } }
+            in stmt { it("Scoped names take precedence over block helpers", …) } { replace { { goodbye: $g, cruel: $c, } } => { { goodbye: $g, cruel: $c } } }
+        }
+    }
+    step "The `/*global … */` comments tell JSHint, the linter, which global names a spec file uses. Six files get a longer or a new list." {
+        file "spec/basic.js" { add comment "/*global CompilerContext, Handlebars, beforeEach, shouldCompileTo */" before { global.handlebarsEnv = null; } }
+        file "spec/parser.js" { add comment "/*global Handlebars */" before { describe('parser', …); } }
+        file "spec/data.js" { comment "global CompilerContext" => "/*global CompilerContext, Handlebars, handlebarsEnv, shouldThrow */" }
+        file "spec/helpers.js" { comment "global CompilerContext" => "/*global CompilerContext, Handlebars, shouldCompileTo, shouldCompileToWithPartials, shouldThrow, handlebarsEnv */" }
+        file "spec/regressions.js" { comment "global CompilerContext" => "/*global CompilerContext, Handlebars, shouldCompileTo, shouldThrow */" }
+        file "spec/utils.js" { comment "global shouldCompileTo" => "/*global Handlebars, shouldCompileTo */" }
+    }
+}
+
+step "The README and the ignore files follow the new test run." {
+    step "The README shows a second badge with the Sauce Labs status, and the first badge now has the text `Travis Build Status`." {
+        file "README.markdown" changed {
+            insert "Travis " before "Build Status]"
+            insert "[![Selenium Test Status](https://saucelabs.com/buildstatus/handlebars)](https://saucelabs.com/u/handlebars)" after "(https://travis-ci.org/wycats/handlebars.js)\n"
+        }
+    }
+    step "Git ignores the log files of Sauce Connect, and the npm package leaves out `tmp`." {
+        file ".gitignore" changed { insert "sauce_connect.log*\n" at end }
+        file ".npmignore" changed { insert "tmp/*\n" after "tasks/*\n" }
+    }
+}

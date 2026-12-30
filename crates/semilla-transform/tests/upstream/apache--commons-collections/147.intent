@@ -1,0 +1,24 @@
+step "Five Java files change from CRLF to LF line endings, to fix the checkstyle errors that break the Travis CI build. The code and the comment texts stay the same, so the behavior does not change. The `NewlineAtEndOfFile` rule in `src/conf/checkstyle.xml` requires `lf`, and the checkstyle setup includes the test sources." {
+    step "`ArrayUtils` is the only file of the main code in this pull request. Each of its 133 lines now ends with LF. The diff shows the full file as rewritten, but a diff that ignores whitespace is empty." {
+        file "src/main/java/org/apache/commons/collections4/ArrayUtils.java" {
+            text "\r\n" => "\n"
+        }
+    }
+    step "Four test files get LF on each line, and also a new empty line after the last `}`. The message says that some files had no newline at the end. In fact, all five converted files already ended with CRLF, so the empty line is an extra one." {
+        file "src/test/java/org/apache/commons/collections4/junit/AbstractAvailableLocalesTest.java", "src/test/java/org/apache/commons/collections4/junit/ObjectToStringComparator.java", "src/test/java/org/apache/commons/collections4/junit/SetDefaultLocaleTestRule.java", "src/test/java/org/apache/commons/collections4/queue/SynchronizedQueueTest.java" {
+            text "\r\n" => "\n"
+        }
+    }
+}
+
+step "`CollectionUtilsTest` no longer imports `assertNotSame`, which the message does not mention. No code in this test class used the import, so every test and assertion stays the same. The checkstyle configuration has the `UnusedImports` rule." {
+    file "src/test/java/org/apache/commons/collections4/CollectionUtilsTest.java" {
+        remove { import static org.junit.Assert.assertNotSame; }
+    }
+}
+
+step "The change list of release 4.5 announces COLLECTIONS-759 as a fix of checkstyle issues: a missing newline at the end of files, and CRLF against LF. The entry does not name the removed import." {
+    file "src/changes/changes.xml" changed {
+        insert "    <action issue=\"COLLECTIONS-759\" dev=\"kinow\" type=\"fix\">\n      Fix checkstyle issues regarding missing newline at end of file, and CRLF vs LF.\n    </action>\n" before "    <action issue=\"COLLECTIONS-760\""
+    }
+}

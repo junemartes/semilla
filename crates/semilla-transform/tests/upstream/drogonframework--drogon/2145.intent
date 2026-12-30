@@ -1,0 +1,141 @@
+step "When an SQLite statement fails for one of 11 known causes, the caller now gets a specific exception type, such as `UniqueViolation` or `DiskFull`. Before, every such failure was a plain `SqlError`, and all other failures still are. The specific types derive from `SqlError`, so a handler for `SqlError` still catches them. The pull request adds no test for the mapping." {
+    step "`onError`, the function that reports a failed statement, first compares the extended SQLite code, which names the kind of constraint. Not-null, foreign-key and check failures each get their own type. A duplicate primary key and a duplicate unique value both become `UniqueViolation`." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::onError {
+                add { switch (extendedErrcode) { … } } before { auto exceptPtr = …; }
+            }
+        }
+    }
+    step "If no extended code matches, the primary code decides, which is the low 8 bits. Any other constraint failure becomes `IntegrityConstraintViolation`, and `SQLITE_MISMATCH` becomes `DataException`. `SQLITE_PERM` and `SQLITE_AUTH` become `InsufficientPrivilege`. `SQLITE_NOMEM` becomes `OutOfMemory`, and `SQLITE_FULL` becomes `DiskFull`." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::onError {
+                add { int errcode = extendedErrcode & 0xFF; } before { auto exceptPtr = …; }
+                add { switch (errcode) { … } } before { auto exceptPtr = …; }
+            }
+        }
+    }
+    step "The local macro `ORM_ERR_CASE` writes one `case` of the two switches. The case builds the given type from the SQLite message, the query and both codes. It then calls the exception callback and returns, so no failure is reported twice." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::onError {
+                add macro ORM_ERR_CASE before { auto exceptPtr = …; }
+                add { #undef ORM_ERR_CASE } before { auto exceptPtr = …; }
+            }
+        }
+    }
+    step "All other codes still give a plain `SqlError`, which now carries both codes. This includes `SQLITE_BUSY` and `SQLITE_ERROR`, so an SQL syntax error does not become a `SyntaxError`." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::onError {
+                add { errcode } after { std::string{sql} }
+                add { extendedErrcode } after { std::string{sql} }
+            }
+        }
+    }
+    step "`onError` takes the extended SQLite code as a new parameter. The caller must read the code, because `onError` does not ask SQLite for it." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::onError { add { const int &extendedErrcode } }
+        }
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.h" {
+            add { const int &extendedErrcode }
+        }
+    }
+    step "A failed prepare or a failed parameter bind reads the extended code directly before `onError`. Prepare also takes this path when SQLite reports success but returns no statement, for example for empty SQL. SQLite then has no error code to map, so the result is a plain `SqlError`." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::execSqlInQueue {
+                in stmt { if (ret != SQLITE_OK || !stmtPtr) } {
+                    add { int ext_ret = sqlite3_extended_errcode(connectionPtr_.get()); } before { onError(…); }
+                    add { ext_ret } after { exceptCallback }
+                }
+                in stmt { if (bindRet != SQLITE_OK) } {
+                    add { int eret = sqlite3_extended_errcode(connectionPtr_.get()); } before { onError(…); }
+                    add { eret } after { exceptCallback }
+                }
+            }
+        }
+    }
+    step "A failed execution saves the extended code in `er` before `sqlite3_reset`, while the read lock or the write lock is still held. `onError` runs later, after the lock is released. `er` has no initial value. This is safe, because both branches set it whenever `r`, the step result, is not `SQLITE_DONE`, and only that case reads it." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            in fn Sqlite3Connection::execSqlInQueue {
+                replace { int r; } => { int r, er; }
+                in stmt { if (sqlite3_stmt_readonly(stmt)) } {
+                    add { if (r != SQLITE_DONE) { er = sqlite3_extended_errcode(connectionPtr_.get()); } } after { std::shared_lock<SharedMutex> lock(*sharedMutexPtr_); r = stmtStep(stmt, resultPtr, columnNum); }
+                    replace { if (r == SQLITE_DONE) { $..done } } => { if (r == SQLITE_DONE) { $..done } else { er = sqlite3_extended_errcode(connectionPtr_.get()); } }
+                }
+                in stmt { if (r != SQLITE_DONE) } { add { er } after { exceptCallback } }
+            }
+        }
+    }
+}
+
+step "`SqlError`, the public base class for failed queries, now exposes numeric error codes through `errcode()` and `extendedErrcode()`. Only the SQLite `onError` fills them. A `SqlError` from MySQL returns 0 for both, and so does the SQLite error for several statements in one query. The two new data members change the size of the class, so code built against the old header needs a rebuild." {
+    step "The two constant members hold the codes, and the two accessors return them. The header has no doc comment that says which database sets them." {
+        file "orm_lib/inc/drogon/orm/Exception.h" {
+            in class SqlError {
+                add { const int errcode_{0}; }
+                add { const int extendedErrcode_{0}; }
+                add { DROGON_EXPORT int errcode() const noexcept; }
+                add { DROGON_EXPORT int extendedErrcode() const noexcept; }
+            }
+        }
+        file "orm_lib/src/Exception.cc" {
+            add fn SqlError::errcode
+            add fn SqlError::extendedErrcode
+        }
+    }
+    step "A new constructor takes the message, the query and both codes, and leaves `sqlState()` empty. The old constructor keeps its parameters and sets both codes to 0." {
+        file "orm_lib/inc/drogon/orm/Exception.h" {
+            in class SqlError {
+                add { DROGON_EXPORT explicit SqlError(const std::string &msg, const std::string &Q, const int errcode, const int extendedErrcode); } unlike fn SqlError: "a new overload; the SQLSTATE constructor stays"
+            }
+        }
+        file "orm_lib/src/Exception.cc" {
+            add { errcode_(0) }
+            add { extendedErrcode_(0) }
+            add { SqlError::SqlError(const std::string &whatarg, const std::string &Q, const int errcode, const int extendedErrcode) … { } } unlike fn SqlError: "a new overload; the SQLSTATE constructor stays"
+        }
+    }
+}
+
+step "Every exception class derived from `SqlError` gets a public constructor that takes the message, the query and the two codes. The existing constructors with an SQLSTATE string stay." {
+    step "These constructors only pass the four values to their base class. The SQLite `onError` creates nine of these 18 types. It never creates the others, such as `RestrictViolation` and `UndefinedTable`." {
+        file "orm_lib/inc/drogon/orm/Exception.h" {
+            add { explicit FeatureNotSupported(const std::string &msg, …) … { } } unlike fn FeatureNotSupported: "a new overload; the SQLSTATE constructor stays"
+            add { explicit DataException(const std::string &msg, …) … { } } unlike fn DataException: "a new overload; the SQLSTATE constructor stays"
+            add { explicit IntegrityConstraintViolation(const std::string &msg, …) … { } } unlike fn IntegrityConstraintViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit RestrictViolation(const std::string &msg, …) … { } } unlike fn RestrictViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit NotNullViolation(const std::string &msg, …) … { } } unlike fn NotNullViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit ForeignKeyViolation(const std::string &msg, …) … { } } unlike fn ForeignKeyViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit UniqueViolation(const std::string &msg, …) … { } } unlike fn UniqueViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit CheckViolation(const std::string &msg, …) … { } } unlike fn CheckViolation: "a new overload; the SQLSTATE constructor stays"
+            add { explicit InvalidCursorState(const std::string &msg, …) … { } } unlike fn InvalidCursorState: "a new overload; the SQLSTATE constructor stays"
+            add { explicit InvalidSqlStatementName(const std::string &msg, …) … { } } unlike fn InvalidSqlStatementName: "a new overload; the SQLSTATE constructor stays"
+            add { explicit InvalidCursorName(const std::string &msg, …) … { } } unlike fn InvalidCursorName: "a new overload; the SQLSTATE constructor stays"
+            add { explicit UndefinedColumn(const std::string &msg, …) … { } } unlike fn UndefinedColumn: "a new overload; the SQLSTATE constructor stays"
+            add { explicit UndefinedFunction(const std::string &msg, …) … { } } unlike fn UndefinedFunction: "a new overload; the SQLSTATE constructor stays"
+            add { explicit UndefinedTable(const std::string &msg, …) … { } } unlike fn UndefinedTable: "a new overload; the SQLSTATE constructor stays"
+            add { explicit InsufficientPrivilege(const std::string &msg, …) … { } } unlike fn InsufficientPrivilege: "a new overload; the SQLSTATE constructor stays"
+            add { explicit InsufficientResources(const std::string &msg, …) … { } } unlike fn InsufficientResources: "a new overload; the SQLSTATE constructor stays"
+            add { explicit DiskFull(const std::string &msg, …) … { } } unlike fn DiskFull: "a new overload; the SQLSTATE constructor stays"
+            add { explicit OutOfMemory(const std::string &msg, …) … { } } unlike fn OutOfMemory: "a new overload; the SQLSTATE constructor stays"
+        }
+    }
+    step "The `SyntaxError` constructor also takes an optional error position, which is -1 by default. Look twice at user calls of the form `SyntaxError(msg, q, 0, pos)`, where the literal `0` was a null SQLSTATE. Such a call now selects the new constructor, so `pos` becomes the extended code and the position is lost. The project itself has no such call." {
+        file "orm_lib/inc/drogon/orm/Exception.h" {
+            add { explicit SyntaxError(const std::string &msg, …) … { } } unlike fn SyntaxError: "a new overload; the SQLSTATE constructor stays"
+        }
+    }
+}
+
+step "Two additions to `Sqlite3Connection.cc` change no behavior: direct includes and an empty namespace." {
+    step "The file now includes the project header for the exception types directly, and also `<string>` and `<stdexcept>`. The file names nothing from `<stdexcept>` itself." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            add { #include <drogon/orm/Exception.h> }
+            add { #include <stdexcept> }
+            add { #include <string> }
+        }
+    }
+    step "The anonymous namespace has no content, so it is dead code that a reviewer can ask to remove." {
+        file "orm_lib/src/sqlite3_impl/Sqlite3Connection.cc" {
+            add { namespace { } }
+        }
+    }
+}

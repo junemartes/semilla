@@ -1,0 +1,211 @@
+step "Callers now start a `TypeSpec`, the model of a generated type, with a static factory instead of `new TypeSpec.Builder()`. The factory fixes the kind of the type and its name. For an anonymous class, it fixes the arguments of the constructor call, the \"anonymous arguments\", in place of a name. This breaks the source of each caller, because the constructor of the builder is now private." {
+    file "src/main/java/com/squareup/javawriter/TypeSpec.java" {
+        step "`classBuilder`, `interfaceBuilder`, and `enumBuilder` take the name. `anonymousClassBuilder` takes the format and the arguments of the constructor call, and it leaves the name null. A null name in the first three still fails only in `build()`, with an `IllegalArgumentException`." {
+            add fn classBuilder
+            add fn interfaceBuilder
+            add fn enumBuilder
+            add fn anonymousClassBuilder unlike fn anonymousTypeArguments: "the factory makes a new builder; the removed setter changed an existing one"
+        }
+        step "The kind, the name, and the anonymous arguments of the builder are now final. The setter `name` becomes the private constructor, which sets all three. The kind has no default now; before, it was `CLASS` until a caller changed it." {
+            in class Builder {
+                move { private DeclarationType declarationType = DeclarationType.CLASS; private String name; } to before { private final List<AnnotationSpec> annotations = new ArrayList<>(); } {
+                    replace { private DeclarationType declarationType = DeclarationType.CLASS; } => { private final DeclarationType declarationType; }
+                    replace { private String name; } => { private final String name; }
+                }
+                move { private Snippet anonymousTypeArguments; } to after { private String name; } {
+                    replace { private Snippet anonymousTypeArguments; } => { private final Snippet anonymousTypeArguments; }
+                }
+                move { public Builder name(String name) { … } } to before { public Builder addAnnotation(AnnotationSpec annotationSpec) { … } } {
+                    replace { public Builder name(String name) { $set; return this; } } => { private Builder(DeclarationType declarationType, String name, Snippet anonymousTypeArguments) { this.declarationType = declarationType; $set; this.anonymousTypeArguments = anonymousTypeArguments; } }
+                }
+            }
+        }
+        step "The other setters of these values are gone: `interfaceType`, `enumType`, and both forms of `anonymousTypeArguments`. A caller can no longer give one type both a name and anonymous arguments, which `build()` refused before." {
+            in class Builder {
+                remove fn interfaceType
+                remove fn enumType
+                remove { public Builder anonymousTypeArguments() { … } }
+                remove { public Builder anonymousTypeArguments(String format, Object... args) { … } }
+            }
+        }
+    }
+}
+
+step "`addEnumConstant(String)` on a builder that is not for an enum now throws an `IllegalStateException` at the call. Before, `build()` threw an `IllegalArgumentException`. The overload that takes a `TypeSpec` has no such check, so there the error still comes from `build()`." {
+    file "src/main/java/com/squareup/javawriter/TypeSpec.java" {
+        step "The check compares the kind of the builder with `ENUM` and has no message. The constant itself now comes from `anonymousClassBuilder(\"\")`, which gives the same empty arguments as before." {
+            add { import static com.google.common.base.Preconditions.checkState; }
+            add { checkState(declarationType == DeclarationType.ENUM); } before { return addEnumConstant(name, …); }
+            replace { new Builder().anonymousTypeArguments() } => { anonymousClassBuilder("") }
+        }
+    }
+}
+
+step "Callers now start a `MethodSpec`, the model of a method or a constructor, with `methodBuilder(name)` or `constructorBuilder()`. For a constructor, `returns` now throws at the call and not in `build()`. Look twice at `returns(null)` on a method, which `build()` no longer refuses." {
+    file "src/main/java/com/squareup/javawriter/MethodSpec.java" {
+        step "`methodBuilder` takes the name as a `String` or as a `Name`, the project's class for a member name. `constructorBuilder` passes the marker `Name.CONSTRUCTOR`. The class comment now names constructors too." {
+            add { public static Builder methodBuilder(String name) { … } } unlike fn name: "the factory makes a new builder; the removed setter changed an existing one"
+            add { public static Builder methodBuilder(Name name) { … } }
+            add fn constructorBuilder
+            doc class MethodSpec
+        }
+        step "The setter `name(Name)` becomes the private constructor of the builder, and the name is final. The constructor also selects the default return type: null for a constructor, and `void` for a method as before." {
+            in class Builder {
+                move { private Name name; } to before { private final List<AnnotationSpec> annotations = new ArrayList<>(); } {
+                    replace { private Name name; } => { private final Name name; }
+                }
+                replace { private Type returnType = void.class; } => { private Type returnType; }
+                move { public Builder name(Name name) { … } } to before { public Builder addAnnotation(AnnotationSpec annotationSpec) { … } } {
+                    replace { public Builder name(Name name) { $set; return this; } } => { private Builder(Name name) { $set; this.returnType = name == Name.CONSTRUCTOR ? null : void.class; } }
+                }
+            }
+        }
+        step "`constructor()` and `name(String)` are gone. A caller can no longer turn a method builder into a constructor builder, or change its name." {
+            in class Builder {
+                remove fn constructor
+                remove { public Builder name(String name) { … } }
+            }
+        }
+        step "`returns` on a constructor builder now throws an `IllegalStateException` with no message. Before, `build()` threw an `IllegalArgumentException` that named the return type. `returns(null)` on a constructor passed before, and it now throws too. No test covers the new check." {
+            add { import static com.google.common.base.Preconditions.checkState; }
+            in fn returns { add { checkState(name != Name.CONSTRUCTOR); } }
+        }
+        step "`build()` no longer compares the return type with the name. As a result, a method with `returns(null)` now passes `build()` and fails only when its code is written. No test covers this case." {
+            remove { checkArgument(builder.returnType != null ^ builder.name == Name.CONSTRUCTOR, …); }
+        }
+    }
+}
+
+step "The builders of fields, parameters, and annotations also start from a static `builder` factory with the required values. Their constructors are private, and the setters for these values are gone. The type of a field is the exception: it still has a setter. `JavaFile.Builder` does not change and keeps its public constructor." {
+    step "`FieldSpec.builder` takes only the name, as a `String` or a `Name`. A caller must still call `type(…)`, or `build()` throws a `NullPointerException`. `FieldSpec.of` keeps its signature and passes the name to the new constructor." {
+        file "src/main/java/com/squareup/javawriter/FieldSpec.java" {
+            move { public Builder name(String name) { … } } to after { void emit(…) { … } } {
+                replace { public Builder name(String name) { return name($n); } } => { public static Builder builder(String name) { return builder($n); } }
+            }
+            add { public static Builder builder(Name name) { … } }
+            in fn of { replace { new Builder().type(type).name(name) } => { new Builder(new Name(name)).type(type) } }
+            in class Builder {
+                move { private Name name; } to before { private final List<AnnotationSpec> annotations = new ArrayList<>(); } {
+                    replace { private Name name; } => { private final Name name; }
+                }
+                move { public Builder name(Name name) { … } } to before { public Builder addAnnotation(AnnotationSpec annotationSpec) { … } } {
+                    replace { public Builder name(Name name) { $set; return this; } } => { private Builder(Name name) { $set; } }
+                }
+            }
+        }
+    }
+    step "`ParameterSpec.builder` takes the type and the name, and both are final in the builder. A null type still fails only in `build()`. A null `String` name fails in the factory, as it did in the old setter. `MethodSpec.Builder.addParameter(Type, String)` uses the new factory." {
+        file "src/main/java/com/squareup/javawriter/ParameterSpec.java" {
+            add { public static Builder builder(Type type, String name) { … } } unlike fn name: "the factory makes a new builder; the removed setter changed an existing one"
+            add { public static Builder builder(Type type, Name name) { … } }
+            in class Builder {
+                move { private Type type; private Name name; } to before { private final List<AnnotationSpec> annotations = new ArrayList<>(); } {
+                    replace { private Type type; } => { private final Type type; }
+                    replace { private Name name; } => { private final Name name; }
+                }
+                add { private Builder(Type type, Name name) { $type; $name; } } {
+                    move { this.type = type; } to $type
+                    move { this.name = name; } to $name
+                }
+                remove fn type
+                remove { public Builder name(String name) { … } } unlike fn methodBuilder: "this setter of a parameter name is gone; methodBuilder starts a method"
+                remove { public Builder name(Name name) { … } }
+            }
+        }
+        file "src/main/java/com/squareup/javawriter/MethodSpec.java" {
+            replace { new ParameterSpec.Builder().type(type).name(name) } => { ParameterSpec.builder(type, name) }
+        }
+    }
+    step "`AnnotationSpec.builder` takes the type of the annotation. The old setter `type` becomes the private constructor. `AnnotationSpec.of` gives the same result through the new factory." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            add fn builder
+            in fn of { replace { new Builder().type(annotation) } => { builder(annotation) } }
+            in class Builder {
+                replace { private Type type; } => { private final Type type; }
+                replace { public Builder type(Type type) { $set; return this; } } => { private Builder(Type type) { $set; } }
+            }
+        }
+    }
+}
+
+step "The public fields of four models have a new order: the name now comes before the annotations and the modifiers. Only the order of the declarations and of the assignments in the constructors changes. When both the type and the name of a field or a parameter are null, the check of the name now fails first." {
+    step "`TypeSpec` lists the kind, the name, and the anonymous arguments before the annotations and the modifiers." {
+        file "src/main/java/com/squareup/javawriter/TypeSpec.java" {
+            move { public final Snippet anonymousTypeArguments; } to after { public final String name; }
+            move { public final ImmutableList<AnnotationSpec> annotations; public final ImmutableSet<Modifier> modifiers; } to after { public final Snippet anonymousTypeArguments; }
+            move { this.anonymousTypeArguments = builder.anonymousTypeArguments; } to after { this.name = builder.name; }
+            move { this.annotations = ImmutableList.copyOf(builder.annotations); this.modifiers = ImmutableSet.copyOf(builder.modifiers); } to after { this.anonymousTypeArguments = builder.anonymousTypeArguments; }
+        }
+    }
+    step "`FieldSpec`, `MethodSpec`, and `ParameterSpec` list the name first, and their constructors check it for null first." {
+        file "src/main/java/com/squareup/javawriter/FieldSpec.java" {
+            move { public final Name name; } to before { public final ImmutableList<AnnotationSpec> annotations; }
+            move { this.name = checkNotNull(builder.name); } to before { this.annotations = ImmutableList.copyOf(builder.annotations); }
+        }
+        file "src/main/java/com/squareup/javawriter/MethodSpec.java" {
+            move { public final Name name; } to before { public final ImmutableList<AnnotationSpec> annotations; }
+            move { this.name = checkNotNull(builder.name); } to before { this.annotations = ImmutableList.copyOf(builder.annotations); }
+        }
+        file "src/main/java/com/squareup/javawriter/ParameterSpec.java" {
+            move { public final Name name; } to before { public final ImmutableList<AnnotationSpec> annotations; }
+            move { this.name = checkNotNull(builder.name); } to before { this.annotations = ImmutableList.copyOf(builder.annotations); }
+        }
+    }
+}
+
+step "`onlyEnumsMayHaveEnumConstants` now expects an `IllegalStateException` when a class builder gets the constant `ROCK`. It is the only test whose expected result changes." {
+    file "src/test/java/com/squareup/javawriter/TypeSpecTest.java" {
+        in fn onlyEnumsMayHaveEnumConstants { replace { IllegalArgumentException } => { IllegalStateException } }
+    }
+}
+
+step "The tests build the same models through the factories. The expected source text in `TypeSpecTest` and `JavaFileTest` stays the same, so the tests check that the generated code does not change. The checks of the written files in `JavaWriterTest` also stay." {
+    file "src/test/java/com/squareup/javawriter/JavaFileTest.java", "src/test/java/com/squareup/javawriter/JavaWriterTest.java", "src/test/java/com/squareup/javawriter/TypeSpecTest.java" {
+        step "Classes start with `classBuilder(name)`, also where the test set the name after the annotations or the modifiers." {
+            rewrite { new TypeSpec.Builder().name($n) } => { TypeSpec.classBuilder($n) } except in fn retrofitStyleInterface
+            rewrite { new TypeSpec.Builder().addModifiers($m).name($n) } => { TypeSpec.classBuilder($n).addModifiers($m) }
+            rewrite { new TypeSpec.Builder().addAnnotation($a).name($n) } => { TypeSpec.classBuilder($n).addAnnotation($a) }
+        }
+        step "Enums start with `enumBuilder(name)` and interfaces with `interfaceBuilder(name)`." {
+            rewrite { new TypeSpec.Builder().enumType().name($n) } => { TypeSpec.enumBuilder($n) }
+            rewrite { new TypeSpec.Builder().interfaceType().name($n) } => { TypeSpec.interfaceBuilder($n) }
+            rewrite { new TypeSpec.Builder().name($n).interfaceType() } => { TypeSpec.interfaceBuilder($n) }
+        }
+        step "Anonymous classes and enum constants with a body or arguments start with `anonymousClassBuilder`. The call with no arguments becomes the empty format `\"\"`." {
+            rewrite { new TypeSpec.Builder().superclass($s).anonymousTypeArguments($..args) } => { TypeSpec.anonymousClassBuilder($..args).superclass($s) }
+            rewrite { new TypeSpec.Builder().anonymousTypeArguments($f, $a) } => { TypeSpec.anonymousClassBuilder($f, $a) }
+            rewrite { new TypeSpec.Builder().anonymousTypeArguments() } => { TypeSpec.anonymousClassBuilder("") }
+        }
+        step "Methods start with `methodBuilder(name)`; the name goes from its place in the chain to the factory. Constructors start with `constructorBuilder()`." {
+            rewrite { new MethodSpec.Builder().name($n) } => { MethodSpec.methodBuilder($n) }
+            rewrite { new MethodSpec.Builder().addAnnotation($a).addModifiers($..m).name($n) } => { MethodSpec.methodBuilder($n).addAnnotation($a).addModifiers($..m) }
+            rewrite { new MethodSpec.Builder().addAnnotation($a).addModifiers($..m).returns($r).name($n) } => { MethodSpec.methodBuilder($n).addAnnotation($a).addModifiers($..m).returns($r) }
+            rewrite { new MethodSpec.Builder().addModifiers($..m).addAnnotation($a).addAnnotation($b).returns($r).name($n) } => { MethodSpec.methodBuilder($n).addModifiers($..m).addAnnotation($a).addAnnotation($b).returns($r) }
+            rewrite { new MethodSpec.Builder().addModifiers($..m).addTypeVariable($t).addTypeVariable($p).returns($r).name($n) } => { MethodSpec.methodBuilder($n).addModifiers($..m).addTypeVariable($t).addTypeVariable($p).returns($r) }
+            rewrite { new MethodSpec.Builder().addTypeVariable($t).returns($r).name($n) } => { MethodSpec.methodBuilder($n).addTypeVariable($t).returns($r) }
+            rewrite { new MethodSpec.Builder().constructor() } => { MethodSpec.constructorBuilder() }
+            rewrite { new MethodSpec.Builder().addModifiers($m).constructor() } => { MethodSpec.constructorBuilder().addModifiers($m) }
+        }
+        step "Fields start with `FieldSpec.builder(name)` and still set the type in the chain." {
+            rewrite { new FieldSpec.Builder().type($t).name($n) } => { FieldSpec.builder($n).type($t) }
+            rewrite { new FieldSpec.Builder().addModifiers($..m).type($t).name($n) } => { FieldSpec.builder($n).addModifiers($..m).type($t) }
+            rewrite { new FieldSpec.Builder().addAnnotation($a).addModifiers($..m).type($t).name($n) } => { FieldSpec.builder($n).addAnnotation($a).addModifiers($..m).type($t) }
+        }
+        step "Parameters start with `ParameterSpec.builder(type, name)`. The plain parameter `id` in `annotatedParameters` now uses the short form `addParameter(long.class, \"id\")`." {
+            rewrite { new ParameterSpec.Builder().addAnnotation($a).type($t).name($n) } => { ParameterSpec.builder($t, $n).addAnnotation($a) }
+            rewrite { new ParameterSpec.Builder().addModifiers($m).type($t).name($n) } => { ParameterSpec.builder($t, $n).addModifiers($m) }
+            replace { new ParameterSpec.Builder().type(long.class).name("id").build() } => { long.class, "id" }
+        }
+        step "Annotations start with `AnnotationSpec.builder(type)`." {
+            rewrite { new AnnotationSpec.Builder().type($t) } => { AnnotationSpec.builder($t) }
+        }
+    }
+}
+
+step "`JavaFileTest` drops three imports of classes from its own package, which Java does not need." {
+    file "src/test/java/com/squareup/javawriter/JavaFileTest.java" {
+        remove { import com.squareup.javawriter.FieldSpec; }
+        remove { import com.squareup.javawriter.JavaFile; }
+        remove { import com.squareup.javawriter.TypeSpec; }
+    }
+}
