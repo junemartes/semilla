@@ -196,7 +196,7 @@ fn tree_build_in(repo: &semilla_repo::git::Repo, tree: &str, reuse_failure: bool
         let _span = semilla_core::tasks::span("the build check");
         semilla_host::cargo::build_check(&build, &target, &toolchain)?
     };
-    crate::timing("build check", started);
+    semilla_repo::timing::timing("build check", started);
     if write {
         write_result(repo, tree, &run);
     }

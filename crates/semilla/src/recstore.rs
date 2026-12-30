@@ -4,14 +4,15 @@
 //! the bodies, the unit records, the expansions, and the marks of a folder (`.complete` and the
 //! other mark files). The callers do not know the files. [`FileStore`] keeps the record files of
 //! the driver in the folders, and the data that Semilla makes from them in one database (design
-//! 88): the index of each record file, and the entries of [`ContentStore`].
+//! 88): the index of each record file. The entries by content of that database are in
+//! [`semilla_repo::db::Contents`].
 //!
 //! [R86.1-1] The store reads each part of a folder one time in a process: a second read gives
 //! the value in memory, with no copy (R86.3-2). The key of a value is the folder and the time
 //! of its `.complete` file: a build that makes the folder again gives a new key.
 
 use anyhow::Result;
-use semilla_repo::db::{ContentStore, DB_PHASE, Db, FILE_PHASE, Kind, MOST_WAITING, Put, WORK_PHASE, database_for, hex_digest};
+use semilla_repo::db::{DB_PHASE, Db, FILE_PHASE, Kind, MOST_WAITING, Put, WORK_PHASE, database_for, hex_digest};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -298,19 +299,6 @@ pub(crate) fn count_work() {
     }
 }
 
-impl ContentStore for FileStore {
-    fn content(&self, cache: &Path, kind: Kind, key: &str, format: &str) -> Option<Vec<u8>> {
-        database_for(cache)?.get(kind, key, format, |payload| Some(payload.to_vec()))
-    }
-
-    fn put_content(&self, cache: &Path, kind: Kind, key: &str, format: &'static str, payload: Vec<u8>) -> Result<()> {
-        match database_for(cache) {
-            Some(db) => db.put(&[(kind, key.to_string(), format, payload)]),
-            None => Ok(()),
-        }
-    }
-}
-
 /// [R89.1-1] The format key of a stored construction of the opaque inputs: the JSON list of the
 /// queries of the rule of the build configuration with their answers, a line end, and the JSON
 /// form of the construction.
@@ -591,7 +579,7 @@ const ANCHORS_MEMBER: &str = "semilla-anchors";
 /// [R96.2-1] The size and the time (nanoseconds) of a file: a change of the file changes them.
 fn plain_state(file: &Path) -> Option<[u64; 2]> {
     let meta = std::fs::metadata(file).ok()?;
-    let time = crate::num::time_u64(meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos());
+    let time = semilla_repo::num::time_u64(meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos());
     Some([meta.len(), time])
 }
 
@@ -679,7 +667,7 @@ fn file_state(file: &Path, complete: std::time::SystemTime) -> Option<[u64; 3]> 
     let nanos = |time: std::time::SystemTime| {
         time.duration_since(std::time::UNIX_EPOCH)
             .ok()
-            .map(|since| crate::num::time_u64(since.as_nanos()))
+            .map(|since| semilla_repo::num::time_u64(since.as_nanos()))
     };
     Some([meta.len(), nanos(meta.modified().ok()?)?, nanos(complete)?])
 }

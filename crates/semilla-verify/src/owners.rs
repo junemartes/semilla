@@ -539,7 +539,7 @@ impl Evidence<'_> {
         //    build inputs come after the evidence, with their reach (`build_inputs`).
         let reads_package = text.contains("CARGO_PKG_");
         let manifest = report.facts.iter().position(|fact| {
-            fact.file.as_deref().is_some_and(crate::files::is_manifest)
+            fact.file.as_deref().is_some_and(semilla_syntax::datafiles::is_manifest)
                 && !fact.description.ends_with(": format only")
                 && reads_package
                 && fact.description.contains("package.")
@@ -781,7 +781,7 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
             continue;
         }
         let name = file.rsplit('/').next().unwrap_or(file);
-        if crate::files::is_manifest(file) {
+        if semilla_syntax::datafiles::is_manifest(file) {
             let key = fact.part.split_once(':').map_or("", |(_, key)| key);
             let read = crate::files::package_key_reader(input.before, input.after, key).is_some();
             if fact.description.ends_with(": format only") || !(crate::files::is_build_key(&fact.part) || read) {

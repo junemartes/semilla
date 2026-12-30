@@ -1,6 +1,6 @@
 [package]
 name = "semilla-repo"
-description = "The repository of a Semilla session: git access, the cache folder of the repository, and the database of the store."
+description = "The repository of a Semilla session: git access, the cache folder of the repository, the database of the store, the build configurations of a step, the test of the changed build code, and the cargo metadata of a tree."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -12,6 +12,9 @@ libmdbx = { version = "=0.9.0", default-features = false }
 semilla-core = { path = "../semilla-core" }
 semilla-host = { path = "../semilla-host" }
 semilla-syntax = { path = "../semilla-syntax" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

@@ -11,8 +11,8 @@ impl App {
     pub(super) fn check_set_with(&mut self, set: &ChangeSet, require_groups: bool, code: &BuildCode) -> Result<CheckResult> {
         Self::require_tree_intents(set)?;
         // The list of the option of a reviewer command replaces the list of each step.
-        let option_list = crate::configs::overrides(set).unwrap_or_default();
-        let mut set = crate::configs::listed(set);
+        let option_list = semilla_repo::configs::overrides(set).unwrap_or_default();
+        let mut set = semilla_repo::configs::listed(set);
         // A step between two trees with no cargo package has no compiled code to compare.
         for step in &mut set.steps {
             step.syntax_only |= !self.repo.has_manifest(&step.tree_before)? && !self.repo.has_manifest(&step.tree_after)?;
@@ -159,7 +159,7 @@ impl App {
     }
 
     fn check_timings(started: std::time::Instant) {
-        crate::timing("verify the change set (with the body checks)", started);
+        semilla_repo::timing::timing("verify the change set (with the body checks)", started);
         // The parts of that time.
         crate::oracle::MARK_TIME.print("give the records to the build configuration rules");
         crate::oracle::N0_TIME.print("compare the bodies at N0");
@@ -279,7 +279,7 @@ impl CheckMarks<'_> {
                 let text = |ws: &Workspace| ws.other_files.get(&file).or_else(|| ws.rust_files.get(&file)).cloned();
                 let size = |ws: &Workspace| ws.files.get(&file).map(|entry| entry.size);
                 let (old, new) = (text(trees.0), text(trees.1));
-                fact.content = Some(semilla_verify::files::content_change(
+                fact.content = Some(semilla_syntax::datafiles::content_change(
                     old.as_deref(),
                     new.as_deref(),
                     size(trees.0),

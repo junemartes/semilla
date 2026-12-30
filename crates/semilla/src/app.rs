@@ -16,8 +16,8 @@ use semilla_syntax::Workspace;
 use semilla_verify::{Options, StepOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::buildcode::{BuildCode, Mode};
 use crate::oracle::NormalOracle;
+use semilla_repo::buildcode::{BuildCode, Mode};
 use semilla_repo::git::Repo;
 
 #[path = "app_confignote.rs"]
@@ -625,7 +625,7 @@ pub(crate) fn size_text(bytes: u64) -> String {
         0..1_000 => format!("{bytes} B"),
         1_000..1_000_000 => format!("{} kB", bytes / 1_000),
         1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
-        _ => format!("{:.1} GB", crate::num::in_unit(bytes, 1e9)),
+        _ => format!("{:.1} GB", semilla_repo::num::in_unit(bytes, 1e9)),
     }
 }
 
@@ -778,9 +778,6 @@ pub(crate) struct CheckResult {
     pub tree: TreeNode,
 }
 
-/// The format key of a stored output of `cargo metadata` (R88.5-1): the JSON text.
-const METADATA_FORMAT: &str = "semilla-metadata-2";
-
 /// [R91.2-1] The phase of the load of the files of a tree in the timing lines (the parse of the
 /// new files and the parts of the other files from the store).
 pub(crate) const FILES_PHASE: &str = "the load of the files of a tree";
@@ -789,120 +786,6 @@ pub(crate) const FILES_PHASE: &str = "the load of the files of a tree";
 /// `cargo metadata`, and the identity of the Semilla binary (the version of the parser).
 fn syntax_key(tree: &str, metadata: &[u8], binary: &str) -> String {
     format!("syntax {tree} {} {binary}", semilla_repo::store::digest_text(metadata))
-}
-
-/// The key of a stored output of `cargo metadata` for a tree (design 115): the digest of what
-/// cargo reads (the path of each entry, and the content of each manifest, of the lock file, of
-/// each cargo configuration file, and of each tool chain file), the arguments of the run, and
-/// the settings of the folder of the snapshots (the cargo configuration outside the tree, the
-/// tool chain, the cargo home). A step that changes only the content of a source file has the
-/// key of its base.
-fn metadata_key(repo: &semilla_repo::git::Repo, tree: &str, run: &str) -> Result<String> {
-    let mut text = String::new();
-    for (path, entry) in repo.tree_entries(tree)? {
-        let name = path.rsplit('/').next().unwrap_or(&path);
-        let read = matches!(name, "Cargo.toml" | "Cargo.lock") || name.starts_with("rust-toolchain") || path.split('/').any(|part| part == ".cargo");
-        text.push_str(&path);
-        if read {
-            text.push(' ');
-            text.push_str(&entry.hash);
-        }
-        text.push('\n');
-    }
-    Ok(format!(
-        "metadata {} {run} {}",
-        semilla_repo::store::digest_text(text.as_bytes()),
-        semilla_host::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
-    ))
-}
-
-/// One stored run of `cargo metadata`: the output, or the features that cargo does not find.
-#[derive(serde::Serialize, serde::Deserialize)]
-enum StoredRun {
-    Output(semilla_syntax::metadata::CargoMetadata),
-    Missing(Vec<String>),
-}
-
-/// The result of `cargo metadata` with the dependency graph for one feature selection.
-#[derive(Clone, Debug)]
-pub(crate) enum Selected {
-    /// The output of cargo.
-    Graph(std::sync::Arc<semilla_syntax::metadata::CargoMetadata>),
-    /// The features of the selection that cargo does not find in the tree.
-    Missing(Vec<String>),
-    /// A different error of cargo (for example a lock file that does not agree with the
-    /// manifests, or a dependency that is not in the cargo cache). The build gives the error.
-    Failed,
-}
-
-/// [R88.5-1] A run of `cargo metadata` for a tree from the store, else from cargo in the
-/// snapshot of the tree; a result goes to the store. `graph`: the dependency graph for the
-/// selection `features`; else `--no-deps`.
-fn metadata_run(repo: &semilla_repo::git::Repo, tree: &str, graph: Option<&semilla_host::cargo::Features>) -> Result<StoredRun> {
-    use semilla_repo::db::ContentStore as _;
-    let run = graph.map_or_else(
-        || "--no-deps".to_string(),
-        |features| format!("graph {}", features.cargo_args().join(" ")),
-    );
-    let key = metadata_key(repo, tree, &run)?;
-    let cache = repo.cache_dir();
-    let store = crate::recstore::store();
-    if let Some(found) = store
-        .content(&cache, semilla_repo::db::Kind::Metadata, &key, METADATA_FORMAT)
-        .and_then(|bytes| serde_json::from_slice::<StoredRun>(&bytes).ok())
-    {
-        return Ok(found);
-    }
-    let dir = repo.materialize(tree)?;
-    let started = std::time::Instant::now();
-    let output = match graph {
-        Some(features) => semilla_host::cargo::cargo_metadata_full(&dir, &repo.store.private_path("metadata"), features),
-        None => semilla_host::cargo::cargo_metadata(&dir),
-    };
-    crate::timing("cargo metadata", started);
-    let found = match output {
-        Ok(value) => StoredRun::Output(serde_json::from_value(value).context("the output of `cargo metadata` has a different form")?),
-        // A different error of cargo is not stored.
-        Err(error) => StoredRun::Missing(error.downcast::<semilla_host::cargo::MissingFeatures>()?.names),
-    };
-    let _ = store.put_content(
-        &cache,
-        semilla_repo::db::Kind::Metadata,
-        &key,
-        METADATA_FORMAT,
-        serde_json::to_vec(&found)?,
-    );
-    Ok(found)
-}
-
-/// [R88.5-1] The `cargo metadata` output of a tree with the dependency graph for a feature
-/// selection (design 115).
-pub(crate) fn selection_metadata(repo: &semilla_repo::git::Repo, tree: &str, features: &semilla_host::cargo::Features) -> Selected {
-    match metadata_run(repo, tree, Some(features)) {
-        Ok(StoredRun::Output(metadata)) => Selected::Graph(std::sync::Arc::new(metadata)),
-        Ok(StoredRun::Missing(names)) => Selected::Missing(names),
-        Err(_) => Selected::Failed,
-    }
-}
-
-/// [R88.5-1] The `cargo metadata` output of a tree for its packages and targets (design 115):
-/// the run with the dependency graph for the default features, which also has each `path`
-/// package of the tree that is not a member. When cargo cannot make the graph (a lock file that
-/// does not agree with the manifests, a dependency that is not in the cargo cache), the run with
-/// `--no-deps` gives the members: the build of the step then stops with the cause. A tree whose
-/// manifests cargo cannot read gives the error of cargo. A tree with no manifest at its root (a
-/// repository of Python or JavaScript) has no package.
-pub(crate) fn tree_metadata(repo: &semilla_repo::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
-    if !repo.has_manifest(tree)? {
-        return Ok(semilla_syntax::metadata::CargoMetadata::default());
-    }
-    if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_host::cargo::Features::Default)) {
-        return Ok(metadata);
-    }
-    match metadata_run(repo, tree, None)? {
-        StoredRun::Output(metadata) => Ok(metadata),
-        StoredRun::Missing(names) => anyhow::bail!("cargo does not find the features {}", names.join(", ")),
-    }
 }
 
 impl App {
@@ -941,7 +824,7 @@ impl App {
     /// The list of the build configurations for a step that this command makes for its own
     /// check (an expansion, an intent check): the list of the options (design 85).
     pub(crate) fn request_list(&self) -> Vec<String> {
-        crate::configs::override_list().unwrap_or_else(|| self.new_list.clone())
+        semilla_repo::configs::override_list().unwrap_or_else(|| self.new_list.clone())
     }
 
     pub(crate) fn tools_key(&self) -> String {
@@ -1032,12 +915,12 @@ impl App {
         }
         let started = std::time::Instant::now();
         let cache = self.repo.cache_dir();
-        let store = crate::recstore::store();
+        let store = semilla_repo::db::Contents;
         // Cargo gives the packages and the targets of the tree, so Semilla and cargo agree on
         // each root file (I4). The name of a file does not decide if it is Rust code.
-        let metadata = tree_metadata(&self.repo, tree).with_context(|| format!("read the cargo targets of tree {tree}"))?;
+        let metadata = semilla_repo::metadata::tree_metadata(&self.repo, tree).with_context(|| format!("read the cargo targets of tree {tree}"))?;
         let metadata_bytes = serde_json::to_vec(&metadata)?;
-        crate::timing("cargo metadata", started);
+        semilla_repo::timing::timing("cargo metadata", started);
         let syntax_key = |metadata: &[u8]| syntax_key(tree, metadata, &semilla_repo::store::binary_identity());
         if let Some(ws) = store
             .content(
@@ -1049,13 +932,13 @@ impl App {
             .and_then(|bytes| semilla_syntax::stored::decode(&bytes))
         {
             semilla_core::timing::count(semilla_repo::db::WORK_PHASE, "files from the store", ws.parsed_files.len() as u64);
-            crate::timing("load the syntax workspace (from the store)", started);
+            semilla_repo::timing::timing("load the syntax workspace (from the store)", started);
             let ws = std::sync::Arc::new(ws);
             self.workspaces.insert(tree.to_string(), ws.clone());
             return Ok(ws);
         }
         let dir = self.repo.materialize(tree)?;
-        crate::timing("materialize a tree", started);
+        semilla_repo::timing::timing("materialize a tree", started);
         // [R91.2-1] The syntax data of each file with a stored part comes from the store: only
         // the files with a new content or a new context are parsed.
         let files = semilla_repo::db::FileSyntaxDb::of(&cache);
@@ -1081,7 +964,7 @@ impl App {
                 semilla_syntax::stored::encode(&ws),
             )
         });
-        crate::timing("load the syntax workspace", started);
+        semilla_repo::timing::timing("load the syntax workspace", started);
         let ws = std::sync::Arc::new(ws);
         self.workspaces.insert(tree.to_string(), ws.clone());
         Ok(ws)
@@ -1115,7 +998,7 @@ impl App {
         };
         let trusted = self.base_is_trusted(&base);
         let key = self.tools_key();
-        let mut state: BTreeMap<String, Vec<crate::buildcode::Part>> = BTreeMap::new();
+        let mut state: BTreeMap<String, Vec<semilla_repo::buildcode::Part>> = BTreeMap::new();
         let trees: Vec<&String> = std::iter::once(&set.base_tree)
             .chain(set.steps.iter().flat_map(|step| [&step.tree_before, &step.tree_after]))
             .chain(std::iter::once(&set.head_tree))
@@ -1126,7 +1009,7 @@ impl App {
                 continue;
             }
             let parts = if !trusted {
-                vec![crate::buildcode::Part::other(
+                vec![semilla_repo::buildcode::Part::other(
                     "the base tree of the change set",
                     "no commit of this branch has this tree, so its build code is not trusted",
                 )]
@@ -1137,7 +1020,7 @@ impl App {
                     Ok(parts) => parts,
                     Err(error) => match (
                         error.downcast_ref::<StaleLockTree>(),
-                        error.downcast_ref::<crate::buildcode::GraphFailure>(),
+                        error.downcast_ref::<semilla_repo::buildcode::GraphFailure>(),
                     ) {
                         (Some(stale_lock), _) => bail!("{}", stale_lock_text(set, &stale_lock.tree)),
                         (_, Some(failure)) => bail!("{}", graph_failure_text(set, if failure.base { &base } else { tree }, &failure.line)),
@@ -1153,7 +1036,7 @@ impl App {
             state.insert(tree.clone(), parts);
         }
         for step in &set.steps {
-            code.steps.push(crate::buildcode::StepCode {
+            code.steps.push(semilla_repo::buildcode::StepCode {
                 index: step.index,
                 before: code.trees.contains(&step.tree_before),
                 parts: state.get(&step.tree_after).cloned().unwrap_or_default(),
@@ -1168,10 +1051,10 @@ impl App {
             let files = self.workspace(&tree).ok().map(|ws| ws.files.clone());
             code.keys.insert(
                 tree.clone(),
-                crate::buildcode::marked_key(&base, &tree, &state[&tree], files.as_ref(), !trusted),
+                semilla_repo::buildcode::marked_key(&base, &tree, &state[&tree], files.as_ref(), !trusted),
             );
         }
-        crate::timing("the build code test", started);
+        semilla_repo::timing::timing("the build code test", started);
         Ok(code)
     }
 
@@ -1300,9 +1183,9 @@ impl App {
                 let host = if dir.join("Cargo.toml").exists() {
                     let private = self.repo.store.private_path("metadata");
                     let metadata = semilla_host::cargo::cargo_metadata_full(&dir, &private, &semilla_host::cargo::Features::Default)?;
-                    crate::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?
+                    semilla_repo::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?
                 } else {
-                    crate::buildcode::HostInfo::default()
+                    semilla_repo::buildcode::HostInfo::default()
                 };
                 let temporary = self.repo.store.private_path("host");
                 if std::fs::create_dir_all(&folder).is_ok() && std::fs::write(&temporary, serde_json::to_string(&host)?).is_ok() {
@@ -1310,7 +1193,10 @@ impl App {
                 }
                 host
             };
-            Ok(crate::buildcode::state_digest(&crate::buildcode::Side { dir: &dir, ws: &ws }, &host))
+            Ok(semilla_repo::buildcode::state_digest(
+                &semilla_repo::buildcode::Side { dir: &dir, ws: &ws },
+                &host,
+            ))
         })();
         let digest = digest.unwrap_or(fallback);
         let temporary = self.repo.store.private_path("host");
@@ -1322,7 +1208,7 @@ impl App {
 
     /// The changed build code parts of a tree against the base tree. The result is in the cache
     /// folder of the user, by the two trees and the tools.
-    fn tree_build_code(&mut self, base: &str, tree: &str, key: &str) -> Result<Vec<crate::buildcode::Part>> {
+    fn tree_build_code(&mut self, base: &str, tree: &str, key: &str) -> Result<Vec<semilla_repo::buildcode::Part>> {
         let folder = self.repo.cache_dir().join("host");
         let file = folder.join(format!("{base}-{tree}-{key}.json"));
         if let Some(parts) = std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()) {
@@ -1350,11 +1236,11 @@ impl App {
         };
         // True: the lock file of the base tree is the problem. False: the lock file of the tree.
         let stale: std::cell::RefCell<Option<bool>> = std::cell::RefCell::new(None);
-        let mut full = |dir: &std::path::Path| -> Result<crate::buildcode::HostInfo> {
+        let mut full = |dir: &std::path::Path| -> Result<semilla_repo::buildcode::HostInfo> {
             // Design 62: the empty tree (the base of a root commit) has no package. A tree with no
             // manifest at its root has none too.
             if names.get(dir).is_some_and(|name| semilla_repo::git::is_empty_tree(name)) || !dir.join("Cargo.toml").exists() {
-                return Ok(crate::buildcode::HostInfo::default());
+                return Ok(semilla_repo::buildcode::HostInfo::default());
             }
             let cached = names.get(dir).map(|name| folder.join(format!("{name}-{key}.graph.json")));
             if let Some(host) = cached
@@ -1371,18 +1257,18 @@ impl App {
                     }
                 })?;
             let lock = std::fs::read_to_string(dir.join("Cargo.lock")).ok();
-            let host = crate::buildcode::HostInfo::from_metadata(&metadata, lock.as_deref())?;
+            let host = semilla_repo::buildcode::HostInfo::from_metadata(&metadata, lock.as_deref())?;
             if let Some(file) = &cached {
                 write(file, serde_json::to_string(&host)?);
             }
             Ok(host)
         };
-        let parts = crate::buildcode::changed_build_code(
-            &crate::buildcode::Side {
+        let parts = semilla_repo::buildcode::changed_build_code(
+            &semilla_repo::buildcode::Side {
                 dir: &base_dir,
                 ws: &base_ws,
             },
-            &crate::buildcode::Side {
+            &semilla_repo::buildcode::Side {
                 dir: &tree_dir,
                 ws: &tree_ws,
             },
@@ -1755,7 +1641,7 @@ impl App {
     /// have build code that a commit shortly before it added or changed. Each proof of the
     /// change set ran that code, and no mark shows it. The answer comes from git at the time of
     /// the call: Semilla compares the tree of the base with the tree of the commit
-    /// [`crate::buildcode::BASE_WALK`] commits before it (first parents), and git names the
+    /// [`semilla_repo::buildcode::BASE_WALK`] commits before it (first parents), and git names the
     /// commits that changed the files. No state is stored. The line is information only.
     pub(crate) fn base_build_code_notice(&mut self, set: &ChangeSet, commit: Option<&str>) -> Option<String> {
         // The line is about the proofs of the compiled check. An empty change set ran no build
@@ -1767,7 +1653,7 @@ impl App {
             Some(commit) => self.repo.parent(commit).ok()??,
             None => self.base_commit(&set.base_tree)?,
         };
-        let bound = crate::buildcode::BASE_WALK;
+        let bound = semilla_repo::buildcode::BASE_WALK;
         let list = self
             .repo
             .git(&["rev-list", "--first-parent", "-n", &(bound + 1).to_string(), &base])
@@ -1778,7 +1664,7 @@ impl App {
         let stopped = chain.len() == bound + 1 && self.repo.parent(&far).ok().flatten().is_some();
         let (far_tree, base_tree) = (self.repo.commit_tree(&far).ok()?, self.repo.commit_tree(&base).ok()?);
         if far_tree == base_tree {
-            return crate::buildcode::base_code_line(&[], stopped);
+            return semilla_repo::buildcode::base_code_line(&[], stopped);
         }
         let key = self.tools_key();
         let parts = match self.tree_build_code(&far_tree, &base_tree, &key) {
@@ -1793,7 +1679,7 @@ impl App {
             }
         };
         if parts.is_empty() {
-            return crate::buildcode::base_code_line(&[], stopped);
+            return semilla_repo::buildcode::base_code_line(&[], stopped);
         }
         // Git names the commits that changed these files, from the newest commit back.
         let paths: Vec<&str> = parts.iter().map(|part| part.path.as_str()).collect();
@@ -1816,7 +1702,7 @@ impl App {
                 paths.iter().map(std::string::ToString::to_string).collect(),
             ));
         }
-        crate::buildcode::base_code_line(&commits, stopped)
+        semilla_repo::buildcode::base_code_line(&commits, stopped)
     }
 
     /// Builds the index of the working tree: the workspace graph, the items, and the MIR content

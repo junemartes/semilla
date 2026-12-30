@@ -37,7 +37,7 @@ pub(crate) struct Job {
     /// `--no-build-code` runs no build code that the change set changes. A job file with no
     /// mode has the default build code mode.
     #[serde(default)]
-    pub mode: crate::buildcode::Mode,
+    pub mode: semilla_repo::buildcode::Mode,
 }
 
 /// A stored report, with the hash of the change set that it checks.
@@ -70,7 +70,7 @@ pub(crate) struct StoredReview {
     pub tools: String,
     /// The mode of the command that computed the data. Only a command of the same mode reads
     /// the data, so a command with `--no-build-code` reads no result of changed build code.
-    pub mode: crate::buildcode::Mode,
+    pub mode: semilla_repo::buildcode::Mode,
     /// The hash of the review file: the decisions of the reviewer are in the report.
     pub review: String,
     pub data: semilla_ui::UiData,
@@ -142,7 +142,9 @@ pub(crate) fn changeset_hash(set: &ChangeSet) -> String {
     let mut hasher = DefaultHasher::new();
     // [R85.3-2] The hash has the lists of the check: a check with the list of an option is a
     // check of a different change set.
-    serde_json::to_string(&crate::configs::listed(set)).unwrap_or_default().hash(&mut hasher);
+    serde_json::to_string(&semilla_repo::configs::listed(set))
+        .unwrap_or_default()
+        .hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
 
@@ -555,7 +557,7 @@ mod tests {
             tree: String::new(),
             hash: "h".into(),
             tools: "t".into(),
-            mode: crate::buildcode::Mode::default(),
+            mode: semilla_repo::buildcode::Mode::default(),
             review: String::new(),
             data: data.clone(),
         };

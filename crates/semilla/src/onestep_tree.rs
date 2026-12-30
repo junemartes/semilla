@@ -171,7 +171,7 @@ impl App {
         };
         crate::oracle::NormalOracle {
             repo: self.repo.clone(),
-            code: crate::buildcode::BuildCode::default(),
+            code: semilla_repo::buildcode::BuildCode::default(),
             mode: self.mode,
             log: std::sync::Arc::default(),
             added: std::sync::Mutex::default(),

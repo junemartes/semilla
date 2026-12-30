@@ -1,6 +1,6 @@
 use super::{
     BTreeMap, BTreeSet, BodyComparison, BodyOracle, CORE_CLAIMS, CORE_IDENTITY, CORE_MIR_FACTS, Category, ClaimResult, ClaimStatus, ExprOracle,
-    ItemFacts, StepInput, StepReport, Workspace, checks, files, identitycheck, is_identity, item_facts,
+    ItemFacts, StepInput, StepReport, Workspace, checks, identitycheck, is_identity, item_facts,
 };
 
 struct Properties {
@@ -185,7 +185,7 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
             spotlight: true,
             spotlight_why: Some(format!("build code: this file is {why}. The compiler runs this code during each build, and it can change the code and the result of the build")),
             reason: step.reasons.get(&place).cloned(),
-            content: Some(files::content_change(old.as_deref(), new.as_deref(), None, None)),
+            content: Some(semilla_syntax::datafiles::content_change(old.as_deref(), new.as_deref(), None, None)),
             ..Default::default()
         });
         });
