@@ -1790,6 +1790,12 @@ step "The build files and the documents do not name the solver." {
     }
 }
 
+step "Register the reviewed intent of pull request 396, which merged as `41a4213b1290716bfe02dcbcfb13a811f6d1ae84`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "396\t.\t359bcbcbca0b36d252980a54063eddc9d9f8e22c\t41a4213b1290716bfe02dcbcfb13a811f6d1ae84\t396.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 397 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/397.intent"
 }
