@@ -27,7 +27,7 @@ mod view;
 use std::collections::BTreeMap;
 
 use semilla_core::macros::{MacroRecord, Region};
-use semilla_core::treejudge::PairPlaces;
+use semilla_core::places::PairPlaces;
 use semilla_core::treeorigins::TokenOrigins;
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;

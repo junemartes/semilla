@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use semilla_core::Step;
 use semilla_core::namerec::NameIndex;
+use semilla_core::places::{Lines, PairPlaces};
 use semilla_core::treebodies::{Body, REMOVED, TreeBodies};
 use semilla_core::treedefs::TreeDefs;
 use semilla_core::treeimages::NodeImages;
-use semilla_core::treejudge::{Lines, PairPlaces};
 use semilla_core::treeorigins::TokenOrigins;
 
 use semilla_verify::{BodyOracle as _, NameState};

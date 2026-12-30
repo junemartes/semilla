@@ -275,7 +275,7 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.tree_renames(step))
     }
 
-    fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+    fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::places::PairPlaces>>> {
         self.on(step).and_then(|inner| inner.tree_pairs(step))
     }
 

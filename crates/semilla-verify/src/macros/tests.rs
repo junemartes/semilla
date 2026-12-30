@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semilla_core::macros::MacroRecord;
 
-use semilla_core::treejudge::{Lines, PairPlaces};
+use semilla_core::places::{Lines, PairPlaces};
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 

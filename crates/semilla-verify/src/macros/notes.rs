@@ -86,7 +86,7 @@ impl CallResult {
             .filter_map(|side| {
                 let (file, ..) = self.ranges[side].as_ref()?;
                 let (first, last) = self.lines[side]?;
-                Some(semilla_core::treejudge::Lines {
+                Some(semilla_core::places::Lines {
                     old: side == 0,
                     file: file.clone(),
                     first,

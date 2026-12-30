@@ -25,59 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy};
+use crate::places::{Lines, PairPlaces};
 use crate::report::{Fact, StepReport};
 use crate::treegraph::{BodyLines, Rows, Shares};
-
-/// A range of lines of one file of one tree.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Lines {
-    /// True for the old tree.
-    pub old: bool,
-    pub file: String,
-    pub first: usize,
-    pub last: usize,
-}
-
-impl Lines {
-    /// The lines of a position of a fact.
-    fn of(position: &crate::report::Position) -> Lines {
-        Lines {
-            old: position.old,
-            file: position.file.clone(),
-            first: position.start,
-            last: position.end,
-        }
-    }
-
-    /// The count of the lines that the two ranges share.
-    pub(crate) fn shared(&self, other: &Lines) -> usize {
-        if self.old != other.old || self.file != other.file {
-            return 0;
-        }
-        (self.last.min(other.last) + 1).saturating_sub(self.first.max(other.first))
-    }
-
-    /// The places in the text of a line: `src/a.rs:3-9`, with `old ` before a place of the old
-    /// tree, joined by `, `.
-    fn text(places: &[Lines]) -> String {
-        if places.is_empty() {
-            return "no place".to_string();
-        }
-        let one = |lines: &Lines| format!("{}{}:{}-{}", if lines.old { "old " } else { "" }, lines.file, lines.first, lines.last);
-        places.iter().map(one).collect::<Vec<String>>().join(", ")
-    }
-
-    /// The first line of the range: `src/a.rs:3`, with `old ` before a place of the old tree.
-    fn at(&self) -> String {
-        format!("{}{}:{}", if self.old { "old " } else { "" }, self.file, self.first)
-    }
-
-    /// True if this range is inside `other`.
-    #[must_use]
-    pub fn inside(&self, other: &Lines) -> bool {
-        self.old == other.old && self.file == other.file && other.first <= self.first && self.last <= other.last
-    }
-}
 
 /// The dependence of a difference with no class whose body names a changed definition.
 const NAMES_A_CHANGED_DEFINITION: &str = "the body names a changed definition";
@@ -334,28 +284,6 @@ impl<'a> Found<'a> {
 
 /// The verdict of a pair of bodies with an equal MIR text whose compiled code differs.
 const SAME_TEXT: &str = "equal MIR text, compiled code differs";
-
-/// One pair of the mapping that is not kept: its statements and the places of its two sides.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PairPlaces {
-    pub statements: Vec<usize>,
-    pub places: Vec<Lines>,
-    /// True for the pair of a `copy` statement: its old side is the source of the copy.
-    pub copy: bool,
-    /// The byte range of each place in the text of its file, in the order of `places`.
-    pub bytes: Vec<(usize, usize)>,
-    /// True for a pair that is not kept and that a statement of code writes, removes, or
-    /// carries: a statement other than `comment`, `text`, and `doc`.
-    pub code: bool,
-}
-
-impl PairPlaces {
-    /// True when a place of the pair is inside one of the places.
-    #[must_use]
-    pub fn inside(&self, places: &[Lines]) -> bool {
-        self.places.iter().any(|place| places.iter().any(|lines| place.inside(lines)))
-    }
-}
 
 /// [R142-3] A spotlight of a pair of a tree intent file: why the code needs the attention of the
 /// reviewer, from the records of the compiler at the place of the pair.

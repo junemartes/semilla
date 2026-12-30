@@ -15,7 +15,8 @@
 //! The spotlight names the statements of its pair. No edit of the syntax diff of Semilla is read.
 
 use semilla_core::namerec::NameIndex;
-use semilla_core::treejudge::{Lines, PairPlaces, TreeSpotlight};
+use semilla_core::places::{Lines, PairPlaces};
+use semilla_core::treejudge::TreeSpotlight;
 use semilla_syntax::Workspace;
 use semilla_syntax::rs;
 

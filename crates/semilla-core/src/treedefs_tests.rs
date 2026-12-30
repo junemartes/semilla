@@ -1,7 +1,7 @@
 use super::*;
 use crate::namerec::{Record, RecordDef};
+use crate::places::Lines;
 use crate::treeimages::NodeImages;
-use crate::treejudge::Lines;
 
 /// A definition of a test record in `src/lib.rs`: the path, the kind, and the byte range of its
 /// name (the place of the definition is the same range).

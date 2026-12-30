@@ -20,8 +20,8 @@
 use std::collections::BTreeMap;
 
 use crate::namerec::{Def, NameIndex};
+use crate::places::PairPlaces;
 use crate::treeimages::{ImageIndex, NodeImages};
-use crate::treejudge::PairPlaces;
 
 /// The definitions of the two trees, the pairs of the mapping, and the image map of the library.
 pub struct TreeDefs<'a> {

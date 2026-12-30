@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use anyhow::{Context as _, Result};
 use semilla_core::methodflow::{ItemSite, ProjectFlow, ProjectItem};
-use semilla_core::treejudge::Lines;
+use semilla_core::places::Lines;
 use semilla_core::treereview::{ReviewRow, RowKind, RowSide, Substep};
 use semilla_core::view::Status;
 use semilla_view::{IntentView, StatementView};

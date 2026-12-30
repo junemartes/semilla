@@ -183,7 +183,7 @@ pub struct ReviewRow {
     pub kind: RowKind,
     /// The old range and the new range of a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sites: Vec<crate::treejudge::Lines>,
+    pub sites: Vec<crate::places::Lines>,
     /// The line as the library prints it in its block, with no indent of the block.
     pub print: String,
     /// The text: for a line of code, the line as the file has it; for a note, a fold, a flag, or

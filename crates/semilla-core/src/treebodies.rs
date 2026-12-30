@@ -42,8 +42,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::places::{Lines, PairPlaces};
 use crate::treeimages::{ImageIndex, NodeAt, NodeImages};
-use crate::treejudge::{Lines, PairPlaces};
 use crate::treeorigins::{TokenOrigin, TokenOrigins};
 
 /// The end of the name that a removed old body gets in the rename map, so that no new body with

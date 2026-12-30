@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::Result;
+use semilla_core::places::{Lines, PairPlaces};
 use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
 use semilla_core::treeimages::{NodeAt, NodeImages};
-use semilla_core::treejudge::{Judge, Lines, PairPlaces};
+use semilla_core::treejudge::Judge;
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
 

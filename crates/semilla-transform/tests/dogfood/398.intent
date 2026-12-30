@@ -1,0 +1,84 @@
+step "The line range of a file of a tree (`Lines`) and the places of a pair of a tree intent mapping (`PairPlaces`) get their own module, `places`, in the data model. The view of a step and the review graph use these types for each language. They now import nothing from the module `treejudge`, which makes the judgment of the compiled level. No behavior changes." {
+    step "The two types and their methods move from `treejudge.rs` to the new file with no change of their code. Three methods of `Lines` that were private to the module (`of`, `text`, `at`) are now visible in the crate, because the judgment still calls them." {
+        add file "crates/semilla-core/src/places.rs"
+        file "crates/semilla-core/src/treejudge.rs" {
+            move { pub struct Lines … } to file "crates/semilla-core/src/places.rs"
+            move { impl Lines … } to file "crates/semilla-core/src/places.rs" {
+                add { pub(crate) } before { fn of … }
+                add { pub(crate) } before { fn text … }
+                add { pub(crate) } before { fn at … }
+            }
+            move { pub struct PairPlaces … } to file "crates/semilla-core/src/places.rs"
+            move { impl PairPlaces … } to file "crates/semilla-core/src/places.rs"
+            add { use crate::places::{Lines, PairPlaces}; } after { use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy}; }
+        }
+        file "crates/semilla-core/src/lib.rs" {
+            add { pub mod places; } after { pub mod ops; }
+        }
+    }
+    step "The doc of the crate names the new module in its list of parts." {
+        doc file "crates/semilla-core/src/lib.rs"
+    }
+    step "Each file that named the types by the path of `treejudge` names the module `places`." {
+        step "A type that is written with its full path changes only in the module name of the path. This covers each import of one of the two types alone that stays on its line." {
+            rewrite { crate::treejudge::Lines } => { crate::places::Lines }
+            rewrite { crate::treejudge::PairPlaces } => { crate::places::PairPlaces }
+            rewrite { semilla_core::treejudge::Lines } => { semilla_core::places::Lines }
+            rewrite { semilla_core::treejudge::PairPlaces } => { semilla_core::places::PairPlaces }
+        }
+        step "The other imports of only these types change their module. Four of them also go up some lines, to their place in the sorted list of imports: the three in files of the data model and the one in `oracle_tree.rs`." {
+            file "crates/semilla-verify/src/macros/tests.rs" {
+                replace { use semilla_core::treejudge::{Lines, PairPlaces}; } => { use semilla_core::places::{Lines, PairPlaces}; }
+            }
+            file "crates/semilla-core/src/treebodies.rs" {
+                move { use crate::treejudge::{Lines, PairPlaces}; } to before { use crate::treeimages::{ImageIndex, NodeAt, NodeImages}; } {
+                    replace { use crate::treejudge::{Lines, PairPlaces}; } => { use crate::places::{Lines, PairPlaces}; }
+                }
+            }
+            file "crates/semilla-core/src/treedefs.rs" {
+                move { use crate::treejudge::PairPlaces; } to before { use crate::treeimages::{ImageIndex, NodeImages}; } {
+                    replace { use crate::treejudge::PairPlaces; } => { use crate::places::PairPlaces; }
+                }
+            }
+            file "crates/semilla-core/src/treedefs_tests.rs" {
+                move { use crate::treejudge::Lines; } to before { use crate::treeimages::NodeImages; } {
+                    replace { use crate::treejudge::Lines; } => { use crate::places::Lines; }
+                }
+            }
+            file "crates/semilla/src/oracle_tree.rs" {
+                move { use semilla_core::treejudge::{Lines, PairPlaces}; } to before { use semilla_core::treebodies::{Body, REMOVED, TreeBodies}; } {
+                    replace { use semilla_core::treejudge::{Lines, PairPlaces}; } => { use semilla_core::places::{Lines, PairPlaces}; }
+                }
+            }
+        }
+        step "An import that also takes a type of the judgment becomes two imports: the places from `places`, and the type of the judgment from `treejudge` as before. The import of the places goes to its place in the sorted list in two of the three files." {
+            file "crates/semilla-core/src/treegraph.rs" {
+                replace { use crate::treejudge::{Lines, PairPlaces, StatementJudgment, TreeDifference}; } => { use crate::treejudge::{StatementJudgment, TreeDifference}; }
+                add { use crate::places::{Lines, PairPlaces}; } before { use crate::report::ChangePlace; }
+            }
+            file "crates/semilla-verify/src/treespot.rs" {
+                replace { use semilla_core::treejudge::{Lines, PairPlaces, TreeSpotlight}; } => { use semilla_core::places::{Lines, PairPlaces}; use semilla_core::treejudge::TreeSpotlight; }
+            }
+            file "crates/semilla/src/app_treeform.rs" {
+                replace { use semilla_core::treejudge::{Judge, Lines, PairPlaces}; } => { use semilla_core::treejudge::Judge; }
+                add { use semilla_core::places::{Lines, PairPlaces}; } before { use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement}; }
+            }
+        }
+    }
+}
+
+step "Design 160 records the plan for the boundary of the compiled level: the state before, the target (one group of crates behind one trait, with an implementation that does nothing), and the order of the pull requests. Its first rule, R160-1, is the move of this pull request." {
+    file "docs/design.md" changed {
+        insert "\n## 160. The compiled level behind one boundary\n\nDate: 2026-12-30. The decision of the user:\n\n> 2026-12-30: \"Ok can we isolate better the compiled level from the rest of the codebase so that it becomes very easy to either extend or remove in the future? The main code should delegate most of the compile logic to a separate crate\".\n\n**The state before.** The compiled level is the records of the driver, their compare, the oracle of the program, and the code that makes the judgment of each statement. Only Rust has it. Three things keep it mixed with the code that each language uses:\n\n- The crate `semilla-normal` holds the compare of the records and also the sandbox and the cargo environment. So the review graph and the type checks depend on the crate of the records.\n- The crate `semilla-verify` computes the changed lines of each step for each language, and holds the organization checks and the net map.\n- The oracle uses the modules of the program for git, the store, and the configurations. The view of a step and the review graph take the type of a line range from the module of the judgment.\n\n**The target.** One group of crates owns the compiled level. The program asks it through one trait and gets plain data back: for each statement a head line and detail lines, for each step more lines and errors, and the notices of the run. A second implementation of the trait does nothing. So to remove the compiled level is to delete the crates of the group and to use that implementation, and to add a producer of a different language is to write one more implementation. No crate outside the group depends on a crate of the group, and a check of the style script holds that.\n\n**The order.** Each pull request of this work changes no behavior: it moves code and changes paths, and the case set gives the same texts.\n\n1. The neutral code leaves the crates of the compiled level: the places of a step, the organization checks, the line diff, the sandbox and the cargo environment, the store.\n2. The trait arrives in the program, and each call of the compiled level goes through it.\n3. The code of the compiled level moves into its crate.\n4. The implementation that does nothing arrives, with a test that builds the program on it and the check of the style script.\n\nThe rules of this section get their numbers in the pull request that makes each of them true.\n\n1. [R160-1] **The places of a step are no part of the judgment.** The line range of a file of a tree (`Lines`) and the places of a pair of a tree intent mapping (`PairPlaces`) are in `semilla_core::places`. The crates `semilla-transform` and `semilla-graph` name no item of `semilla_core::treejudge`.\n" at end
+    }
+}
+
+step "Register the reviewed intent of pull request 397, which merged as `8f26c99761a1a8158cb0e5adaa7d7ea620323f0e`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "397\t.\t41a4213b1290716bfe02dcbcfb13a811f6d1ae84\t8f26c99761a1a8158cb0e5adaa7d7ea620323f0e\t397.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 398 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/398.intent"
+}

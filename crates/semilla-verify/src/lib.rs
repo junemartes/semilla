@@ -115,7 +115,7 @@ pub struct BodyComparison {
     /// definition on each side where it is, and, for a body from a macro expansion, the lines of
     /// the outermost macro call. Empty: no record gives a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub places: Vec<semilla_core::treejudge::Lines>,
+    pub places: Vec<semilla_core::places::Lines>,
     /// [R147-4] For a body that a macro call makes: the outermost macro call on each side where
     /// the body is, from the records of the driver. Empty: no macro call makes the body.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -721,7 +721,7 @@ impl PhaseStore for NoStore {
 /// [R147-1] The map of the tree intent file of a step: each pair (the kept ones too) and the
 /// origin of each token of the new tree.
 pub type TreeMapData = (
-    std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>,
+    std::sync::Arc<Vec<semilla_core::places::PairPlaces>>,
     std::sync::Arc<semilla_core::treeorigins::TokenOrigins>,
 );
 
@@ -865,7 +865,7 @@ pub trait BodyOracle {
 
     /// [R140-2] The pairs of the tree intent file of a step (each pair, the kept ones too).
     /// `None`: the step has no such file.
-    fn tree_pairs(&self, _step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+    fn tree_pairs(&self, _step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::places::PairPlaces>>> {
         None
     }
 

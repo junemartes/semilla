@@ -745,7 +745,7 @@ impl TreeEqual<'_> {
         let Some(pairs) = &outcome.report.tree_pairs else {
             return Vec::new();
         };
-        let stated: Vec<&semilla_core::treejudge::PairPlaces> = pairs.iter().filter(|pair| !pair.statements.is_empty()).collect();
+        let stated: Vec<&semilla_core::places::PairPlaces> = pairs.iter().filter(|pair| !pair.statements.is_empty()).collect();
         outcome
             .bodies
             .iter()

@@ -39,8 +39,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::places::{Lines, PairPlaces};
 use crate::report::ChangePlace;
-use crate::treejudge::{Lines, PairPlaces, StatementJudgment, TreeDifference};
+use crate::treejudge::{StatementJudgment, TreeDifference};
 
 /// The graph changes of one body with a compiled difference and the statements of the body.
 pub(crate) struct BodyLines<'a> {
