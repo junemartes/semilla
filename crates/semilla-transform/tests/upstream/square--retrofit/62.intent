@@ -6,7 +6,9 @@ step "Add the `Converter` interface, so that an application can choose the wire 
 }
 
 step "Move the Gson code into `GsonConverter`, the only `Converter` in this change. It still reads and writes JSON as UTF-8." {
-    add file "http/src/main/java/retrofit/http/GsonConverter.java"
+    step "The class holds a `Gson` instance. `to` reads each body as UTF-8, whatever encoding the entity names. `from` wraps an object in a `JsonTypedBytes`." {
+        add file "http/src/main/java/retrofit/http/GsonConverter.java"
+    }
     step "Delete `GsonResponseHandler`. `GsonConverter.to` now does its Gson read. Bad JSON gives a `ConversionException`, where it gave a `ServerException`. An `IOException` from the entity also becomes a `ConversionException`, so it no longer reaches `RestAdapter` as a `networkError`." {
         file "http/src/main/java/retrofit/http/GsonConverter.java" {
             add { public class GsonConverter implements Converter { … @Override public Object to(HttpEntity entity, Type type) throws ConversionException { try { InputStreamReader isr = $reader; … } … } … } } {
@@ -178,9 +180,11 @@ step "`HttpRequestBuilder` takes a `Converter`. A `@SingleEntity` argument that 
             rewrite { Gson } => { Converter }
             rename gson => converter
         }
-        in fn createParamList {
-            replace { new JsonTypedBytes(arg) } => { converter.from(arg) }
-            comment "Just an object" => "// Just an object: serialize it with supplied converter"
+        step "`createParamList` asks the converter for the body of an argument that is not a `TypedBytes`. So the converter now decides the bytes and the MIME type." {
+            in fn createParamList {
+                replace { new JsonTypedBytes(arg) } => { converter.from(arg) }
+                comment "Just an object" => "// Just an object: serialize it with supplied converter"
+            }
         }
         step "Drop the imports that only the Gson code used. Three of them go to `GsonConverter` with `JsonTypedBytes`." {
             remove { import com.google.gson.Gson; }

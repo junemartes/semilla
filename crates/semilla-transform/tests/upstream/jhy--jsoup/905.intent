@@ -493,11 +493,15 @@ step "Entities reads its data files through a BufferedReader and the chunked Cha
 }
 
 step "Four regular expressions get a simpler form and match the same text. The charset pattern and the two :nth patterns use a character class in place of an alternation. The attribute name pattern loses a {1}." {
-    file "src/main/java/org/jsoup/helper/DataUtil.java" {
-        replace { "(?i)\\bcharset=\\s*(?:\"|')?([^\\s,;\"']*)" } => { "(?i)\\bcharset=\\s*(?:[\"'])?([^\\s,;\"']*)" }
+    step "The charset pattern names the two optional quote characters in one class." {
+        file "src/main/java/org/jsoup/helper/DataUtil.java" {
+            replace { "(?i)\\bcharset=\\s*(?:\"|')?([^\\s,;\"']*)" } => { "(?i)\\bcharset=\\s*(?:[\"'])?([^\\s,;\"']*)" }
+        }
     }
-    file "src/main/java/org/jsoup/helper/W3CDom.java" {
-        replace { "[a-zA-Z_:]{1}[-a-zA-Z0-9_:.]*" } => { "[a-zA-Z_:][-a-zA-Z0-9_:.]*" }
+    step "The attribute name pattern loses {1}, which has no effect after a class." {
+        file "src/main/java/org/jsoup/helper/W3CDom.java" {
+            replace { "[a-zA-Z_:]{1}[-a-zA-Z0-9_:.]*" } => { "[a-zA-Z_:][-a-zA-Z0-9_:.]*" }
+        }
     }
     step "The capture groups of the :nth patterns keep their numbers." {
         file "src/main/java/org/jsoup/select/QueryParser.java" {

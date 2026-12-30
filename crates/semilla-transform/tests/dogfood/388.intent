@@ -52,7 +52,9 @@ step "Flag a condition of the build in C and C++ too. An `#if` selects code as a
             replace { use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast}; } => { use semilla_syntax::rs::SyntaxKind; }
         }
     }
-    doc file "crates/semilla-transform/src/viewflags.rs"
+    step "The doc of the module describes the two flags for each language: a check that is off, and a condition of the build. It names the method of the language that decides each one." {
+        doc file "crates/semilla-transform/src/viewflags.rs"
+    }
 }
 
 step "Test one change for each sign and each kind of condition. A function with the name `any`, a new function with an `#if`, and a new header have no flag." {
