@@ -291,6 +291,12 @@ step "The documents follow the moves. They say where each moved item is, and the
     }
 }
 
+step "Register the reviewed intent of pull request 401, which merged as `4bbd2ae428bc436ebe61c409d835529434157cd2`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "401\t.\t0418c355b5affd7d28222debb67b88dd624288b8\t4bbd2ae428bc436ebe61c409d835529434157cd2\t401.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 402 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/402.intent"
 }
