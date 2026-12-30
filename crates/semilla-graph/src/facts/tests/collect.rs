@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use semilla_normal::sandbox;
+use semilla_host::sandbox;
 
 use super::fake::Fake;
 use super::trees::{tree, write};

@@ -181,7 +181,7 @@ impl Launcher {
     /// # Errors
     /// Returns the cause when no launcher is found.
     pub fn find() -> Result<PathBuf, String> {
-        crate::cargo::beside_this_program(NAME).ok_or_else(|| format!("cannot find {NAME}. Run `cargo build -p semilla-normal`"))
+        crate::toolchain::beside_this_program(NAME).ok_or_else(|| format!("cannot find {NAME}. Run `cargo build -p semilla-host`"))
     }
 
     /// The main function of the launcher: `semilla-sandbox [PLAN] -- PROGRAM [ARGUMENTS]`. The

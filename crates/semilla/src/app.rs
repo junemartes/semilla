@@ -1413,7 +1413,7 @@ impl App {
             return summary_line(report).lines().next().map(|line| format!("! {line}"));
         }
         // With a missing limit of the sandbox, the line does not say "in the sandbox".
-        let missing = semilla_normal::sandbox::missing().map(|missing| missing.state());
+        let missing = semilla_host::sandbox::missing().map(|missing| missing.state());
         Some(note.ran_line_with(missing.as_deref()))
     }
 

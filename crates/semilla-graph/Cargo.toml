@@ -10,7 +10,7 @@ license.workspace = true
 anyhow = "1"
 regex = "1"
 semilla-core = { path = "../semilla-core" }
-semilla-normal = { path = "../semilla-normal" }
+semilla-host = { path = "../semilla-host" }
 semilla-syntax = { path = "../semilla-syntax" }
 semilla-tools = { path = "../semilla-tools" }
 semilla-transform = { path = "../semilla-transform" }

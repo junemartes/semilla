@@ -300,7 +300,7 @@ impl DocRun<'_> {
         if compile {
             command.env_remove("RUSTC_WORKSPACE_WRAPPER");
         }
-        let output = crate::sandbox::run_and_stop(&mut command).map_err(|error| format!("cannot run cargo: {error}"))?;
+        let output = semilla_host::sandbox::run_and_stop(&mut command).map_err(|error| format!("cannot run cargo: {error}"))?;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if output.status.success() {
             Ok(stdout)

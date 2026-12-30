@@ -431,7 +431,7 @@ pub(crate) const ANYWAY_OPTION: &str = "--build-code-no-sandbox";
 /// that of `--no-build-code`, and the line says why. The option [`ANYWAY_OPTION`] (`anyway`)
 /// runs the code with the limits that the machine has. A variable does not have that effect:
 /// the agent can control the environment of a command.
-pub(crate) fn sandbox_guard(mode: Mode, missing: Option<&semilla_normal::sandbox::Missing>, anyway: bool) -> (Mode, Option<String>) {
+pub(crate) fn sandbox_guard(mode: Mode, missing: Option<&semilla_host::sandbox::Missing>, anyway: bool) -> (Mode, Option<String>) {
     match missing {
         Some(missing) if mode == Mode::Run && !anyway => {
             let verb = if missing.limits.len() == 1 { "is" } else { "are" };
@@ -450,7 +450,7 @@ pub(crate) fn sandbox_guard(mode: Mode, missing: Option<&semilla_normal::sandbox
 
 /// [`sandbox_guard`] with the state of this machine and this process.
 pub(crate) fn reviewer_mode(mode: Mode, anyway: bool) -> (Mode, Option<String>) {
-    sandbox_guard(mode, semilla_normal::sandbox::missing().as_ref(), anyway)
+    sandbox_guard(mode, semilla_host::sandbox::missing().as_ref(), anyway)
 }
 
 /// The build code state of one step.
@@ -1037,7 +1037,7 @@ mod tests {
 
     #[test]
     fn a_reviewer_command_runs_no_changed_build_code_with_no_sandbox() {
-        use semilla_normal::sandbox::{Limit, Missing};
+        use semilla_host::sandbox::{Limit, Missing};
         // Design 28.2. The full sandbox is the protection for the default.
         assert_eq!(sandbox_guard(Mode::Run, None, false), (Mode::Run, None));
         let all = Missing {

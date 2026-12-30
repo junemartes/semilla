@@ -1,0 +1,16 @@
+[package]
+name = "semilla-host"
+description = "The sandbox of each program that Semilla starts, and the toolchain and the environment of a build command."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

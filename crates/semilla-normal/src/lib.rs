@@ -26,7 +26,6 @@ mod num;
 mod pairs;
 mod params;
 pub mod paths;
-pub mod sandbox;
 mod sorted;
 pub mod transform;
 mod transforms;

@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
-use semilla_normal::sandbox::OwnGroup;
+use semilla_host::sandbox::OwnGroup;
 use semilla_tools::go::Toolchain;
 use semilla_tools::setup::Setup;
 use serde_json::{Value, json};

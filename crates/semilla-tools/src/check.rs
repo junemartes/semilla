@@ -23,7 +23,7 @@ use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use semilla_normal::sandbox::Network;
+use semilla_host::sandbox::Network;
 use serde::{Deserialize, Serialize};
 
 pub use self::compare::{Comparison, Step};

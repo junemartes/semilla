@@ -6,8 +6,8 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root};
-use semilla_normal::sandbox::{self, Network, OpenCommand, Sandbox};
+use semilla_host::sandbox::{self, Network, OpenCommand, Sandbox};
+use semilla_host::toolchain::{build_environment, cargo_home, read_list, toolchain, toolchain_root};
 use semilla_tools::setup::Setup;
 use semilla_tools::wanted::Wanted;
 use serde_json::{Value, json};

@@ -99,14 +99,14 @@ impl Folders {
     /// They write only the cargo target folder and the records folder. They read only these
     /// folders, the build folder, the toolchain, the cargo registry, the system folders, and the
     /// driver. They make no socket.
-    pub(super) fn sandbox(&self, workspace: &Path, root: &Path, driver: &Path) -> Result<crate::sandbox::BuildCommand> {
+    pub(super) fn sandbox(&self, workspace: &Path, root: &Path, driver: &Path) -> Result<semilla_host::sandbox::BuildCommand> {
         let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
         let mut read = read_list(&workspace_real, root);
         read.push(driver.to_path_buf());
-        let mut sandbox = crate::sandbox::Sandbox {
+        let mut sandbox = semilla_host::sandbox::Sandbox {
             folders: vec![self.target_dir.clone(), self.out.clone()],
             read,
-            ..crate::sandbox::Sandbox::default()
+            ..semilla_host::sandbox::Sandbox::default()
         };
         // A tree with no lock file: cargo must write one. Semilla makes an empty file, and the build
         // can write this one file. The next build of this folder starts from the files of its tree.
@@ -161,8 +161,8 @@ pub(super) fn check_failure(run: CheckRun<'_>, output: &std::process::Output) ->
         );
     }
     // A read or a write that the sandbox stops shows as "Permission denied".
-    let limits = crate::sandbox::missing().map_or_default(|missing| missing.limits);
-    let hint = if limits.contains(&crate::sandbox::Limit::Write) || !text.contains("Permission denied") {
+    let limits = semilla_host::sandbox::missing().map_or_default(|missing| missing.limits);
+    let hint = if limits.contains(&semilla_host::sandbox::Limit::Write) || !text.contains("Permission denied") {
         String::new()
     } else if let Some(outside) = outside_files(&text) {
         format!("\n\n{outside}")

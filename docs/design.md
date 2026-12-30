@@ -18412,3 +18412,4 @@ Date: 2026-12-30. The decision of the user:
 The rules of this section get their numbers in the pull request that makes each of them true.
 
 1. [R160-1] **The places of a step are no part of the judgment.** The line range of a file of a tree (`Lines`) and the places of a pair of a tree intent mapping (`PairPlaces`) are in `semilla_core::places`. The crates `semilla-transform` and `semilla-graph` name no item of `semilla_core::treejudge`.
+2. [R160-2] **The sandbox and the toolchain are in `semilla-host`.** The crate holds the sandbox of each program that Semilla starts, its launcher `semilla-sandbox`, and the toolchain and the environment of a build command (`semilla_host::toolchain`). The crates `semilla-graph` and `semilla-tools` depend on it and not on `semilla-normal`. The message for a launcher that is not found names the new crate: `cargo build -p semilla-host`.

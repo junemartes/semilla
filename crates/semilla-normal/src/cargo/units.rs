@@ -37,7 +37,7 @@ pub fn record_units(workspace: &Path, out: &Path, target_dir: &Path, config: &Co
     };
     folders.command(&mut command, run, &root, &driver, true);
     command.args(["-Z", "unstable-options", "--unit-graph"]);
-    let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
+    let output = semilla_host::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
     if !output.status.success() {
         bail!("cargo gives no unit graph: {}", String::from_utf8_lossy(&output.stderr).trim());
     }
