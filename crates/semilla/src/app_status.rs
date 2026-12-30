@@ -69,7 +69,7 @@ impl App {
             view.put_phase1(&mut text, phase1, &self.repo.cache_dir().join("worker.log"));
             // [R112.2-9] The records of each build of the background check that runs now.
             let trees: Vec<(usize, String)> = set.steps.iter().map(|step| (step.index, step.tree_after.clone())).collect();
-            for line in crate::live::progress_lines(&self.repo.cache_dir(), &trees) {
+            for line in semilla_compiled::live::progress_lines(&self.repo.cache_dir(), &trees) {
                 put_line(&mut text, &line);
             }
         }
@@ -142,7 +142,7 @@ impl App {
     /// change (`seen` keeps the last lines of the builds; `None` before the first run).
     fn phase1_rejects(&mut self, set: &ChangeSet, commit: bool, seen: &mut Option<Vec<String>>) -> bool {
         let trees: Vec<(usize, String)> = set.steps.iter().map(|step| (step.index, step.tree_after.clone())).collect();
-        let lines = crate::live::progress_lines(&self.repo.cache_dir(), &trees);
+        let lines = semilla_compiled::live::progress_lines(&self.repo.cache_dir(), &trees);
         if seen.as_ref() == Some(&lines) {
             return false;
         }

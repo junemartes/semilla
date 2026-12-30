@@ -49,10 +49,12 @@ pub(crate) use tree::TreeKey;
 /// 28). It has a separate folder set, `build-code/<key>/`, with its own build folders,
 /// target folders, and records. A command with `--no-build-code` does not build such a tree and
 /// does not read its records.
-pub(crate) struct NormalOracle {
+pub struct NormalOracle {
+    /// The repository of the trees: it gives the files of a tree and the cache folder.
     pub repo: Repo,
     /// The build code state of each tree of the change set.
     pub code: semilla_repo::buildcode::BuildCode,
+    /// What the command does with the build code that the change set changes.
     pub mode: semilla_repo::buildcode::Mode,
     /// The configurations of each step that this oracle compared (batch 5s).
     pub log: ConfigLog,
@@ -102,7 +104,7 @@ type MovedMemo = Vec<(SidesKey, BTreeMap<String, String>, Vec<String>, BTreeMap<
 
 /// The added feature selections of the steps of one oracle (batch 5u, part C).
 #[derive(Debug, Default)]
-pub(crate) struct Added {
+pub struct Added {
     /// The feature selections that the verifier set for a step, by the two trees of the step.
     selections: BTreeMap<(String, String), Vec<Features>>,
     /// The result of `checked` for the two trees of a step and a list of added selections. The
@@ -311,33 +313,33 @@ fn hint_text(list: &[Features]) -> String {
 
 /// The configurations of one compared step (batch 5s, B1): the data of the output.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct StepConfigs {
+pub struct StepConfigs {
     /// The names of the checked configurations.
     pub checked: Vec<String>,
     /// The configurations of the default list that Semilla did not check, each with the cause.
-    pub not_checked: Vec<(String, String)>,
+    pub(crate) not_checked: Vec<(String, String)>,
     /// The true settings of each checked configuration, in the tree before the step and in the
     /// tree after it.
-    pub truth: [Vec<semilla_verify::ConfigTruth>; 2],
+    pub(crate) truth: [Vec<semilla_verify::ConfigTruth>; 2],
     /// The target triple of the check build.
-    pub target: String,
+    pub(crate) target: String,
     /// The names of the checked configurations that Semilla added for a proof (batch 5u,
     /// part C).
-    pub added: Vec<String>,
+    pub(crate) added: Vec<String>,
     /// Each configuration of the default list that is not in the list of the step, with the
     /// configuration that has the same feature state (batch 5y, C4.4). Only the `dev` names.
-    pub same: Vec<(String, String)>,
+    pub(crate) same: Vec<(String, String)>,
     /// [R85.4-3] True if the list of the step is not the full list (design 85).
-    pub partial: bool,
+    pub(crate) partial: bool,
     /// [R115.3-1] The features of each member of the tree after the step, by the folder of the
     /// member: the package name and each feature of its table but `default`, as `cargo
     /// metadata` gives them (with the implicit feature of each optional dependency).
     #[serde(default)]
-    pub features: BTreeMap<String, (String, Vec<String>)>,
+    pub(crate) features: BTreeMap<String, (String, Vec<String>)>,
 }
 
 /// The configurations of each compared step, by the two trees of the step.
-pub(crate) type ConfigLog = std::sync::Arc<std::sync::Mutex<BTreeMap<(String, String), StepConfigs>>>;
+pub type ConfigLog = std::sync::Arc<std::sync::Mutex<BTreeMap<(String, String), StepConfigs>>>;
 
 /// [R93.3-1] A variable for the tests only: with it, the driver runs in full (no keys of the
 /// store), as the driver of batch 14h.
@@ -421,7 +423,7 @@ static SELECTED: std::sync::Mutex<BTreeMap<(String, Vec<String>), semilla_repo::
 
 /// The name of the file that marks the records of a tree with changed build code. The file
 /// holds the base tree of the change set.
-pub(crate) const BUILD_CODE_FILE: &str = ".build-code";
+pub const BUILD_CODE_FILE: &str = ".build-code";
 
 /// The folder set of the trees with one build code state (design 28.9, batch 5v). `marked` is
 /// true for the trees with changed build code. A build can write its target folder and its
@@ -468,7 +470,8 @@ pub(crate) fn other_files_warning() -> Option<String> {
 }
 
 /// The warnings of the builds of the records that this process used.
-pub(crate) fn build_warnings() -> Vec<String> {
+#[must_use]
+pub fn build_warnings() -> Vec<String> {
     no_sandbox_warning().into_iter().chain(other_files_warning()).collect()
 }
 
@@ -590,7 +593,12 @@ impl NormalOracle {
 
     /// [R85.2-2] Checks the list of a step against the manifests of its two trees: a feature of
     /// the list that no tree has is an error. The error line gives the names of the full list.
-    pub(crate) fn check_list(&self, step: &Step) -> Result<()> {
+    ///
+    /// # Errors
+    /// Returns an error when Semilla cannot write the files of a tree, when the setting of a
+    /// manifest or an entry of the list is not valid, or when a configuration of the list has a
+    /// feature that no tree of the step has.
+    pub fn check_list(&self, step: &Step) -> Result<()> {
         let Some(list) = self.list_of(step)? else { return Ok(()) };
         for config in &list {
             // [R115.2-1] Cargo decides each feature of the selection: a run of `cargo metadata`
@@ -891,7 +899,11 @@ impl NormalOracle {
     ///
     /// The shared folders (`shared/<key>`) serve only a tree with the build code of the base.
     /// The key is the digest of that build code. A tree with no state is never built.
-    pub(crate) fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
+    ///
+    /// # Errors
+    /// Returns an error when the tree has no build code state, or when the tree has changed build
+    /// code and the command does not run build code.
+    pub fn root(&self, tree: &str) -> Result<(std::path::PathBuf, bool)> {
         if self.code.clean.contains(tree)
             || self
                 .added
@@ -918,7 +930,11 @@ impl NormalOracle {
     }
 
     /// The records of a tree at a level, with the default features.
-    pub(crate) fn records(&self, tree: &str, level: &str) -> Result<semilla_normal::Records> {
+    ///
+    /// # Errors
+    /// Returns an error when the tree has no folder set ([`NormalOracle::root`]), when the build of
+    /// the records fails, or when Semilla cannot read the records.
+    pub fn records(&self, tree: &str, level: &str) -> Result<semilla_normal::Records> {
         self.records_with(tree, level, &Configuration::DEV)
     }
 
@@ -1282,7 +1298,7 @@ impl NormalOracle {
     /// builds of the step (`checked`, the same work and the same memo as the check), then it
     /// reads the records of each checked configuration. A failure ends the task: the check asks
     /// again and gets the error.
-    pub(crate) fn start_step(&self, step: &Step) {
+    pub fn start_step(&self, step: &Step) {
         semilla_core::tasks::delay("the builds of a step");
         let checked = std::thread::scope(|scope| {
             // [R99.1-1] The records of the tree before the step exist before its builds: their
@@ -1654,12 +1670,15 @@ pub(crate) const BUILD_MEMBERS: &str = "the builds: the compiles of the member c
 pub(crate) const BUILD_OTHER: &str = "the builds: the dependencies and cargo (wall time)";
 
 /// The totals of the time of the phases that run for each configuration (batch 5x, part F).
-pub(crate) static N0_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-pub(crate) static MARK_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+pub static N0_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+/// The time to give the records to the rules of the build configurations.
+pub static MARK_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 /// The time of the parts of the body checks of the equivalence check (design 66, part D).
-pub(crate) static FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-pub(crate) static STD_FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
-pub(crate) static SOLVE_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+pub static FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+/// The time of the read of the forms of the callees of the body checks.
+pub static STD_FORM_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
+/// The time of the run of the body checks.
+pub static SOLVE_TIME: semilla_repo::timing::TimeTotal = semilla_repo::timing::TimeTotal::new();
 
 use crate::recstore::RecordStore as _;
 

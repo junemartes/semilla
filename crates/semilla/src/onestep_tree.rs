@@ -169,7 +169,7 @@ impl App {
             tags: Vec::new(),
             configurations: Some(configurations.to_vec()),
         };
-        crate::oracle::NormalOracle {
+        semilla_compiled::oracle::NormalOracle {
             repo: self.repo.clone(),
             code: semilla_repo::buildcode::BuildCode::default(),
             mode: self.mode,

@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+semilla-compiled = { path = "../semilla-compiled" }
 semilla-core = { path = "../semilla-core" }
 semilla-graph = { path = "../semilla-graph" }
 semilla-host = { path = "../semilla-host" }

@@ -134,7 +134,7 @@ impl App {
         // output of the command does not change.
         // [R91.4-1] Also each stored result of a pair of trees that no stored step has.
         let live = self.store_live();
-        let _ = crate::recstore::clean_database(&self.repo.cache_dir(), &live);
+        let _ = semilla_compiled::recstore::clean_database(&self.repo.cache_dir(), &live);
         Ok(())
     }
 }

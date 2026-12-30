@@ -17,13 +17,10 @@ use semilla_syntax::Workspace;
 use semilla_verify::StepOutcome;
 use serde::{Deserialize, Serialize};
 
-use crate::oracle::NormalOracle;
+use semilla_compiled::oracle::NormalOracle;
+use semilla_compiled::stepmemo::StoredSteps;
 use semilla_repo::buildcode::{BuildCode, Mode};
 use semilla_repo::git::Repo;
-
-#[path = "app_confignote.rs"]
-mod confignote;
-use confignote::config_note;
 
 #[path = "app_status.rs"]
 mod status;
@@ -147,7 +144,7 @@ pub(crate) struct App {
     tree_forms: treeform::TreeForms,
     /// The configurations of the steps that this process compared. The log lives as long as
     /// the step results, because a step result from `step_memo` writes no log.
-    config_log: crate::oracle::ConfigLog,
+    config_log: semilla_compiled::oracle::ConfigLog,
     /// For tests: skip the MIR body check.
     pub no_bodies: bool,
     /// What the command does with the build code that the change set changes (design 28): it
@@ -168,209 +165,6 @@ pub(crate) struct App {
     /// the command writes the tree one time, and each later reader of the open step reads it.
     /// `None` out of a `step` command: each reader writes the tree of the working files then.
     pub(crate) work_tree: Option<String>,
-}
-
-/// Gives no body data for the steps that the command does not check (`--no-build-code`): these
-/// steps get the answers of phase 1. With no normal oracle (`--no-bodies`), each step gets the
-/// answers of an oracle with no data (`NoOracle`): the default answers of the trait.
-struct Guard<'a> {
-    inner: Option<&'a NormalOracle>,
-    /// [R112.2-6] The reader of the store of a command with no build: it gives the front end
-    /// record and the name record of a version that an earlier build made.
-    stored: &'a NormalOracle,
-    skip: &'a BTreeSet<usize>,
-    code: &'a BuildCode,
-}
-
-impl<'a> Guard<'a> {
-    /// The oracle of a step that gets body data: `None` for a step that the command does not
-    /// check, a syntax-only check (R83.1-3), and a command with no normal oracle.
-    fn on(&self, step: &Step) -> Option<&'a NormalOracle> {
-        if step.syntax_only || self.skip.contains(&step.index) {
-            None
-        } else {
-            self.inner
-        }
-    }
-}
-
-impl semilla_verify::BodyOracle for Guard<'_> {
-    type Store = crate::recstore::PhaseDb;
-
-    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
-        self.inner.and_then(|inner| inner.phase_store(step))
-    }
-
-    /// [R127-7] A step that this command does not build reads the records of the expanded code
-    /// from the store (R112.2-6), and the stored outcome of their compare too.
-    fn macro_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
-        self.on(step).unwrap_or(self.stored).phase_store(step)
-    }
-
-    fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<semilla_verify::BodyComparison>> {
-        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames, added))
-    }
-
-    fn compare_with(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        added: &[String],
-        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
-    ) -> Result<Vec<semilla_verify::BodyComparison>> {
-        self.on(step)
-            .map_or(Ok(Vec::new()), |inner| inner.compare_with(step, renames, added, opaque))
-    }
-
-    fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {
-        self.on(step).map_or(Ok(None), |inner| inner.facts(step))
-    }
-
-    fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.truths(step))
-    }
-
-    fn truths_guess(&self, step: &Step) -> Option<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        self.on(step).and_then(|inner| inner.truths_guess(step))
-    }
-
-    fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
-        self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.defs(step))
-    }
-
-    fn build_code_files(&self, step: &Step) -> Vec<(String, String)> {
-        self.code.host_files(step)
-    }
-
-    fn set_selections(&self, step: &Step, selections: &[semilla_verify::Selection]) -> Result<bool> {
-        self.on(step).map_or(Ok(false), |inner| inner.set_selections(step, selections))
-    }
-
-    fn full_list(&self, step: &Step) -> bool {
-        self.on(step).is_none_or(|inner| inner.full_list(step))
-    }
-
-    fn other_configs(&self, step: &Step) -> Vec<semilla_verify::OtherConfig> {
-        self.on(step).map_or_else(Vec::new, |inner| inner.other_configs(step))
-    }
-
-    fn feature_table(&self, step: &Step) -> Option<semilla_verify::FeatureTable> {
-        self.on(step).and_then(|inner| inner.feature_table(step))
-    }
-
-    fn equivalence(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::equiv::Query],
-    ) -> Vec<Option<semilla_verify::equiv::Answer>> {
-        self.on(step)
-            .map_or_else(|| vec![None; queries.len()], |inner| inner.equivalence(step, renames, queries))
-    }
-
-    fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {
-        self.on(step).map_or_else(Vec::new, |inner| inner.instances(step, renames))
-    }
-
-    fn tree_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
-        self.on(step).and_then(|inner| inner.tree_renames(step))
-    }
-
-    fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::places::PairPlaces>>> {
-        self.on(step).and_then(|inner| inner.tree_pairs(step))
-    }
-
-    /// [R147-1] A step that this command does not build has the map of its tree intent file too.
-    fn tree_map(&self, step: &Step) -> Option<semilla_verify::TreeMapData> {
-        self.on(step).unwrap_or(self.stored).tree_map(step)
-    }
-
-    fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
-        self.on(step).and_then(|inner| inner.expansions(step))
-    }
-
-    /// [R119-8] A step that this command does not build has the macro records of the store, by
-    /// the same key and reader as its front end record (R112.2-6). With no stored record of a
-    /// version, the fit on the expanded code waits.
-    fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
-        match self.on(step) {
-            Some(inner) => inner.expansions(step),
-            None if step.syntax_only || self.skip.contains(&step.index) => None,
-            None => match self.stored.stored_units(step) {
-                [Some(old), Some(new)] => Some(std::sync::Arc::new([old, new])),
-                _ => None,
-            },
-        }
-    }
-
-    /// [R112.2-1] A step that this command does not build (the fast run, the map of pass A
-    /// before the build) has the front end record of each version that the store has
-    /// (R112.2-6); each other version waits for the front end. A step whose build code the
-    /// command does not run never gets the record: the cause says so (R113-2). The check of the
-    /// virtual crate of an expansion compare has no compiler data.
-    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
-        use semilla_core::front::FrontState;
-        match self.on(step) {
-            Some(inner) => inner.front(step),
-            None if step.syntax_only => None,
-            None if self.skip.contains(&step.index) => {
-                Some([(); 2].map(|()| FrontState::Gap("the command does not run the build code that the change set changes".to_string())))
-            }
-            None => Some(
-                self.stored
-                    .stored_units(step)
-                    .map(|units| units.map_or(FrontState::Waits, |units| semilla_verify::expand::ExpansionUnit::front_state(&units))),
-            ),
-        }
-    }
-
-    /// [R123-12] A step that this command does not build has the doc test record of each
-    /// version that the store has; each other version waits for the record.
-    fn doc_tests(&self, step: &Step) -> Option<[semilla_core::doctests::DocTestState; 2]> {
-        use semilla_core::doctests::DocTestState;
-        match self.on(step) {
-            Some(inner) => inner.doc_tests(step),
-            None if step.syntax_only => None,
-            None => Some(
-                self.stored
-                    .stored_units(step)
-                    .map(|units| units.map_or(DocTestState::Waits, |units| semilla_verify::expand::ExpansionUnit::doc_test_state(&units))),
-            ),
-        }
-    }
-
-    /// [R112.2-6] A step that this command does not build has the name record of each version
-    /// that the store has (the same reader as the front end record); each other version has no
-    /// index, so its names wait.
-    fn names(&self, step: &Step) -> semilla_verify::NameState {
-        use semilla_verify::expand::ExpansionUnit;
-        match self.on(step) {
-            Some(inner) => inner.names(step),
-            None if step.syntax_only || self.skip.contains(&step.index) => semilla_verify::NameState::None,
-            None => semilla_verify::NameState::Stored(self.stored.stored_units(step).map(|units| {
-                units
-                    .filter(|units| ExpansionUnit::have_names(units))
-                    .map(|units| ExpansionUnit::name_index(&units))
-            })),
-        }
-    }
-
-    fn code_maps(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::MapQuery],
-    ) -> Option<Vec<semilla_verify::MapAnswer>> {
-        self.on(step).and_then(|inner| inner.code_maps(step, renames, queries))
-    }
-
-    fn equivalence_budget(&self, step: &Step) -> Option<String> {
-        self.on(step).and_then(|inner| inner.equivalence_budget(step))
-    }
-
-    fn reach(&self, step: &Step, renames: &BTreeMap<String, String>) -> Option<semilla_verify::equiv::ReachReport> {
-        self.on(step).and_then(|inner| inner.reach(step, renames))
-    }
 }
 
 /// Puts the mark on each node of the change tree with the result `code equal` whose step used
@@ -627,148 +421,6 @@ pub(crate) fn size_text(bytes: u64) -> String {
         1_000..1_000_000 => format!("{} kB", bytes / 1_000),
         1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
         _ => format!("{:.1} GB", semilla_repo::num::in_unit(bytes, 1e9)),
-    }
-}
-
-/// The step results of one process ([`App::step_memo`]).
-struct StepMemo {
-    results: BTreeMap<String, StepOutcome>,
-    /// The inputs of a step check that the step does not have: the mode, the phase, and the
-    /// build code state.
-    inputs: String,
-    /// [R93.1-1] The stored step results of the database (design 93.1), or `None`.
-    stored: Option<StoredSteps>,
-}
-
-/// [R93.1-1] The stored step results of the database of the cache folder.
-struct StoredSteps {
-    db: std::sync::Arc<semilla_repo::db::Db>,
-    /// The inputs of the check of each step (by its index) that the step does not have: the
-    /// mode, the phase, the build code state of its two trees, the tools, and the settings.
-    inputs: BTreeMap<usize, String>,
-    /// The log of the configurations of the oracle (the output reads it).
-    log: crate::oracle::ConfigLog,
-    /// The start of the list of the read records folders for the check that runs now.
-    noted: usize,
-}
-
-/// [R93.1-1] The stored form of a step result: the result, the configurations of the step (the
-/// log of the oracle), and the records folders that the check read (their warnings).
-#[derive(serde::Deserialize)]
-struct StoredStep {
-    outcome: StepOutcome,
-    configs: Option<crate::oracle::StepConfigs>,
-    folders: Vec<std::path::PathBuf>,
-}
-
-/// [R93.7-1] The write form of [`StoredStep`]: it borrows the result (no copy in memory).
-#[derive(serde::Serialize)]
-struct StoredStepRef<'a> {
-    outcome: &'a StepOutcome,
-    configs: Option<crate::oracle::StepConfigs>,
-    folders: Vec<std::path::PathBuf>,
-}
-
-/// [R93.6-1] The phase name of the stored step results in the timing lines.
-pub(crate) const STEP_STORE_PHASE: &str = "the stored step results (design 93)";
-
-impl StoredSteps {
-    /// The key text of the result of a step, or `None` (a step with no inputs).
-    fn key(&self, step: &Step) -> Option<String> {
-        let inputs = self.inputs.get(&step.index)?;
-        // The result of the build check is not an input of the check (as in the memo). The
-        // syntax state of a step is not in its JSON.
-        let plain = step.with_no_check();
-        let text = format!("{}\nsyntax only {}\n{inputs}", serde_json::to_string(&plain).ok()?, step.syntax_only);
-        Some(crate::recstore::step_key(&step.tree_before, &step.tree_after, &text))
-    }
-
-    /// [R96.1-1] True if the store has a result of the step (no read of the result).
-    fn has(&self, step: &Step) -> bool {
-        let Some(key) = self.key(step) else { return false };
-        self.db
-            .get(semilla_repo::db::Kind::Step, &key, crate::recstore::STEP_FORMAT, |_| Some(()))
-            .is_some()
-    }
-
-    fn get(&mut self, step: &Step) -> Option<StepOutcome> {
-        let key = self.key(step)?;
-        let started = std::time::Instant::now();
-        let found = self.db.get(semilla_repo::db::Kind::Step, &key, crate::recstore::STEP_FORMAT, |payload| {
-            serde_json::from_slice::<StoredStep>(payload).ok()
-        });
-        semilla_core::timing::add(STEP_STORE_PHASE, started);
-        let Some(found) = found else {
-            semilla_core::timing::count(STEP_STORE_PHASE, "step results computed", 1);
-            self.noted = crate::oracle::noted_count();
-            return None;
-        };
-        semilla_core::timing::count(STEP_STORE_PHASE, "step results from the store", 1);
-        // The output reads the configurations of the step and the warnings of its folders.
-        if let Some(configs) = found.configs
-            && let Ok(mut all) = self.log.lock()
-        {
-            all.insert((step.tree_before.clone(), step.tree_after.clone()), configs);
-        }
-        crate::oracle::note_folders(&found.folders);
-        Some(found.outcome)
-    }
-
-    fn put(&mut self, step: &Step, outcome: &StepOutcome) {
-        let Some(key) = self.key(step) else { return };
-        let configs = self
-            .log
-            .lock()
-            .ok()
-            .and_then(|all| all.get(&(step.tree_before.clone(), step.tree_after.clone())).cloned());
-        let stored = StoredStepRef {
-            outcome,
-            configs,
-            folders: crate::oracle::noted_since(self.noted),
-        };
-        let started = std::time::Instant::now();
-        if let Ok(payload) = semilla_core::stored::lossless(|| serde_json::to_vec(&stored)) {
-            semilla_core::timing::count(STEP_STORE_PHASE, "bytes written", payload.len() as u64);
-            let _ = self.db.put(&[(semilla_repo::db::Kind::Step, key, crate::recstore::STEP_FORMAT, payload)]);
-        }
-        semilla_core::timing::add(STEP_STORE_PHASE, started);
-    }
-}
-
-impl StepMemo {
-    /// [R96.1-1] True if the memo or the store has the result of the step. The check reads no
-    /// result and counts nothing.
-    fn has(&self, step: &Step) -> bool {
-        self.results.contains_key(&self.key(step)) || self.stored.as_ref().is_some_and(|stored| stored.has(step))
-    }
-
-    fn key(&self, step: &Step) -> String {
-        // The result of the build check (design 53) is not an input of the step check. The
-        // record gets it after the check, and the stored step must find the result of the check.
-        let step = step.with_no_check();
-        format!("{}\n{}", serde_json::to_string(&step).unwrap_or_default(), self.inputs)
-    }
-}
-
-impl semilla_verify::StepCache for StepMemo {
-    fn get(&mut self, step: &Step) -> Option<StepOutcome> {
-        if let Some(found) = self.results.get(&self.key(step)) {
-            return Some(found.clone());
-        }
-        // [R93.1-1] A result of an earlier command, from the store.
-        let found = self.stored.as_mut()?.get(step)?;
-        self.results.insert(self.key(step), found.clone());
-        Some(found)
-    }
-
-    fn put(&mut self, step: &Step, outcome: &StepOutcome) {
-        // A step with an error of the build can give a different result on the next run.
-        if outcome.report.errors.is_empty() {
-            self.results.insert(self.key(step), outcome.clone());
-            if let Some(stored) = self.stored.as_mut() {
-                stored.put(step, outcome);
-            }
-        }
     }
 }
 
@@ -1104,8 +756,8 @@ impl App {
 
     /// [R91.4-1] The inputs that the stored steps of the session can use: the pair of trees of
     /// each step, and the digest of the content of each Rust file of their trees.
-    pub(crate) fn store_live(&mut self) -> crate::recstore::Live {
-        let mut live = crate::recstore::Live::default();
+    pub(crate) fn store_live(&mut self) -> semilla_compiled::recstore::Live {
+        let mut live = semilla_compiled::recstore::Live::default();
         let steps = self.load_session().map_or_default(|session| session.changeset.steps);
         let mut trees = BTreeSet::new();
         for step in &steps {
@@ -1128,7 +780,7 @@ impl App {
                         continue;
                     };
                     for folder in folders.flatten() {
-                        let list = std::fs::read_to_string(folder.path().join(crate::recstore::BODIES_FILE)).unwrap_or_default();
+                        let list = std::fs::read_to_string(folder.path().join(semilla_compiled::recstore::BODIES_FILE)).unwrap_or_default();
                         live.bodies
                             .extend(list.lines().filter(|line| *line != "-" && !line.is_empty()).map(str::to_string));
                     }
@@ -2217,7 +1869,13 @@ impl App {
 
     /// [R93.1-1] The stored step results for the check of a change set: the inputs of the check
     /// of each step that the step does not have. `None`: no database, or a check with no MIR.
-    fn stored_steps(&self, set: &ChangeSet, skip: &BTreeSet<usize>, code: &BuildCode, log: &crate::oracle::ConfigLog) -> Option<StoredSteps> {
+    fn stored_steps(
+        &self,
+        set: &ChangeSet,
+        skip: &BTreeSet<usize>,
+        code: &BuildCode,
+        log: &semilla_compiled::oracle::ConfigLog,
+    ) -> Option<StoredSteps> {
         if self.no_bodies {
             return None;
         }
@@ -2353,7 +2011,7 @@ impl App {
     fn add_external_calls(&self, graph: &mut WorkspaceGraph, workspace: &Workspace, tree: &str, code: &BuildCode) {
         // [R99.6-1] The records of the folder from the reader of the store: the one list in
         // memory (R86.3-2), with the result of `semilla_normal::read_records` (R88.2-1).
-        use crate::recstore::RecordStore as _;
+        use semilla_compiled::recstore::RecordStore as _;
         use semilla_core::view::{GraphEdge, GraphEdgeKind, GraphNode, GraphNodeKind, Status};
         // The folder set of the tree. A command with `--no-build-code` reads no record of a
         // tree with changed build code.
@@ -2369,10 +2027,12 @@ impl App {
         };
         let settings = semilla_host::cargo::settings_key(&root.join("build"), semilla_host::cargo::find_driver().ok().as_deref());
         let cache = root.join("mir").join(tree).join(format!("n0-s{settings}"));
-        if !cache.join(".complete").exists() || (!marked && cache.join(crate::oracle::BUILD_CODE_FILE).exists()) {
+        if !cache.join(".complete").exists() || (!marked && cache.join(semilla_compiled::oracle::BUILD_CODE_FILE).exists()) {
             return;
         }
-        let Ok(records) = crate::recstore::store().records(&cache) else { return };
+        let Ok(records) = semilla_compiled::recstore::store().records(&cache) else {
+            return;
+        };
         let mut calls: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
         // [R99.6-1] The functions of the workspace whose file ends the file of a span, one time
         // for each file of a span, in the order of the items.
@@ -2763,92 +2423,5 @@ mod store_tests {
         assert_ne!(one, super::syntax_key("abc", b"{\"a\":1}", "binary-1"));
         assert_ne!(one, super::syntax_key("abd", b"{}", "binary-1"));
         assert_eq!(semilla_repo::store::binary_identity().len(), 16);
-    }
-
-    fn stored(inputs: &str) -> super::StoredSteps {
-        let dir = tempfile::tempdir().unwrap().keep();
-        let db = semilla_repo::db::open_database(&dir).unwrap();
-        super::StoredSteps {
-            db,
-            inputs: [(0, inputs.to_string())].into_iter().collect(),
-            log: std::sync::Arc::default(),
-            noted: 0,
-        }
-    }
-
-    fn step() -> semilla_core::Step {
-        semilla_core::Step {
-            index: 0,
-            intent: "the step".into(),
-            claims: Vec::new(),
-            tree_before: "a".into(),
-            tree_after: "b".into(),
-            reasons: crate::app::BTreeMap::default(),
-            syntax_only: false,
-            build_check: None,
-            type_checks: Vec::new(),
-            agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
-            configurations: None,
-        }
-    }
-
-    // [R93.1-2] The key of a stored step result has each input of the check: an equal step
-    // with equal inputs has the same key, and the result of the build check is not an input.
-    // rule+ R93.1-4
-    #[test]
-    fn an_equal_step_with_equal_inputs_has_the_same_key() {
-        let store = stored("mode Run");
-        let mut checked = step();
-        checked.build_check = Some(semilla_core::BuildCheck::Passes);
-        assert_eq!(store.key(&step()), store.key(&checked));
-        assert!(store.key(&step()).is_some());
-    }
-
-    // [R93.1-2] The negative case: a change of each input gives another key (the pair of trees,
-    // the intent files, the configuration list, the claims, the syntax state, and the inputs
-    // outside the step: the options, the tools, the build code state).
-    // rule- R93.1-4
-    #[test]
-    fn a_change_of_an_input_gives_another_key() {
-        let store = stored("mode Run");
-        let key = store.key(&step()).unwrap();
-        let mut changes: Vec<semilla_core::Step> = vec![
-            semilla_core::Step {
-                tree_before: "c".into(),
-                ..step()
-            },
-            semilla_core::Step {
-                tree_after: "c".into(),
-                ..step()
-            },
-            semilla_core::Step {
-                configurations: Some(vec!["release".into()]),
-                ..step()
-            },
-            semilla_core::Step { syntax_only: true, ..step() },
-            semilla_core::Step {
-                intent: "another".into(),
-                ..step()
-            },
-        ];
-        let mut intent = step();
-        intent.agent.tree_intent = Some(semilla_core::IntentFile {
-            path: "step.intent".into(),
-            text: "pairs".into(),
-        });
-        changes.push(intent.clone());
-        let mut other_text = intent;
-        other_text.agent.tree_intent = Some(semilla_core::IntentFile {
-            path: "step.intent".into(),
-            text: "pairs 2".into(),
-        });
-        changes.push(other_text);
-        for change in &changes {
-            assert_ne!(store.key(change).unwrap(), key, "{change:?}");
-        }
-        assert_ne!(stored("mode NoBuildCode").key(&step()).unwrap(), key);
-        // A step with no inputs has no key.
-        assert!(store.key(&semilla_core::Step { index: 1, ..step() }).is_none());
     }
 }

@@ -18,7 +18,7 @@ use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
 
 use super::App;
-use crate::oracle::NormalOracle;
+use semilla_compiled::oracle::NormalOracle;
 
 /// The key of a checked tree intent file: the old tree, the new tree, and the text of the file.
 type FormKey = (String, String, String);
