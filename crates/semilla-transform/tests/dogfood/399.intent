@@ -118,6 +118,12 @@ step "The documents name the new crate: the table of crates in the README, the p
     }
 }
 
+step "Register the reviewed intent of pull request 398, which merged as `bfd6199c51efd6f35b01568a55ecdb574d51108c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "398\t.\t8f26c99761a1a8158cb0e5adaa7d7ea620323f0e\tbfd6199c51efd6f35b01568a55ecdb574d51108c\t398.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 399 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/399.intent"
 }
