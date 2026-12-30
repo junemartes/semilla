@@ -76,6 +76,11 @@ step "The sandbox and the toolchain of Semilla get their own crate, `semilla-hos
             rewrite { semilla_normal::cargo::semilla_workspace } => { semilla_host::toolchain::semilla_workspace }
         }
     }
+    step "The test of the spawn rule reads each source file of the crates and makes sure that the file of the launcher is in the scan. It looks for that file in the new crate." {
+        file "crates/semilla/tests/spawn_rule.rs" {
+            replace { "semilla-normal/src/sandbox/launch.rs" } => { "semilla-host/src/sandbox/launch.rs" }
+        }
+    }
     step "The manifests follow: `semilla-graph` and `semilla-tools` depend on `semilla-host` and no longer on `semilla-normal`. `semilla-normal` and the program depend on the new crate, and `semilla-normal` needs `libc` no more." {
         file "crates/semilla-graph/Cargo.toml" changed {
             replace "semilla-normal = { path = \"../semilla-normal\" }\n" => "semilla-host = { path = \"../semilla-host\" }\n"
