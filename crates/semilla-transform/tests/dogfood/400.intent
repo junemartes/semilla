@@ -1,0 +1,153 @@
+step "The cargo commands that need no driver leave the crate of the records. `semilla_normal::cargo` held the run of the check build with the MIR driver, and also the toolchain of a tree, the key of the build settings, the configurations of a build, `cargo metadata`, and the build check of a step. The second part moves to the new module `semilla_host::cargo`. This is the third step of design 160. No behavior changes." {
+    step "The new module gets its doc and its imports. The crate needs `serde` and `serde_json` for the answers of cargo." {
+        add file "crates/semilla-host/src/cargo.rs" unlike file "crates/semilla-normal/src/cargo.rs": "The file is new. Each item in it that was in `cargo.rs` of `semilla-normal` comes by a `move` statement of the next step, and that file stays with the run of the check build."
+        file "crates/semilla-host/src/lib.rs" {
+            add { pub mod cargo; } before { pub mod sandbox; }
+            doc file "crates/semilla-host/src/lib.rs"
+        }
+        file "crates/semilla-host/Cargo.toml" changed {
+            insert "serde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n" after "anyhow = \"1\"\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"serde\",\n \"serde_json\",\n" after " \"anyhow\",\n \"libc\",\n"
+        }
+    }
+    step "The items move from `cargo.rs` of `semilla-normal` to `cargo.rs` of `semilla-host` with no change of their code." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            move { pub enum TreeToolchain … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct CheckToolchain … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn is_toolchain … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub fn check_toolchain … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn path_toolchain … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub fn check_settings_key … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub static CARGO_RUNS … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub fn host_target … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub enum Features … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct Configuration … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl Configuration … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl Features … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn link_tree … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct StaleLock … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl std::fmt::Display for StaleLock … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl std::error::Error for StaleLock … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct MissingFeatures … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl MissingFeatures … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl std::fmt::Display for MissingFeatures … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl std::error::Error for MissingFeatures … } to file "crates/semilla-host/src/cargo.rs"
+            move { enum Graph … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub const MISSING_DEPENDENCY … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub fn missing_dependency … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct BuildError … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl BuildError … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub struct BuildRun … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub enum UnitState … } to file "crates/semilla-host/src/cargo.rs"
+            move { impl BuildRun … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn unit_name … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn script_run … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn package_name … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn built_units … } to file "crates/semilla-host/src/cargo.rs"
+            move { pub const NO_UNIT … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn failed_units … } to file "crates/semilla-host/src/cargo.rs"
+            move { fn build_errors … } to file "crates/semilla-host/src/cargo.rs"
+            move { mod metadata_tests … } to file "crates/semilla-host/src/cargo.rs"
+            step "An item that starts a program named the sandbox by the name of its crate. The sandbox is now in the crate of the item, so the path starts with `crate`." {
+            move { pub fn settings_key … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            move { pub fn cargo_metadata … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            move { pub fn cargo_metadata_full … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            move { fn metadata_command … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            move { fn metadata_command_with … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            move { pub fn build_check … } to file "crates/semilla-host/src/cargo.rs" {
+                rewrite { semilla_host::sandbox::$x:ident } => { crate::sandbox::$x }
+            }
+            }
+            step "Three helpers become public, because the run of the check build still calls them from `semilla-normal`." {
+            move { fn first_errors … } to file "crates/semilla-host/src/cargo.rs" {
+                in fn first_errors { add { #[must_use] } }
+                add { pub } before { fn first_errors … }
+            }
+            move { fn target_units … } to file "crates/semilla-host/src/cargo.rs" {
+                in fn target_units { add { #[must_use] } }
+                add { pub } before { fn target_units … }
+            }
+            move { fn outside_files … } to file "crates/semilla-host/src/cargo.rs" {
+                in fn outside_files { add { #[must_use] } }
+                add { pub } before { fn outside_files … }
+            }
+            }
+        }
+    }
+    step "The test module `build_check_tests` moves with the items that it checks. Five of its tests check the run of the check build with the driver: the split of the build time and the record file of a finished unit. They stay in `semilla-normal`, in the new test module `driver_run_tests`." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            add mod driver_run_tests
+            move { mod build_check_tests … } to file "crates/semilla-host/src/cargo.rs" {
+                move fn the_split_of_a_build_joins_the_compiles_of_the_members to mod driver_run_tests in file "crates/semilla-normal/src/cargo.rs"
+                move fn a_line_of_another_form_does_not_count to mod driver_run_tests in file "crates/semilla-normal/src/cargo.rs"
+                move fn the_parts_of_the_driver_are_sums_over_the_crates to mod driver_run_tests in file "crates/semilla-normal/src/cargo.rs"
+                move fn a_part_of_another_form_does_not_count to mod driver_run_tests in file "crates/semilla-normal/src/cargo.rs"
+                move fn a_message_of_a_finished_unit_gives_its_record_file to mod driver_run_tests in file "crates/semilla-normal/src/cargo.rs"
+            }
+        }
+    }
+    step "`cargo.rs` of `semilla-normal` reads the shared items from `semilla-host`. It no longer starts a command of its own outside the sandbox, so the import of `Command` goes, and so do the imports of four functions of the toolchain that only the moved items called." {
+        file "crates/semilla-normal/src/cargo.rs" {
+            remove { use std::process::Command; }
+            in use semilla_host::toolchain { remove { cargo_home } remove { outer_configs } remove { rustup_home } remove { toolchain } }
+            add { use semilla_host::cargo::{CARGO_RUNS, Configuration, Features, MISSING_DEPENDENCY, cargo_metadata, first_errors, missing_dependency, outside_files, target_units}; } before { use semilla_host::toolchain::{beside_this_program, build_environment, cargo_home, outer_configs, read_list, rustup_home, toolchain, toolchain_root}; }
+        }
+        file "crates/semilla-normal/src/lib.rs" {
+            in use cargo { remove { Configuration } remove { Features } }
+        }
+    }
+    step "Each user names the new module." {
+        step "A full path to a moved item changes only in its first two parts. This covers each import of one item alone." {
+            rewrite { semilla_normal::cargo::settings_key } => { semilla_host::cargo::settings_key }
+            rewrite { semilla_normal::cargo::Features::Default } => { semilla_host::cargo::Features::Default }
+            rewrite { semilla_normal::cargo::Features } => { semilla_host::cargo::Features }
+            rewrite { semilla_normal::cargo::cargo_metadata_full } => { semilla_host::cargo::cargo_metadata_full }
+            rewrite { semilla_normal::cargo::cargo_metadata } => { semilla_host::cargo::cargo_metadata }
+            rewrite { semilla_normal::cargo::MissingFeatures } => { semilla_host::cargo::MissingFeatures }
+            rewrite { semilla_normal::cargo::StaleLock } => { semilla_host::cargo::StaleLock }
+            rewrite { semilla_normal::cargo::check_toolchain } => { semilla_host::cargo::check_toolchain }
+            rewrite { semilla_normal::cargo::check_settings_key } => { semilla_host::cargo::check_settings_key }
+            rewrite { semilla_normal::cargo::build_check } => { semilla_host::cargo::build_check }
+            rewrite { semilla_normal::cargo::Configuration } => { semilla_host::cargo::Configuration }
+            rewrite { semilla_normal::cargo::missing_dependency } => { semilla_host::cargo::missing_dependency }
+            rewrite { semilla_normal::cargo::host_target } => { semilla_host::cargo::host_target }
+            rewrite { semilla_normal::cargo::CARGO_RUNS } => { semilla_host::cargo::CARGO_RUNS }
+            rewrite { semilla_normal::cargo::MISSING_DEPENDENCY } => { semilla_host::cargo::MISSING_DEPENDENCY }
+            rewrite { semilla_normal::cargo::BuildError } => { semilla_host::cargo::BuildError }
+            rewrite { semilla_normal::Configuration::name } => { semilla_host::cargo::Configuration::name }
+            file "crates/semilla-normal/src/tests.rs" { rewrite { cargo::settings_key } => { semilla_host::cargo::settings_key } }
+        }
+        step "An import of more than one moved item changes its path." {
+            rewrite { use semilla_normal::cargo::{Configuration, Features}; } => { use semilla_host::cargo::{Configuration, Features}; }
+            file "crates/semilla/src/buildcheck.rs" {
+                replace { use semilla_normal::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState}; } => { use semilla_host::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState}; }
+            }
+        }
+    }
+}
+
+step "The documents follow: rule R160-3 of the design, and the two places of the register of hand-made logic that name the crate of the moved items." {
+    file "docs/design.md" changed {
+        insert "3. [R160-3] **The cargo commands that need no driver are in `semilla_host::cargo`.** They are the toolchain of a tree, the key of the build settings, the configurations of a build, `cargo metadata`, and the build check of a step. `semilla_normal::cargo` keeps the run of the check build with the driver and reads the shared items from `semilla-host`. The build check and the configurations of the program name no item of `semilla-normal`, except the path of the driver for the key of a stored result.\n" at end
+    }
+    file "docs/hand-made.md" changed {
+        replace "| F6 | `semilla-normal/src/cargo.rs` (`unit_name`, `failed_units`, `package_name`, `outside_files`) | The name of each build unit and the units that fail, from the human text of the output of cargo (`error: could not compile …`, `Permission denied`). | The build check, the list of the failed units, the sandbox note; no. | The JSON messages of cargo (`--message-format=json`): `compiler-artifact` (the package, the target with its kinds, `profile.test`), `compiler-message` (the errors of a unit), `build-script-executed`, `build-finished`. | A new wording of cargo breaks the match. The text form of a package id has three forms (the comment). | 120 | Small. |\n" => "| F6 | `semilla-host/src/cargo.rs` (`unit_name`, `failed_units`, `package_name`, `outside_files`) | The name of each build unit and the units that fail, from the human text of the output of cargo (`error: could not compile …`, `Permission denied`). | The build check, the list of the failed units, the sandbox note; no. | The JSON messages of cargo (`--message-format=json`): `compiler-artifact` (the package, the target with its kinds, `profile.test`), `compiler-message` (the errors of a unit), `build-script-executed`, `build-finished`. | A new wording of cargo breaks the match. The text form of a package id has three forms (the comment). | 120 | Small. |\n"
+        replace "  (`semilla-normal` `MissingFeatures`). `feature_state` and `missing_features` are gone.\n" => "  (`semilla-host` `MissingFeatures`). `feature_state` and `missing_features` are gone.\n"
+    }
+}
+
+step "Add the reviewed intent of pull request 400 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/400.intent"
+}
