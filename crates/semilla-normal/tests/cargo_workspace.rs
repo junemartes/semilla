@@ -281,7 +281,7 @@ fn make_workspace(root: &Path, core: &str, app: &str) {
 
 /// Makes sure that a driver exists, and returns its path.
 fn ensure_driver(scratch: &Path) -> PathBuf {
-    if let Ok(path) = semilla_normal::cargo::find_driver() {
+    if let Ok(path) = semilla_host::cargo::find_driver() {
         return path;
     }
     let target = scratch.join("driver-target");

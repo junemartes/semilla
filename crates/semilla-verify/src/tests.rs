@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use semilla_core::{Category, ChangeSet, Claim, ClaimStatus, Compare, Fact, Group, GroupKind, Role, Step, Subgroup};
+use semilla_report::views;
 use semilla_syntax::Workspace;
 
 use super::*;
@@ -38,7 +39,7 @@ fn claim(id: &str, op: &str, at: Option<&str>, args: serde_json::Value) -> Claim
     }
 }
 
-fn step(claims: Vec<Claim>) -> Step {
+pub(crate) fn step(claims: Vec<Claim>) -> Step {
     // The tests of the compare results need a step with the compiled check (design 50).
     Step {
         index: 0,
@@ -368,7 +369,7 @@ fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact() {
         facts: vec![fact("f1", "demo::a", &bodies), fact("f2", "demo::b", &bodies)],
         ..Default::default()
     };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         text.contains("◆ f1 derived: changed literal `1` → `2` [semantics · code different] × 2 (also f2)"),
         "{text}"
@@ -384,7 +385,7 @@ fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact() {
         facts: vec![fact("f1", "demo::a", &bodies), fact("f2", "demo::b", &other)],
         ..Default::default()
     };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         !text.contains("(also f2)") && text.contains("`semilla expand --step 3` shows the names"),
         "{text}"
@@ -420,15 +421,15 @@ fn a_cut_line_of_two_facts_shows_one_time_for_numbers_of_each_length() {
             ..Default::default()
         }
     };
-    let text = crate::views::text_report_with(&[report(&names.join(", "))], false);
+    let text = views::text_report_with(&[report(&names.join(", "))], false);
     assert!(
         text.contains("; `semilla expand --step 0` shows the full line)")
             && text.contains(" (the same line for f10)\n")
             && text.contains("      control flow: the same line as f9\n"),
         "{text}"
     );
-    assert!(text.lines().all(|line| line.chars().count() <= crate::views::LINE_MAX + 30), "{text}");
-    let text = crate::views::text_report_with(&[report(&names[1..].join(", "))], false);
+    assert!(text.lines().all(|line| line.chars().count() <= views::LINE_MAX + 30), "{text}");
+    let text = views::text_report_with(&[report(&names[1..].join(", "))], false);
     assert!(
         !text.contains("the same line") && text.contains("`semilla expand --step 0` shows the full line"),
         "{text}"
@@ -455,7 +456,7 @@ fn the_text_output_shows_the_scope_of_a_long_list() {
         facts: vec![fact],
         ..Default::default()
     };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         text.contains("      affected bodies: 21 bodies of the crate `demo` (`semilla expand --step 0` shows the names)\n"),
         "{text}"
@@ -469,11 +470,11 @@ fn the_text_output_shows_the_scope_of_a_long_list() {
         "{text}"
     );
     assert!(!text.contains("demo::body_08"), "{text}");
-    let verbose = crate::views::text_report(std::slice::from_ref(&report));
+    let verbose = views::text_report(std::slice::from_ref(&report));
     assert!(verbose.contains(&format!("      affected bodies: {}\n", bodies.join(", "))), "{verbose}");
     // Two crates: the scope names each crate with its count.
     report.facts[0].affected.push("<other::T as demo::Show>::show".into());
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         text.contains("      affected bodies: 22 bodies of 2 crates: `demo` (21), `other` (1) ("),
         "{text}"
@@ -533,7 +534,7 @@ fn the_text_output_shows_a_manifest_diff_and_an_equal_spotlight_text_one_time() 
         ),
     );
     let report = StepReport { facts, ..Default::default() };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert_eq!(text.matches("- old").count(), 1, "{text}");
     assert!(
         text.contains("      diff of `Cargo.toml` (one time, for f2 to f4):\n        @@ line 1 @@\n        - old\n        + new\n"),
@@ -570,7 +571,7 @@ fn the_text_output_shows_a_manifest_diff_and_an_equal_spotlight_text_one_time() 
     for fact in &mut short.facts[1..] {
         fact.spotlight_why = Some("a new dependency".into());
     }
-    let text = crate::views::text_report_with(std::slice::from_ref(&short), false);
+    let text = views::text_report_with(std::slice::from_ref(&short), false);
     assert_eq!(text.matches("! spotlight: a new dependency; it needs a reason").count(), 3, "{text}");
 }
 
@@ -590,7 +591,7 @@ fn the_text_output_merges_equal_facts_and_keeps_each_number_and_place() {
         facts: facts.clone(),
         ..Default::default()
     };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         text.contains(&format!(
             "  ◆ f1 derived: {same} [import · code equal] × 3 (also f3, f5)\n      places: src/one.rs, src/two.rs, src/four.rs\n"
@@ -603,7 +604,7 @@ fn the_text_output_merges_equal_facts_and_keeps_each_number_and_place() {
     facts[2].spotlight = true;
     facts[2].spotlight_why = Some("a new attribute".into());
     let report = StepReport { facts, ..Default::default() };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
         text.contains(&format!("  ◆ f1 derived: {same} [import · code equal] × 2 (also f5)\n")),
         "{text}"
@@ -654,7 +655,7 @@ fn the_text_output_puts_the_body_edits_with_different_code_first() {
         ),
     ];
     let report = StepReport { facts, ..Default::default() };
-    let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
+    let text = views::text_report_with(std::slice::from_ref(&report), false);
     let ids: Vec<&str> = text
         .lines()
         .filter_map(|line| line.strip_prefix("  ◆ "))

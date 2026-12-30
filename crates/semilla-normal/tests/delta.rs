@@ -18,7 +18,7 @@ fn write(path: &Path, text: &str) {
 }
 
 fn ensure_driver(scratch: &Path) {
-    if semilla_normal::cargo::find_driver().is_ok() {
+    if semilla_host::cargo::find_driver().is_ok() {
         return;
     }
     let target = scratch.join("driver-target");

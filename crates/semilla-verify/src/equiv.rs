@@ -56,27 +56,6 @@ pub enum Verdict {
     MirChanges(String),
 }
 
-/// The result words of a check, one for each kind of verdict (R66.10-6: a cut of a line keeps
-/// them).
-pub(crate) fn result_words() -> Vec<&'static str> {
-    let empty = String::new;
-    [
-        Verdict::Equivalent(empty()),
-        Verdict::Different {
-            input: empty(),
-            before: empty(),
-            after: empty(),
-            test: TestNote::None,
-        },
-        Verdict::NotDecided(empty()),
-        Verdict::NotChecked(empty()),
-        Verdict::MirChanges(empty()),
-    ]
-    .iter()
-    .map(Verdict::word)
-    .collect()
-}
-
 /// The cause of a check that the budget of the step stopped (R61.14-6).
 pub const BUDGET_CAUSE: &str = "the budget of the step";
 
@@ -187,11 +166,11 @@ impl Reached {
 impl Verdict {
     fn word(&self) -> &'static str {
         match self {
-            Verdict::Equivalent(_) => "equivalent",
-            Verdict::Different { .. } => "different",
-            Verdict::NotDecided(_) => "not decided",
-            Verdict::NotChecked(_) => "not checked",
-            Verdict::MirChanges(_) => "MIR changes",
+            Verdict::Equivalent(_) => semilla_report::words::EQUIVALENT,
+            Verdict::Different { .. } => semilla_report::words::DIFFERENT,
+            Verdict::NotDecided(_) => semilla_report::words::NOT_DECIDED,
+            Verdict::NotChecked(_) => semilla_report::words::NOT_CHECKED,
+            Verdict::MirChanges(_) => semilla_report::words::MIR_CHANGES,
         }
     }
 
@@ -581,5 +560,28 @@ mod tests {
             "different (for x = 4294967295: before returns 0, after panics (overflow add))"
         );
         assert_eq!(joined(&[("dev".into(), equal)], false, true), "equivalent alone (proved by SMT)");
+    }
+
+    // The cut of a long line keeps each word of the list. A kind of verdict with no word in the
+    // list loses its word in a cut line.
+    #[test]
+    fn the_list_of_the_result_words_has_the_word_of_each_kind_of_verdict() {
+        let empty = String::new;
+        let found: Vec<&str> = [
+            Verdict::Equivalent(empty()),
+            Verdict::Different {
+                input: empty(),
+                before: empty(),
+                after: empty(),
+                test: TestNote::None,
+            },
+            Verdict::NotDecided(empty()),
+            Verdict::NotChecked(empty()),
+            Verdict::MirChanges(empty()),
+        ]
+        .iter()
+        .map(Verdict::word)
+        .collect();
+        assert_eq!(found, semilla_report::words::RESULT_WORDS);
     }
 }

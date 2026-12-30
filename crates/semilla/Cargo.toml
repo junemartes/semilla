@@ -18,6 +18,7 @@ semilla-graph = { path = "../semilla-graph" }
 semilla-host = { path = "../semilla-host" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-repo = { path = "../semilla-repo" }
+semilla-report = { path = "../semilla-report" }
 semilla-syntax = { path = "../semilla-syntax" }
 semilla-tools = { path = "../semilla-tools" }
 semilla-transform = { path = "../semilla-transform" }

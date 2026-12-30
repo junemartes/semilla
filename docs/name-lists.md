@@ -96,7 +96,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/files.rs` | `const DESCRIPTIVE` | default mode | the package keys of cargo that do not change the build; a key that the code reads through `CARGO_PKG_<KEY>` is a build input (R65.3-5, a scan of the text); the compiled mode: a changed expansion with the source "the environment variable" (R65.1-2) |
 | `crates/semilla-verify/src/files.rs` | `fn dependency "dependencies"` | tool | the dependency tables of cargo |
 | `crates/semilla-verify/src/coreclaims.rs` | `fn properties "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
-| `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
+| `crates/semilla-report/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
 | `crates/semilla-verify/src/opaque.rs` | `const PLAIN` | language | the primitive types of the Rust language with no drop code |
@@ -111,7 +111,8 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/sites.rs` | `fn use_path "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
-| `crates/semilla-verify/src/views.rs` | `fn text_report_lists "partial"` | tool | the names of the proof kinds of Semilla (its own data) |
+| `crates/semilla-report/src/views.rs` | `fn text_report_lists "partial"` | tool | the names of the proof kinds of Semilla (its own data) |
+| `crates/semilla-report/src/words.rs` | `const RESULT_WORDS` | tool | the result words of a check of Semilla (its own data) |
 | `crates/semilla/src/background.rs` | `const OLD` | tool | the old names of the categories of Semilla, for old stores |
 | `crates/semilla/src/app_treeform.rs` | `const NO_CODE` | tool | the kinds of statement of the tree intent file that write only comments and docs (`comment`, `text`, `doc`): their pairs are never the place of a compiled difference (design 140, R140-2) |
 | `crates/semilla-repo/src/buildcode.rs` | `fn is_plain_manifest_key "opt-level"` | tool | the keys of a cargo profile |

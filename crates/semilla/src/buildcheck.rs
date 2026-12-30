@@ -223,7 +223,7 @@ const COMPILED_LINE: &str = "build check: passes (the build of the compiled chec
 /// file, and a command that cannot find the tool chain of the check has no file.
 fn compiled_file(repo: &semilla_repo::git::Repo, tree: &str) -> Option<std::path::PathBuf> {
     let folder = repo.cache_dir().join("compiled");
-    let driver = semilla_normal::cargo::find_driver().ok()?;
+    let driver = semilla_host::cargo::find_driver().ok()?;
     let toolchain = check_toolchain_of(repo, tree).ok()?;
     let key = format!(
         "{}-{}",

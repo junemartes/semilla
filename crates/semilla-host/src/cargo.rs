@@ -1,14 +1,15 @@
 //! The cargo commands that need no driver: the toolchain of a tree, the key of the build settings,
 //! the configurations of a build, `cargo metadata`, and the build check of a step (a plain
 //! `cargo check` of a tree). The program runs them for a step of Rust code with or without the
-//! compiled level.
+//! compiled level. The module also finds the driver binary: its path is a part of the key of the
+//! build settings.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::toolchain::{build_environment, cargo_home, outer_configs, read_list, rustup_home, toolchain, toolchain_root};
+use crate::toolchain::{beside_this_program, build_environment, cargo_home, outer_configs, read_list, rustup_home, toolchain, toolchain_root};
 
 /// What the toolchain file of a tree names (`rust-toolchain.toml` or `rust-toolchain`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,6 +146,24 @@ fn path_toolchain() -> Result<CheckToolchain> {
         ),
         None => bail!("cannot find a toolchain: `{}` has no `rustc` in its folder", cargo.display()),
     }
+}
+
+/// Finds the driver binary: `SEMILLA_MIR_DRIVER`, else next to the current executable (or one
+/// folder up, for test binaries in `target/debug/deps`), else `target/debug` of the semilla
+/// workspace.
+///
+/// # Errors
+/// Returns an error when no driver binary is at one of these places.
+pub fn find_driver() -> Result<PathBuf> {
+    const NAME: &str = "semilla-mir-driver";
+    if let Some(path) = std::env::var_os("SEMILLA_MIR_DRIVER") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Ok(path);
+        }
+        bail!("SEMILLA_MIR_DRIVER is {}, but that file does not exist", path.display());
+    }
+    beside_this_program(NAME).context("cannot find semilla-mir-driver. Run `cargo build -p semilla-mir`, or set SEMILLA_MIR_DRIVER")
 }
 
 /// The key of a stored result of the build check (design 53.2): [`settings_key`] with no driver,

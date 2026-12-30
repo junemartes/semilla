@@ -4,33 +4,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use semilla_host::cargo::{
-    CARGO_RUNS, Configuration, Features, MISSING_DEPENDENCY, cargo_metadata, first_errors, missing_dependency, outside_files, target_units,
+    CARGO_RUNS, Configuration, Features, MISSING_DEPENDENCY, cargo_metadata, find_driver, first_errors, missing_dependency, outside_files,
+    target_units,
 };
-use semilla_host::toolchain::{beside_this_program, build_environment, read_list, toolchain_root};
+use semilla_host::toolchain::{build_environment, read_list, toolchain_root};
 
 mod check_build;
 mod doctests;
 pub mod units;
 
 pub use doctests::doctests_file;
-
-/// Finds the driver binary: `SEMILLA_MIR_DRIVER`, else next to the current executable (or one
-/// folder up, for test binaries in `target/debug/deps`), else `target/debug` of the semilla
-/// workspace.
-///
-/// # Errors
-/// Returns an error when no driver binary is at one of these places.
-pub fn find_driver() -> Result<PathBuf> {
-    const NAME: &str = "semilla-mir-driver";
-    if let Some(path) = std::env::var_os("SEMILLA_MIR_DRIVER") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Ok(path);
-        }
-        bail!("SEMILLA_MIR_DRIVER is {}, but that file does not exist", path.display());
-    }
-    beside_this_program(NAME).context("cannot find semilla-mir-driver. Run `cargo build -p semilla-mir`, or set SEMILLA_MIR_DRIVER")
-}
 
 /// Runs `cargo check --workspace --all-targets` on `workspace` with the driver as
 /// `RUSTC_WORKSPACE_WRAPPER`. The driver writes one `.jsonl` file of records for each compiled
