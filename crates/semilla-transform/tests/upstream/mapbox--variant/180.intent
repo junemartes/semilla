@@ -1,0 +1,226 @@
+step "`match` and `apply_visitor` now pass the value inside an rvalue variant to the visitor as an rvalue, so the visitor can move it out. Before, a temporary variant gave a const lvalue in `apply_visitor` and a non-const lvalue in `match`. A `match` on a temporary with a visitor that accepts only `T&` therefore no longer compiles. Look twice at `std::reference_wrapper<T>`: an rvalue variant now lets the visitor move from the referenced object, which the variant does not own." {
+    file "include/mapbox/variant.hpp" {
+        step "`match` now has one overload for each kind of variant: `const&`, `&`, and the new `&&`. The `&&` overload passes `std::move(*this)` to `visit`. The bodies of the two old overloads do not change, and a const rvalue still uses the `const&` overload." {
+            replace { template <typename... Fs> auto VARIANT_INLINE match(Fs&&... fs) const -> $r { $..b } } => {
+                template <typename... Fs>
+                auto VARIANT_INLINE match(Fs&&... fs) const&
+                    -> $r
+                {
+                    $..b
+                }
+            }
+            replace { template <typename... Fs> auto VARIANT_INLINE match(Fs&&... fs) -> $r { $..b } } => {
+                template <typename... Fs>
+                auto VARIANT_INLINE match(Fs&&... fs) &
+                    -> $r
+                {
+                    $..b
+                }
+                template <typename... Fs>
+                auto VARIANT_INLINE match(Fs&&... fs) &&
+                    -> decltype(variant::visit(std::move(*this), ::mapbox::util::make_visitor(std::forward<Fs>(fs)...)))
+                {
+                    return variant::visit(std::move(*this), ::mapbox::util::make_visitor(std::forward<Fs>(fs)...));
+                }
+            }
+        }
+        step "One forwarding overload of `apply_visitor` replaces the const and the non-const overload, for one variant and for two. The form with two variants now deduces one type `V` for both, with its constness and its reference. A call with a const and a non-const variant, or with an lvalue and a temporary, compiled before and now fails. No test covers such a call." {
+            replace { auto VARIANT_INLINE apply_visitor(F&& f, V const& v) -> decltype(V::visit(v, std::forward<F>(f))) { return V::visit(v, std::forward<F>(f)); } } => {
+                auto VARIANT_INLINE apply_visitor(F&& f, V&& v)
+                    -> decltype(v.visit(std::forward<V>(v), std::forward<F>(f)))
+                {
+                    return v.visit(std::forward<V>(v), std::forward<F>(f));
+                }
+            }
+            remove { template <typename F, typename V> auto VARIANT_INLINE apply_visitor(F&& f, V& v) -> … { … } } unlike fn apply_visitor: "the forwarding overload, which replaces the const one, also takes non-const variants"
+            replace { auto VARIANT_INLINE apply_visitor(F&& f, V const& v0, V const& v1) -> decltype(V::binary_visit(v0, v1, std::forward<F>(f))) { return V::binary_visit(v0, v1, std::forward<F>(f)); } } => {
+                auto VARIANT_INLINE apply_visitor(F&& f, V&& v0, V&& v1)
+                    -> decltype(v0.binary_visit(std::forward<V>(v0), std::forward<V>(v1), std::forward<F>(f)))
+                {
+                    return v0.binary_visit(std::forward<V>(v0), std::forward<V>(v1), std::forward<F>(f));
+                }
+            }
+            remove { template <typename F, typename V> auto VARIANT_INLINE apply_visitor(F&& f, V& v0, V& v1) -> … { … } } unlike fn apply_visitor: "the forwarding overload, which replaces the const one, also takes non-const variants"
+            text "unary visitor interface\n// const" => "unary visitor interface"
+            text "binary visitor interface\n// const" => "binary visitor interface"
+        }
+        step "The static functions `visit` and `binary_visit` of `variant` also become one forwarding function each. The new parameter `T0` is the type in which the visitor gets the first alternative, and the default of the result type `R` comes from it. `T0` stands before `R`, so a caller that gives `R` as the third template argument now sets `T0`. A visitor that cannot take `T0` and has no `result_type` now gives \"no matching function\", not an error inside a `detail` template." {
+            in class variant {
+                replace { template <typename F, typename V, typename R = typename detail::result_of_unary_visit<F, first_type>::type> auto VARIANT_INLINE static visit(V const& v, F&& f) -> decltype(detail::dispatcher<F, V, R, Types...>::apply_const(v, std::forward<F>(f))) { return detail::dispatcher<F, V, R, Types...>::apply_const(v, std::forward<F>(f)); } } => {
+                    template <typename F, typename V, typename T0 = alternative_ref<V>,
+                              typename R = detail::result_of_unary_visit<F, T0>>
+                    VARIANT_INLINE static R visit(V&& v, F&& f)
+                    {
+                        return detail::dispatcher<R, Types...>::apply(std::forward<V>(v), std::forward<F>(f));
+                    }
+                }
+                remove { template <typename F, typename V, typename R = typename detail::result_of_unary_visit<F, first_type>::type> auto VARIANT_INLINE static visit(V& v, F&& f) -> … { … } } unlike fn visit: "the forwarding function, which replaces the const one, also takes non-const variants"
+                replace { template <typename F, typename V, typename R = typename detail::result_of_binary_visit<F, first_type>::type> auto VARIANT_INLINE static binary_visit(V const& v0, V const& v1, F&& f) -> decltype(detail::binary_dispatcher<F, V, R, Types...>::apply_const(v0, v1, std::forward<F>(f))) { return detail::binary_dispatcher<F, V, R, Types...>::apply_const(v0, v1, std::forward<F>(f)); } } => {
+                    template <typename F, typename V, typename T0 = alternative_ref<V>,
+                              typename R = detail::result_of_binary_visit<F, T0>>
+                    VARIANT_INLINE static R binary_visit(V&& v0, V&& v1, F&& f)
+                    {
+                        return detail::binary_dispatcher<R, Types...>::apply(std::forward<V>(v0),
+                                                                             std::forward<V>(v1),
+                                                                             std::forward<F>(f));
+                    }
+                }
+                remove { template <typename F, typename V, typename R = typename detail::result_of_binary_visit<F, first_type>::type> auto VARIANT_INLINE static binary_visit(V& v0, V& v1, F&& f) -> … { … } } unlike fn binary_visit: "the forwarding function, which replaces the const one, also takes non-const variants"
+                text "binary\n// const" => "binary"
+            }
+        }
+    }
+}
+
+step "The default result type of a visit now follows the constness and the reference of the visited variant. Before, the deduction always used a non-const lvalue, also for a const variant, and it did not remove `recursive_wrapper` or `std::reference_wrapper`. The first alternative alone still decides the result type." {
+    file "include/mapbox/variant.hpp" {
+        step "`visitor_result_type`, now behind both `result_of_…_visit` aliases, takes the member `result_type` of the visitor, or else the type of the call. It removes the reference from the visitor type first, so a visitor passed as an lvalue now has its `result_type` respected. Before, that visitor silently used the deduced type. When the call is not valid, `deduced_result_type` has no `type`, and the visit function leaves overload resolution." {
+            remove struct enable_if_type
+            add { template <typename F, typename = void> struct deduced_result_type {}; … template <typename F, typename T> using result_of_binary_visit = …; } before { template <typename F, typename V> struct result_of_binary_visit<F, V, …> { … }; }
+            remove { template <typename F, typename V, typename Enable = void> struct result_of_unary_visit { … }; }
+            remove { template <typename F, typename V> struct result_of_unary_visit<F, V, …> { … }; }
+            remove { template <typename F, typename V, typename Enable = void> struct result_of_binary_visit { … }; }
+            remove { template <typename F, typename V> struct result_of_binary_visit<F, V, …> { … }; }
+        }
+        step "`alternative_ref<V>` is the first alternative without its wrapper, with the constness and the reference of the variant type `V`. `copy_cvref` copies these from `V`. For a `V` that is no reference it returns the plain type, so a const rvalue variant loses its `const` here. The visitor itself still receives a const rvalue in that case." {
+            add { template <typename Src, typename Dest> struct copy_cvref { … }; … template <typename Src, typename Dest> struct copy_cvref<Src&&, Dest> { … }; } before { template <typename T, typename R = void> struct enable_if_type { … }; }
+            in class variant {
+                replace { using first_type = $a; } => {
+                    using first_type = $a;
+                    using unwrap_first_type = typename detail::unwrapper<first_type>::value_type;
+                }
+                replace { using helper_type = $h; } => {
+                    using helper_type = $h;
+
+                    template <typename V, typename T = unwrap_first_type>
+                        using alternative_ref = typename detail::copy_cvref<V, T>::type;
+                }
+            }
+        }
+    }
+}
+
+step "The internal dispatchers find the active alternative and call the visitor. Each one now has one forwarding `apply` in place of the pair `apply_const` and `apply`. The order in which they test the alternatives does not change." {
+    file "include/mapbox/variant.hpp" {
+        step "`unwrapper<T>::apply<V>` now reads the value from the variant itself, and returns an rvalue when `V` is no lvalue reference. The two wrapper specializations inherit from `unwrapper<T>`, so `get_unchecked<T>` removes the wrapper. A const variant that holds `std::reference_wrapper<T>` with a non-const `T` can no longer be visited. The const `get_unchecked<T>` accepts only `std::reference_wrapper<T const>`, while the old code gave the visitor a `T const&`." {
+            replace { static T const& apply_const(T const& obj) { return obj; } static T& apply(T& obj) { return obj; } } => {
+                using value_type = T;
+
+                template <typename V>
+                static auto apply(typename std::remove_reference<V>::type& var)
+                    -> typename std::enable_if<std::is_lvalue_reference<V>::value,
+                                decltype(var.template get_unchecked<T>())>::type
+                {
+                    return var.template get_unchecked<T>();
+                }
+
+                template <typename V>
+                static auto apply(typename std::remove_reference<V>::type& var)
+                    -> typename std::enable_if<!std::is_lvalue_reference<V>::value,
+                                decltype(std::move(var.template get_unchecked<T>()))>::type
+                {
+                    return std::move(var.template get_unchecked<T>());
+                }
+            }
+            replace { template <typename T> struct unwrapper<recursive_wrapper<T>> { static auto apply_const(recursive_wrapper<T> const& obj) -> typename recursive_wrapper<T>::type const& { return obj.get(); } static auto apply(recursive_wrapper<T>& obj) -> typename recursive_wrapper<T>::type& { return obj.get(); } }; } => {
+                template <typename T>
+                struct unwrapper<recursive_wrapper<T>> : unwrapper<T>
+                {};
+            }
+            replace { template <typename T> struct unwrapper<std::reference_wrapper<T>> { static auto apply_const(std::reference_wrapper<T> const& obj) -> typename std::reference_wrapper<T>::type const& { return obj.get(); } static auto apply(std::reference_wrapper<T>& obj) -> typename std::reference_wrapper<T>::type& { return obj.get(); } }; } => {
+                template <typename T>
+                struct unwrapper<std::reference_wrapper<T>> : unwrapper<T>
+                {};
+            }
+        }
+        step "Each dispatcher loses `apply_const`, and `apply` takes the variant and the visitor as forwarding references. The types `F` and `V` of the visitor and the variant move from the dispatcher class to the function `apply`. Calls to the next dispatcher forward each variant and the visitor." {
+            rewrite { VARIANT_INLINE static R apply_const(…) { … } } => { }
+            rewrite { VARIANT_INLINE static R apply(V& v, F&& f) { $..b } } => {
+                template <typename V, typename F>
+                VARIANT_INLINE static R apply(V&& v, F&& f)
+                {
+                    $..b
+                }
+            }
+            rewrite { VARIANT_INLINE static R apply(V& $a, V& $c, F&& f) { $..b } } => {
+                template <typename V, typename F>
+                VARIANT_INLINE static R apply(V&& $a, V&& $c, F&& f)
+                {
+                    $..b
+                }
+            }
+            rewrite { template <typename F, typename V, typename R, $..p> struct $n; } => {
+                template <typename R, $..p>
+                struct $n;
+            }
+            rewrite { template <typename F, typename V, typename R, $..p> struct $n<F, V, R, $..q> { $..b }; } => {
+                template <typename R, $..p>
+                struct $n<R, $..q>
+                {
+                    $..b
+                };
+            }
+            rewrite { $n<F, V, R, $..p>::apply(v, std::forward<F>(f)) } => { $n<R, $..p>::apply(std::forward<V>(v), std::forward<F>(f)) }
+            rewrite { $n<F, V, R, $..p>::apply($a, $c, std::forward<F>(f)) } => {
+                $n<R, $..p>::apply(std::forward<V>($a),
+                                   std::forward<V>($c),
+                                   std::forward<F>(f))
+            }
+        }
+        step "The call of the visitor is now `std::forward<F>(f)(…)`, so a visitor passed as an rvalue runs its `&&`-qualified `operator()`. Before, each visitor was called as an lvalue. The arguments come from the new `unwrapper`, which takes the variant and not the stored value." {
+            rewrite { return f($..args); } => { return std::forward<F>(f)($..args); }
+            rewrite { unwrapper<$t>::apply($v.template get_unchecked<$t>()) } => { unwrapper<$t>::template apply<V>($v) }
+        }
+    }
+}
+
+step "New tests cover rvalue visits, non-const visits, and the result types, and two expected compiler errors change." {
+    step "`test_match_move_out_of_variant` calls `match` on rvalue variants with visitors that take only `T1&&`, `T2&&`, or `int&&`. `Moveable` has no copy constructor, and the `int` comes out of a `recursive_wrapper`. The test proves that these calls compile. It does not assert that a value was moved, or which visitor ran." {
+        file "test/lambda_overload_test.cpp" {
+            add struct Moveable before { int main() { … } }
+            add fn test_match_move_out_of_variant before { int main() { … } }
+            in fn main { add { test_match_move_out_of_variant(); } }
+        }
+    }
+    step "`test_call_nonconst_member` visits a non-const variant with a visitor that calls the non-const member `foo` through `T&`. It uses a visitor class, and also a generic lambda when C++14 is on. `tag` prints the deduced type of the argument. The test does not check that `val` became 42." {
+        file "test/lambda_overload_test.cpp" {
+            add struct tag
+            add struct test_call_nonconst_member_visitor
+            add fn test_call_nonconst_member
+            in fn main { add { test_call_nonconst_member(); } }
+        }
+    }
+    step "`visitor_result_type.cpp` checks the unary and binary result types at compile time. The type follows the constness of the visitor, and an explicit `result_type` wins over the deduced type. It assigns each result to a typed `tag`, so a wrong type stops the build. All cases use a plain `int` argument, so no case covers a const variant or a wrapped first alternative." {
+        add file "test/t/visitor_result_type.cpp"
+    }
+    step "A visitor that takes `int&` on a const variant must now fail with \"no matching function\" for `apply_visitor`, because no result type exists for the call. Before, the expected error contained `const int`. For `get` with a type that is not in the variant, the test now expects \"no matching … function\" and not `enable_if`." {
+        file "test/compilation_failure/mutating_visitor_on_const.cpp" { comment "@EXPECTED: const int" => "// @EXPECTED: no matching function for call to .*\\<apply_visitor\\>" }
+        file "test/compilation_failure/get_type.cpp" { comment "@EXPECTED: enable_if" => "// @EXPECTED: no matching .*\\<function for call to .*\\<get\\>" }
+    }
+    step "Clang no longer compiles the self-assignment `a = a` in the test of `optional`. Only other compilers still check that the value stays 1 after it." {
+        file "test/t/optional.cpp" {
+            wrap { a = a; REQUIRE(a.get() == 1); } => {
+                #if !defined(__clang__)
+                …
+                #endif
+            }
+        }
+    }
+}
+
+step "The build compiles the new tests, and the CI matrix drops two compilers." {
+    step "`out/unit` now links `visitor_result_type.o`, and the list of objects has one object on each line. The list in `variant.gyp` does not get the new file, so the gyp build does not compile it." {
+        file "Makefile" changed "out/unit: out/unit.o out/binary_visitor_1.o out/binary_visitor_2.o out/binary_visitor_3.o out/binary_visitor_4.o out/binary_visitor_5.o out/binary_visitor_6.o out/issue21.o out/issue122.o out/mutating_visitor.o out/optional.o out/recursive_wrapper.o out/sizeof.o out/unary_visitor.o out/variant.o out/variant_alternative.o out/nothrow_move.o\n" => "out/unit: out/unit.o \\\n          out/binary_visitor_1.o \\\n          out/binary_visitor_2.o \\\n          out/binary_visitor_3.o \\\n          out/binary_visitor_4.o \\\n          out/binary_visitor_5.o \\\n          out/binary_visitor_6.o \\\n          out/issue21.o \\\n          out/issue122.o \\\n          out/mutating_visitor.o \\\n          out/optional.o \\\n          out/recursive_wrapper.o \\\n          out/sizeof.o \\\n          out/unary_visitor.o \\\n          out/variant.o \\\n          out/variant_alternative.o \\\n          out/nothrow_move.o \\\n          out/visitor_result_type.o \\\n\n"
+    }
+    step "Travis now runs plain `make` in Release and in Debug, which builds the target `all`. This compiles `lambda_overload_test` and `hashable_test`, which `make test` and `make bench` do not build. No command in the script runs these two programs." {
+        file ".travis.yml" changed {
+            insert " - make\n" after " # Build in Release\n"
+            insert " - make\n" after " - export BUILDTYPE=Debug\n"
+        }
+    }
+    step "Travis no longer builds with clang 3.7 and gcc 4.7. The header no longer compiles with gcc 4.7, which does not support the `&` and `&&` qualifiers that `match` now has. The README still lists `g++-4.7` and `clang++-3.7` as tested compilers, but no CI job uses them now." {
+        file ".travis.yml" changed {
+            delete "    - os: linux\n      compiler: \"clang37\"\n      env: CXX=clang++-3.7\n      addons:\n        apt:\n          sources: [ 'ubuntu-toolchain-r-test', 'llvm-toolchain-precise-3.7' ]\n          packages: [ 'clang-3.7' ]\n    - os: linux\n      compiler: \"gcc47\"\n      env: CXX=g++-4.7 CXXFLAGS=\"-Wno-parentheses\"\n      addons:\n        apt:\n          sources: [ 'ubuntu-toolchain-r-test' ]\n          packages: [ 'g++-4.7' ]\n"
+        }
+    }
+}

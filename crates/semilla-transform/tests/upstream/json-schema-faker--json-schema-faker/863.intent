@@ -1,0 +1,268 @@
+step "The new option `outputTransform` lets a caller change or drop each generated value. `generate` calls it with the value, its schema, and the path of the value in the output, such as `/user/name`. A result of `undefined` omits the property or the array item. Look twice at the omitted array items: a transform that always drops one index can cut the rest of the array." {
+    step "`outputTransform` can return a value or a promise. The context of a generation, `GenerateContext`, now carries the function and `outputPath`. `outputPath` is a JSON pointer into the output and starts as `/` for the root. The old field `path` stays the path in the schema, such as `/properties/user`." {
+        file "src/types.ts" {
+            add field outputTransform in interface GenerateOptions
+            add field outputPath in interface GenerateContext
+            add field outputTransform in interface GenerateContext
+        }
+        file "src/index.ts" {
+            in fn generate {
+                add { outputPath: "/" }
+                add { outputTransform: normalizedOptions.outputTransform } after { propAliases: options?.propAliases }
+            }
+        }
+    }
+    step "`walk`, the function that generates the value of one schema, now passes its results through the transform. Children come before their parent, so the transform of an object sees its transformed properties. Four kinds of values skip the transform: the stubs at the depth limit, the products for an unknown `type`, strings from the `template` keyword, and values from `jsonPath`. If the transform throws inside a branch of `anyOf` or `oneOf`, the existing `catch` hides the error and tries the next branch." {
+        file "src/schema-walker.ts" {
+            add fn applyOutputTransform
+            in fn walk {
+                rewrite {
+                    if (typeof extResult === "string" && $c.maxLength !== undefined && extResult.length > $c.maxLength) {
+                        return extResult.slice(0, $c.maxLength);
+                    }
+                    return extResult;
+                } => {
+                    if (typeof extResult === "string" && $c.maxLength !== undefined && extResult.length > $c.maxLength) {
+                        return applyOutputTransform(extResult.slice(0, $c.maxLength), schema, $c);
+                    }
+                    return applyOutputTransform(extResult, schema, $c);
+                }
+                replace { return customExtResult; } => { return applyOutputTransform(customExtResult, schema, ctx); }
+                replace { return schema.default; } => { return applyOutputTransform(schema.default, schema, ctx); }
+                replace { return generateEnumConst(schema, ctx); } => { return applyOutputTransform(generateEnumConst(schema, ctx), schema, ctx); }
+                replace { return ctx.random.pick(schema.examples); } => { return applyOutputTransform(ctx.random.pick(schema.examples), schema, ctx); }
+                replace { return schema.example; } => { return applyOutputTransform(schema.example, schema, ctx); }
+                rewrite { return $g(ctx); } => { return applyOutputTransform($g(ctx), schema, ctx); } where $g in { generateNull, generateBoolean }
+                rewrite { return $g(schema, ctx); } => { return applyOutputTransform($g(schema, ctx), schema, ctx); } where $g in { generateNumber, generateInteger, generateString }
+                rewrite { return $g(schema, ctx); } => { return applyOutputTransform(await $g(schema, ctx), schema, ctx); } where $g in { generateObject, generateArray }
+            }
+        }
+    }
+    step "Each property gets its own context from `createPropertyContext`. It adds the key to `path` and to `outputPath`, and it writes `~` as `~0` and `/` as `~1` in `outputPath` only." {
+        file "src/generators/object.ts" {
+            add fn createPropertyContext
+            add fn encodeJsonPointerSegment
+            replace { { ...childCtx, path: `${childCtx.path}/${key}` } } => { createPropertyContext(childCtx, key) }
+            replace { { ...childCtx, path: `${childCtx.path}/${reqProp}` } } => { createPropertyContext(childCtx, reqProp) }
+            replace { { ...childCtx, path: `${childCtx.path}/${depPropName}` } } => { createPropertyContext(childCtx, depPropName) }
+        }
+    }
+    step "`generateObject` sets a key only when its value is not `undefined`. An omitted required property stays absent, so the output can violate the schema. An omitted key does not count for `minProperties`, so with `additionalProperties: false` the error `properties '…' were not found` can follow. A dropped property that has a `template` comes back, because the templates are filled in at the end." {
+        file "src/generators/object.ts" {
+            rewrite { result[$k] = await walk($s, $c); } => {
+                const value = await walk($s, $c);
+                if (value !== undefined) {
+                    result[$k] = value;
+                }
+            } where $c != { childCtx }
+            replace { nestedResult[nestedKey] = await walk(nestedSchema, { ...propCtx, path: `${propCtx.path}/${nestedKey}` }); } => {
+                const nestedCtx = createPropertyContext(propCtx, nestedKey);
+                const nestedValue = await walk(nestedSchema, nestedCtx);
+                if (nestedValue !== undefined) {
+                    nestedResult[nestedKey] = nestedValue;
+                }
+            }
+        }
+    }
+    step "Keys from `patternProperties`, from `additionalProperties`, and from the fill for `minProperties` follow the same rule. Before, these values got the context of the parent, so their `path` ended at `/properties` without the key. Now the key is in both paths." {
+        file "src/generators/object.ts" {
+            rewrite { result[key] = await walk($s, childCtx); } => {
+                const propCtx = createPropertyContext(childCtx, key);
+                const value = await walk($s, propCtx);
+                if (value !== undefined) {
+                    result[key] = value;
+                }
+            }
+        }
+    }
+    step "Each array item gets its index in `path` and in `outputPath`. Before, only the items of `prefixItems` had an index in `path`. The index is the current length of the result, or the tuple position for `prefixItems`. It can differ from the final index: a `contains` item goes to a random position, and an omitted tuple item shifts the later ones." {
+        file "src/generators/array.ts" {
+            add fn createItemContext
+            replace { itemCtx: GenerateContext = childCtx } => { itemCtx: GenerateContext }
+            replace { { ...childCtx, path: `${childCtx.path}/${i}` } } => { createItemContext(childCtx, i) }
+            rewrite { walk($s, childCtx) } => { walk($s, createItemContext(childCtx, result.length)) }
+            replace { walk(itemSchema, ctx) } => { walk(itemSchema, createItemContext(ctx, arr.length)) }
+        }
+    }
+    step "The helper `addItem` now tells three results apart instead of `true` and `false`. `omitted` means that the transform dropped the item, and `failed` means that no unique item was found. The loop over `prefixItems` skips an omitted item and still stops on `failed`." {
+        file "src/generators/array.ts" {
+            in let addItem {
+                replace { Promise<boolean> } => { Promise<"added" | "omitted" | "failed"> }
+                add { if (item === undefined) { return "omitted"; } }
+                rewrite { return true; } => { return "added"; }
+                replace { return false; } => { return "failed"; }
+            }
+            replace {
+                const success = await addItem(schema.prefixItems[i], itemCtx);
+                if (!success) break;
+            } => {
+                const status = await addItem(schema.prefixItems[i], itemCtx);
+                if (status === "failed") break;
+            }
+        }
+    }
+    step "The loop over `items` tries again after an omitted item. It stops after `targetLen * 20` omissions in a row, or 50 if that is more. The length does not grow on an omission, so each new try has the same path. A transform that always drops `/list/0` therefore gives an empty list, not a list without its first item." {
+        file "src/generators/array.ts" {
+            add {
+                let attempts = 0;
+                const maxAttempts = Math.max(targetLen * 20, 50);
+            }
+            replace {
+                const success = await addItem(itemSchema);
+                if (!success) break;
+            } => {
+                const status = await addItem(itemSchema, createItemContext(childCtx, result.length));
+                if (status === "added") {
+                    attempts = 0;
+                    continue;
+                }
+                attempts++;
+                if (status === "failed" || attempts >= maxAttempts) break;
+            }
+            comment "Stop if we can't generate more unique items" => ""
+        }
+    }
+    step "The search for a unique item, `contains`, `containsAll`, and the fill to `minItems` skip an omitted value. The skipped value uses up one of their limited tries. The array can then miss its `contains` item or stay below `minItems`, and no error reports it." {
+        file "src/generators/array.ts" {
+            rewrite { item = $w; } => {
+                item = $w;
+                if (item === undefined) {
+                    continue;
+                }
+            }
+            rewrite { let item = $w; } => {
+                let item = $w;
+                if (item === undefined) {
+                    continue;
+                }
+            } except in let addItem
+            add { if (item === undefined) { continue; } } after { const item = await walk(itemSchema, ctx); }
+        }
+    }
+}
+
+step "`generate` accepts the options `requiredOnly` and `ignoreProperties` of version 0.5.x again. Before, it ignored both without an error. They are not part of the public type `GenerateOptions`, so a TypeScript caller needs a cast." {
+    step "`normalizeGenerateOptions` translates the old options before the generation starts. `requiredOnly: true` sets `optionalsProbability` to 0 and `alwaysFakeOptionals` to `false`. If the caller also sets `optionalsProbability`, `requiredOnly` has no effect." {
+        file "src/index.ts" {
+            add interface LegacyGenerateOptions
+            add fn normalizeGenerateOptions
+        }
+    }
+    step "`ignoreProperties` becomes an output transform that returns `undefined` for a match. A string must equal the key, a regular expression tests the key, and a function gets the schema. The last path segment of an array item is its index, so the string `\"0\"` or `/^\\d/` also drops items. The value is generated first, so an ignored schema that cannot be generated still throws." {
+        file "src/index.ts" {
+            add fn createIgnorePropertiesTransform
+            add fn decodeJsonPointerSegment
+        }
+    }
+    step "When the caller also gives `outputTransform`, that function runs first. `ignoreProperties` then runs on its result with the same schema and path." {
+        file "src/index.ts" {
+            add fn composeOutputTransforms
+        }
+    }
+    step "`generate` now reads its settings from the translated options. The seed and the check of the schema version still read the original options, which hold the same values." {
+        file "src/index.ts" {
+            in fn generate {
+                add { const normalizedOptions = normalizeGenerateOptions(options); }
+                replace { options?.propAliases ? applyPropAliasesToSchema(schema, options.propAliases) : schema } => { normalizedOptions.propAliases ? applyPropAliasesToSchema(schema, normalizedOptions.propAliases) : schema }
+                replace { createFormatRegistry(options.formats) } => { createFormatRegistry(normalizedOptions.formats) }
+                replace { propAliases: options?.propAliases } => { propAliases: normalizedOptions.propAliases }
+                rewrite { options?.$f } => { normalizedOptions.$f } where $f not in { seed, validateSchemaVersion, propAliases }
+            }
+        }
+    }
+}
+
+step "A callback of `define`, which registers a custom keyword, now gets the active `GenerateContext` as its third argument. It can read `ctx.path` and `ctx.outputPath` to know where the generation is. Old callbacks with fewer parameters still work, and `this` stays the state of the keyword. The callback gets the live object, not a copy." {
+    file "src/extensions.ts" {
+        in type ExtensionCallback { add { ctx: GenerateContext } }
+        replace { entry.callback.call(entry.context, value, schema) } => { entry.callback.call(entry.context, value, schema, ctx) }
+    }
+}
+
+step "A merge of schemas now joins their `allOf` lists. Before, the `allOf` of the later schema replaced the earlier one, so only the last nested branch had an effect. `anyOf` and `oneOf` still keep only the list of the last schema." {
+    file "src/merge.ts" {
+        replace { if (source.allOf) target.allOf = source.allOf; } => {
+            if (source.allOf) {
+                target.allOf = [...(target.allOf ?? []), ...source.allOf];
+            }
+        }
+    }
+}
+
+step "`const` now wins over `default` when `useDefaultValue` is on. Before, a schema with both gave the `default`, also when it differed from the `const`. `default` still wins over `enum`, as before. No test of this change covers a schema with `const` and `default`." {
+    file "src/schema-walker.ts" {
+        in fn walk {
+            add {
+                // const
+                if ($isConst) { return applyOutputTransform(generateEnumConst(schema, ctx), schema, ctx); }
+            } before { if (ctx.useDefaultValue && schema.default !== undefined) { … } } {
+                move { schema.const !== undefined } to $isConst
+            }
+            replace { schema.const !== undefined || schema.enum !== undefined } => { schema.enum !== undefined }
+            comment "const / enum" => "// enum"
+        }
+    }
+}
+
+step "The counter of `autoIncrement` ignores the numeric segments of the schema path. The item index is now a part of `path`, so without this each array item would start its own sequence. Fields that differ only in a numeric segment, such as two tuple positions or the properties `1` and `2`, now share one counter. Keys from `patternProperties` or `additionalProperties` now count separately, and no new test covers these two changes." {
+    file "src/generators/integer.ts" {
+        replace { const counterKey = ctx.path; } => { const counterKey = getAutoIncrementCounterKey(ctx.path); }
+        add fn getAutoIncrementCounterKey
+    }
+}
+
+step "The tests prove the new option, the old options, the callback context, the `allOf` merge, and the sequences. They do not cover an omitted first item, `contains`, or `uniqueItems` together with a transform." {
+    step "The transform receives `/`, `/user`, and `/user/name`, and it can replace a nested value. A dropped property is absent, and a list of three without its last index has two items. `requiredOnly` with `ignoreProperties` leaves only the required property that no matcher selects. No test uses a regular expression as a matcher." {
+        add file "tests/unit/output-transform.test.ts"
+    }
+    step "The fixture runner now checks `onlyProps`, the exact set of keys of the result. The fixture `issue-514.json` already had this field, so its `requiredOnly` case is now really checked. The fixture `ignoreProperties.json` has it too, but it still does not run. Its `require` path does not lead to a module, and the test then returns early without a failure." {
+        file "tests/helpers/schema-faker-runner.ts" {
+            in interface SchemaFakerTestCase { add field onlyProps }
+            in fn runSchemaFakerTest { add { if (testCase.onlyProps !== undefined) { … } } }
+        }
+    }
+    step "A custom keyword at the root gets `/` for both paths. A keyword on a nested property gets `/properties/user/properties/name` as `path` and `/user/name` as `outputPath`." {
+        file "tests/unit/extensions.test.ts" {
+            in use "../../src/types.js" { add { GenerateContext } before { JsonSchemaObject } }
+            add { let receivedCtx: GenerateContext | undefined; }
+            replace { function (value, schema) { $..b } } => { function (value, schema, ctx) { $..b } }
+            add { receivedCtx = ctx; }
+            add { expect(receivedCtx?.path).toBe("/"); }
+            add { expect(receivedCtx?.outputPath).toBe("/"); }
+            add { test("passes the current GenerateContext to nested custom keywords", …); }
+        }
+    }
+    step "Two `allOf` branches that each hold their own `allOf` give an object with the four required properties. A unit test and a new fixture check the same schema." {
+        file "tests/unit/composition.test.ts" {
+            add { import type { JsonSchema } from "../../src/types.js"; }
+            add { test("preserves nested allOf constraints from multiple branches", …); }
+        }
+        add file "tests/schema-faker-tests/core/issues/issue-865.json"
+    }
+    step "Three array items with an `autoIncrement` field give 100001, 100002, and 100003, so the sequence continues across items. The second test proves that `default` still wins over `enum` when `useDefaultValue` is on." {
+        file "tests/unit/primitives.test.ts" {
+            add { test("preserves autoIncrement sequences across array items", …); }
+            add { test("prefers default over enum when useDefaultValue is enabled", …); }
+        }
+    }
+}
+
+step "The documents explain the move from 0.5.x and the new behavior. Some statements in them are wider than the code." {
+    step "The new guide maps the old options to the new ones. It tells users to replace `random` with `seed`, because `generate` does not read `random`. It says that `requiredOnly` omits optional properties, but not that `optionalsProbability` disables it. It says that a dropped item is omitted, but not that a fixed index can end the list early." {
+        add file "MIGRATION.md"
+    }
+    step "The README lists the third argument `ctx` of a `define` callback and explains the two paths. The `uuid` example now returns a random UUID only at `/user/id` and `fallback-id` at each other place." {
+        file "README.md" changed {
+            insert " with per-call `GenerateContext`" after "- Custom keyword extensions via `define()`"
+            replace " `value` (keyword value from schema) and `schema` (full schema). Use `this` to persist state across calls.\n" => ":\n- `value`: the keyword value from the schema\n- `schema`: the full schema node\n- `ctx`: the current `GenerateContext`\n\nUse `this` to persist extension-local state across calls. Use `ctx` when you need generation-time details such as the current schema path or output path.\n"
+            replace "define(\"uuid\", function() {\n  return crypto.randomUUID();\n" => "define(\"uuid\", function(_value, _schema, ctx) {\n  if (ctx.outputPath === \"/user/id\") {\n    return crypto.randomUUID();\n  }\n\n  return \"fallback-id\";\n"
+            insert "For nested properties, `ctx.path` is the schema traversal path and `ctx.outputPath` is the final generated-output JSON pointer.\n\n" before "### `reset(name?)`"
+        }
+    }
+    step "The README also shows a schema with two nested `allOf` branches and says that both now apply. A note near the end links to the migration guide." {
+        file "README.md" changed {
+            insert "### Composition behavior\n\nNested `allOf` constraints from multiple branches are preserved during merging. For example, schemas such as:\n\n```typescript\nconst schema = {\n  type: \"object\",\n  properties: {\n    root: {\n      allOf: [\n        { allOf: [{ properties: { a: { const: \"a\" } }, required: [\"a\"] }] },\n        { allOf: [{ properties: { b: { const: \"b\" } }, required: [\"b\"] }] },\n      ],\n    },\n  },\n  required: [\"root\"],\n};\n```\n\nnow retain both nested branches instead of discarding the earlier one during merge.\n\n" before "### `reset(name?)`"
+            insert "> Migration notes for older integrations are available in [MIGRATION.md](./MIGRATION.md).\n>\n" before "> If you rely on the original behavior"
+        }
+    }
+}

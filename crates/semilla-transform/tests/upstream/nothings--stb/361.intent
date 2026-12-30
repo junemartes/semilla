@@ -1,0 +1,246 @@
+step "`stbtt_InitFont` now accepts OpenType fonts that store their outlines in a `CFF ` table (most `.otf` files). Before, it returned 0 for each font without a `glyf` table. A font with a `glyf` table still loads as TrueType. This change adds no test for the new path." {
+    file "stb_truetype.h" {
+        step "A missing `loca` or `glyf` table no longer stops the load at this first check. The code after it still returns 0 for a font that has `glyf` but no `loca`." {
+            in fn stbtt_InitFont {
+                replace { !cmap || !info->loca || $head || !info->glyf || $hhea || $hmtx } => { !cmap || $head || $hhea || $hmtx }
+            }
+        }
+        step "A font without `glyf` must have a `CFF ` table, and only the first font in that table is read. The load returns 0 when the charstrings (the outline program of each glyph) are missing or not of type 2. A CID font, which has one dictionary for each group of glyphs, also fails without its glyph-to-dictionary map. Look twice: `info->cff` always gets a size of 512 MB, so the bounds checks do not stop reads past the end of a malformed file." {
+            in fn stbtt_InitFont {
+                add { if (info->glyf) { … } else { … } }
+            }
+        }
+        step "`stbtt__get_subrs` finds the local subroutines, which are shared pieces of charstrings, through the private dictionary of a font. It returns an empty buffer when the font has no private dictionary or no local subroutines." {
+            add fn stbtt__get_subrs
+        }
+        step "`cff.size` is the switch between the two formats: 0 means TrueType. `stbtt_InitFont` clears it first, so a caller can load a TrueType font into an `info` that held a CFF font." {
+            in fn stbtt_InitFont {
+                add { info->cff = stbtt__new_buf(NULL, 0); } after { info->fontstart = fontstart; }
+            }
+        }
+        step "The public struct `stbtt_fontinfo` grows by six `stbtt__buf` values, so its size changes for callers. `stbtt__buf`, a data pointer with a cursor and a size, stands in the public header because `stbtt_fontinfo` holds it by value. Look twice: its `data` field uses `stbtt_uint8`, which the header defines only under `STB_TRUETYPE_IMPLEMENTATION`. A file that includes the header without that macro does not compile, unless it defines the type itself." {
+            replace {
+                #endif
+                //////////////////////////////////////////////////////////////////////////////
+                //
+                // TEXTURE BAKING API
+                //
+                // If you use this API, you only have to call two functions ever.
+                //
+                typedef struct { $..fields } stbtt_bakedchar;
+            } => {
+                #endif
+                // private structure
+                typedef struct { stbtt_uint8 *data; int cursor; int size; } stbtt__buf;
+                //////////////////////////////////////////////////////////////////////////////
+                //
+                // TEXTURE BAKING API
+                //
+                // If you use this API, you only have to call two functions ever.
+                //
+                typedef struct { $..fields } stbtt_bakedchar;
+            }
+            in struct stbtt_fontinfo {
+                add field cff
+                add field charstrings
+                add field gsubrs
+                add field subrs
+                add field fontdicts
+                add field fdselect
+            }
+        }
+    }
+}
+
+step "The glyph functions choose the CFF or the TrueType code by `info->cff.size`. Shapes, boxes, and the empty test come from the charstring for a CFF font. The TrueType results do not change. Metrics and kerning still come from the `hmtx` and `kern` tables, so an OTF font with kerning only in `GPOS` gets none." {
+    file "stb_truetype.h" {
+        step "`stbtt_GetGlyphShape` becomes a dispatcher. The old body stays as `stbtt__GetGlyphShapeTT`, and its recursion for composite glyphs still goes through the public function." {
+            in fn stbtt_GetGlyphShape {
+                move { stbtt_int16 numberOfContours; … return num_vertices; } => {
+                    if (!info->cff.size)
+                        return stbtt__GetGlyphShapeTT(info, glyph_index, pvertices);
+                    else
+                        return stbtt__GetGlyphShapeT2(info, glyph_index, pvertices);
+                } to fn stbtt__GetGlyphShapeTT
+            }
+        }
+        step "`stbtt__GetGlyphShapeT2` runs the charstring two times: first to count the vertices, then to write them into one allocation. A failed charstring gives a NULL pointer and 0 vertices, so a caller that reads only the count sees a blank glyph. The result of `STBTT_malloc` is not checked, so a failed allocation leads to a write through NULL. A failure in the second run would leak the array." {
+            add fn stbtt__GetGlyphShapeT2
+        }
+        step "`stbtt_GetGlyphBox` gets the box of a CFF glyph from a run of its charstring. It ignores the result and always returns 1. A blank or broken CFF glyph thus reports success with a box of zeros, but a TrueType glyph without data returns 0." {
+            in fn stbtt_GetGlyphBox {
+                wrap { int g = stbtt__GetGlyfOffset(info, glyph_index); … if (y1) *y1 = ttSHORT(info->data + g + 8); } => {
+                    if (info->cff.size) {
+                        stbtt__GetGlyphInfoT2(info, glyph_index, x0, y0, x1, y1);
+                    } else {
+                        …
+                    }
+                }
+            }
+            add { static int stbtt__GetGlyphInfoT2(const stbtt_fontinfo *info, int glyph_index, int *x0, int *y0, int *x1, int *y1); }
+        }
+        step "`stbtt__GetGlyphInfoT2` returns the vertex count and writes the box, or zeros when the charstring fails. It tests only `x0` for NULL. A caller that passes `x0` but a NULL `y0`, `x1`, or `y1` crashes for a CFF font, while the TrueType code tests each pointer." {
+            add fn stbtt__GetGlyphInfoT2
+        }
+        step "`stbtt_IsGlyphEmpty` reports a CFF glyph as empty when its charstring gives no vertices. A charstring that fails also counts as empty." {
+            in fn stbtt_IsGlyphEmpty {
+                replace { int g = stbtt__GetGlyfOffset(info, glyph_index); } => {
+                    int g;
+                    if (info->cff.size)
+                        return stbtt__GetGlyphInfoT2(info, glyph_index, NULL, NULL, NULL, NULL) == 0;
+                    g = stbtt__GetGlyfOffset(info, glyph_index);
+                }
+            }
+        }
+        step "An assertion states that no CFF font reaches the `glyf` lookup, because such a font has no `glyf` table." {
+            in fn stbtt__GetGlyfOffset {
+                add { STBTT_assert(!info->cff.size); }
+            }
+        }
+    }
+}
+
+step "Shapes can now contain cubic curves, a new vertex type of the public API. Code that reads the vertices itself must handle `STBTT_vcubic` for CFF fonts. The header comment on `stbtt_GetGlyphShape` still describes only lines and quadratic curves." {
+    file "stb_truetype.h" {
+        step "`STBTT_vcubic` marks a cubic curve, and `cx1,cy1` hold its second control point. A project that defines its own `stbtt_vertex` or `STBTT_vmove` skips these definitions. It must supply the new part itself, or the implementation does not compile. The TrueType code never sets `cx1,cy1`, so they are undefined in those shapes." {
+            add { STBTT_vcubic }
+            replace { stbtt_vertex_type x,y,cx,cy; } => { stbtt_vertex_type x,y,cx,cy,cx1,cy1; }
+        }
+        step "The rasterizer turns each cubic vertex into line segments and then continues from its end point." {
+            in fn stbtt_FlattenCurves {
+                add { case STBTT_vcubic: … }
+            }
+        }
+        step "`stbtt__tesselate_cubic` splits a curve in half until it is flat enough. The measure is the squared length of the control polygon minus the squared length of the chord. The code itself calls this measure made up, so look twice at quality and speed. After more than 16 levels of splits, a part of the curve adds no point." {
+            add fn stbtt__tesselate_cubic
+        }
+    }
+}
+
+step "A new interpreter runs Type 2 charstrings and turns them into vertices or into a box. It draws lines, curves, and flex operators, and it follows subroutines. It skips hints and ignores the glyph width." {
+    file "stb_truetype.h" {
+        step "`stbtt__run_charstring` keeps a stack of 48 numbers and at most 10 nested subroutine calls. It returns 1 only at `endchar`. Stack errors, missing subroutines, and unknown operators return 0, and the text given to `STBTT__CSERR` is discarded. The arithmetic and storage operators are not implemented, so a glyph that uses one comes out blank. Arguments of `endchar`, an old way to build accented glyphs, are ignored without an error. Flex operators always draw two curves, also at small sizes. Look twice at the 16.16 numbers (byte 255): the code converts them as unsigned. A negative value such as -1.0 becomes 65535." {
+            add fn stbtt__run_charstring
+        }
+        step "`stbtt__csctx` holds the state of one run: the current point, the start of the contour, the box, and the output array. With `bounds` set, a run only counts vertices and grows the box." {
+            add { typedef struct { int bounds; … } stbtt__csctx; }
+            add macro STBTT__CSCTX_INIT
+        }
+        step "These two functions record one vertex. The box includes the control points of a curve, so it can be larger than the visible glyph." {
+            add fn stbtt__track_vertex
+            add fn stbtt__cstx_v
+        }
+        step "The drawing functions add relative moves, lines, and curves to the current point. The point stays a `float`, but each vertex is cut to an integer, not rounded. A new move or the end of the glyph closes an open contour with a line." {
+            step "A contour closes only when the current point differs from its start. Each move closes the contour before it." {
+                add fn stbtt__csctx_close_shape
+                add fn stbtt__csctx_rmove_to
+            }
+            step "A line gives a `STBTT_vline` vertex, and a curve gives a `STBTT_vcubic` vertex." {
+                add fn stbtt__csctx_rline_to
+                add fn stbtt__csctx_rccurve_to
+            }
+        }
+        step "`stbtt__get_subr` adds the bias that the format defines (107, 1131, or 32768, by the number of subroutines). A number out of range gives an empty buffer, and the interpreter then fails the glyph." {
+            add fn stbtt__get_subr
+        }
+        step "`stbtt__cid_get_glyph_subrs` finds the local subroutines of a glyph in a CID font through map format 3, or format 0, which a comment calls untested. Look twice at the case with no match: the line builds an empty buffer but has no `return`. The code then asks for dictionary -1, which fails an assertion, or reads a wrong place when assertions are off." {
+            add fn stbtt__cid_get_glyph_subrs
+        }
+    }
+}
+
+step "New helpers read the CFF data through `stbtt__buf`. A read at the end of a buffer gives 0. A seek out of range fails an `STBTT_assert`, so a malformed font can stop a program that has assertions on." {
+    file "stb_truetype.h" {
+        step "The basic helpers read big-endian numbers of 1 to 4 bytes and move the cursor. With assertions off, a seek out of range goes to the end of the buffer." {
+            step "These functions read or peek at bytes and move the cursor." {
+                replace {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                } => {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                    //////////////////////////////////////////////////////////////////////////
+                    //
+                    // stbtt__buf helpers to parse data from file
+                    //
+                    static stbtt_uint8 stbtt__buf_get8(stbtt__buf *b)
+                    {
+                        if (b->cursor >= b->size)
+                            return 0;
+                        return b->data[b->cursor++];
+                    }
+                }
+                add fn stbtt__buf_peek8 after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__buf_seek after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__buf_skip after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__buf_get after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add macro stbtt__buf_get16 after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add macro stbtt__buf_get32 after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            }
+            step "These functions make a buffer. `stbtt__buf_range` returns an empty buffer when the range does not fit in its source." {
+                add fn stbtt__new_buf after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__buf_range after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            }
+        }
+        step "A CFF INDEX is a counted list of byte ranges. `stbtt__cff_get_index` takes a whole INDEX and moves the cursor past it. `stbtt__cff_index_get` returns one entry. Only an assertion checks the entry number, so a glyph index out of range is not refused when assertions are off." {
+            add fn stbtt__cff_get_index after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            add fn stbtt__cff_index_count after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            add fn stbtt__cff_index_get after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+        }
+        step "A CFF DICT stores operands before their key, and two-byte keys get the bit `0x100`. `stbtt__dict_get_ints` leaves the output as it is when the key is missing, so the caller sets the defaults first." {
+            step "`stbtt__cff_int` reads one integer. It returns a 16-bit number (byte 28) without its sign, and the interpreter restores the sign with a cast. `stbtt__cff_skip_operand` steps over one operand, also over a real number, which it does not decode." {
+                add fn stbtt__cff_int after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__cff_skip_operand after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            }
+            step "`stbtt__dict_get` scans from the start for a key and returns its operands, or an empty buffer." {
+                add fn stbtt__dict_get after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+                add fn stbtt__dict_get_ints after {
+                    #define STBTT__NOTUSED(v)  (void)sizeof(v)
+                    #endif
+                }
+            }
+        }
+    }
+}

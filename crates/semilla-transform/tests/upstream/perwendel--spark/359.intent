@@ -1,0 +1,163 @@
+step "In the embedded server, a readable static file now wins over every Spark route and filter. Before, Jetty looked for a file only when no route or filter gave a body, so `get(\"/*\")` hid all static files. Look twice at access control: a `before` filter that calls `halt(401)` no longer protects a static file. The unchanged README still says that routes come first." {
+    step "`MatcherFilter` runs Spark's filters and routes for each request. It now calls `StaticFiles.consume` first and returns when a file was sent, so `before`, route, and `after` code does not run. The check ignores the HTTP method: a `POST` to the path of a file also gets the file. In a servlet container, a request with no file is now looked up twice, because `SparkFilter` does its own lookup first." {
+        file "src/main/java/spark/webserver/MatcherFilter.java" {
+            add { import spark.staticfiles.StaticFiles; }
+            in fn doFilter {
+                add {
+                    // handle static resources
+                    boolean consumedByStaticFile = StaticFiles.consume(httpRequest, httpResponse);
+                }
+                add { if (consumedByStaticFile) { return; } }
+            }
+        }
+    }
+    step "The file lookup of `SparkFilter`, the entry point in a servlet container, becomes `StaticFiles.consume`. It copies the first readable match to the response and returns true, or returns false. It sets no content type and no cache headers, which embedded users got from Jetty's `ResourceHandler` before. It does not close the input stream of the file." {
+        file "src/main/java/spark/servlet/SparkFilter.java" {
+            in fn doFilter {
+                move { if (ServletStaticFiles.staticResourceHandlers() != null) { … } } => {
+                    // handle static resources
+                    boolean consumed = StaticFiles.consume(httpRequest, response);
+                    if (consumed) {
+                        return;
+                    }
+                } to fn consume in class StaticFiles in file "src/main/java/spark/staticfiles/ServletStaticFiles.java" after { private static boolean externalStaticResourcesSet = false; } {
+                    comment "handle static resources" => ""
+                    replace { ServletStaticFiles.staticResourceHandlers() != null } => { staticResourceHandlers != null }
+                    replace { : ServletStaticFiles.staticResourceHandlers() } => { : staticResourceHandlers }
+                    replace { response.getOutputStream() } => { servletResponse.getOutputStream() }
+                    replace { return; } => { return true; }
+                    add { return false; } after { if (ServletStaticFiles.staticResourceHandlers() != null) { … } }
+                }
+            }
+        }
+    }
+    step "The imports of the lookup go from `SparkFilter` to `StaticFiles` with the code." {
+        file "src/main/java/spark/servlet/SparkFilter.java" {
+            move { import spark.resource.AbstractFileResolvingResource; } to file "src/main/java/spark/staticfiles/ServletStaticFiles.java"
+            remove { import spark.resource.AbstractResourceHandler; }
+            move { import spark.utils.IOUtils; } to file "src/main/java/spark/staticfiles/ServletStaticFiles.java"
+        }
+        file "src/main/java/spark/staticfiles/ServletStaticFiles.java" {
+            add { import javax.servlet.ServletResponse; } after { import java.util.List; }
+            add { import javax.servlet.http.HttpServletRequest; } after { import java.util.List; }
+        }
+    }
+}
+
+step "`staticFileLocation` and `externalStaticFileLocation` now configure one global `StaticFiles` class in both modes. Embedded mode now uses the rules of servlet mode. A second call only logs a warning and the first folder stays, where the last call won before. A classpath folder inside a JAR is now refused with a logged error, because the setup needs a real directory." {
+    step "`SparkInstance`, the object behind the static `Spark` API, configures the folder at once and sets its flag in each mode. Before, it did so only in a servlet container. The flag is set also when `StaticFiles` rejects the folder, so a later call with a correct folder is ignored." {
+        file "src/main/java/spark/SparkInstance.java" {
+            in fn staticFileLocation {
+                replace { if (ServletFlag.isRunningFromServlet()) { $..body } } => { $..body }
+            }
+            in fn externalStaticFileLocation {
+                replace { if (ServletFlag.isRunningFromServlet()) { $..body } } => { $..body }
+            }
+        }
+    }
+    step "`ServletStaticFiles` is renamed to `StaticFiles` and replaces the old class of that name. The checks and the log texts of its two `configure…` methods stay the same. Its three public getters go away, and the methods now read the flags directly." {
+        file "src/main/java/spark/staticfiles/ServletStaticFiles.java" => "src/main/java/spark/staticfiles/StaticFiles.java" {
+            replace { isStaticResourcesSet() } => { staticResourcesSet }
+            replace { isExternalStaticResourcesSet() } => { externalStaticResourcesSet }
+            remove fn isStaticResourcesSet
+            remove fn isExternalStaticResourcesSet
+            remove fn staticResourceHandlers
+        }
+        rename class ServletStaticFiles => StaticFiles
+        rewrite { import spark.staticfiles.ServletStaticFiles; } => { import spark.staticfiles.StaticFiles; }
+    }
+    step "The class comment now says that `StaticFiles` holds the configuration. Two TODO lines name open work: `Cache-Control` and `ETag` support, and the question whether global state is a problem." {
+        file "src/main/java/spark/staticfiles/ServletStaticFiles.java" {
+            doc class ServletStaticFiles
+        }
+    }
+}
+
+step "`Spark.stop()` now clears the static file setup, but a restart in the same process cannot set a folder a second time. `StaticFiles.clear()` drops the handlers, while the two `servlet…LocationSet` flags in `SparkInstance` stay true. A later `staticFileLocation` call then only logs a warning, and no static file is served. Before, an embedded restart kept its folders; no test covers a restart." {
+    file "src/main/java/spark/SparkInstance.java" {
+        in fn stop { add { StaticFiles.clear(); } }
+    }
+    file "src/main/java/spark/staticfiles/ServletStaticFiles.java" {
+        add fn clear before { public static void configureStaticResources(String folder) { … } }
+    }
+}
+
+step "The embedded server no longer adds Jetty handlers for static files. The public interface `SparkServer` loses two parameters of `ignite`, so each other implementation or caller must change." {
+    step "`ignite` drops `staticFilesFolder` and `externalFilesFolder` in the interface, in `JettySparkServer`, and in the call in `SparkInstance.init`." {
+        file "src/main/java/spark/SparkServer.java" {
+            remove { String staticFilesFolder }
+            remove { String externalFilesFolder }
+            doc fn ignite
+        }
+        file "src/main/java/spark/webserver/JettySparkServer.java" {
+            in fn ignite {
+                remove { String staticFilesFolder }
+                remove { String externalFilesFolder }
+            }
+        }
+        file "src/main/java/spark/SparkInstance.java" {
+            in fn init {
+                remove { staticFileFolder }
+                remove { externalStaticFileFolder }
+            }
+        }
+    }
+    step "Only WebSocket handlers now make a list of Jetty handlers. With static folders and no WebSocket, `MatcherFilter` now answers an unknown path itself with Spark's 404 page. Before, it left the request to the next Jetty handler." {
+        file "src/main/java/spark/SparkInstance.java" {
+            in fn hasMultipleHandlers {
+                replace { staticFileFolder != null || externalStaticFileFolder != null || webSocketHandlers != null } => { webSocketHandlers != null }
+            }
+        }
+        file "src/main/java/spark/webserver/JettySparkServer.java" {
+            in fn ignite {
+                replace { staticFilesFolder == null && externalFilesFolder == null && $rest } => { $rest }
+                comment "Handle static file routes" => "// Handle web socket routes"
+                remove { StaticFiles.setLocationIfPresent(…); }
+                remove { StaticFiles.setExternalLocationIfPresent(…); }
+            }
+            remove { import spark.staticfiles.StaticFiles; }
+        }
+    }
+    step "The old `StaticFiles` class goes away with its two public methods, `setLocationIfPresent` and `setExternalLocationIfPresent`. They built the Jetty `ResourceHandler` objects. The renamed `ServletStaticFiles` takes its file and its name." {
+        file "src/main/java/spark/staticfiles/StaticFiles.java" {
+            remove { package spark.staticfiles; … import spark.utils.Assert; }
+            remove { public class StaticFiles { … } }
+        }
+    }
+}
+
+step "The new `StaticFilesTest` proves the case of the pull request on an embedded server: static files are served although a `/*` route throws `NotFoundException`. No test covers a filter in front of a static file, the content type, or a method other than `GET`." {
+    step "The tests get two classpath pages, a CSS file, and one external file with status 200 and the exact body. After each file, `/hello` must still reach its route. A path with no file must reach the `/*` route and return the mapped 404 body." {
+        add file "src/test/java/spark/StaticFilesTest.java"
+    }
+    step "`page.html` is the new page in the `public` folder that `testStaticFilePageHtml` reads." {
+        add file "src/test/resources/public/page.html"
+    }
+}
+
+step "The servlet test now uses its own external file, `externalFileServlet.html`, and deletes it at the end. Before, it wrote `externalFile.html` in the temporary directory, the same name that `GenericIntegrationTest` uses, and left it there." {
+    step "`MyApp`, the application under test, publishes the file name and keeps the file in a static field, so the test class can use both." {
+        file "src/test/java/spark/servlet/MyApp.java" {
+            remove { import java.io.IOException; }
+            in class MyApp {
+                add { public static final String EXTERNAL_FILE = "externalFileServlet.html"; }
+                add { static File tmpExternalFile; }
+            }
+            in fn init {
+                replace { File tmpExternalFile = new File($a, "externalFile.html"); } => { tmpExternalFile = new File($a, EXTERNAL_FILE); }
+            }
+        }
+    }
+    step "`ServletTest` requests the new name and still expects status 200 and the same content. `tearDown` deletes the file when `MyApp` created it." {
+        file "src/test/java/spark/servlet/ServletTest.java" {
+            in fn tearDown { add { if (MyApp.tmpExternalFile != null) { … } } }
+            in fn testExternalStaticFile { replace { "/externalFile.html" } => { "/" + MyApp.EXTERNAL_FILE } }
+        }
+    }
+    step "Two edits change no behavior: `testUtil` becomes private, and the `CountDownLatch` import goes to the top." {
+        file "src/test/java/spark/servlet/ServletTest.java" {
+            replace { static SparkTestUtil testUtil; } => { private static SparkTestUtil testUtil; }
+            move { import java.util.concurrent.CountDownLatch; } to before { import org.eclipse.jetty.server.Connector; }
+        }
+    }
+}

@@ -1,0 +1,31 @@
+step "The protobuf extension can now map a message that has a field with an underscore in its name, such as `message_content`. `ProtobufHelper` finds the generated Java methods of a field by reflection, and it now looks for `getMessageContent`. Before, it looked for `getMessage_content`, which protoc does not generate. ModelMapper resolves every field of the message, so one such field stopped the full mapping with \"Cannot get the member\"." {
+    file "extensions/protobuf/src/main/java/org/modelmapper/protobuf/ProtobufHelper.java" {
+        step "`formatMethodName` is the new name of `firstCharToUpperCase`. All five lookups use it: `builder`, `getter`, `setterForBuilder`, `setter`, and `hasMethod`. A name with an underscore goes to the new conversion. A name without one still gets only an upper-case first letter." {
+            rename fn firstCharToUpperCase => formatMethodName
+            in fn firstCharToUpperCase {
+                add { if (str.contains("_")) { return formatSnakeCaseMethodName(str); } }
+            }
+        }
+        step "`formatSnakeCaseMethodName` drops an underscore and copies the next character, in upper case if it is `a` to `z`. It keeps an underscore at the end of the name, and one that directly follows a dropped underscore. Look twice at unusual names: `a__b` gives `A_b`, `a_` gives `A_`, and `foo_1bar` gives `Foo1bar`. protoc uses `AB`, `A`, and `Foo1Bar`, so the getter lookup still fails for these names. No test covers them." {
+            add fn formatSnakeCaseMethodName
+        }
+        step "`CASE_MASK` is the one bit that differs between the lower-case and the upper-case form of an ASCII letter. The conversion flips it with XOR, which is correct only because the code first checks for `a` to `z`." {
+            add field CASE_MASK
+        }
+    }
+}
+
+step "A new test maps a Java object to a protobuf builder that has the field `message_content`. It proves the write direction only. No test reads a message with such a field, which uses `getter` and `hasMethod`." {
+    file "extensions/protobuf/src/test/java/org/modelmapper/protobuf/ProtobufModuleTest.java" {
+        step "`shouldMapNameWithUnderScore` maps the `messageContent` property of `MessageDto` to `TestMessage.Builder` and expects the same text in the built message. It sets `NameTokenizers.UNDERSCORE` for the destination, so that ModelMapper splits the field name at the underscore. The default is `CAMEL_CASE`, and no test shows the result with it." {
+            add { import org.modelmapper.convention.NameTokenizers; }
+            add { import org.modelmapper.protobuf.pojo.TestMessageProto.TestMessage; }
+            add { import static org.testng.Assert.assertEquals; }
+            add class MessageDto
+            add fn shouldMapNameWithUnderScore
+        }
+    }
+    step "`TestMessageProto` is the output of protoc for the test message `TestMessage`. The message has one field, `message_content`, of the wrapper type `google.protobuf.StringValue`. Its accessors have camel-case names, such as `getMessageContent`, `setMessageContent`, and `getMessageContentBuilder`. The header names the source `TestMessage.proto`, but the pull request does not add that file. The protobuf package is `cn.hashdata.cloudmgr.account`, not a ModelMapper name." {
+        add file "extensions/protobuf/src/test/java/org/modelmapper/protobuf/pojo/TestMessageProto.java"
+    }
+}

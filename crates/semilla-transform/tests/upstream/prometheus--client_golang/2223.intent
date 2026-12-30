@@ -1,0 +1,129 @@
+step "When no status is set, `ReadFrom` of the instrumented response writer no longer sends 200 before it reads the source. If the source fails or ends before its first byte, the handler can still set its own status. Before, the client got 200 while `InstrumentHandlerCounter` counted the status that the handler set too late. The pull request text says that the first 512 bytes go through `Write`, but the code has no such copy. So its claims of a header after 1024 bytes and of a new Content-Length for bodies of 512 to 1023 bytes do not hold." {
+    file "prometheus/promhttp/delegator.go" {
+        step "`ReadFrom` leaves the implicit 200 to the wrapped writer, which commits it during the copy. If no status was recorded during the copy and at least one byte was copied, the delegator, which is the instrumented response writer, records 200 afterward. Look twice at a copy of zero bytes with an error: net/http can already have committed 200 when it rejects the first write. A later `WriteHeader(502)` is then still counted as 502 although the client got 200." {
+            in fn readerFromDelegator.ReadFrom {
+                remove { if !d.wroteHeader { d.WriteHeader(http.StatusOK) } }
+                add { if !d.wroteHeader && n > 0 { … } }
+            }
+        }
+        step "The wrapped `ReadFrom` now receives `reader`. It is the unchanged source when a status is already set. Otherwise the two wrappers of the next steps can replace it." {
+            in fn readerFromDelegator.ReadFrom {
+                replace { re io.Reader } => { src io.Reader }
+                add { reader := src } before { if !d.wroteHeader { … } }
+                replace { ReadFrom(re) } => { ReadFrom(reader) }
+            }
+        }
+    }
+}
+
+step "`InstrumentHandlerTimeToWriteHeader` now observes the time of the first read that returns data, not the time of the call to `ReadFrom`. If the source yields no data and the handler sets no status, it normally observes nothing; before, it observed a 200. If package net sends a file with sendfile after a flush outside the delegator, no read is seen. The time then includes the whole file transfer, and no test covers this late record." {
+    file "prometheus/promhttp/delegator.go" {
+        step "`firstReadObserver` wraps the source and records 200 at the first read with `n > 0`, unless the source set a status during that read. With an `io.LimitedReader`, it puts the source back into `R` before each read. It installs itself again only after a read of zero bytes, around the reader that is then in `R`. This order lets nested delegators each record once and then leaves the original source visible." {
+            add struct firstReadObserver after { func (d hijackerDelegator) Hijack() (…) { … } }
+            add fn firstReadObserver.Read after { func (d hijackerDelegator) Hijack() (…) { … } }
+        }
+        step "`SyscallConn` gives package net the descriptor of the source, so that sendfile stays possible while the observer is in place. It returns `errors.ErrUnsupported` when the source has no descriptor." {
+            add fn firstReadObserver.SyscallConn after { func (d hijackerDelegator) Hijack() (…) { … } }
+            add { "errors" }
+            add { "syscall" }
+        }
+        step "`ReadFrom` installs the observer only when a header observer exists and no status is set. A header observer is the callback that only `InstrumentHandlerTimeToWriteHeader` passes to the delegator. For an `io.LimitedReader`, such as the one from `io.CopyN`, it changes the caller's `R` during the copy and passes the same reader on. The deferred function puts the source back if the observer is still there, and keeps a reader that the source installed. Any other source stays behind the wrapper for the full copy, so a bare socket no longer has the concrete type that splice needs." {
+            in fn readerFromDelegator.ReadFrom {
+                add { if !d.wroteHeader && d.observeWriteHeader != nil { … } } before { if !d.wroteHeader { … } }
+            }
+        }
+    }
+}
+
+step "A source with a `WriteTo` method keeps that method when `ReadFrom` wraps it, so net/http still sees the write sizes of the source. A buffered copy could split a write that exceeds Content-Length, and a part of the body would then be sent. When the copy goes through `WriteTo`, a status that is still open is recorded at the first `Write` call, because even an empty write can commit the header." {
+    file "prometheus/promhttp/delegator.go" {
+        step "`observedWriterTo` calls `WriteTo` of the source with a `headerObservingWriter`, which records 200 just before it forwards the first write. If a status is already recorded, the source gets the destination itself and can see its type." {
+            add struct observedWriterTo after { func (d hijackerDelegator) Hijack() (…) { … } }
+            add fn observedWriterTo.WriteTo after { func (d hijackerDelegator) Hijack() (…) { … } }
+            add struct headerObservingWriter after { func (d hijackerDelegator) Hijack() (…) { … } }
+            add fn headerObservingWriter.Write after { func (d hijackerDelegator) Hijack() (…) { … } }
+        }
+        step "`ReadFrom` uses this wrapper for each `io.WriterTo` source while no status is set, also without a header observer. For a source with a descriptor, such as a file, the wrapper also exposes `syscall.Conn` for sendfile. A `*net.TCPConn` without a header observer is passed as it is, so package net can use splice." {
+            in fn readerFromDelegator.ReadFrom {
+                add { if wt, ok := src.(io.WriterTo); ok && !d.wroteHeader { … } } before { if !d.wroteHeader { … } }
+            }
+        }
+    }
+}
+
+step "`recordHeader` holds the status bookkeeping of `WriteHeader`, so `ReadFrom` can record a status without sending a header. `WriteHeader` behaves as before: it notifies the observer only once, stores the last code, and forwards every call." {
+    file "prometheus/promhttp/delegator.go" {
+        in fn responseWriterDelegator.WriteHeader {
+            move { if r.observeWriteHeader != nil && !r.wroteHeader { … }; r.status = code; r.wroteHeader = true } => { r.recordHeader(code); } to fn recordHeader {
+                comment "Only call observeWriteHeader for the 1st time" => "// Call the observer once, even if the handler calls WriteHeader again."
+            }
+            add comment "// Forward every call so the wrapped writer can report a repeated final header." before { r.ResponseWriter.WriteHeader(code) }
+        }
+    }
+}
+
+step "The delegator tests prove when a status is recorded and which source type the wrapped writer sees. They do not prove that sendfile or splice really runs." {
+    file "prometheus/promhttp/delegator_test.go" {
+        step "On a real server, a failed source lets the handler answer 502 and an empty source lets it answer 204. A short source gives 200. In each case the client status, `Status()`, and the single observation agree, and `Written()` equals the copied bytes." {
+            add fn TestReaderFromDelegator
+        }
+        step "With two nested delegators, a read of no data records nothing and the first byte gives one observation for each. After that byte, `R` of the `io.LimitedReader` is the original source again. The limit is used up as in a direct copy." {
+            add fn TestReaderFromDelegatorObservesFirstRead
+        }
+        step "A source can set status 201 and replace `R` of its `io.LimitedReader` during a read. Both changes survive, for a read of zero bytes and for a read of one byte." {
+            add type readFunc
+            add fn readFunc.Read
+            add fn TestReaderFromDelegatorPreservesChangesMadeDuringRead
+        }
+        step "A `net.Buffers` source that makes one empty write records 200 although zero bytes are copied. The helper `readFromFunc` turns a function into the `ReadFrom` of a fake writer." {
+            add type readFromFunc
+            add fn readFromFunc.ReadFrom
+            add fn TestReaderFromDelegatorRecordsEmptyWrite
+        }
+        step "Without a header observer, the writer receives the original `*net.TCPConn`. With one, it receives a wrapper that still implements `io.WriterTo`." {
+            add fn TestReaderFromDelegatorTCPSource
+        }
+        step "A file exposes its descriptor before the first read, both bare and inside an `io.LimitedReader`. The lookup of the descriptor records no header." {
+            add fn TestReaderFromDelegatorExposesFileBeforeFirstRead
+        }
+        step "The new tests need these standard packages for servers, sources, and errors." {
+            add { "bytes" }
+            add { "errors" }
+            add { "io" }
+            add { "net" }
+            add { "net/http/httptest" }
+            add { "os" }
+            add { "strings" }
+            add { "syscall" }
+            add { "testing/iotest" }
+        }
+    }
+}
+
+step "The middleware tests run real servers and prove that instrumentation does not change the copied bytes, the errors, or the flush." {
+    file "prometheus/promhttp/instrument_server_test.go" {
+        step "The handler declares 768 bytes and copies from a source of 1024 bytes. The counter and the header timer give the same count and error from `io.Copy` as the plain handler, and the client gets the first 768 bytes. The plain handler is the reference because Go 1.27 changes the length check." {
+            add fn TestInstrumentHandlerReadFromContentLength before { func TestLabelCheck(…) { … } }
+        }
+        step "An earlier write exceeds the Content-Length of 1 and is rejected, then a flush sends the header outside the delegator. A timed `ReadFrom` then copies as many bytes as a plain one." {
+            add fn TestTimeToWriteHeaderReadFromAfterRejectedWrite before { func TestLabelCheck(…) { … } }
+        }
+        step "The source yields 512 bytes and then blocks. The client must still receive the header and these bytes within 5 seconds. This contradicts the pull request text, which says that net/http now sends the header only after 1024 bytes." {
+            add fn TestTimeToWriteHeaderReadFromFlushesBeforeNextRead before { func TestLabelCheck(…) { … } }
+        }
+        step "Over TLS, `io.CopyN` from a UDP socket delivers a full datagram of 1024 bytes. A shorter first read would lose the rest of the datagram, so the timer must not limit the read size." {
+            add fn TestTimeToWriteHeaderTLSReadFromUDP before { func TestLabelCheck(…) { … } }
+        }
+        step "Over TLS and over a Unix socket, a `strings.Reader` writes 64 KiB against a declared 40 KiB. `ReadFrom` returns zero bytes and `http.ErrContentLength`, and the client gets no body. The timer observes one header. The Unix case is skipped when the platform cannot open such a socket." {
+            add fn TestTimeToWriteHeaderReadFromWriterTo before { func TestLabelCheck(…) { … } }
+            add fn testTimeToWriteHeaderReadFromWriterTo before { func TestLabelCheck(…) { … } }
+        }
+        step "The new tests need these standard packages for payloads, sockets, deadlines, and errors." {
+            add { "bytes" }
+            add { "errors" }
+            add { "net" }
+            add { "strings" }
+            add { "time" }
+        }
+    }
+}

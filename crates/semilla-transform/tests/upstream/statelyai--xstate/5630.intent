@@ -1,0 +1,282 @@
+step "When an event selects a transition function that has no effects, the function now runs one time. Before, the machine ran it once to select the transition and several times to execute it. Selection now stores the returned value, and execution uses this value. Look twice at functions that catch errors: an effect that they catch during selection is lost." {
+    step "Selection returns a record in place of a boolean. `enabled` is true when the function returned a value or started an effect. `reusable` is true for each normal return, also when the function caught the error of an effect. Execution then does not call the function again, so that effect never runs." {
+        file "packages/core/src/stateUtils.ts" {
+            add type TransitionSelectionResult
+            replace { function transitionToHasEffect($..params) { $..body } } => { function evaluateTransitionFunction($..params): TransitionSelectionResult { $..body } }
+            in fn transitionToHasEffect {
+                remove { let hasEffect = false }
+                replace { if (hasEffect) { return true } } => { if (err === transitionEffectSignal) { return { enabled: true, result: undefined, reusable: false } } }
+                replace { return res !== undefined } => { return { enabled: res !== undefined, result: res, reusable: true } }
+            }
+            in fn hasEffect {
+                replace { return transitionToHasEffect($..args) } => { return evaluateTransitionFunction($..args).enabled }
+            }
+        }
+    }
+    step "An effect during selection throws one shared error, `transitionEffectSignal`. The enqueue object, through which a function starts effects, is now created once for the module. The `catch` compares the identity of the error. A function that catches the signal and throws its own error now fails, but before it counted as enabled." {
+        file "packages/core/src/system.ts" {
+            add const transitionEffectSignal
+        }
+        file "packages/core/src/stateUtils.ts" {
+            add { import { transitionEffectSignal, transitionEffectTargets } from './system.ts' }
+            add { const triggerTransitionEffect = $trigger } {
+                move { () => { hasEffect = true; throw new Error('Effect triggered'); } } to $trigger {
+                    remove { hasEffect = true; }
+                    replace { new Error('Effect triggered') } => { transitionEffectSignal }
+                }
+            }
+            remove { const triggerEffect = … }
+            move { createEnqueueObject({ emit: triggerEffect, … }, …) } => { getTransitionEffectEnqueue() } to fn getTransitionEffectEnqueue {
+                wrap { createEnqueueObject(…) } => { return (transitionEffectEnqueue ??= …); }
+            }
+            rename local triggerEffect => triggerTransitionEffect
+            add { let transitionEffectEnqueue: ReturnType<typeof createEnqueueObject> | undefined }
+        }
+    }
+    step "Selection now passes the real parent actor, not a stub that has only `send`. While the function runs, `_relay` throws the signal for each event to that parent, so `parent.send` selects the transition but delivers nothing yet. A root actor now gets `undefined`, so a function that only calls `parent?.send(…)` and returns nothing is no longer enabled there. `snapshot.can` tests with an actor that has no parent, so it now returns false for such a function, also in a child." {
+        file "packages/core/src/system.ts" {
+            add const transitionEffectTargets
+            in fn _relay {
+                add { if (transitionEffectTargets.length && transitionEffectTargets.includes(target)) { … } }
+            }
+        }
+        file "packages/core/src/stateUtils.ts" {
+            add { const parent = self._parent } after { let res }
+            add { if (parent) { transitionEffectTargets.push(parent) } } after { let res }
+            in fn transitionToHasEffect {
+                replace { parent: { send: triggerEffect } as any } => { parent }
+                replace { try { $..run } catch (err) { $..caught } } => { try { $..run } catch (err) { $..caught } finally { if (parent) { transitionEffectTargets.pop(); } } }
+            }
+        }
+    }
+    step "A map from transition to selection record goes from `macrostep` through the state nodes to `evaluateCandidate`, which fills it. `macrostep` makes a new map for the external event and for each internal event, then gives it to `microstep`. Eventless (`always`) transitions get no map, so their functions still run again for execution." {
+        file "packages/core/src/stateUtils.ts" {
+            add type TransitionSelectionResults
+            in fn transitionNode {
+                add { selectionResults?: TransitionSelectionResults }
+                rewrite { $node.next(snapshot, event, self) } => { $node.next(snapshot, event, self, selectionResults) }
+                rewrite { transitionNode($a, $b, snapshot, event, self) } => { transitionNode($a, $b, snapshot, event, self, selectionResults) }
+            }
+            in fn evaluateCandidate {
+                add { selectionResults?: TransitionSelectionResults }
+                replace { return transitionToHasEffect($..args) } => {
+                    const evaluation = evaluateTransitionFunction($..args)
+                    selectionResults?.set(candidate, evaluation)
+                    return evaluation.enabled
+                }
+            }
+            in fn microstep { add { selectionResults?: TransitionSelectionResults } }
+            in fn macrostep {
+                add { const selectionResults: TransitionSelectionResults = new Map() }
+                add { let selectionResults: TransitionSelectionResults | undefined }
+                add { selectionResults = new Map() }
+                rewrite { nextSnapshot.machine.getTransitionData($a, $b, actorScope.self) } => { nextSnapshot.machine.getTransitionData($a, $b, actorScope.self, selectionResults) }
+                in stmt { const step = microstep(transitions, …) } { add { selectionResults } after { internalQueue } }
+                in stmt { const step = microstep(enabledTransitions, …) } { add { selectionResults } after { internalQueue } }
+            }
+        }
+        file "packages/core/src/StateNode.ts" {
+            in use "./stateUtils.ts" { add { type TransitionSelectionResults } }
+            in fn next {
+                add { selectionResults?: TransitionSelectionResults }
+                replace { evaluateCandidate(candidate, event, snapshot, this, self) } => { evaluateCandidate(candidate, event, snapshot, this, self, selectionResults) }
+            }
+        }
+        file "packages/core/src/StateMachine.ts" {
+            in use "./stateUtils.ts" { add { type TransitionSelectionResults } }
+            in fn getTransitionData {
+                add { selectionResults?: TransitionSelectionResults }
+                replace { transitionNode(this.root, snapshot.value, snapshot, event, self) } => { transitionNode(this.root, snapshot.value, snapshot, event, self, selectionResults) }
+            }
+        }
+        file "packages/core/src/types.ts" {
+            in interface AnyStateMachine { add { selectionResults?: Map<AnyTransitionDefinition, unknown> } }
+        }
+    }
+    step "`getTransitionResult` uses the stored value when the record is reusable, with empty action and event lists. Otherwise it calls the function as before, with an enqueue object that collects the effects." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn getTransitionResult {
+                replace { options?: { resolveActions?: boolean } } => { options?: { resolveActions?: boolean; selectionResult?: TransitionSelectionResult } }
+                inline let enqueue
+                replace { transition.to(transitionArgs, $enqueue) } => {
+                    options?.selectionResult?.reusable
+                        ? options.selectionResult.result
+                        : transition.to(transitionArgs, $enqueue)
+                }
+            }
+        }
+    }
+}
+
+step "Within one microstep, the result of each transition function is computed once and shared. Before, the conflict check, the exit set, the domain, and the entry each called the function again. A function with effects now runs once for selection and once for execution. It runs one more time when the event selects several transitions." {
+    step "`createTransitionResultResolver` returns a lookup that caches the results of transition functions only. A transition object with a `context` or `input` mapper still resolves again at each lookup, although the message speaks of cached planning." {
+        file "packages/core/src/stateUtils.ts" {
+            add type ResolvableTransition
+            add type TransitionResultResolver
+            add fn createTransitionResultResolver
+        }
+    }
+    step "The helpers for conflicts, targets, domains, and exit sets take this lookup in place of `event` and `actorScope`. Their selection rules stay the same." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn removeConflictingTransitions {
+                replace { event: AnyEventObject, actorScope: AnyActorScope } => { resolveTransition: TransitionResultResolver }
+                replace { computeExitSet([transition], stateNodeSet, snapshot, event, actorScope) } => { computeExitSet([transition], stateNodeSet, snapshot, resolveTransition) }
+            }
+            in fn getEffectiveTargetStates {
+                replace { event: AnyEventObject, actorScope: AnyActorScope } => { resolveTransition: TransitionResultResolver }
+                replace { getEffectiveTargetStates($a, snapshot, event, actorScope) } => { getEffectiveTargetStates($a, snapshot, resolveTransition) }
+            }
+            in fn getTransitionDomain {
+                replace { event: AnyEventObject, actorScope: AnyActorScope } => { resolveTransition: TransitionResultResolver }
+                replace { getEffectiveTargetStates(transition, snapshot, event, actorScope) } => { getEffectiveTargetStates(transition, snapshot, resolveTransition) }
+            }
+            in fn computeExitSet {
+                replace { event: AnyEventObject, actorScope: AnyActorScope } => { resolveTransition: TransitionResultResolver }
+                replace { getTransitionDomain(transition, snapshot, event, actorScope) } => { getTransitionDomain(transition, snapshot, resolveTransition) }
+            }
+            rewrite { getTransitionResult(transition, snapshot, event, actorScope, { resolveActions: false }) } => { resolveTransition(transition) }
+        }
+    }
+    step "`microstep` uses one lookup for the exit, the actions, and the entry. This lookup resolves actions, so the first call can create spawned actors before the exit functions of the states run. Before, that call came after them." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn microstep {
+                replace { const getCurrentTransitionResult = (transition: Parameters<typeof getTransitionResult>[0]) => getTransitionResult(transition, currentSnapshot, event, actorScope) } => { const getCurrentTransitionResult = createTransitionResultResolver(currentSnapshot, event, actorScope, true, selectionResults) }
+                replace { computeExitSet(filteredTransitions, mutStateNodeSet, currentSnapshot, event, actorScope) } => { computeExitSet(filteredTransitions, mutStateNodeSet, currentSnapshot, getCurrentTransitionResult) }
+                replace { getTransitionDomain(transition, currentSnapshot, event, actorScope) } => { getTransitionDomain(transition, currentSnapshot, getCurrentTransitionResult) }
+                replace { getEffectiveTargetStates(transition, currentSnapshot, event, actorScope) } => { getEffectiveTargetStates(transition, currentSnapshot, getCurrentTransitionResult) }
+                rewrite { getTransitionResult(transition, currentSnapshot, event, actorScope, { resolveActions: false }) } => { getCurrentTransitionResult(transition) }
+            }
+        }
+    }
+    step "The conflict check uses a separate lookup that does not create actors. For eventless transitions, that lookup gets no selection records." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn selectEventlessTransitions {
+                replace { removeConflictingTransitions($a, $b, snapshot, event, actorScope) } => { removeConflictingTransitions($a, $b, snapshot, createTransitionResultResolver(snapshot, event, actorScope, false)) }
+            }
+        }
+    }
+}
+
+step "A microstep skips work that cannot change the state. The result is the same as before." {
+    step "One selected transition cannot conflict with another, so the conflict check runs only for two or more." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn microstep {
+                replace { removeConflictingTransitions(transitions, mutStateNodeSet, currentSnapshot, event, actorScope) } => {
+                    transitions.length === 1
+                        ? transitions
+                        : removeConflictingTransitions(transitions, mutStateNodeSet, currentSnapshot, createTransitionResultResolver(currentSnapshot, event, actorScope, false, selectionResults))
+                }
+            }
+        }
+    }
+    step "`changesState` is true when a transition has a target or sets `reenter`. When it is false, for example for a context update only, `microstep` does not compute the states to exit or to enter. The initial microstep always enters states." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn microstep {
+                add { const changesState = … }
+                replace { !isInitial } => { !isInitial && changesState }
+                wrap { enterStates(); } => { if (isInitial || changesState) { … } }
+            }
+        }
+    }
+}
+
+step "`macrostep` returns early when the event queue is empty and no state node of the machine has an `always` transition. Before, it scanned the active states for eventless transitions after each event." {
+    step "The machine computes `_hasEventlessTransitions` once, in its constructor, from all its state nodes." {
+        file "packages/core/src/StateMachine.ts" {
+            add field _hasEventlessTransitions
+            add { this._hasEventlessTransitions = … }
+        }
+    }
+    step "The exit needs the exact value `false`. A machine object without the optional field still does the scan." {
+        file "packages/core/src/types.ts" {
+            in interface AnyStateMachine { add { _hasEventlessTransitions?: boolean } }
+        }
+        file "packages/core/src/stateUtils.ts" {
+            in fn macrostep {
+                add { if (!internalQueue.length && snapshot.machine._hasEventlessTransitions === false) { … } }
+            }
+        }
+    }
+}
+
+step "Actors no longer build inspection records when no inspector is attached. An inspector that attaches while a transition runs can miss the records from before that moment." {
+    step "The optional system method `_hasInspectionObservers` tells if an inspector is attached. The isolated system for pure transitions always answers false. A system without the method counts as inspected." {
+        file "packages/core/src/system.ts" {
+            in interface ActorSystem { add { _hasInspectionObservers?: () => boolean } }
+            in class RuntimeSystem { add fn _hasInspectionObservers }
+        }
+        file "packages/core/src/snapshotActorRef.ts" {
+            add { _hasInspectionObservers: () => false }
+        }
+    }
+    step "The actor builds the `@xstate.actor` event, the `@xstate.transition` event, and the list of executed actions only for an inspector. It still clears the collected records after each transition." {
+        file "packages/core/src/createActor.ts" {
+            replace { this.system._sendInspectionEvent({ type: '@xstate.actor', $..facts }); } => { if (this.system._hasInspectionObservers?.() ?? true) { this.system._sendInspectionEvent({ type: '@xstate.actor', $..facts }); } }
+            replace { (this._collectedActions ??= []).push($action); } => { if (this.system._hasInspectionObservers?.() ?? true) { (this._collectedActions ??= []).push($action); } }
+            wrap { this.system._sendInspectionEvent({ type: '@xstate.transition', … }); } => { if (this.system._hasInspectionObservers?.() ?? true) { … } }
+        }
+    }
+    step "`macrostep` collects microsteps for an inspector, and always for the init event. An actor computes its initial state in the constructor, before the caller can call `actor.system.inspect`. If the root `onError` handles an error of that initial computation, an inspector that attaches later no longer sees this microstep. The fast path `_transitionFast` still collects its microstep every time." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn addMicrostep {
+                wrap { const collectedMicrosteps = … (actorScope.self as any)._collectedMicrosteps = collectedMicrosteps; } => { if (event.type === XSTATE_INIT || (actorScope.system._hasInspectionObservers?.() ?? true)) { … } }
+            }
+        }
+    }
+}
+
+step "The lookup of candidate transitions for an event does less work. The candidates and their order stay the same." {
+    step "Each state node keeps its candidates in its own `Map`, with the event descriptor key as the key. Before, the shared `memo` helper held them under a string with a prefix." {
+        file "packages/core/src/StateNode.ts" {
+            add field _candidateCache
+            in fn next {
+                replace { const candidates: Array<AnyTransitionDefinition> = memo(this, `candidates-${getEventDescriptorKey(event)}`, () => getCandidates(this, event)); } => {
+                    const descriptorKey = getEventDescriptorKey(event)
+                    let candidates = this._candidateCache?.get(descriptorKey)
+                    if (!candidates) {
+                        candidates = getCandidates(this, event);
+                        (this._candidateCache ??= new Map()).set(descriptorKey, candidates)
+                    }
+                }
+            }
+        }
+    }
+    step "The key has the same text as before: the event type, plus `|` and the legacy type if the event has one. The function no longer builds an array for it." {
+        file "packages/core/src/stateUtils.ts" {
+            in fn getEventDescriptorKey {
+                replace { return getEventTypeAliases(event).join('|') } => {
+                    const legacyType = getLegacyEventType(event)
+                    return legacyType ? `${event.type}|${legacyType}` : event.type
+                }
+            }
+        }
+    }
+}
+
+step "The snapshot from before the first microstep no longer gets a link to its actor. `initialTransition` still links the initial snapshot that it returns. A snapshot that the machine makes between these two has no link." {
+    file "packages/core/src/StateMachine.ts" {
+        in fn _getPreInitialState {
+            replace { createMachineSnapshot($config, this, actorScope.self) } => { createMachineSnapshot($config, this) }
+        }
+    }
+}
+
+step "New tests cover the reuse of results, the parent during selection, and the initial microsteps. They do not cover a function that catches the error of an effect, or `snapshot.can` with `parent?.send`." {
+    step "Four tests send one event to a running actor. A context update calls its function exactly once. A child function gets the real parent, and a root function gets `undefined`. A `parent.send` in a child function reaches the parent exactly once." {
+        file "packages/core/test/transition.test.ts" {
+            add { it('does not repeatedly resolve a selected transition during a microstep', …) }
+            add { it('resolves a selected transition with the real parent', …) }
+            add { it('resolves a root transition with an undefined parent', …) }
+            add { it('does not send to the parent during transition selection', …) }
+        }
+    }
+    step "An inspector that attaches after `createActor` and before `start` still sees the one initial microstep of an `always` transition." {
+        file "packages/core/test/inspect.test.ts" {
+            add { it('actor.system.inspect(…) captures initial microsteps before start', …) }
+        }
+    }
+}
+
+step "The changeset announces a patch release of `xstate` with better throughput for event bursts, child delivery, and compound and parallel machines." {
+    add file ".changeset/faster-v6-runtime.md"
+}

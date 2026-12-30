@@ -1,0 +1,63 @@
+step "The `LexicalPreservingPrinter` (it keeps the original layout) can now remove or replace the trailing comment of a statement that ends its container, such as the last one of a `switch` entry. The same holds for the statement of an `if`, `else`, or `while` without braces. Before, `removeComment()` removed the statement and kept the comment, and `setLineComment(…)` threw an `IllegalStateException`. The token of such a comment is in the text of an ancestor, which the old search did not read. One defect stays open: removal of the comment also removes its end of line, so the next line joins the statement (#5395)." {
+    file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/LexicalPreservingPrinter.java" {
+        step "Removal and replacement of a comment now both get the text to edit from `findTextOfComment`. It first looks for a trailing comment on the line of the node, also in the texts of ancestors. When it finds none, it uses `findTextHolding` as before, which searches the container and the texts nested in it." {
+            in fn concretePropertyChange {
+                rewrite { findTextHolding($..args) } => { findTextOfComment($..args) }
+            }
+            add fn findTextOfComment
+        }
+        step "`findTextOfTrailingComment` starts at the commented node and reads its container's text up to the end of the line. It returns that text when the comment is there. It goes up to the next ancestor only when the text ends before the line does. It returns empty at an end of line, at a node missing from its parent's text, or at a parent with no stored text." {
+            add fn findTextOfTrailingComment
+        }
+        step "The token search also accepts the text of an ancestor, where the commented node is not a direct child. It then looks first on the rest of the line after the child that contains the node. So an equal comment without a range on another statement is not taken by mistake. When that line has no match, the search still falls back to the full text." {
+            in fn findTokenTextElementForComment {
+                replace { if (nodeIndex != NodeText.NOT_FOUND) { $..found } } => {
+                    if (nodeIndex != NodeText.NOT_FOUND) { $..found } else {
+                        // The node ends a child of this text, and its comment is written after that child on the same line
+                        int ancestorIndex = findAncestorOfCommentedNode(oldValue, nodeText);
+                        if (ancestorIndex != NodeText.NOT_FOUND) {
+                            List<TokenTextElement> matchingTokens =
+                                    findTokenTextElementForComment(oldValue, endOfLineFrom(ancestorIndex, elements));
+                            if (!matchingTokens.isEmpty()) {
+                                return matchingTokens;
+                            }
+                        }
+                    }
+                }
+            }
+            add fn findAncestorOfCommentedNode
+            text "may have the same content and the same range." => "may have the same content and the same range. The\n         * text may also be the one of an ancestor: the comment is then searched after the child that contains the node."
+        }
+    }
+}
+
+step "When a statement that ends its container is removed or replaced, its old trailing comment now goes with it. Before, the comment stayed in the output. This changes the printed result for callers of `remove()`, `replace(…)`, and setters such as `setThenStmt(…)`. A comment without a range, such as one set in code, is still kept in this case (#5388)." {
+    file "javaparser-core/src/main/java/com/github/javaparser/printer/lexicalpreservation/Difference.java" {
+        step "The search for the comment moves into an overload that takes the container, its text, and a start index. The old method calls it with the current node and position, so a comment on the same text is removed as before. When the text ends before the line does, the overload calls itself on the parent's text, just after the container. It stops at an end of line, at a parent with no stored text, or when the parent's text does not hold the container." {
+            add {
+                private void removeCommentAtTheEndOfTheLine(
+                        Node removedNode, Node container, NodeText containerText, int startIndex) {
+                    List<TextElement> elements = containerText.getElements();
+                    $start:stmt
+                    $loop:stmt
+                    …
+                }
+            } after { private void removeCommentAtTheEndOfTheLine(Node removedNode) { … } } {
+                move { int index = originalIndex; } to $start {
+                    rename originalIndex => startIndex
+                }
+                move { while (index < originalElements.size() && !originalElements.get(index).isNewline()) { … } } to $loop {
+                    rename originalIndex => startIndex
+                    rename originalElements => elements
+                    rename nodeText => containerText
+                    add comment "// The spaces between the node and its comment are removed too" before { while (index > originalIndex && …) { … } }
+                }
+            }
+            add { removeCommentAtTheEndOfTheLine(removedNode, node, nodeText, originalIndex); }
+        }
+    }
+}
+
+step "The new `Issue5394Test` proves both fixes on `switch` entries and on `if` and `else` without braces. It covers removal, replacement by a line or block comment, a second replacement, and equal comments on three statements. It also covers removal and replacement of the statement itself. No test covers `while`. One test shows that a block comment `/* entry */` after `b();` stays when `b()` is removed. The parser gives that comment to the next `switch` entry, not to `b()`. The tests that remove a comment ignore white space other than the end of a line comment. So they do not show the joined line of #5395." {
+    add file "javaparser-core-testing/src/test/java/com/github/javaparser/printer/lexicalpreservation/Issue5394Test.java"
+}

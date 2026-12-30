@@ -1,0 +1,246 @@
+step "When libcurl's URL API rejects a URL or a part, most errors now name the part that is wrong. Before, almost all of these cases returned `CURLUE_MALFORMED_INPUT` (3). An application that compares the result with that code must now handle the new codes. A transfer still reports `CURLE_URL_MALFORMAT` for each new code, the default result of `Curl_uc_to_curlcode`." {
+    step "The public enum gets 12 codes with the values 18 to 29. They come after the old codes, so no old value changes. Only the end marker `CURLUE_LAST` moves, from 18 to 30." {
+        file "include/curl/urlapi.h" {
+            add { CURLUE_NO_ZONEID, … CURLUE_BAD_USER } after { CURLUE_NO_FRAGMENT }
+            add comment "/* 29 */" before { CURLUE_LAST }
+        }
+    }
+    step "On an empty handle, a URL with no scheme returns `CURLUE_BAD_SCHEME`, unless the caller sets `CURLU_DEFAULT_SCHEME` or `CURLU_GUESS_SCHEME`. A URL whose scheme is longer than 40 bytes or contains a space gets the same code, because the parser does not see a scheme there. The scan of a detected scheme cannot fail, because `Curl_is_absolute_url` accepts only letters, digits, `+`, `-`, and `.`. `curl_url_set` also returns the code for a `CURLUPART_SCHEME` value of more than 40 bytes." {
+        file "lib/urlapi.c" {
+            in fn seturl {
+                in stmt { if(junkscan(schemep, flags)) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_SCHEME } }
+                in stmt { if(!(flags & (CURLU_DEFAULT_SCHEME|CURLU_GUESS_SCHEME))) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_SCHEME } }
+            }
+            in fn curl_url_set {
+                in stmt { if(strlen(part) > MAX_SCHEME_LEN) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_SCHEME } }
+            }
+        }
+    }
+    step "A URL with a scheme and more than three slashes after the colon returns `CURLUE_BAD_SLASHES`. Zero slashes cannot reach this check, because `Curl_is_absolute_url` sees a scheme only when a slash follows the colon." {
+        file "lib/urlapi.c" {
+            in fn seturl { in stmt { if((i < 1) || (i>3)) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_SLASHES } } }
+        }
+    }
+    step "A URL with no text at the place of the host, such as `http://?query`, returns the old code `CURLUE_NO_HOST`. `CURLU_NO_AUTHORITY` still permits the empty host." {
+        file "lib/urlapi.c" {
+            in fn seturl { in stmt { if(!(flags & CURLU_NO_AUTHORITY)) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_NO_HOST } } }
+        }
+    }
+    step "The four checks that are only for `file:` URLs return `CURLUE_BAD_FILE_URL`. They reject a URL of six bytes or less, such as `file:/`, and a drive letter on a system other than Windows, MS-DOS, and Cygwin. They also reject a host other than `localhost` or `127.0.0.1`. Windows builds accept other hosts, but not one with a forbidden character or with no slash after it." {
+        file "lib/urlapi.c" {
+            in fn seturl { in stmt { if(url_has_scheme && !strcmp(schemebuf, "file")) } {
+                rewrite { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_FILE_URL } except in stmt { if((i < 1) || (i>3)) }, in stmt { if(junkscan(schemep, flags)) }, in stmt { if(!(flags & (CURLU_DEFAULT_SCHEME|CURLU_GUESS_SCHEME))) }, in stmt { if(!(flags & CURLU_NO_AUTHORITY)) }
+            } }
+        }
+    }
+    step "Most syntax errors in a numeric IPv6 host return `CURLUE_BAD_IPV6`, from the port parser or from the host check." {
+        file "lib/urlapi.c" {
+            step "`Curl_parse_port` returns it for a forbidden character in the address, an empty or unclosed zone id, or something other than `:` after the bracket." {
+                in fn Curl_parse_port { rewrite { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_IPV6 } }
+            }
+            step "`hostname_check` returns it for a host shorter than `[::]`, a missing end bracket, a forbidden character, or an address that `Curl_inet_pton` refuses." {
+                in fn hostname_check {
+                    in stmt { if(hlen < 4) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_IPV6 } }
+                    in stmt { if(hostname[hlen] != ']') } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_IPV6 } }
+                    replace { if(hostname[len] == '%') { $..zone } else return CURLUE_MALFORMED_INPUT; } => { if(hostname[len] == '%') { $..zone } else return CURLUE_BAD_IPV6; }
+                    in stmt { if(1 != Curl_inet_pton(AF_INET6, hostname, dest)) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_IPV6 } }
+                }
+            }
+            step "One zone id error keeps `CURLUE_MALFORMED_INPUT`, with a new comment that asks if it is impossible to reach. It is reachable: the loop above stops after 15 characters, so a URL with a longer zone id gets this generic code." {
+                in fn hostname_check {
+                    in stmt { if(!i || (']' != *h)) } { add comment "/* impossible to reach? */" before { return CURLUE_MALFORMED_INPUT; } }
+                }
+            }
+        }
+    }
+    step "A host name with a space, a carriage return, or a line feed returns `CURLUE_BAD_HOSTNAME`. A failed percent-decode of the host returns it too, which includes a decoded control byte and a failed allocation." {
+        file "lib/urlapi.c" {
+            in fn hostname_check { in stmt { if(hlen != len) return … } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_HOSTNAME } } }
+            in fn decode_host { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_HOSTNAME } }
+        }
+    }
+    step "`curl_url_set` with `CURLUPART_HOST` returns `CURLUE_BAD_HOSTNAME` for a space or a line break, and for each host that `hostname_check` refuses. It drops the more exact result of `hostname_check`. A bad IPv6 address, an empty host, and a failed allocation of the zone id thus all give `CURLUE_BAD_HOSTNAME` here." {
+        file "lib/urlapi.c" {
+            in fn curl_url_set {
+                in stmt { if(strlen(part) != len) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_HOSTNAME } }
+                in stmt { if(hostname_check(u, (char *)newp)) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_HOSTNAME } }
+            }
+        }
+    }
+    step "`curl_url_set` with `CURLUPART_PORT` returns the old code `CURLUE_BAD_PORT_NUMBER` when text follows the number, as in `56 78`. A number out of range already returned this code." {
+        file "lib/urlapi.c" {
+            in fn curl_url_set { in stmt { if(*endp) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_PORT_NUMBER } } }
+        }
+    }
+    step "`parse_hostname_login` returns `CURLUE_BAD_LOGIN` when it cannot split the login text. For a URL within the length limit, the splitter fails only when an allocation fails. So this code can also mean out of memory." {
+        file "lib/urlapi.c" {
+            in fn parse_hostname_login { in stmt { if(ccode) } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_LOGIN } } }
+        }
+    }
+}
+
+step "The URL parser now scans each part on its own for control bytes and spaces, so the error can name the part. Before, it scanned the path with query and fragment as one text, and the host with login and port as another. The new order changes some results: look twice at `CURLU_URLENCODE` and at URLs with more than one error." {
+    step "The fragment, the query, and the path are scanned in this order, and the first bad one gives the code. The scan now runs after the `CURLU_URLENCODE` step, not before it. With that flag, a space in these parts is therefore encoded and accepted, also without `CURLU_ALLOW_SPACE`; control bytes still fail. The message does not name this change, and no test covers it." {
+        file "lib/urlapi.c" {
+            in fn seturl {
+                add { if(junkscan(fragment, flags)) return CURLUE_BAD_FRAGMENT; } after { *fragment++ = 0; }
+                add { if(junkscan(query, flags)) return CURLUE_BAD_QUERY; } after { *query++ = 0; }
+                move { if(junkscan(path, flags)) return CURLUE_MALFORMED_INPUT; } to before { if(!path[0]) … } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_PATH } }
+            }
+        }
+    }
+    step "The host scan now runs after the login and the port are cut off, and returns `CURLUE_BAD_HOSTNAME`. The port parser sees the unscanned text first, so a space in the port now gives `CURLUE_BAD_PORT_NUMBER`." {
+        file "lib/urlapi.c" {
+            in fn seturl {
+                move { if(junkscan(hostname, flags)) return CURLUE_MALFORMED_INPUT; } to before { if(0 == strlen(hostname) && (flags & CURLU_NO_AUTHORITY)) … } { replace { CURLUE_MALFORMED_INPUT } => { CURLUE_BAD_HOSTNAME } }
+                move comment "Parse the login details" to before { result = parse_hostname_login(u, &hostname, flags); }
+            }
+        }
+    }
+    step "`parse_hostname_login` scans the user, the password, and the options before it stores each one. Bad options return `CURLUE_BAD_LOGIN`, because they have no code of their own. With `CURLU_DISALLOW_USER`, a bad user name now returns `CURLUE_USER_NOT_ALLOWED`, because that check runs first. A transfer then reports `CURLE_LOGIN_DENIED`, not `CURLE_URL_MALFORMAT`." {
+        file "lib/urlapi.c" {
+            in fn parse_hostname_login {
+                add { if(junkscan(userp, flags)) { result = CURLUE_BAD_USER; goto out; } } before { u->user = userp; }
+                wrap { u->password = passwdp; } => { { if(junkscan(passwdp, flags)) { result = CURLUE_BAD_PASSWORD; goto out; } … } }
+                wrap { u->options = optionsp; } => { { if(junkscan(optionsp, flags)) { result = CURLUE_BAD_LOGIN; goto out; } … } }
+            }
+        }
+    }
+    step "The `out` path of `parse_hostname_login` now clears the three login fields of the handle after it frees the strings. A bad password can fail after `u->user` is set. Without the reset, `parseurl` would free the same user string again." {
+        file "lib/urlapi.c" {
+            in fn parse_hostname_login { add { u->user = NULL; … u->options = NULL; } after { free(optionsp); } }
+        }
+    }
+    step "`junkscan`, the function that finds the bad bytes, moves above `parse_hostname_login`, its new first caller. Its code stays the same. Its inner comment about a generic error code is now out of date, because each caller knows the part." {
+        file "lib/urlapi.c" { move { static bool junkscan(…) { … } } to after { static char *concat_url(…) { … } } }
+    }
+    step "The comment at the host loop now says that the text up to the path also contains the port number." {
+        file "lib/urlapi.c" {
+            in fn seturl {
+                comment "find end of host name" => ""
+                add comment "/* find the end of the host name + port number */" before { while(*p && !HOSTNAME_END(*p)) … }
+            }
+        }
+    }
+}
+
+step "`curl_url_get` with `CURLUPART_ZONEID` returns the new code `CURLUE_NO_ZONEID` when the URL has no zone id. The message says that it returned `CURLUE_OK` before. The old code returned `CURLUE_UNKNOWN_PART`, the start value of `ifmissing`." {
+    file "lib/urlapi.c" {
+        in fn curl_url_get { add { ifmissing = CURLUE_NO_ZONEID; } after { ptr = u->zoneid; } }
+    }
+}
+
+step "`curl_url_strerror` returns a text for each new code and shorter texts for ten old codes. A program that compares these texts must change." {
+    step "Each of the 12 new codes has its own text, so none of them falls through to `CURLUcode unknown`." {
+        file "lib/strerror.c" {
+            in fn curl_url_strerror { add { case CURLUE_NO_ZONEID: … case CURLUE_BAD_USER: return "Bad user"; } before { case CURLUE_LAST: … } }
+        }
+    }
+    step "The texts for missing parts start with `No` in place of `There is no`. The texts for malformed input and for a bad port number are also shorter." {
+        file "lib/strerror.c" {
+            in fn curl_url_strerror {
+                text "There is no " => "No "
+                text "A malformed input was passed to a URL API function" => "Malformed input to a URL function"
+                text "The port number was" => "Port number was"
+            }
+        }
+    }
+}
+
+step "Test 1560 (`lib1560.c`) now expects the exact code for each bad URL and each bad part. The bad inputs that it already had stay the same." {
+    step "The URL parse table proves that a space in one part names that part. Two inputs are new: a fragment with a space, and `imap` login options with a space." {
+        file "tests/libtest/lib1560.c" {
+            in var get_parts_list {
+                add { {"https://user:password@example.net/get?this=and#but frag then", "", CURLU_DEFAULT_SCHEME, 0, CURLUE_BAD_FRAGMENT} } before { {"https://user:password@example.net/get?this=and what", "", …} }
+                add { {"imap://user:pass;opt ion@server/path", "", CURLU_DEFAULT_SCHEME, 0, CURLUE_BAD_LOGIN} } after { {"https://u ser:password@example.net/get?this=and-what", "", …} }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_QUERY} } where $url == { "https://user:password@example.net/get?this=and what" }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_PATH} } where $url == { "https://user:password@example.net/ge t?this=and-what" }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_PASSWORD} } where $url == { "https://user:pass word@example.net/get?this=and-what" }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_USER} } where $url == { "https://u ser:password@example.net/get?this=and-what" }
+            }
+        }
+    }
+    step "The same table expects the scheme, IPv6, file URL, host name, and slash codes for its other bad URLs." {
+        file "tests/libtest/lib1560.c" {
+            in var get_parts_list {
+                replace { {"htt ps://user:password@example.net/get?this=and-what", "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {"htt ps://user:password@example.net/get?this=and-what", "", $flags, 0, CURLUE_BAD_SCHEME} }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_IPV6} } where $url in { "http://[ab.be:1]/x", "http://[ab.be]/x" }
+                rewrite { {$url, $out, 0, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, 0, 0, CURLUE_BAD_FILE_URL} } where $url in { "file://hello.html", "file:/" }
+                rewrite { {$url, "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, "", $flags, 0, CURLUE_BAD_HOSTNAME} } where $url in { "https:// example.com?check", "https://e x a m p l e.com?check" }
+                replace { {"http:////user:password@example.com:1234/path/html?query=name#anchor", "", $flags, 0, CURLUE_MALFORMED_INPUT} } => { {"http:////user:password@example.com:1234/path/html?query=name#anchor", "", $flags, 0, CURLUE_BAD_SLASHES} }
+            }
+        }
+    }
+    step "The table for whole URLs proves the codes for a plain or encoded bad byte in the host, a space in the port, control bytes in the path, an empty host, an empty IPv6 zone id, and a missing or bad scheme. `file:./` gives `CURLUE_BAD_SCHEME`, not the file URL code, because no slash follows the colon." {
+        file "tests/libtest/lib1560.c" {
+            in var get_url_list {
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_BAD_HOSTNAME} } where $url in { "https://%20", "https://%41%0d", "https://127.0. 1" }
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_BAD_SCHEME} } where $url in { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA://hostname/path", "htt\x02://host/file", " http://host/file", "file:./", "example.com/path/html" }
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_BAD_IPV6} } where $url == { "https://[fe80::20c:29ff:fe9c:409b%]:1234" }
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_BAD_PORT_NUMBER} } where $url in { "http:/@example.com: 123/", "http:/@example.com:123 /" }
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_BAD_PATH} } where $url in { "http://host/file\r", "http://host/file\n\x03" }
+                rewrite { {$url, $out, $flags, 0, CURLUE_MALFORMED_INPUT} } => { {$url, $out, $flags, 0, CURLUE_NO_HOST} } where $url == { "custom-scheme://?expected=test-bad" }
+            }
+        }
+    }
+    step "The table for `curl_url_set` on single parts proves the codes for a scheme of 41 bytes, the port `56 78`, a host of spaces, and an empty host." {
+        file "tests/libtest/lib1560.c" {
+            in var set_parts_list {
+                replace { "scheme=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc,", $out, $get, $set, CURLUE_OK, CURLUE_MALFORMED_INPUT } => { "scheme=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc,", $out, $get, $set, CURLUE_OK, CURLUE_BAD_SCHEME }
+                replace { "port=56 78,", $out, $get, $set, CURLUE_OK, CURLUE_MALFORMED_INPUT } => { "port=56 78,", $out, $get, $set, CURLUE_OK, CURLUE_BAD_PORT_NUMBER }
+                replace { "scheme=https,host=  ,path= ,user= ,password= ,query= ,fragment= ,", $out, $get, $set, CURLUE_OK, CURLUE_MALFORMED_INPUT } => { "scheme=https,host=  ,path= ,user= ,password= ,query= ,fragment= ,", $out, $get, $set, CURLUE_OK, CURLUE_BAD_HOSTNAME }
+                replace { "host=\"\",", $out, $get, $set, CURLUE_OK, CURLUE_MALFORMED_INPUT } => { "host=\"\",", $out, $get, $set, CURLUE_OK, CURLUE_BAD_HOSTNAME }
+            }
+        }
+    }
+    step "The new `get_nothing` reads nine parts from an empty handle, but it cannot fail the test. It only prints to stderr and always returns 0, and test 1560 compares only stdout. For the zone id it expects `CURLUE_OK`, but the library returns `CURLUE_NO_ZONEID`. So each run prints a line about an unexpected code, and nothing proves the zone id fix." {
+        file "tests/libtest/lib1560.c" {
+            add fn get_nothing
+            in fn test { add { if(get_nothing()) return 7; } before { if(scopeid()) return 6; } }
+        }
+    }
+}
+
+step "Two tests with recorded output follow the new texts and codes." {
+    step "Test 1538 prints the text of each code. It now expects the shorter texts, the 12 new texts, and the unknown code at 30 in place of 18." {
+        file "tests/data/test1538" changed {
+            replace "u3: A malformed input was passed to a URL API function" => "u3: Malformed input to a URL function"
+            replace "u4: The port" => "u4: Port"
+            replace "u10: There is no" => "u10: No"
+            replace "u11: There is no" => "u11: No"
+            replace "u12: There is no" => "u12: No"
+            replace "u13: There is no" => "u13: No"
+            replace "u14: There is no" => "u14: No"
+            replace "u15: There is no" => "u15: No"
+            replace "u16: There is no" => "u16: No"
+            replace "u17: There is no" => "u17: No"
+            insert "u18: No zoneid part in the URL\nu19: Bad file:// URL\nu20: Bad fragment\nu21: Bad hostname\nu22: Bad IPv6 address\nu23: Bad login part\nu24: Bad password\nu25: Bad path\nu26: Bad query\nu27: Bad scheme\nu28: Unsupported number of slashes\nu29: Bad user\n" before "u18: CURLUcode unknown"
+            replace "u18: CURLUcode unknown" => "u30: CURLUcode unknown"
+        }
+    }
+    step "Test 1559 sets parts of 10000000 bytes. The scheme now gives code 27, `Bad scheme`. The URL and the user stay at code 3 with the new text, because the general length limit keeps `CURLUE_MALFORMED_INPUT`." {
+        file "tests/data/test1559" changed {
+            replace "bytes URL == 3 (A malformed input was passed to a URL API function)" => "bytes URL == 3 (Malformed input to a URL function)"
+            replace "bytes scheme == 3 (A malformed input was passed to a URL API function)" => "bytes scheme == 27 (Bad scheme)"
+            replace "bytes user == 3 (A malformed input was passed to a URL API function)" => "bytes user == 3 (Malformed input to a URL function)"
+        }
+    }
+}
+
+step "The documents list the 12 new codes, with 7.81.0 as their first version." {
+    step "The man page `libcurl-errors.3` describes each new code with its number. Its header now names libcurl 7.81.0 and the date 23 Nov 2021." {
+        file "docs/libcurl/libcurl-errors.3" changed {
+            replace "\"1 Jan 2010\" \"libcurl 7.20.0\"" => "\"23 Nov 2021\" \"libcurl 7.81.0\""
+            insert ".IP \"CURLUE_NO_ZONEID (18)\"\nThere is no zoneid set in the URL.\n.IP \"CURLUE_BAD_FILE_URL (19)\"\nThe file:// URL is invalid.\n.IP \"CURLUE_BAD_FRAGMENT (20)\"\nThe fragment part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_HOSTNAME (21)\"\nThe hostname contained bad or invalid characters.\n.IP \"CURLUE_BAD_IPV6 (22)\"\nThe IPv6 address hostname contained bad or invalid characters.\n.IP \"CURLUE_BAD_LOGIN (23)\"\nThe login part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_PASSWORD (24)\"\nThe password part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_PATH (25)\"\nThe path part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_QUERY (26)\"\nThe query part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_SCHEME (27)\"\nThe scheme part of the URL contained bad or invalid characters.\n.IP \"CURLUE_BAD_SLASHES (28)\"\nThe URL contained an invalid number of slashes.\n.IP \"CURLUE_BAD_USER (29)\"\nThe user part of the URL contained bad or invalid characters.\n" after "There is no fragment part in the URL.\n"
+        }
+    }
+    step "`symbols-in-versions`, the list of public symbols and their first versions, gets the 12 codes in alphabetical order." {
+        file "docs/libcurl/symbols-in-versions" changed {
+            insert "CURLUE_BAD_FILE_URL             7.81.0\nCURLUE_BAD_FRAGMENT             7.81.0\n" before "CURLUE_BAD_HANDLE "
+            insert "CURLUE_BAD_HOSTNAME             7.81.0\nCURLUE_BAD_IPV6                 7.81.0\nCURLUE_BAD_LOGIN                7.81.0\n" before "CURLUE_BAD_PARTPOINTER "
+            insert "CURLUE_BAD_PASSWORD             7.81.0\nCURLUE_BAD_PATH                 7.81.0\n" before "CURLUE_BAD_PORT_NUMBER "
+            insert "CURLUE_BAD_QUERY                7.81.0\nCURLUE_BAD_SCHEME               7.81.0\nCURLUE_BAD_SLASHES              7.81.0\nCURLUE_BAD_USER                 7.81.0\n" before "CURLUE_MALFORMED_INPUT "
+            insert "CURLUE_NO_ZONEID                7.81.0\n" before "CURLUE_OK "
+        }
+    }
+}

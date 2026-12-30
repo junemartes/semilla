@@ -1,0 +1,216 @@
+step "Operators of `py::enum_` now work on the C++ values directly, which is faster. Before, the operators first had to convert operands to Python `int` objects. The message says that the runtime behavior stays the same, but some right operands of another type now give a different result. No test covers these cases." {
+    file "include/pybind11/pybind11.h" {
+        step "The `enum_` constructor registers typed overloads for each operator through macros that call `def`. An enum is convertible when C++ converts it implicitly to its integer type `Scalar`. pybind11 tries the overloads in the order of their registration. The generated docstring of an operator now lists one signature for each overload." {
+            in fn enum_ in class enum_ {
+                step "Six helper macros define three kinds of overload. The first kind takes the same enum type, through a pointer for `==` and `!=` so that null can stand for `None`. The second kind takes a `Scalar`, and its caster rejects each `float` and each integer outside the range. The last kind takes any object and returns a constant or throws." {
+                    replace { def_property_readonly("value", $..value); } => {
+                        def_property_readonly("value", $..value);
+                        #define PYBIND11_ENUM_OP_SAME_TYPE(op, expr) \
+                            def(op, [](Type a, Type b) { return expr; }, pybind11::name(op), arg("other"), pos_only())
+                        #define PYBIND11_ENUM_OP_SAME_TYPE_RHS_MAY_BE_NONE(op, expr) \
+                            def(op, [](Type a, Type *b_ptr) { return expr; }, pybind11::name(op), arg("other"), pos_only())
+                        #define PYBIND11_ENUM_OP_SCALAR(op, op_expr) \
+                            def( \
+                                op, \
+                                [](Type a, Scalar b) { return static_cast<Scalar>(a) op_expr b; }, \
+                                pybind11::name(op), \
+                                arg("other"), \
+                                pos_only())
+                        #define PYBIND11_ENUM_OP_CONV_ARITHMETIC(op, op_expr) \
+                            /* NOLINTNEXTLINE(bugprone-macro-parentheses) */ \
+                            PYBIND11_ENUM_OP_SAME_TYPE(op, static_cast<Scalar>(a) op_expr static_cast<Scalar>(b)); \
+                            PYBIND11_ENUM_OP_SCALAR(op, op_expr)
+                        #define PYBIND11_ENUM_OP_REJECT_UNRELATED_TYPE(op, strict_behavior) \
+                            def( \
+                                op, \
+                                [](Type, const object &) { strict_behavior; }, \
+                                pybind11::name(op), \
+                                arg("other"), \
+                                pos_only())
+                        #define PYBIND11_ENUM_OP_STRICT_ARITHMETIC(op, op_expr, strict_behavior) \
+                            /* NOLINTNEXTLINE(bugprone-macro-parentheses) */ \
+                            PYBIND11_ENUM_OP_SAME_TYPE(op, static_cast<Scalar>(a) op_expr static_cast<Scalar>(b)); \
+                            PYBIND11_ENUM_OP_REJECT_UNRELATED_TYPE(op, strict_behavior);
+                    }
+                }
+                step "Every enum gets `==` and `!=` for its own type, and any operand that no typed overload accepts is unequal. A convertible enum also gets overloads for integers, and with `py::arithmetic` the ordering and bitwise operators. An enum that is not convertible gets only the four ordering operators with `py::arithmetic`. These still throw the same `TypeError` for an unrelated type." {
+                    replace { def("__int__", $..int); } => {
+                        PYBIND11_ENUM_OP_SAME_TYPE_RHS_MAY_BE_NONE("__eq__", b_ptr && a == *b_ptr);
+                        PYBIND11_ENUM_OP_SAME_TYPE_RHS_MAY_BE_NONE("__ne__", !b_ptr || a != *b_ptr);
+                        if (std::is_convertible<Type, Scalar>::value) {
+                            PYBIND11_ENUM_OP_SCALAR("__eq__", ==);
+                            PYBIND11_ENUM_OP_SCALAR("__ne__", !=);
+                            if (is_arithmetic) {
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__lt__", <);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__gt__", >);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__le__", <=);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__ge__", >=);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__and__", &);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__rand__", &);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__or__", |);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__ror__", |);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__xor__", ^);
+                                PYBIND11_ENUM_OP_CONV_ARITHMETIC("__rxor__", ^);
+                            }
+                        } else if (is_arithmetic) {
+                        #define PYBIND11_ENUM_OP_THROW_TYPE_ERROR \
+                            throw type_error("Expected an enumeration of matching type!");
+                            PYBIND11_ENUM_OP_STRICT_ARITHMETIC("__lt__", <, PYBIND11_ENUM_OP_THROW_TYPE_ERROR);
+                            PYBIND11_ENUM_OP_STRICT_ARITHMETIC("__gt__", >, PYBIND11_ENUM_OP_THROW_TYPE_ERROR);
+                            PYBIND11_ENUM_OP_STRICT_ARITHMETIC("__le__", <=, PYBIND11_ENUM_OP_THROW_TYPE_ERROR);
+                            PYBIND11_ENUM_OP_STRICT_ARITHMETIC("__ge__", >=, PYBIND11_ENUM_OP_THROW_TYPE_ERROR);
+                        #undef PYBIND11_ENUM_OP_THROW_TYPE_ERROR
+                        }
+                        PYBIND11_ENUM_OP_REJECT_UNRELATED_TYPE("__eq__", return false);
+                        PYBIND11_ENUM_OP_REJECT_UNRELATED_TYPE("__ne__", return true);
+
+                        #undef PYBIND11_ENUM_OP_SAME_TYPE
+                        #undef PYBIND11_ENUM_OP_SAME_TYPE_RHS_MAY_BE_NONE
+                        #undef PYBIND11_ENUM_OP_SCALAR
+                        #undef PYBIND11_ENUM_OP_CONV_ARITHMETIC
+                        #undef PYBIND11_ENUM_OP_REJECT_UNRELATED_TYPE
+                        #undef PYBIND11_ENUM_OP_STRICT_ARITHMETIC
+
+                        def("__int__", $..int);
+                    }
+                }
+            }
+        }
+        step "`enum_base::init`, the part that all enum types share, no longer registers the generic binary operators. It still registers `__invert__` for a convertible enum with `py::arithmetic`. The three old `PYBIND11_ENUM_OP_*` macros stay defined there, but nothing uses them now." {
+            in fn init in struct enum_base {
+                step "For a convertible enum, `==` and `!=` compared a Python `int` with the operand as it was. So `enum == 2.0` was true for the value 2 and is now false. On CPython with an unsigned `Scalar`, an equal NumPy integer or an equal value of another convertible enum is now also unequal. With a signed `Scalar`, an equal value of an enum that is not convertible is now equal, because the caster accepts `__index__`." {
+                    rewrite { PYBIND11_ENUM_OP_CONV_LHS(…); } => { }
+                }
+                step "The ordering and bitwise operators of a convertible enum passed both operands through `int()`. So `enum < 2.5` compared with 2, and a numeric string was valid. A `float`, a string, or an integer outside `Scalar` now raises `TypeError`. With an unsigned `Scalar`, `flag & ~other` is such a case, because `~` returns a negative `int`." {
+                    rewrite { PYBIND11_ENUM_OP_CONV(…); } => { }
+                }
+                step "The operators of an enum that is not convertible required exactly equal Python types. The typed overloads and the last overload in the constructor now give the same results for an unrelated type." {
+                    remove { else { … } }
+                }
+            }
+        }
+    }
+}
+
+step "The dispatch code of every bound function now shares its main part between functions with the same return type, argument types, and call guard. This reduces the code size, which the new enum overloads increase. It also changes two things for all bindings: the order of the call policies and the number of moves of an argument passed by value. The message names neither change. After a failed argument load, the post-call hook now also runs, and `keep_alive` can then crash." {
+    file "include/pybind11/pybind11.h" {
+        step "The new `call_impl` loads the arguments, calls the function, and casts the result. This code comes from the dispatch lambda in `initialize`. It calls the function through a `function_ref`, a non-owning reference that hides the type of the callable. That adds two moves for each argument passed by value, or two copies for a type that has no move." {
+            in class cpp_function {
+                add {
+                    private:
+                    template <typename Return, typename Guard, typename ArgsConverter, typename... Args>
+                    static handle call_impl(detail::function_call &call, detail::function_ref<Return(Args...)> f) {
+                        using namespace detail;
+                        static_assert(…);
+                        using cast_out = make_caster<conditional_t<std::is_void<Return>::value, void_type, Return>>;
+                        $..load
+                        $..run
+                        return result;
+                    }
+                    protected:
+                } after { PYBIND11_NOINLINE unique_function_record make_function_record() { … } } {
+                    move { cast_in args_converter; if (!args_converter.load_args(call)) { … } } to $load {
+                        replace { cast_in } => { ArgsConverter }
+                        comment "Try to cast the function arguments" => ""
+                    }
+                    move { return_value_policy policy = …; } to $run
+                    move { handle result; if (call.func.is_setter) { … } else { … } } to $run {
+                        rewrite { cap->f } => { f }
+                    }
+                }
+            }
+        }
+        step "The lambda now calls `call_impl` after the pre-call hook, so the hook runs before the arguments are loaded. Before, a failed load skipped both hooks. `keep_alive<N, P>` with two arguments now takes effect, or throws, even for an overload that then rejects the call. After a failed load, the post-call hook gets the marker `PYBIND11_TRY_NEXT_OVERLOAD`, the address 1, as the result. A `keep_alive` on the return value then uses this address as a Python object. The argument converters are now destroyed before the post-call hook. No test covers these effects." {
+            in fn initialize in class cpp_function {
+                replace {
+                    /* Function scope guard -- defaults to the compile-to-nothing `void_type` */
+                    using Guard = $guard;
+                } => {
+                    auto result = call_impl<Return,
+                                            /* Function scope guard -- defaults to the compile-to-nothing
+                                       `void_type` */
+                                            $guard,
+                                            cast_in>(call, detail::function_ref<Return(Args...)>(cap->f));
+                }
+            }
+        }
+    }
+    step "The new header holds `function_ref`, which LLVM wrote and ExecuTorch changed. It stores the address of a callable and a function pointer that calls it with the original type. It does not own the callable, so a `function_ref` must not outlive it. A default or `nullptr` object is false in a condition, and a call of it is undefined. The `nullptr` constructor leaves the address uninitialized. `==` compares only the addresses of the callables." {
+        add file "include/pybind11/detail/function_ref.h"
+        file "include/pybind11/pybind11.h" { add { #include "detail/function_ref.h" } }
+    }
+}
+
+step "The header now asks the compiler to always inline `class_::def` for methods, in every binding and not only in enums. The message gives no reason for this." {
+    step "`PYBIND11_ALWAYS_INLINE` is the forced-inline keyword of MSVC or the always-inline attribute of compilers that define `__GNUC__`. On other compilers it is a plain `inline`." {
+        file "include/pybind11/detail/common.h" {
+            replace { #if defined(__MINGW32__) } => {
+                #if defined(_MSC_VER)
+                #    define PYBIND11_ALWAYS_INLINE __forceinline
+                #elif defined(__GNUC__)
+                #    define PYBIND11_ALWAYS_INLINE __attribute__((__always_inline__)) inline
+                #else
+                #    define PYBIND11_ALWAYS_INLINE inline
+                #endif
+
+                #if defined(__MINGW32__)
+            }
+        }
+    }
+    step "Only the overload of `def` that takes a name and a callable gets the macro. The overloads for operators, constructors, factories, and pickling stay as they are." {
+        file "include/pybind11/pybind11.h" {
+            in class class_ {
+                replace { class_ &def(const char *name_, Func &&f, const Extra &...extra) { $..b } } => {
+                    PYBIND11_ALWAYS_INLINE class_ &def(const char *name_, Func &&f, const Extra &...extra) {
+                        $..b
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The tests accept the new docstrings and the higher number of moves. They do not add a case for an operand of another type or for the call policies." {
+    step "The docstring of an overloaded operator starts with a general line and then lists each signature. The test now requires the operator name at the start and one positional-only signature at any place. It does not check how many overloads exist." {
+        file "tests/test_enum.py" {
+            in fn test_generated_dunder_methods_pos_only {
+                add {
+                    # 1) The docs must start with the name of the op.
+                    assert (re.match(rf"^{binary_op}\(", method.__doc__) is not None)
+                } before { assert (re.match(rf"^{binary_op}\(self: [\w\.]+, other: [\w\.]+, /\)", method.__doc__) is not None) }
+                replace { re.match(rf"^{binary_op}\(self: [\w\.]+, other: [\w\.]+, /\)", method.__doc__) } => { re.search(rf"{binary_op}\(self: [\w\.]+, other: [\w\.]+, /\)", method.__doc__) }
+                add comment "# 2) The docs must contain the op's signature. This is a separate check\n# and not anchored at the start because the op may be overloaded." before { assert (re.match(rf"^{binary_op}\(self: [\w\.]+, other: [\w\.]+, /\)", method.__doc__) is not None) }
+            }
+        }
+    }
+    step "Each argument passed by value now costs two more constructions, because `function_ref` passes it through two more calls. The assignment counts stay the same. The comments in the tests still give the old numbers." {
+        file "tests/test_copy_move.py" {
+            step "The calls with plain, pair, and tuple arguments now need 21 and 18 move constructions and 14 copy constructions. Before, they needed 9, 8, and 6." {
+                in fn test_move_and_copy_loads {
+                    replace { c_m.move_constructions == 9 } => { c_m.move_constructions == 21 }
+                    replace { c_mc.move_constructions == 8 } => { c_mc.move_constructions == 18 }
+                    replace { c_c.copy_constructions == 6 } => { c_c.copy_constructions == 14 }
+                }
+            }
+            step "The calls with `std::optional` arguments now need 9 constructions for each of the three types. Before, they needed 5." {
+                in fn test_move_and_copy_load_optional {
+                    rewrite { $c.move_constructions == 5 } => { $c.move_constructions == 9 }
+                    replace { c_c.copy_constructions == 5 } => { c_c.copy_constructions == 9 }
+                }
+            }
+        }
+    }
+}
+
+step "The build and the packages include the new header `function_ref.h`." {
+    step "`PYBIND11_HEADERS` is the header list of the CMake build." {
+        file "CMakeLists.txt" changed {
+            insert "    include/pybind11/detail/function_ref.h\n" after "    include/pybind11/detail/function_record_pyobject.h\n"
+        }
+    }
+    step "The packaging test now expects the header in the source and wheel packages." {
+        file "tests/extra_python_package/test_files.py" {
+            in const detail_headers { add { "include/pybind11/detail/function_ref.h" } }
+        }
+    }
+}

@@ -1,0 +1,179 @@
+step "Unsigned and hex assertions on single values now carry the values as `UNITY_UINT`, the widest unsigned type of Unity. Before, the macros cast each value to the signed `UNITY_INT`, which cannot hold the largest unsigned values. The checks pass and fail as before where that cast wraps, because the old code cast back to unsigned before an ordered comparison. `EQUAL_UINT64`, `EQUAL_HEX64`, `EQUAL_PTR`, and all array assertions keep the signed path, and the change adds no test." {
+    step "`UnityAssertEqualUintNumber` compares and prints two `UNITY_UINT` values. It is the unsigned twin of the equality check." {
+        file "src/unity.c" {
+            copy { void UnityAssertEqualNumber(…) { … } } {
+                rename UnityAssertEqualNumber => UnityAssertEqualUintNumber
+                rewrite { const UNITY_INT $x } => { const UNITY_UINT $x }
+                rewrite { UnityPrintNumberByStyle($x, style) } => { UnityPrintUintNumberByStyle($x, style) }
+                comment "-----" => ""
+            }
+        }
+        file "src/unity_internals.h" {
+            add { void UnityAssertEqualUintNumber(…); } after { void UnityAssertEqualNumber(…); }
+        }
+    }
+    step "`UnityAssertUintGreaterOrLessOrEqualNumber` does the ordered and not-equal checks on `UNITY_UINT` values. For ordered comparisons, it keeps only the unsigned branch of the old function, without the casts. One condition replaces the early return for equal values, with the same result." {
+        file "src/unity.c" {
+            copy fn UnityAssertGreaterOrLessOrEqualNumber to UnityAssertUintGreaterOrLessOrEqualNumber {
+                rewrite { const UNITY_INT $x } => { const UNITY_UINT $x }
+                rewrite { UnityPrintNumberByStyle($x, style) } => { UnityPrintUintNumberByStyle($x, style) }
+                comment "-----" => ""
+                replace {
+                    if ((threshold == actual) && (compare & UNITY_EQUAL_TO)) { return; }
+                    if ((threshold == actual)) { failed = 1; }
+                } => {
+                    if ((threshold == actual) && !(compare & UNITY_EQUAL_TO)) { failed = 1; }
+                }
+                replace {
+                    if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) {
+                        if ((actual > threshold) && (compare & UNITY_SMALLER_THAN)) { failed = 1; }
+                        if ((actual < threshold) && (compare & UNITY_GREATER_THAN)) { failed = 1; }
+                    } else /* UINT or HEX */ {
+                        if (((UNITY_UINT)actual > (UNITY_UINT)threshold) && (compare & UNITY_SMALLER_THAN)) { failed = 1; }
+                        if (((UNITY_UINT)actual < (UNITY_UINT)threshold) && (compare & UNITY_GREATER_THAN)) { failed = 1; }
+                    }
+                } => {
+                    /* UINT or HEX */
+                    if ((actual > threshold) && (compare & UNITY_SMALLER_THAN)) { failed = 1; }
+                    if ((actual < threshold) && (compare & UNITY_GREATER_THAN)) { failed = 1; }
+                }
+            }
+        }
+        file "src/unity_internals.h" {
+            add { void UnityAssertUintGreaterOrLessOrEqualNumber(…); }
+        }
+    }
+    step "`UnityAssertUintNumbersWithin` checks that two `UNITY_UINT` values differ by at most `delta`. It subtracts the smaller value from the larger one, so the difference cannot wrap." {
+        file "src/unity.c" {
+            copy fn UnityAssertNumbersWithin to UnityAssertUintNumbersWithin {
+                rewrite { const UNITY_INT $x } => { const UNITY_UINT $x }
+                rewrite { UnityPrintNumberByStyle($x, style) } => { UnityPrintUintNumberByStyle($x, style) } except in stmt { UnityPrintNumberByStyle((UNITY_INT)delta, style); }
+                replace { UnityPrintNumberByStyle((UNITY_INT)delta, style) } => { UnityPrintUintNumberByStyle(delta, style) }
+                comment "-----" => ""
+                replace {
+                    if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) {
+                        if (actual > expected) {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)actual - (UNITY_UINT)expected) > delta);
+                        } else {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)expected - (UNITY_UINT)actual) > delta);
+                        }
+                    } else {
+                        if ((UNITY_UINT)actual > (UNITY_UINT)expected) {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)actual - (UNITY_UINT)expected) > delta);
+                        } else {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)expected - (UNITY_UINT)actual) > delta);
+                        }
+                    }
+                } => {
+                    if (actual > expected) {
+                        Unity.CurrentTestFailed = ((actual - expected) > delta);
+                    } else {
+                        Unity.CurrentTestFailed = ((expected - actual) > delta);
+                    }
+                }
+            }
+        }
+        file "src/unity_internals.h" {
+            add { void UnityAssertUintNumbersWithin(…); }
+        }
+    }
+    step "The equality macros for `UINT` and `HEX` of 8, 16, 32 bits and the default width call the unsigned check. The hex macros now narrow through `UNITY_UINT8`, `UNITY_UINT16`, or `UNITY_UINT32`. A hex value with its top bit set is no longer sign-extended, but the result and the printed digits stay the same." {
+        file "src/unity_internals.h" {
+            rewrite { UnityAssertEqualNumber((UNITY_INT)(expected), (UNITY_INT)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_UINT) } => { UnityAssertEqualUintNumber((UNITY_UINT)(expected), (UNITY_UINT)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_UINT) }
+            rewrite { UnityAssertEqualNumber((UNITY_INT)($t)(expected), (UNITY_INT)($t)(actual), $..r) } => { UnityAssertEqualUintNumber((UNITY_UINT)($t)(expected), (UNITY_UINT)($t)(actual), $..r) } where $t in { UNITY_UINT8, UNITY_UINT16, UNITY_UINT32 }
+            rewrite { UnityAssertEqualNumber((UNITY_INT)(UNITY_INT8)(expected), (UNITY_INT)(UNITY_INT8)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX8) } => { UnityAssertEqualUintNumber((UNITY_UINT)(UNITY_UINT8)(expected), (UNITY_UINT)(UNITY_UINT8)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX8) }
+            rewrite { UnityAssertEqualNumber((UNITY_INT)(UNITY_INT16)(expected), (UNITY_INT)(UNITY_INT16)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX16) } => { UnityAssertEqualUintNumber((UNITY_UINT)(UNITY_UINT16)(expected), (UNITY_UINT)(UNITY_UINT16)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX16) }
+            rewrite { UnityAssertEqualNumber((UNITY_INT)(UNITY_INT32)(expected), (UNITY_INT)(UNITY_INT32)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX32) } => { UnityAssertEqualUintNumber((UNITY_UINT)(UNITY_UINT32)(expected), (UNITY_UINT)(UNITY_UINT32)(actual), (message), (UNITY_LINE_TYPE)(line), UNITY_DISPLAY_STYLE_HEX32) }
+        }
+    }
+    step "The not-equal, greater, smaller, and or-equal macros for `UINT` and `HEX` call the unsigned check at every width, 64 bits included." {
+        file "src/unity_internals.h" {
+            rewrite { UnityAssertGreaterOrLessOrEqualNumber((UNITY_INT)($t)(threshold), (UNITY_INT)($t)(actual), $..r) } => { UnityAssertUintGreaterOrLessOrEqualNumber((UNITY_UINT)($t)(threshold), (UNITY_UINT)($t)(actual), $..r) } where $t in { UNITY_UINT8, UNITY_UINT16, UNITY_UINT32 }
+            rewrite { UnityAssertGreaterOrLessOrEqualNumber((UNITY_INT)(threshold), (UNITY_INT)(actual), $c, (message), (UNITY_LINE_TYPE)(line), $s) } => { UnityAssertUintGreaterOrLessOrEqualNumber((UNITY_UINT)(threshold), (UNITY_UINT)(actual), $c, (message), (UNITY_LINE_TYPE)(line), $s) } where $s in { UNITY_DISPLAY_STYLE_UINT, UNITY_DISPLAY_STYLE_UINT64, UNITY_DISPLAY_STYLE_HEX64 }
+        }
+    }
+    step "The `WITHIN` macros for single `UINT` and `HEX` values call the unsigned check at every width, 64 bits included. The narrow forms now cast to `UNITY_UINT` two times, which has no effect." {
+        file "src/unity_internals.h" {
+            rewrite { UnityAssertNumbersWithin(($t)(delta), (UNITY_INT)(UNITY_UINT)($t)(expected), (UNITY_INT)(UNITY_UINT)($t)(actual), $..r) } => { UnityAssertUintNumbersWithin(($t)(delta),(UNITY_UINT)(UNITY_UINT)($t)(expected), (UNITY_UINT)(UNITY_UINT)($t)(actual), $..r) }
+            rewrite { UnityAssertNumbersWithin($d, (UNITY_INT)(expected), (UNITY_INT)(actual), (message), (UNITY_LINE_TYPE)(line), $s) } => { UnityAssertUintNumbersWithin($d, (UNITY_UINT)(expected), (UNITY_UINT)(actual), (message), (UNITY_LINE_TYPE)(line), $s) } where $s in { UNITY_DISPLAY_STYLE_UINT, UNITY_DISPLAY_STYLE_UINT64, UNITY_DISPLAY_STYLE_HEX64 }
+        }
+    }
+}
+
+step "The function that prints a number in a failure message splits into a signed and an unsigned one. Review this step twice: the signed one prints nothing for a `UINT` or `HEX` style, but several callers still pass such a style to it. Their failure messages lose the expected and actual values. A call to the old name also remains, which breaks builds that define `UNITY_DETAIL_STACK_SIZE`." {
+    step "`UnityPrintIntNumberByStyle` replaces `UnityPrintNumberByStyle` and keeps only the signed and character branch. Any other style falls through with no output and no error. `UnityAddMsgIfSpecified` still calls the removed name when `UNITY_DETAIL_STACK_SIZE` is defined and details are not excluded. `examples/example_5` has this configuration and can no longer link." {
+        file "src/unity.c" {
+            in fn UnityPrintNumberByStyle {
+                rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle
+                replace { if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) { $..signed } else $rest } => { if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) { $..signed } }
+            }
+        }
+        file "src/unity_internals.h" {
+            rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle
+        }
+    }
+    step "`UnityPrintUintNumberByStyle` takes the unsigned and hex branches. It takes a `UNITY_UINT`, prints decimal for a `UINT` style, and prints `0x` and hex digits for every other style." {
+        file "src/unity.c" {
+            add fn UnityPrintUintNumberByStyle
+            move { if ((style & UNITY_DISPLAY_RANGE_UINT) == UNITY_DISPLAY_RANGE_UINT) { … } else { … } } to fn UnityPrintUintNumberByStyle {
+                replace { UnityPrintNumberUnsigned((UNITY_UINT)number) } => { UnityPrintNumberUnsigned(number) }
+            }
+        }
+        file "src/unity_internals.h" {
+            add { void UnityPrintUintNumberByStyle(…); }
+        }
+    }
+    step "The array and memory checks call the signed printer for every style. A mismatch in a `UINT`, `HEX`, or pointer array, or in a memory block, now prints `Expected` and `Was` with no value after them. The array `WITHIN` check also loses its delta for `UINT` and `HEX`. The comparisons themselves do not change." {
+        file "src/unity.c" {
+            in fn UnityAssertEqualIntArray { rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle }
+            in fn UnityAssertNumbersArrayWithin { rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle }
+            in fn UnityAssertEqualMemory { rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle }
+        }
+    }
+}
+
+step "The three old check functions get `Int` in their names and keep only signed comparison and signed printing. The old names have no alias, so code that calls them directly no longer builds. Signed and character assertions pass, fail, and print as before." {
+    step "`UnityAssertEqualIntNumber` is the old equality check under a new name. `EQUAL_UINT64`, `EQUAL_HEX64`, and `EQUAL_PTR` still call it with an unsigned or hex style. They compare correctly, but a failure no longer shows the two values." {
+        rename UnityAssertEqualNumber => UnityAssertEqualIntNumber
+        file "src/unity.c" {
+            in fn UnityAssertEqualNumber { rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle }
+        }
+    }
+    step "`UnityAssertIntGreaterOrLessOrEqualNumber` keeps only the signed comparisons. One condition replaces the early return for equal values: equality fails only when the comparison does not allow it. The message says that the return skipped the or-equal cases, but the old code already passed them, so the result is the same." {
+        rename UnityAssertGreaterOrLessOrEqualNumber => UnityAssertIntGreaterOrLessOrEqualNumber
+        file "src/unity.c" {
+            in fn UnityAssertGreaterOrLessOrEqualNumber {
+                rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle
+                replace {
+                    if ((threshold == actual) && (compare & UNITY_EQUAL_TO)) { return; }
+                    if ((threshold == actual)) { failed = 1; }
+                } => {
+                    if ((threshold == actual) && !(compare & UNITY_EQUAL_TO)) { failed = 1; }
+                }
+                replace {
+                    if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) { $..signed } else /* UINT or HEX */ {
+                        if (((UNITY_UINT)actual > (UNITY_UINT)threshold) && (compare & UNITY_SMALLER_THAN)) { failed = 1; }
+                        if (((UNITY_UINT)actual < (UNITY_UINT)threshold) && (compare & UNITY_GREATER_THAN)) { failed = 1; }
+                    }
+                } => { $..signed }
+            }
+        }
+    }
+    step "`UnityAssertIntNumbersWithin` keeps only the signed branch of the old range check. It still subtracts as `UNITY_UINT`, so a distance larger than the signed maximum is correct." {
+        rename UnityAssertNumbersWithin => UnityAssertIntNumbersWithin
+        file "src/unity.c" {
+            in fn UnityAssertNumbersWithin {
+                rename UnityPrintNumberByStyle => UnityPrintIntNumberByStyle
+                replace {
+                    if ((style & UNITY_DISPLAY_RANGE_INT) == UNITY_DISPLAY_RANGE_INT) { $..signed } else {
+                        if ((UNITY_UINT)actual > (UNITY_UINT)expected) {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)actual - (UNITY_UINT)expected) > delta);
+                        } else {
+                            Unity.CurrentTestFailed = (((UNITY_UINT)expected - (UNITY_UINT)actual) > delta);
+                        }
+                    }
+                } => { $..signed }
+            }
+        }
+    }
+}

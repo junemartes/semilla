@@ -1,0 +1,124 @@
+step "The educational decoder now rejects a repeat offset that resolves to 0. In a sequence without literals, `Offset_Value` 3 means the most recent offset, `Repeated_Offset1`, minus 1, so a recent offset of 1 gives 0. Before, the match copy read each byte from its own write position, so uninitialized output stayed in the result. The decoder now reports corruption and calls `exit(1)`." {
+    file "doc/educational_decoder/zstd_decompress.c" {
+        in fn compute_offset {
+            add { if (idx == 3 && offset_hist[0] == 1) { … } } before { offset = idx < 3 ? offset_hist[idx] : offset_hist[0] - 1; }
+        }
+    }
+}
+
+step "`parse_dictionary` now rejects a formatted dictionary when one of its three recent offsets is 0 or exceeds the content size. Before, 0 passed, and the limit was the size of the whole dictionary with its header and tables. The error stays \"Dictionary corrupted\". A dictionary with such an offset now fails at load time, even if no frame uses that offset." {
+    file "doc/educational_decoder/zstd_decompress.c" {
+        in fn parse_dictionary {
+            step "The three offsets are the last fields before the content. So `IO_istream_len(&in)`, the number of unread bytes, is the content size at this point. An offset equal to the content size stays valid." {
+                replace { dict->previous_offsets[i] > src_len } => { dict->previous_offsets[i] == 0 || dict->previous_offsets[i] > IO_istream_len(&in) }
+            }
+            step "The quoted rule now gives the limit as `<=` the content size and forbids 0, as `zstd_compression_format.md` does. The older quote with `<` the dictionary size goes away in both places." {
+                comment "Ensure the provided offsets aren't too large" => "// \"Each recent offset must have a value <= dictionary content size,\n// and cannot equal 0.\""
+                text "a total of 12 bytes. Each recent offset must have\na value < dictionary size.\"" => "a total of 12 bytes.\""
+            }
+        }
+    }
+}
+
+step "`decode_sequence` now reports corruption for an offset code above 31. Before, no check covered offset codes, and a code of 32 or more shifted a 32-bit value by its full width or more, which is undefined in C. Code 31 stays valid, because its largest `Offset_Value` is exactly the maximum of `u32`." {
+    file "doc/educational_decoder/zstd_decompress.c" {
+        step "The offset entry of `SEQ_MAX_CODES`, the table of the highest valid codes, changes from 255 to 31. The old value could never reject an 8-bit code." {
+            replace { (u8)-1 } => { 31 }
+            text "Offset decoding is simpler so we just need a maximum code value" => "This decoder supports 32-bit Offset_Values, so offset codes stop at 31."
+        }
+        step "The offset code joins the check of the literal length and match length codes. The check runs before the shift and before any extra bits are read." {
+            in fn decode_sequence {
+                replace { $ll || ml_code > $max } => { $ll || of_code > SEQ_MAX_CODES[seq_offset] || ml_code > $max }
+                comment "Offset doesn't need a max value" => "// Validate the codes before indexing the length tables or shifting."
+            }
+        }
+    }
+}
+
+step "All three backward bitstreams (sequences, Huffman, FSE) now start through one function, `STREAM_init`. It reports corruption when the stream is empty or its last byte is 0, because the end marker bit is then missing. For a valid stream the start offset is the same as before." {
+    file "doc/educational_decoder/zstd_decompress.c" {
+        step "`STREAM_init` returns the number of data bits, which are the bits below the end marker. The end marker is the highest set bit of the last byte. The function checks the length first, so it never reads `src[-1]`. Its prototype and its body each come first under the two \"BITSTREAM OPERATIONS\" headings, which stay." {
+            add { static inline i64 STREAM_init(const u8 *src, size_t len); } before { static inline u64 read_bits_LE(const u8 *src, const int num_bits, const size_t offset); }
+            comment "/*** BITSTREAM OPERATIONS *************/" => ""
+            add {
+                static inline i64 STREAM_init(const u8 *const src, const size_t len) {
+                    if (len == 0 || src[len - 1] == 0) { CORRUPTION(); }
+                    const int padding = $bits;
+                    return (i64)len * 8 - padding;
+                }
+            } { in fn FSE_decompress_interleaved2 { move { 8 - highest_set_bit(src[len - 1]) } to $bits } }
+            comment "/******* BITSTREAM OPERATIONS *" => ""
+        }
+        step "The sequence bitstream had neither check. An empty one read the byte before the buffer. A last byte of 0 gave a start one bit below that byte." {
+            in fn decompress_sequences {
+                replace {
+                    const int padding = 8 - highest_set_bit(src[len - 1]);
+                    // The offset starts at the end because FSE streams are read backwards
+                    i64 bit_offset = (i64)(len * 8 - (size_t)padding);
+                } => {
+                    // The offset starts at the end because FSE streams are read backwards
+                    i64 bit_offset = STREAM_init(src, len);
+                }
+            }
+        }
+        step "The Huffman stream loses its own check for an empty input. That case now reports \"Corruption detected while decompressing\" instead of the `INP_SIZE` message about a too small input buffer. A last byte of 0 is now rejected before any symbol is decoded." {
+            in fn HUF_decompress_1stream {
+                remove { if (len == 0) { INP_SIZE(); } }
+                replace {
+                    const int padding = 8 - highest_set_bit(src[len - 1]);
+                    // Offset starts at the end because HUF streams are read backwards
+                    i64 bit_offset = len * 8 - padding;
+                } => {
+                    // Offset starts at the end because HUF streams are read backwards
+                    i64 bit_offset = STREAM_init(src, len);
+                }
+            }
+        }
+        step "The interleaved FSE stream, which carries the Huffman weights, gets the same change. Its empty input also changes to the corruption message." {
+            in fn FSE_decompress_interleaved2 {
+                remove { if (len == 0) { INP_SIZE(); } }
+                replace {
+                    const int padding = 8 - highest_set_bit(src[len - 1]);
+                    i64 offset = len * 8 - padding;
+                } => { i64 offset = STREAM_init(src, len); }
+            }
+        }
+    }
+}
+
+step "`STREAM_read_bits` no longer adds a negative offset to an unsigned bit count. That sum wrapped around when a read began below the start of the stream. On common compilers the results stay the same: the offset drops by `bits`, and missing low bits read as 0. The function now separates three cases by the bits that remain: none, fewer than requested, or enough." {
+    file "doc/educational_decoder/zstd_decompress.c" {
+        replace fn STREAM_read_bits
+    }
+}
+
+step "A new test program, `unit_tests`, covers the rejected inputs and the valid limits next to them. `make test` now runs it before the round trips, so a failure there stops the target. The `test` target of the root Makefile calls it too." {
+    step "The program includes `zstd_decompress.c` directly, so it can call the static functions. `valid` proves that the limits still decode: `Repeated_Offset1` of 2, offset code 31, and dictionary offsets equal to the content size. It also checks the zero padding of reads that start or end before the stream. Short valid streams prove that `STREAM_init` and both entropy decoders still accept correct input. Ten named cases feed a zero offset, offset codes 32, 35 and 255, and empty or zero-ended streams of each kind. Six more cases feed a dictionary with one offset of 0 or one above the content size. A build with `ZDEC_NO_DICTIONARY` leaves out all dictionary tests. A case that returns normally exits with 3, and a failed `CHECK` exits with 4." {
+        add file "doc/educational_decoder/unit_tests.c"
+    }
+    step "`test-unit` runs `valid`, then each malformed case in its own process, because the decoder exits on an error. A case passes only with status 1 and exactly the expected message. The loop turns off leak detection of AddressSanitizer, because rejected inputs exit without freeing memory." {
+        file "doc/educational_decoder/Makefile" changed {
+            insert ".PHONY: clean test test-unit\n\nunit_tests: unit_tests.c zstd_decompress.c zstd_decompress.h\n\t$(CC) $(FLAGS) $< -o $@\n\ntest-unit: unit_tests\n\t@./unit_tests valid\n\t# Rejected inputs exit(1) without unwinding their allocations.\n\t@set -eu; \\\n\tfor case in $$(./unit_tests --list); do \\\n\t\tedu_expected=$$(./unit_tests --expect \"$$case\"); \\\n\t\tedu_status=0; \\\n\t\tedu_actual=$$(ASAN_OPTIONS=\"$${ASAN_OPTIONS:+$${ASAN_OPTIONS}:}detect_leaks=0\" \\\n\t\t\t./unit_tests \"$$case\" 2>&1) || edu_status=$$?; \\\n\t\tif test \"$$edu_status\" -ne 1 || test \"$$edu_actual\" != \"$$edu_expected\"; then \\\n\t\t\tprintf '%s\\n' \"$$case: expected rejection, got status $$edu_status\" \"$$edu_actual\"; \\\n\t\t\texit 1; \\\n\t\tfi; \\\n\tdone; \\\n\tprintf '%s\\n' 'Educational decoder unit tests passed'\n\n" before "clean:\n"
+            insert " test-unit" after "\ntest: harness"
+        }
+    }
+    step "`harness` now names its two sources instead of `*.c`. The wildcard would also compile `unit_tests.c`, which has its own `main` and a second copy of the decoder." {
+        file "doc/educational_decoder/Makefile" changed {
+            replace "*.c" => "harness.c zstd_decompress.c" after "HARNESS_FILES="
+        }
+    }
+    step "`make clean` also deletes the `unit_tests` binary." {
+        file "doc/educational_decoder/Makefile" changed {
+            insert " unit_tests" after "@$(RM) harness"
+        }
+    }
+}
+
+step "The README describes `make test-unit` and why each malformed case runs in its own process. Git now ignores the `unit_tests` binary." {
+    file "doc/educational_decoder/README.md" changed {
+        insert "`make test-unit` checks valid boundary cases and rejection of malformed input.\nBecause the educational decoder reports errors by calling `exit(1)`, each\nmalformed case runs separately and must produce the expected diagnostic.\n`make test` also runs ordinary and dictionary-based decompression round trips.\n\n" before "As an additional resource to be used with this decoder,"
+    }
+    file "doc/educational_decoder/.gitignore" changed {
+        insert "unit_tests\n" at end
+    }
+}

@@ -1,0 +1,13 @@
+step "The library no longer has `oatpp::collection::ListMap`, a map that kept its entries in a pooled linked list. No other code in the library or its tests used the class, so the behavior of oat++ stays the same. The header was public: an application that includes `oatpp/core/collection/ListMap.hpp` no longer compiles. The change gives no deprecation period and names no replacement." {
+    step "The whole header goes, with the class, its nested `Entry`, and its object pools. The title says `core::collection`, but the C++ namespace was `oatpp::collection`." {
+        remove file "src/oatpp/core/collection/ListMap.hpp"
+    }
+    step "`Url.hpp`, `Http.hpp`, and the outgoing `Body.hpp` included the header but never named `ListMap`. They also got `ObjectPool.hpp` and `Countable.hpp` through it. Both still arrive through `Caret.hpp`, which `Body.hpp` gets from `Http.hpp`." {
+        file "src/oatpp/network/Url.hpp", "src/oatpp/web/protocol/http/Http.hpp", "src/oatpp/web/protocol/http/outgoing/Body.hpp" {
+            rewrite { #include "oatpp/core/collection/ListMap.hpp" } => { }
+        }
+    }
+    step "The source list of the `oatpp` CMake target no longer names the deleted file, which CMake would fail to find. A line with only spaces stays in its place and has no effect on the build." {
+        file "src/CMakeLists.txt" changed "oatpp/core/collection/ListMap.hpp" => ""
+    }
+}

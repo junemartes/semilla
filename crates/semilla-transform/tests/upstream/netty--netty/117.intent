@@ -1,0 +1,63 @@
+step "The client-side WebSocket handshakers now take a `Channel` instead of a `ChannelHandlerContext`, and they find the HTTP codec handlers by class instead of by name. The names of these handlers no longer matter, but a pipeline without a handler of the expected class causes a `NoSuchElementException`. This breaks the public API: each caller and each subclass of `WebSocketClientHandshaker` must change. No test in this change covers the handshakers." {
+    step "`performOpeningHandshake` loses its `ctx` parameter and keeps `channel`. `performClosingHandshake` takes `channel` in the place of `ctx`. Despite its name, this method checks the server's response to the opening request and does not close the connection. The abstract class and the implementations for protocol versions 00, 10, and 17 change together." {
+        file "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker10.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker17.java" {
+            rewrite { ChannelHandlerContext ctx, Channel channel } => { Channel channel }
+            rewrite { ChannelHandlerContext ctx, HttpResponse response } => { Channel channel, HttpResponse response }
+            rewrite { import io.netty.channel.ChannelHandlerContext; } => { }
+            text "@param ctx\n     *            Channel context\n     * @param channel" => "@param channel"
+            text "@param ctx\n     *            Channel context\n     * @param response" => "@param channel\n     *            Channel\n     * @param response"
+        }
+    }
+    step "After it writes the request, the opening handshake replaces the first `HttpRequestEncoder` in the pipeline with the WebSocket frame encoder. Before, it replaced the handler with the name `encoder`. A pipeline with no handler of this class now causes a `NoSuchElementException`, also when a different handler has the name `encoder`. `HttpClientCodec` is not an `HttpRequestEncoder`, so a pipeline that has only this combined codec fails." {
+        file "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker10.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker17.java" {
+            rewrite { ctx.getPipeline().replace("encoder", "ws-encoder", $e) } => { channel.getPipeline().replace(HttpRequestEncoder.class, "ws-encoder", $e) }
+            add { import io.netty.handler.codec.http.HttpRequestEncoder; }
+        }
+    }
+    step "After it accepts the response, the closing handshake replaces the first `HttpResponseDecoder` with the WebSocket frame decoder. Before, it replaced the handler with the name `decoder`. The lookup also accepts a subclass, such as the `WebSocketHttpResponseDecoder` of the example client. A pipeline with no such handler causes a `NoSuchElementException`." {
+        file "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker10.java", "src/main/java/io/netty/handler/codec/http/websocketx/WebSocketClientHandshaker17.java" {
+            rewrite { ctx.getPipeline().replace("decoder", "ws-decoder", $d) } => { channel.getPipeline().replace(HttpResponseDecoder.class, "ws-decoder", $d) }
+            add { import io.netty.handler.codec.http.HttpResponseDecoder; }
+        }
+    }
+    step "The example client passes its channel to both handshake calls. It gets the same pipeline as before, because `ctx` belongs to that channel." {
+        file "src/main/java/io/netty/example/http/websocketx/client/WebSocketClientHandler.java" {
+            replace { performOpeningHandshake(ctx, channel) } => { performOpeningHandshake(channel) }
+            replace { performClosingHandshake(ctx, $response) } => { performClosingHandshake(ctx.getChannel(), $response) }
+        }
+    }
+}
+
+step "The example client now decodes the handshake response with the standard `HttpResponseDecoder`, so it no longer supports protocol version 00 without an edit. The demo connects with version 17, which needs no response body." {
+    step "The standard decoder treats each 1xx response as empty. A version 00 server sends 16 challenge bytes after its 101 response, so the handshake now fails with `Invalid challenge`. `newClient` still accepts version 00 and does not select the other decoder. The new comment tells the reader to put `WebSocketHttpResponseDecoder` back for version 00." {
+        file "src/main/java/io/netty/example/http/websocketx/client/WebSocketClientFactory.java" {
+            replace { new WebSocketHttpResponseDecoder() } => { new HttpResponseDecoder() }
+            add comment "// If you wish to support HyBi V00, you need to use WebSocketHttpResponseDecoder instead for\n// HttpResponseDecoder." before { pipeline.addLast("decoder", …); }
+            add { import io.netty.handler.codec.http.HttpResponseDecoder; }
+            text "Create a new WebSocket client\n" => "Create a new WebSocket client.\n"
+        }
+    }
+    step "The comments of the demo `App` no longer say that a change to version 00 simply works. They name the decoder change that version 00 needs, and they say that ping needs version 10 or later. The demo still sends its ping for each version." {
+        file "src/main/java/io/netty/example/http/websocketx/client/App.java" {
+            comment "Connect with spec version 17" => "// Connect with spec version 17. You can change it to V10 or V00.\n// If you change it to V00, ping is not supported and remember to change HttpResponseDecoder to\n// WebSocketHttpResponseDecoder in the pipeline."
+            comment "// Ping" => "// Ping - only supported for V10 and up."
+        }
+    }
+}
+
+step "The old example server in `io.netty.example.http.websocket` is gone. Its handler imports the package `io.netty.handler.codec.http.websocket`, which the old tree does not contain. The example in `websocketx.server` stays: it also serves a demo page on port 8080 and returns text in upper case. The Javadoc of `WebSocket00FrameDecoder`, `WebSocket00FrameEncoder`, and the `websocketx` package still refers to the removed example package." {
+    step "The start class and the pipeline factory go. They put an HTTP decoder, aggregator, and encoder in front of the handler on port 8080." {
+        remove file "src/main/java/io/netty/example/http/websocket/WebSocketServer.java" unlike file "src/main/java/io/netty/example/http/websocketx/autobahn/WebSocketServer.java": "the Autobahn server existed before; this change edits only its start message, and the two files share only the usual start code"
+        remove file "src/main/java/io/netty/example/http/websocket/WebSocketServerPipelineFactory.java"
+    }
+    step "The handler and its demo page go. The handler did the handshake in its own code, with and without the key challenge, and did not use a handshaker class." {
+        remove file "src/main/java/io/netty/example/http/websocket/WebSocketServerHandler.java"
+        remove file "src/main/java/io/netty/example/http/websocket/WebSocketServerIndexPage.java"
+    }
+}
+
+step "The start message of the example server for the Autobahn test suite no longer tells the user to open a browser at port 9000. This server has no demo page: it treats each GET request as a WebSocket handshake. The port stays 9000." {
+    file "src/main/java/io/netty/example/http/websocketx/autobahn/WebSocketServer.java" {
+        text "started on 9000. Open your browser and navigate to http://localhost:9000/" => "started on localhost:9000."
+    }
+}

@@ -1,0 +1,178 @@
+step "Four functions that read random bytes leave `xmlparse.c`, and each one gets its own C file and header. They supply the salt that protects the hash tables of the parser. Their logic and the order in which `generate_hash_secret_salt` tries them stay the same. Look twice at the linkage: the functions were `static` and now have external names, which a static library exposes to the program that links it." {
+    step "`writeRandomBytes_arc4random` fills the buffer from 32-bit `arc4random()` values and reports no failure. `xmlparse.c` includes its header only when `HAVE_ARC4RANDOM` is set and `HAVE_ARC4RANDOM_BUF` is not. The include guard is spelled `RANDOM_ACR4RANDOM_H`, a typo that does no harm because all its uses agree." {
+        add file "expat/lib/random_arc4random.c"
+        add file "expat/lib/random_arc4random.h"
+        file "expat/lib/xmlparse.c" {
+            move { static void writeRandomBytes_arc4random(void *target, size_t count) { … } } to file "expat/lib/random_arc4random.c" { remove { static } }
+            add { #  include "random_arc4random.h" } before {
+                #endif
+                #ifdef _WIN32
+                #  if defined(__MINGW32__) && defined(__MINGW32_VERSION) && __MINGW32_VERSION < 5003000L && ! defined(__MINGW64_VERSION_MAJOR)
+                __declspec(dllimport) int rand_s(unsigned int *);
+                #  endif
+            }
+        }
+    }
+    step "`writeRandomBytes_dev_urandom` returns 0 when it cannot open `/dev/urandom` or cannot read all bytes. The new file sets `_POSIX_C_SOURCE` to 200809L when it is unset or lower, because the code needs `O_CLOEXEC`. `xmlparse.c` had no such definition." {
+        add file "expat/lib/random_dev_urandom.c"
+        add file "expat/lib/random_dev_urandom.h"
+        file "expat/lib/xmlparse.c" {
+            move { static int writeRandomBytes_dev_urandom(void *target, size_t count) { … } } to file "expat/lib/random_dev_urandom.c" { remove { static } }
+            add { #    include "random_dev_urandom.h" }
+        }
+    }
+    step "`writeRandomBytes_getrandom_nonblock` calls `getrandom`, or the raw system call when only `HAVE_SYSCALL_GETRANDOM` is set. It returns 0 when the kernel cannot give all bytes without a wait." {
+        step "The new file holds the function, the system headers, and the fallback value of `GRND_NONBLOCK`. When both macros are set, it now includes `<unistd.h>` and `<sys/syscall.h>` too. In that case `_GNU_SOURCE` comes after `<sys/random.h>`, which can be too late for the `syscall` prototype. The code then calls `getrandom`, so it does not need the prototype." {
+            add file "expat/lib/random_getrandom.c"
+            add file "expat/lib/random_getrandom.h"
+            file "expat/lib/xmlparse.c" {
+                move { static int writeRandomBytes_getrandom_nonblock(void *target, size_t count) { … } } to file "expat/lib/random_getrandom.c" {
+                    remove { static }
+                    replace { #      if defined(HAVE_GETRANDOM) } => { #if defined(HAVE_GETRANDOM) }
+                    replace { #      else } => { #else }
+                    replace { #      endif } => { #endif }
+                }
+                move {
+                    #  if ! defined(_GNU_SOURCE)
+                    #    define _GNU_SOURCE 1
+                    #  endif
+                } to file "expat/lib/random_getrandom.c"
+                move { #    define GRND_NONBLOCK 0x0001 } to file "expat/lib/random_getrandom.c" {
+                    replace { #    define } => { #  define }
+                }
+            }
+        }
+        step "`xmlparse.c` includes only the new header, and it no longer defines `_GNU_SOURCE` for the rest of its code. The guard on `HAVE_GETENTROPY` goes too. It avoided a warning about an unused static function, and an external function gives no such warning." {
+            file "expat/lib/xmlparse.c" {
+                remove {
+                    #if defined(HAVE_SYSCALL_GETRANDOM)
+                    …
+                    #endif
+                }
+                replace {
+                    #  if defined(HAVE_GETRANDOM)
+                    #    include <sys/random.h>
+                    #  else
+                    #    include <unistd.h>
+                    #    include <sys/syscall.h>
+                    #  endif
+                } => {
+                    #  include "random_getrandom.h"
+                }
+                remove {
+                    #  if ! defined(GRND_NONBLOCK)
+                    …
+                    #  endif
+                }
+                remove {
+                    #  if ! defined(HAVE_GETENTROPY)
+                    #    if defined(HAVE_GETRANDOM) || defined(HAVE_SYSCALL_GETRANDOM)
+                    …
+                    #    endif
+                    #  endif
+                }
+            }
+        }
+    }
+    step "`writeRandomBytes_rand_s` fills the buffer on Windows and returns 0 when `rand_s` fails." {
+        step "The new file holds the function and the `rand_s` declaration for old MinGW-32 runtimes. It defines `_CRT_RAND_S` before `<stdlib.h>`, as `xmlparse.c` did. New is the `<errno.h>` include for MinGW, which its comment describes as a workaround for an implicit declaration error." {
+            add file "expat/lib/random_rand_s.c" unlike { defined ( __MINGW32__ ) & & }: "the same guard as in xmlparse.c, written with a different indentation of the directive; the declaration in it is a move"
+            add file "expat/lib/random_rand_s.h"
+            file "expat/lib/xmlparse.c" {
+                move { static int writeRandomBytes_rand_s(void *target, size_t count) { … } } to file "expat/lib/random_rand_s.c" { remove { static } }
+                move { __declspec(dllimport) int rand_s(unsigned int *); } to file "expat/lib/random_rand_s.c"
+                move { #    define _CRT_RAND_S } to file "expat/lib/random_rand_s.c" {
+                    replace { #    define } => { #  define }
+                }
+            }
+        }
+        step "`xmlparse.c` includes the new header on Windows and drops its own `rand_s` setup." {
+            file "expat/lib/xmlparse.c" {
+                add { #  include "random_rand_s.h" } before {
+                    #endif
+                    #if ! defined(HAVE_ARC4RANDOM_BUF) && ! defined(HAVE_ARC4RANDOM)
+                    static unsigned long gather_time_entropy(void) { … }
+                }
+                remove {
+                    #  if defined(__MINGW32__) && defined(__MINGW32_VERSION) && __MINGW32_VERSION < 5003000L && ! defined(__MINGW64_VERSION_MAJOR)
+                    …
+                    #  endif
+                }
+                remove {
+                    #ifdef _WIN32
+                    #  if ! defined(_CRT_RAND_S)
+                    …
+                    #  endif
+                    #endif
+                }
+                comment "getenv, rand_s" => "/* getenv */"
+            }
+        }
+    }
+}
+
+step "Both build systems select each new file by the platform, a detection result, or an option. For `/dev/urandom` and `getrandom`, this is broader than the old conditions in `xmlparse.c`. By default, a Linux build that uses `arc4random_buf` now also compiles the `/dev/urandom` and `getrandom` code, which it never calls. Look twice here: a compile error in an unused provider now stops the build." {
+    step "CMake selects the files by the detection results `HAVE_ARC4RANDOM`, `HAVE_GETRANDOM`, and `HAVE_SYSCALL_GETRANDOM`, by the option `EXPAT_DEV_URANDOM`, and by `WIN32`." {
+        file "expat/CMakeLists.txt" changed {
+            insert "if(HAVE_ARC4RANDOM)\n    set(_EXPAT_C_SOURCES\n        ${_EXPAT_C_SOURCES}\n        lib/random_arc4random.c\n        lib/random_arc4random.h\n    )\nendif()\n\nif(EXPAT_DEV_URANDOM)\n    set(_EXPAT_C_SOURCES\n        ${_EXPAT_C_SOURCES}\n        lib/random_dev_urandom.c\n        lib/random_dev_urandom.h\n    )\nendif()\n\n" before "if(HAVE_GETENTROPY)\n"
+            insert "if(HAVE_GETRANDOM OR HAVE_SYSCALL_GETRANDOM)\n    set(_EXPAT_C_SOURCES\n        ${_EXPAT_C_SOURCES}\n        lib/random_getrandom.c\n        lib/random_getrandom.h\n    )\nendif()\n\nif(WIN32)\n    set(_EXPAT_C_SOURCES\n        ${_EXPAT_C_SOURCES}\n        lib/random_rand_s.c\n        lib/random_rand_s.h\n    )\nendif()\n\n" before "if(EXPAT_SHARED_LIBS)\n    set(_SHARED SHARED)"
+        }
+    }
+    step "`configure` records its detection results in two new Automake conditionals. `WITH_ARC4RANDOM` is true only when `arc4random_buf` is missing, because `configure` does not test `arc4random` otherwise. `WITH_EITHER_GETRANDOM` is true when the function or the system call is found." {
+        file "expat/configure.ac" changed {
+            insert "have_arc4random=false\n\n" before "AC_MSG_CHECKING([for arc4random_buf"
+            insert "      have_arc4random=true\n" after "[Define to 1 if you have the `arc4random' function.])\n"
+            insert "AM_CONDITIONAL([WITH_ARC4RANDOM], [test x${have_arc4random} = xtrue])\n\n" before "have_getentropy=false\n"
+            insert "have_either_getrandom=false\n\n" before "AC_ARG_WITH([getrandom],"
+            insert "      have_either_getrandom=true\n" after "[Define to 1 if you have the `getrandom' function.])\n"
+            insert "      have_either_getrandom=true\n" after "[Define to 1 if you have `syscall' and `SYS_getrandom'.])\n"
+            insert "AM_CONDITIONAL([WITH_EITHER_GETRANDOM], [test x${have_either_getrandom} = xtrue])\n\n" before "dnl Only needed for xmlwf:"
+        }
+    }
+    step "`Makefile.am` uses these conditionals for `arc4random` and `getrandom`. It adds the `rand_s` files on MinGW and the `/dev/urandom` files on every other host." {
+        file "expat/lib/Makefile.am" changed {
+            insert "if WITH_ARC4RANDOM\n    libexpat_la_SOURCES += \\\n        random_arc4random.c \\\n        random_arc4random.h\nendif\n\nif ! MINGW\n    libexpat_la_SOURCES += \\\n        random_dev_urandom.c \\\n        random_dev_urandom.h\nendif\n\n" before "if WITH_GETENTROPY\n"
+            insert "if WITH_EITHER_GETRANDOM\n    libexpat_la_SOURCES += \\\n        random_getrandom.c \\\n        random_getrandom.h\nendif\n\nif MINGW\n    libexpat_la_SOURCES += \\\n        random_rand_s.c \\\n        random_rand_s.h\nendif\n\n" before "if WITH_TESTS\nlibtestpat_la_CPPFLAGS"
+        }
+    }
+}
+
+step "The clang-tidy script now defines `XML_CLANG_TIDY`. Under this macro, the sources declare `arc4random`, `arc4random_buf`, and `rand_s` themselves, so that the linter sees a prototype. The two build systems do not set the macro, so the library build does not change." {
+    file "expat/apply-clang-tidy.sh" changed {
+        insert "    -DXML_CLANG_TIDY\n" before "    -DXML_DTD\n"
+    }
+    file "expat/lib/xmlparse.c" {
+        add {
+            #if defined(HAVE_ARC4RANDOM_BUF) && defined(XML_CLANG_TIDY)
+            void arc4random_buf(void *buf, size_t n);
+            #endif
+        } before {
+            #ifdef _WIN32
+            #  if defined(__MINGW32__) && defined(__MINGW32_VERSION) && __MINGW32_VERSION < 5003000L && ! defined(__MINGW64_VERSION_MAJOR)
+            __declspec(dllimport) int rand_s(unsigned int *);
+            #  endif
+        }    }
+}
+
+step "`xmlparse.c` no longer defines `LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows. No code in the tree used this constant." {
+    file "expat/lib/xmlparse.c" {
+        remove {
+            #if defined(_WIN32) && ! defined(LOAD_LIBRARY_SEARCH_SYSTEM32)
+            #  define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+            #endif
+        }
+    }
+}
+
+step "`random_getentropy.h` no longer includes `expat_config.h`. Two files include this header. `random_getentropy.c` tests no macro of `expat_config.h`, and `xmlparse.c` includes `expat_config.h` itself." {
+    file "expat/lib/random_getentropy.h" { remove { #  include "expat_config.h" } }
+}
+
+step "Two texts now name the right thing. The behavior of the build and of the sanitizer stays the same." {
+    step "The CMake summary printed `/dev/random` for the option `EXPAT_DEV_URANDOM`. It now prints `/dev/urandom`, the device that the code opens." {
+        file "expat/CMakeLists.txt" changed "/dev/random .............. $" => "/dev/urandom ............. $"
+    }
+    step "The comment in the MemorySanitizer exclusion list names the function `writeRandomBytes_getrandom_nonblock`. The old name in it had no `_nonblock`." {
+        file "expat/memory-sanitizer-blacklist.txt" changed "writeRandomBytes_getrandom uses" => "writeRandomBytes_getrandom_nonblock uses"
+    }
+}

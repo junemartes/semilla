@@ -1,0 +1,170 @@
+step "`ondemand::parser::visit(json, visitor)` parses a document and passes each value to the visitor in one call. Callers no longer need `iterate()` followed by `document::visit()`. To be faster, objects and arrays of at most 32 bytes skip stage 1, the pass that builds the structural index. In exchange, the visitor can see more of an invalid document before the error arrives than with `document::visit()`." {
+    step "The public method takes a padded view and a visitor by reference. It is not `noexcept`, so an exception from the visitor goes through. `MAX_ONE_PASS_VISIT` makes the 32-byte limit public. The message reports that limits of 40 and 64 bytes made rows of 33 to 64 bytes slower." {
+        file "include/simdjson/generic/ondemand/parser.h" {
+            replace {
+                simdjson_warn_unused simdjson_result<json_iterator> iterate_raw(padded_string_view json) & noexcept;
+            } => {
+                simdjson_warn_unused simdjson_result<json_iterator> iterate_raw(padded_string_view json) & noexcept;
+
+                /**
+                 * Parses the document and walks it once with the visitor: the same as iterate() followed by
+                 * document::visit(), with the same values and, when the visitor returns SUCCESS, the same
+                 * error code, but faster on small documents.
+                 *
+                 *   counting_visitor visitor;
+                 *   auto error = parser.visit(R"({"stars":[1,2,3]})"_padded, visitor);
+                 *
+                 * A document of at most MAX_ONE_PASS_VISIT bytes whose root is an object or an array is read in
+                 * a single pass, without the structural index that iterate() builds. Some checks, such as the
+                 * UTF-8 validation, then come at the end of the walk: on an invalid document, the visitor may
+                 * have seen part or all of it before visit() returns the error code of document::visit(), and
+                 * an error returned by the visitor may come first. With SIMDJSON_ENABLE_NAN_INF, there is no one-pass
+                 * walk.
+                 *
+                 * See document::visit() for the methods of the visitor and the lifetime of the strings.
+                 *
+                 * @param json The JSON to parse, with at least SIMDJSON_PADDING bytes after it.
+                 * @param visitor The visitor.
+                 * @returns SUCCESS, the first error found in the document, or the first error the visitor
+                 *          returned.
+                 */
+                template <typename V>
+                simdjson_warn_unused simdjson_inline error_code visit(padded_string_view json, V &visitor) &;
+                /** Documents of at most this many bytes may be visited in one pass, see visit(). */
+                static constexpr size_t MAX_ONE_PASS_VISIT = 32;
+            }
+        }
+    }
+    step "`parser::visit` tries the one-pass walk when the input has at most 32 bytes and enough padding. Larger inputs, root scalars and all `SIMDJSON_ENABLE_NAN_INF` builds use `iterate()` and `document::visit()`. The one-pass walk returns `UNINITIALIZED` to ask for the regular path, so a visitor that itself returns this code is called again from the start. Any other error from the visitor returns at once, so it can hide a UTF-8 error that `iterate()` would report." {
+        file "include/simdjson/generic/ondemand/parser-inl.h" {
+            add {
+                template <typename V>
+                simdjson_warn_unused simdjson_inline error_code parser::visit(padded_string_view json, V &visitor) & { … }
+            }
+        }
+    }
+    step "When the one-pass walk finds an invalid document, `parser::visit` runs a second, regular walk to find the exact error code. That walk uses `ignoring_visitor`, which does nothing, so the user visitor gets no event from it. If the second walk finds no error, `parser::visit` still returns `TAPE_ERROR`. So in a `SIMDJSON_ALLOW_TRAILING_COMMAS` build, `[1,]` passes `document::visit()` but fails in `parser::visit`." {
+        file "include/simdjson/generic/ondemand/parser-inl.h" {
+            replace {
+                simdjson_inline simdjson_result<json_iterator> parser::iterate_raw(padded_string_view json) & noexcept { $..body }
+            } => {
+                simdjson_inline simdjson_result<json_iterator> parser::iterate_raw(padded_string_view json) & noexcept {
+                  $..body
+                }
+
+                namespace {
+                struct ignoring_visitor {
+                  simdjson_inline error_code on_object_start() { return SUCCESS; }
+                  simdjson_inline error_code on_object_end(uint32_t) { return SUCCESS; }
+                  simdjson_inline error_code on_array_start() { return SUCCESS; }
+                  simdjson_inline error_code on_array_end(uint32_t) { return SUCCESS; }
+                  simdjson_inline error_code on_key(std::string_view) { return SUCCESS; }
+                  simdjson_inline error_code on_string(std::string_view) { return SUCCESS; }
+                  simdjson_inline error_code on_int64(int64_t, const char *) { return SUCCESS; }
+                  simdjson_inline error_code on_uint64(uint64_t, const char *) { return SUCCESS; }
+                  simdjson_inline error_code on_double(double, const char *) { return SUCCESS; }
+                  simdjson_inline error_code on_bool(bool) { return SUCCESS; }
+                  simdjson_inline error_code on_null() { return SUCCESS; }
+                };
+                } // unnamed namespace
+            }
+        }
+    }
+}
+
+step "The private `visit_one_pass` checks and walks a small document directly on its bytes. It has three outcomes that `parser::visit` must tell apart: not handled, invalid, and stopped by the visitor." {
+    step "The declaration states the contract. `UNINITIALIZED` means that the walk does not handle the document. `TAPE_ERROR` means that the document is invalid, whatever the exact cause. `visitor_failed` marks an error that came from the visitor." {
+        file "include/simdjson/generic/ondemand/parser.h" {
+            add { template <typename V>
+                simdjson_warn_unused simdjson_inline error_code visit_one_pass(const uint8_t *buf, size_t len, V &visitor, bool &visitor_failed); }
+        }
+    }
+    step "The walk first trims whitespace. It declines the document unless the first byte opens a container and the last byte is `]` or `}`. That last bracket stops runs of whitespace, digits and atoms, so these loops have no bound check. Strings and closing brackets do check the end. A fixed stack of 32 counters is enough, because each open container uses one byte before the last. A string without escapes is a view into the input, and a string with escapes goes to the string buffer of the parser. A non-empty container at the maximal depth is an error, as in `document::visit()`. UTF-8 validation runs last, and only when a string held a non-ASCII byte." {
+        file "include/simdjson/generic/ondemand/parser-inl.h" {
+            add {
+                template <typename V>
+                simdjson_warn_unused simdjson_inline error_code parser::visit_one_pass(const uint8_t *const buf, const size_t len, V &visitor, bool &visitor_failed) { … }
+            }
+        }
+    }
+}
+
+step "The tests prove that `parser::visit()` agrees with `document::visit()`. On success the events are equal. On an error the codes are equal, and the events of `document::visit()` are a prefix of those of `parser::visit()`. No test covers a visitor that returns `UNINITIALIZED`, or the one-pass walk in a build that allows trailing commas." {
+    step "`visit_text` now stores the events also when the walk fails, so that a test can compare partial events. Before, it returned early and left `events` unchanged. `parser_visit_text` does the same for the new method, and `same_visit` holds the comparison rule." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            in fn visit_text {
+                replace { SIMDJSON_TRY($walk); } => { const error_code error = $walk; } where $walk == { doc.visit(visitor) }
+                replace { return SUCCESS; } => { return error; }
+            }
+            add fn parser_visit_text
+            add fn same_visit
+        }
+    }
+    step "Each document that the tests compare with the DOM parser now also goes through `parser::visit()`. This includes the example files, the nesting limits and the 20,000 randomly edited documents." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            in fn same_as_dom {
+                add { std::string parser_events; }
+                add { const error_code parser_error = parser_visit_text(parser, text, &parser_events); }
+                add { if (!same_visit(parser_error, parser_events, error, events)) { … } }
+            }
+            text "both succeed with the same values.\n" => "both succeed with the same values.\n// parser::visit() gives the same error code and values as document::visit().\n"
+        }
+    }
+    step "The lists of invalid documents now expect the same error code from `parser::visit()`. A malformed number must also give the same events in both walks, so the visitor never receives it." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            in fn invalid_documents { add { ASSERT_ERROR(parser_visit_text(parser, document.text), document.error); } }
+            in fn nan_inf_errors_match_dom { add { ASSERT_ERROR(parser_visit_text(parser, document.text), document.error); } }
+            in fn invalid_number_is_not_visited {
+                add { recording_visitor one_pass; }
+                add { ASSERT_ERROR(parser.visit(json, one_pass), NUMBER_ERROR); }
+                add { ASSERT_EQUAL(one_pass.rec.out, visitor.rec.out); }
+            }
+        }
+    }
+    step "New number cases cover integers of 18 to 20 digits, signed zeros, exponents and whitespace around numbers. New invalid cases such as `[01.5]`, `[1.e5]` and `[12a]` must give `NUMBER_ERROR`." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            in fn valid_documents {
+                add { "[123456789012345678,-123456789012345678,1234567890123456789,-1234567890123456789]" … "[18446744073709551615,9223372036854775807]" }
+            }
+            in fn invalid_documents {
+                add { {"[1.5x]", NUMBER_ERROR} … {"[00]", NUMBER_ERROR} }
+            }
+        }
+    }
+    step "The main new test builds 200,000 documents from small seeds, with up to three random edits each, and fills the padding with random bytes. It compares both walks with the default maximal depth and with a depth of 3. The random padding would expose a one-pass walk that takes bytes after the document for content." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            add fn document_visit_buffer
+            add fn parser_visit_buffer
+            add fn parser_visit_matches_document_visit
+        }
+    }
+    step "Strings without escapes must point into the input, and escaped ones must not. A visitor error stops the walk at once, and in one pass it comes before a UTF-8 error later in the document. For `[\"\\\"]`, the visitor sees `on_array_start` before `UNCLOSED_STRING`, while `document::visit()` sends no event. `SIMDJSON_ENABLE_NAN_INF` builds have no one-pass walk, so there the tests expect the `UTF8_ERROR` and no event." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            add fn parser_visit_strings_are_views
+            add fn parser_visit_visitor_error
+            add fn parser_visit_prefix_on_error
+        }
+    }
+    step "`run` calls the four new tests after `agrees_with_dom`. The first failure stops the later tests." {
+        file "tests/ondemand/ondemand_visit_tests.cpp" {
+            in fn run {
+                replace { return $..earlier && true; } => {
+                    return $..earlier &&
+                        parser_visit_matches_document_visit() &&
+                        parser_visit_strings_are_views() &&
+                        parser_visit_visitor_error() &&
+                        parser_visit_prefix_on_error() && true;
+                }
+            }
+        }
+    }
+}
+
+step "The documentation presents `parser::visit()` as the faster choice for small documents when the caller does not need the document afterward. It promises the same error code as `iterate()` and `visit()` when the visitor returns `SUCCESS`. With `SIMDJSON_ALLOW_TRAILING_COMMAS`, the code does not keep that promise for small documents." {
+    file "doc/basics.md" changed {
+        insert "If you do not need the document afterward, you may call `visit()` on the parser instead, with\nthe JSON text. It does what `iterate()` followed by `visit()` does, with the same values and, when the visitor\nreturns `SUCCESS`, the same error code:\n\n```cpp\n  ondemand::parser parser;\n  counting_visitor visitor;\n  auto error = parser.visit(R\"({\"name\":\"simdjson\",\"stars\":3})\"_padded, visitor);\n```\n\nIt is faster on small documents, as many rows of a database are. A document of at most\n`ondemand::parser::MAX_ONE_PASS_VISIT` (32) bytes whose root is an object or an array is read in\na single pass, without the index of structural characters that `iterate()` builds. Some checks,\nsuch as the UTF-8 validation, then come at the end of the walk. On an invalid document, the\nvisitor may have seen part or all of it before `visit()` returns the error, and an error returned by the\nvisitor may come before an error in the document. The input must be padded, as with `iterate()`.\n\n" before "\nNewline-Delimited JSON (ndjson) and JSON lines\n---"
+    }
+    file "include/simdjson/generic/ondemand/document.h" {
+        text "the document must then be rewound before it is used again.\n" => "the document must then be rewound before it is used again.\n\nTo parse and visit a document in one call, faster on small documents, see parser::visit().\n"
+    }
+}

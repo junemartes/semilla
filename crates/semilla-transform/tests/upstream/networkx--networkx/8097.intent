@@ -1,0 +1,19 @@
+step "The six image comparison tests of `networkx.drawing` move to a test file of their own, which pytest skips when the `pytest-mpl` plugin is missing. Before, `test_pylab.py` ran them without the plugin too: each test returned its figure, and nothing compared it with an image. The message calls this skip the fix for the CI. The GitHub workflows do not install the plugin and now skip these tests, but the CircleCI job installs it and still compares the images." {
+    step "In the new module, `importorskip(\"pytest_mpl\")` skips the whole file when the plugin is not installed. The Matplotlib and NumPy checks, the `PS` backend, and `text.usetex = False` repeat the setup of `test_pylab.py`. The skip looks only for the plugin: with the plugin but without the `--mpl` option, the tests run and compare nothing. `CONTRIBUTING.rst` still says that a run without the plugin may warn about the `mpl_image_compare` mark, but the skip now prevents that warning." {
+        add file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+    }
+    step "Five of the six tests call `nx.display`, and they move with their `mpl_image_compare` marks and no edit. They draw a house, a cube with labels and highlighted edges, a multigraph with curved edges, a shortest path, and an empty graph. The function names and the test folder stay the same, so the images in `baseline/` keep their names and place." {
+        file "networkx/drawing/tests/test_pylab.py" {
+            move { def test_display_house_with_colors(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+            move { def test_display_labels_and_colors(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+            move { def test_display_complex(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+            move { def test_display_shortest_path(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+            move { def test_display_empty_graph(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+        }
+    }
+    step "`test_house_with_colors` also moves with its mark and no edit. It is the only one of the six that tests the older functions `draw_networkx_nodes` and `draw_networkx_edges`." {
+        file "networkx/drawing/tests/test_pylab.py" {
+            move { def test_house_with_colors(): … } to file "networkx/drawing/tests/test_image_comparison_pylab_mpl.py"
+        }
+    }
+}

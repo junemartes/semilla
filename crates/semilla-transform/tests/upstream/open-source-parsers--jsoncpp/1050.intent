@@ -1,0 +1,27 @@
+step "A test case in `main.cpp` now registers itself where it is defined. Before, `main` needed a second line for each test, and a test without that line compiled but never ran. The same 81 tests run as before. `offsetAccessors` now runs after `typeChecksThrowExceptions`, because the run order is now the order in the file." {
+    step "`JSONTEST_FIXTURE_V2` defines a test class like `JSONTEST_FIXTURE`, and also puts its factory function into the container `collections`. A static `bool` calls `collect()` for this, so the registration occurs during static initialization, before the body of `main` runs. The container must be initialized before that `bool`, or `push_back` uses an object that is not constructed yet. `JSONTEST_FIXTURE` and `JSONTEST_REGISTER_FIXTURE` stay in the header, although the title says that the second one is removed." {
+        file "src/test_lib_json/jsontest.h" {
+            add macro JSONTEST_FIXTURE_V2
+        }
+    }
+    step "`local_` holds the test factories of `main.cpp`. It stands above all tests of the file, so its initialization comes before each `push_back`. `JSONTEST_FIXTURE_LOCAL` is `JSONTEST_FIXTURE_V2` with `local_` as the container." {
+        file "src/test_lib_json/main.cpp" {
+            add { static std::deque<JsonTest::TestCaseFactory> local_; } before { struct ValueTest : JsonTest::TestCase { … } }
+            add macro JSONTEST_FIXTURE_LOCAL before { struct ValueTest : JsonTest::TestCase { … } }
+        }
+    }
+    step "All 81 tests use `JSONTEST_FIXTURE_LOCAL`, so each one adds its factory to `local_`. The test names and the test bodies stay the same." {
+        file "src/test_lib_json/main.cpp" {
+            rename JSONTEST_FIXTURE => JSONTEST_FIXTURE_LOCAL
+        }
+    }
+    step "`main` adds each factory in `local_` to the runner, in the order of the definitions. This loop replaces the 81 `JSONTEST_REGISTER_FIXTURE` calls. A commented-out call for `nulls`, a test that does not exist in the file, goes too." {
+        file "src/test_lib_json/main.cpp" {
+            in fn main {
+                rewrite { JSONTEST_REGISTER_FIXTURE(runner, $..test); } => { }
+                comment "// JSONTEST_REGISTER_FIXTURE(runner, ValueTest, nulls);" => ""
+                add { for (auto it = local_.begin(); it != local_.end(); it++) { … } } after { JsonTest::Runner runner; }
+            }
+        }
+    }
+}

@@ -1,0 +1,217 @@
+step "Most calls that silently ignored an error now discard it with `_ =`, to satisfy golangci-lint. In the library, this concerns the callback that `SetWatcher` registers on `Enforcer` and `SyncedEnforcer`. The callback reloads the policy when the watcher reports an update. A failed reload was silent before and is still silent: the callback neither logs nor returns the error of `LoadPolicy`." {
+    file "enforcer.go", "enforcer_synced.go" {
+        in fn SetWatcher { rewrite { e.LoadPolicy() } => { _ = e.LoadPolicy() } }
+    }
+}
+
+step "`GetImplicitPermissionsForUser` now returns a nil slice when neither the user nor an inherited role has a permission. Before, it returned an empty, non-nil slice. `len` and `range` give the same result, but a comparison with nil and the JSON output (`null`, not `[]`) differ. The message does not name this change, and no changed test covers it." {
+    file "rbac_api.go" {
+        in fn GetImplicitPermissionsForUser {
+            replace { res := [][]string{} } => { var res [][]string }
+            replace { permissions := [][]string{} } => { var permissions [][]string }
+        }
+    }
+}
+
+step "`JoinSlice`, which puts one string before a list of strings, appends the list in one call and not in a loop. The result and its preallocated capacity stay the same." {
+    file "util/util.go" {
+        in fn JoinSlice {
+            replace { for _, s := range b { res = append(res, s) } } => { res = append(res, b...) }
+        }
+    }
+}
+
+step "Four benchmarks now load the user-to-role rules that they build. Before, they filled `gPolicies` but never passed it to the enforcer, so they ran with no role links. Their results are not comparable with earlier runs." {
+    step "`BenchmarkRBACModelMedium`, `BenchmarkRoleManagerSmall`, and `BenchmarkRoleManagerLarge` call `AddGroupingPolicies` in the place of `BuildRoleLinks`. `AddGroupingPolicies` adds the role links itself, so no rebuild is necessary. An error stops the benchmark." {
+        file "model_b_test.go", "role_manager_b_test.go" {
+            rewrite { e.BuildRoleLinks() } => {
+                _, err = e.AddGroupingPolicies(gPolicies)
+                if err != nil {
+                    b.Fatal(err)
+                }
+            } except in fn BenchmarkRBACModelSmall, in fn BenchmarkRBACModelLarge, in fn BenchmarkRoleManagerMedium
+        }
+    }
+    step "`BenchmarkRoleManagerMedium` calls `AddGroupingPolicies` and still calls `BuildRoleLinks` after it. An error of either call stops the benchmark. The rebuild clears the links and creates them again from the same rules." {
+        file "role_manager_b_test.go" {
+            in fn BenchmarkRoleManagerMedium {
+                replace { e.BuildRoleLinks() } => {
+                    _, err = e.AddGroupingPolicies(gPolicies)
+                    if err != nil {
+                        b.Fatal(err)
+                    }
+                    err = e.BuildRoleLinks()
+                    if err != nil {
+                        b.Fatal(err)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Most RBAC benchmarks no longer switch off the automatic build of role links. Six of them also drop a redundant rebuild of the links by hand. This does not change the links that a benchmark measures, because adding a grouping rule creates its link whether the switch is on or off. Only the setup before `b.ResetTimer()` changes." {
+    step "The call `EnableAutoBuildRoleLinks(false)` goes, with its comment, from eight benchmarks: the seven plain and cached ones that generate their RBAC policy, and `BenchmarkRoleManagerLarge`. `BenchmarkRoleManagerSmall` and `BenchmarkRoleManagerMedium` keep it. Only `LoadPolicy` and `LoadFilteredPolicy` read this switch, and these benchmarks call neither after it." {
+        file "enforcer_cached_b_test.go", "model_b_test.go" {
+            rewrite {
+                // Do not rebuild the role inheritance relations for every AddGroupingPolicy() call.
+                e.EnableAutoBuildRoleLinks(false);
+            } => { }
+        }
+        file "role_manager_b_test.go" {
+            in fn BenchmarkRoleManagerLarge { remove { e.EnableAutoBuildRoleLinks(false); } }
+        }
+    }
+    step "The four cached benchmarks, `BenchmarkRBACModelSmall`, and `BenchmarkRBACModelLarge` drop the final `BuildRoleLinks` call. It cleared links that already existed and created them again." {
+        file "enforcer_cached_b_test.go" {
+            rewrite { e.BuildRoleLinks() } => { }
+        }
+        file "model_b_test.go" {
+            in fn BenchmarkRBACModelSmall { remove { e.BuildRoleLinks(); } }
+            in fn BenchmarkRBACModelLarge { remove { e.BuildRoleLinks(); } }
+        }
+    }
+}
+
+step "A benchmark now stops with `b.Fatal` when a checked setup call returns an error. Before, it continued and could measure an incomplete policy. The boolean result, which is false when nothing was added, is still ignored." {
+    step "The two small RBAC benchmarks, plain and cached, check each `AddPolicy` and each `AddGroupingPolicy` in their setup loops." {
+        file "enforcer_cached_b_test.go", "model_b_test.go" {
+            rewrite { e.AddPolicy($..args) } => {
+                _, err := e.AddPolicy($..args)
+                if err != nil {
+                    b.Fatal(err)
+                }
+            }
+            rewrite { e.AddGroupingPolicy($..args) } => {
+                _, err := e.AddGroupingPolicy($..args)
+                if err != nil {
+                    b.Fatal(err)
+                }
+            }
+        }
+    }
+    step "The benchmarks that load rules in one batch check `AddPolicies`. Those that already loaded grouping rules in a batch also check `AddGroupingPolicies`." {
+        file "enforcer_cached_b_test.go", "model_b_test.go", "role_manager_b_test.go", "managerment_api_b_test.go" {
+            rewrite { e.AddPolicies(pPolicies) } => {
+                _, err := e.AddPolicies(pPolicies)
+                if err != nil {
+                    b.Fatal(err)
+                }
+            }
+        }
+        file "enforcer_cached_b_test.go", "model_b_test.go" {
+            rewrite { e.AddGroupingPolicies(gPolicies) } => {
+                _, err = e.AddGroupingPolicies(gPolicies)
+                if err != nil {
+                    b.Fatal(err)
+                }
+            }
+        }
+    }
+}
+
+step "The watcher tests now fail when `SetWatcher` returns an error. A watcher tells an enforcer that the stored policy changed." {
+    step "`TestSetWatcher` also fails when `NewEnforcer` or `SavePolicy` returns an error. `SavePolicy` passes on the error of `watcher.Update()`, so a failed notification also fails the test." {
+        file "watcher_test.go" {
+            in fn TestSetWatcher {
+                replace { e, _ := NewEnforcer(…) } => {
+                    e, err := NewEnforcer(…)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                }
+                replace { e.SetWatcher(sampleWatcher) } => {
+                    err = e.SetWatcher(sampleWatcher)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                }
+                replace { e.SavePolicy() } => {
+                    err = e.SavePolicy() //calls watcher.Update()
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                }
+                comment "//calls watcher.Update()" => ""
+            }
+        }
+    }
+    step "`TestSetWatcherEx` checks only `SetWatcher`. It discards the errors of the four policy calls after it, so a failed watcher notification does not fail this test." {
+        file "watcher_ex_test.go" {
+            in fn TestSetWatcherEx {
+                replace { e.SetWatcher(sampleWatcherEx) } => {
+                    err := e.SetWatcher(sampleWatcherEx)
+                    if err != nil {
+                        t.Fatal(err)
+                    }
+                }
+                replace { e.SavePolicy(); } => { _ = e.SavePolicy(); }
+                rewrite { e.$call($..args); } => { _, _ = e.$call($..args); } where $call in { AddPolicy, RemovePolicy, RemoveFilteredPolicy }
+            }
+        }
+    }
+}
+
+step "`SampleWatcher.Close` loses a `return` at the end of its body that had no effect." {
+    file "watcher_test.go" {
+        in fn Close { remove { return } }
+    }
+}
+
+step "The other tests and benchmarks discard results with `_ =` or `_, _ =`. The calls, their arguments, and the assertions stay the same. An error in one of these calls still does not fail the test at that line." {
+    step "The benchmark loops discard the decision and the error of `Enforce`, and both results of `HasLink`, the role manager's link query. An `Enforce` that fails is still measured as a normal iteration." {
+        file "enforcer_cached_b_test.go", "model_b_test.go" {
+            rewrite { e.Enforce($..args); } => { _, _ = e.Enforce($..args); }
+        }
+        file "role_manager_b_test.go" {
+            rewrite { rm.HasLink($..args); } => { _, _ = rm.HasLink($..args); }
+        }
+    }
+    step "The policy benchmarks discard both results of each single `AddPolicy` and `RemovePolicy`, in the setup loops and in the measured loops. A failed single `AddPolicy` in a setup loop does not stop the benchmark." {
+        file "managerment_api_b_test.go" {
+            rewrite { e.$call($..args); } => { _, _ = e.$call($..args); } where $call in { AddPolicy, RemovePolicy }
+        }
+    }
+    step "The enforcer tests discard the errors of the policy and model loads, `SavePolicy`, `BuildRoleLinks`, and the filtered-adapter setup. They discard both results of `Enforce` and of the calls that add or remove a rule." {
+        file "enforcer_test.go" {
+            rewrite { $x.$call($..args); } => { _ = $x.$call($..args); } where $call in { LoadPolicy, SavePolicy, LoadModel, BuildRoleLinks }
+            rewrite { e.$call($..args); } => { _, _ = e.$call($..args); } where $call in { AddPermissionForUser, AddRoleForUser, RemovePolicy, Enforce }
+        }
+        file "enforcer_cached_test.go" {
+            rewrite { e.RemovePolicy($..args); } => { _, _ = e.RemovePolicy($..args); }
+        }
+        file "filter_test.go" {
+            rewrite { e.InitWithAdapter($..args); } => { _ = e.InitWithAdapter($..args); }
+        }
+        file "model_test.go" {
+            in fn TestRBACModelWithCustomRoleManager { replace { e.LoadModel(); } => { _ = e.LoadModel(); } }
+            rewrite { e.$call($..args); } => { _, _ = e.$call($..args); } where $call in { AddPolicy, AddGroupingPolicy, RemovePolicy, RemoveFilteredPolicy, RemoveGroupingPolicy }
+        }
+    }
+    step "The management and RBAC API tests discard the boolean and the error of the calls that change a rule, a role, or a permission. The assertions after the calls still check the resulting policy, roles, and decisions. Two later calls in `TestRoleAPIWithDomains` still ignore their results without `_`: `AddRoleForUserInDomain` for alice and `DeleteRolesForUserInDomain` for bob." {
+        file "management_api_test.go" {
+            in fn TestModifyPolicyAPI {
+                rewrite { e.$call($..args); } => { _, _ = e.$call($..args); }
+            }
+            in fn TestModifyGroupingPolicyAPI {
+                rewrite { e.$call($..args); } => { _, _ = e.$call($..args); }
+            }
+        }
+        file "rbac_api_test.go" {
+            rewrite { e.$call($..args); } => { _, _ = e.$call($..args); } where $call != { ClearPolicy }
+        }
+        file "rbac_api_with_domains_test.go" {
+            rewrite { e.DeleteRoleForUserInDomain($..args); } => { _, _ = e.DeleteRoleForUserInDomain($..args); }
+            rewrite { e.AddRoleForUserInDomain("bob", $..rest); } => { _, _ = e.AddRoleForUserInDomain("bob", $..rest); }
+        }
+    }
+    step "The role manager tests discard the error of `AddLink`, `DeleteLink`, and `Clear`. The configuration test discards the error of `Set`." {
+        file "rbac/default-role-manager/role_manager_test.go" {
+            rewrite { rm.$call($..args); } => { _ = rm.$call($..args); } where $call in { AddLink, DeleteLink }
+            rewrite { rm.Clear(); } => { _ = rm.Clear(); }
+        }
+        file "config/config_test.go" {
+            rewrite { config.Set($..args); } => { _ = config.Set($..args); }
+        }
+    }
+}

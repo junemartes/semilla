@@ -1,0 +1,134 @@
+step "Reflect mode can now mock an interface from an `internal` package when mockgen runs outside the tree that may import it. Reflect mode builds and runs a small Go program that imports the input package. `Reflect` built that program only under the working directory, where Go refuses such an import. It now tries the directory of the input package first, then the working directory, then the system temp directory." {
+    file "mockgen/reflect.go" {
+        step "`Reflect` makes up to three attempts and returns the first success. It skips the first attempt when `build.Import` cannot find the package. Look twice at the errors: a failed attempt is dropped, and only the error of the last attempt reaches the caller. Each failed build still prints to stderr, so a misspelled symbol can report its compile error three times." {
+            in fn Reflect {
+                replace {
+                    progPath := *execOnly
+                    if *execOnly == "" {
+                        pwd, _ := os.Getwd()
+                        $..setup
+                        if *progOnly { $..print }
+                        $..build
+                    }
+                } => {
+                    if *execOnly != "" {
+                        return run(*execOnly)
+                    }
+
+                    program, err := writeProgram(importPath, symbols)
+                    if err != nil {
+                        return nil, err
+                    }
+
+                    if *progOnly { $..print }
+
+                    wd, _ := os.Getwd()
+
+                    // Try to run the program in the same directory as the input package.
+                    if p, err := build.Import(importPath, wd, build.FindOnly); err == nil {
+                        dir := p.Dir
+                        if p, err := runInDir(program, dir); err == nil {
+                            return p, nil
+                        }
+                    }
+
+                    // Since that didn't work, try to run it in the current working directory.
+                    if p, err := runInDir(program, wd); err == nil {
+                        return p, nil
+                    }
+                    // Since that didn't work, try to run it in a standard temp directory.
+                    return runInDir(program, "")
+                }
+            }
+            add { "go/build" }
+        }
+        step "`runInDir` holds the old code that creates the temp directory, writes the program, and builds it. The parent directory is now a parameter, so mockgen briefly writes a `gomock_reflect_*` directory into the source directory of the input package. A directory that is not writable makes the attempt fail. The new comment says that the program runs in `dir`, but only the build does: `run` sets no working directory." {
+            add fn runInDir before { func Reflect(…) (*model.Package, error) { … } }
+            in fn Reflect {
+                move {
+                    tmpDir, err := ioutil.TempDir(pwd, "gomock_reflect_")
+                    …
+                    if runtime.GOOS == "windows" { … }
+                } to fn runInDir {
+                    replace { pwd } => { dir }
+                    comment "Try to place the TempDir" => "// We use TempDir instead of TempFile so we can control the filename."
+                }
+                move {
+                    if err := ioutil.WriteFile(…); err != nil { … }
+                    …
+                    if err := cmd.Run(); err != nil { … }
+                    progPath = filepath.Join(tmpDir, progBinary)
+                } to fn runInDir {
+                    replace { program.Bytes() } => { program }
+                    replace { progPath = $path } => { return run($path) }
+                }
+            }
+        }
+        step "`run` holds the old code that executes a program and decodes its output into a `model.Package`. `runInDir` calls it for the built program, and `-exec_only` calls it for the program that the user names." {
+            add fn run before { func Reflect(…) (*model.Package, error) { … } }
+            in fn Reflect {
+                move {
+                    cmd := exec.Command(progPath)
+                    var stdout bytes.Buffer
+                    …
+                    if err := cmd.Run(); err != nil { … }
+                } to fn run {
+                    replace { progPath } => { command }
+                    comment "Run it." => "// Run the program."
+                }
+                move {
+                    var pkg model.Package
+                    …
+                    return &pkg, nil
+                } to fn run
+            }
+        }
+    }
+}
+step "`-prog_only` no longer leaves an empty `gomock_reflect_*` directory behind. The old code created the directory first, then printed the program and called `os.Exit(0)`, which skips the deferred cleanup. `Reflect` now renders and prints the program before it creates any directory." {
+    file "mockgen/reflect.go" {
+        step "`writeProgram` holds the old code that renders the program from its template. It returns the source as bytes, so that each attempt can write the same program again." {
+            add fn writeProgram before { func Reflect(…) (*model.Package, error) { … } }
+            in fn Reflect {
+                move {
+                    var program bytes.Buffer
+                    …
+                    if err := reflectProgram.Execute(&program, &data); err != nil { … }
+                } to fn writeProgram {
+                    comment "Generate program." => ""
+                }
+            }
+        }
+        step "`Reflect` prints these bytes directly, so the file no longer needs the `io` package. As before, it ignores an error of the write to stdout." {
+            in fn Reflect {
+                replace { io.Copy(os.Stdout, &program) } => { os.Stdout.Write(program) }
+            }
+            remove { "io" }
+        }
+        step "The help text of `-prog_only` now says that mockgen exits after it prints the program. The exit itself is not new." {
+            text "write it to stdout." => "write it to stdout and exit."
+        }
+    }
+}
+step "A new fixture covers an `internal` package in both modes of mockgen. No Go test calls these mocks. The proof is that `go generate` succeeds, that the CI script finds no difference in the output, and that the mocks compile. No test forces a fallback to the second or third attempt." {
+    step "`generate.go` is outside `subdir`, so Go does not let a program beside it import `subdir/internal/pkg`. Its first directive uses reflect mode, which failed there before this change. Its second directive uses source mode, which parses the file and builds no program." {
+        add file "mockgen/tests/internal_pkg/generate.go"
+    }
+    step "The input has the interface `Intf`, whose method `F` returns `Arg` from the same `internal` package. A mock of `Intf` must therefore import that package." {
+        add file "mockgen/tests/internal_pkg/subdir/internal/pkg/input.go"
+    }
+    step "The generated outputs are inside `subdir`, where the import of the `internal` package is legal. Reflect mode mocks only the requested `Intf`. Source mode mocks each interface of the file, so its output also has `MockArg`." {
+        add file "mockgen/tests/internal_pkg/subdir/internal/pkg/reflect_output/mock.go"
+        add file "mockgen/tests/internal_pkg/subdir/internal/pkg/source_output/mock.go"
+    }
+}
+step "`go generate` for the `vendor_pkg` fixture no longer prints the mock to stdout. This fixture mocks the interface `Ifc` of a vendored package `a`." {
+    step "The directive now writes to `mock.go` and sets the package to `vendor_pkg`. Without `-package`, the name would be `mock_a`, which conflicts with `doc.go` in the same directory." {
+        file "mockgen/tests/vendor_pkg/doc.go" {
+            text "mockgen a Ifc" => "mockgen -destination mock.go -package vendor_pkg a Ifc"
+        }
+    }
+    step "The generated mock of `Ifc` is now a committed file. The CI script that runs `go generate` can therefore detect a change in it." {
+        add file "mockgen/tests/vendor_pkg/mock.go"
+    }
+}

@@ -1,0 +1,283 @@
+step "`Manager.recognize`, which runs every gesture recognizer on each input event, no longer copies the recognizer list each time. `add` and `remove` now copy the list, and only while a `recognize` call is active. A listener that adds or removes a recognizer still does not change the running loop. Look twice at code that edits `manager.recognizers` directly: a running loop now sees that edit." {
+    file "src/manager.js" {
+        step "`_recognizing` counts the active `recognize` calls, so a nested call does not end the protection of the outer one. The `finally` block lowers the count when a listener throws, and the error still reaches the caller. The loop body stays the same." {
+            add { this._recognizing = 0; } after { this.recognizers = []; }
+            in fn recognize {
+                replace { var recognizers = this.recognizers.slice(); } => { var recognizers = this.recognizers; }
+                wrap { var i = 0; while (i < recognizers.length) { … } } => {
+                    this._recognizing++;
+                    try {
+                        …
+                    } finally {
+                        this._recognizing--;
+                    }
+                }
+            }
+        }
+        step "While the count is not 0, `add` and `remove` put a new array in `this.recognizers` and change that one. The running loop keeps the old array. Outside `recognize`, both methods still change the array in place. `destroy` makes no copy: it still empties the array in place, so a loop over that array now ends early." {
+            in fn add {
+                add { if (this._recognizing) { this.recognizers = this.recognizers.slice(); } } before { this.recognizers.push(recognizer); } unlike { this . recognizers . slice ( … ) }: "`recognize` copied the list on every input event; this new copy runs only when `add` is called during `recognize`"
+            }
+            in fn remove {
+                add { if (this._recognizing) { recognizers = this.recognizers = recognizers.slice(); } } before { recognizers.splice(index, 1); }
+            }
+        }
+    }
+}
+
+step "`Manager.on` returns the manager when `events` or `handler` is `undefined`, and `Manager.off` does so when `events` is `undefined`. Before, these calls returned `undefined`, so a chained call threw a `TypeError`. The calls still bind and remove nothing. `off('tap', undefined)` still removes all `tap` handlers." {
+    file "src/manager.js" {
+        in fn on { replace { return; } => { return this; } }
+        in fn off { replace { return; } => { return this; } }
+    }
+}
+
+step "`Manager.set({touchAction: value})` keeps the previous option when `value` is not a string, for example `null`. Before, the option became `null` while the old touch action stayed active. Touch listeners could then become passive, and a passive listener cannot prevent the scroll that the JavaScript fallback must block. An explicit `undefined` is not covered: `assign` still writes it over the option." {
+    file "src/manager.js" {
+        in fn set {
+            add { var prevTouchAction = this.options.touchAction; } before { if (options.cssProps !== undefined) { toggleCssProps(this, false); } }
+            add { if (typeof options.touchAction !== 'string') { this.options.touchAction = prevTouchAction; } } before { this.touchAction.update(); }
+        }
+    }
+}
+
+step "The pointer, mouse, and touch handlers ignore an event whose type is not in their map. Before, such an event during an active press replaced the stored event of the pointer or mouse. The callback then ran with an `undefined` event type. The library registers listeners only for mapped types and `blur`, so this matters for direct calls of `handler`." {
+    step "The pointer map now lists the four `MSPointer…` names of IE10, so the handler does not derive them from the lowercase name. A missing `ev.type` returns early, where `toLowerCase` threw a `TypeError` before. Other spellings that the old conversion accepted, such as `pointerdownms`, are now ignored." {
+        file "src/input/pointerevent.js" {
+            add { MSPointerDown: INPUT_START, MSPointerMove: INPUT_MOVE, MSPointerUp: INPUT_END, MSPointerCancel: INPUT_CANCEL } after { pointercancel: INPUT_CANCEL }
+            in fn handler {
+                replace { POINTER_INPUT_MAP[ev.type] || POINTER_INPUT_MAP[ev.type.toLowerCase().replace('ms', '')] } => { POINTER_INPUT_MAP[ev.type] }
+                add { if (!eventType) { return; } } before { var pointerType = normalizePointerType(ev.pointerType); }
+            }
+        }
+    }
+    step "The mouse handler returns before it changes `pressed` or `lastEv`, the event that a later `blur` reports as cancelled. The touch handler returns before it reads the touch lists." {
+        file "src/input/mouse.js" {
+            in fn handler { add { if (!eventType) { return; } } after { var eventType = MOUSE_INPUT_MAP[ev.type]; } }
+        }
+        file "src/input/touch.js" {
+            in fn handler { add { if (!type) { return; } } after { var type = TOUCH_INPUT_MAP[ev.type]; } }
+        }
+    }
+}
+
+step "`getTouches`, which selects the touches of one `TouchInput` target, reads the browser touch lists directly and creates fewer temporary arrays. The result stays the same: the first touch of each identifier, in ascending order of the identifier. An ended or cancelled touch is still in the result and still leaves `targetIds`." {
+    file "src/input/touch.js" {
+        step "With one touch, a start or a tracked move returns a new array with that touch. As before, one array serves as both the list of all touches and the list of changed touches." {
+            in fn getTouches {
+                replace { var allTouches = toArray(ev.touches); } => { var rawTouches = ev.touches; }
+                replace { allTouches.length === 1 } => { rawTouches.length === 1 }
+                add { var singleTouch = rawTouches[0]; } before { if (type === INPUT_START) { targetIds = … } }
+                rewrite { targetIds[allTouches[0].identifier] } => { targetIds[singleTouch.identifier] }
+                in stmt { if (type === INPUT_START) { targetIds = … } } {
+                    replace { return [allTouches, allTouches]; } => { var startArr = [singleTouch]; return [startArr, startArr]; }
+                }
+                in stmt { if (type === INPUT_MOVE && …) { … } } {
+                    replace { return [allTouches, allTouches]; } => { var moveArr = [singleTouch]; return [moveArr, moveArr]; }
+                }
+            }
+        }
+        step "One loop over the current touches replaces the filter and the second loop that recorded identifiers on a start. The next loop adds each changed touch that is not in the result yet. `seenIds` drops duplicate identifiers, which `uniqueArray` did before." {
+            in fn getTouches {
+                replace { var i, targetTouches, changedTouches = toArray(ev.changedTouches), changedTargetTouches = [], target = this.target; } => { var i, touch, id, rawChangedTouches = ev.changedTouches, targetTouches = [], changedTargetTouches = [], seenIds = Object.create(null), target = this.target; }
+                replace {
+                    targetTouches = allTouches.filter(function(touch) {
+                        return targetIds[touch.identifier] || $inTarget;
+                    });
+
+                    // collect touches
+                    if (type === INPUT_START) {
+                        i = 0;
+                        while (i < targetTouches.length) {
+                            targetIds[targetTouches[i].identifier] = true;
+                            i++;
+                        }
+                    }
+                } => {
+                    for (i = 0; i < rawTouches.length; i++) {
+                        touch = rawTouches[i];
+                        id = touch.identifier;
+                        if (targetIds[id] || $inTarget) {
+                            if (type === INPUT_START) {
+                                targetIds[id] = true;
+                            }
+                            if (!seenIds[id]) {
+                                seenIds[id] = true;
+                                targetTouches.push(touch);
+                            }
+                        }
+                    }
+                }
+                replace {
+                    i = 0;
+                    while (i < changedTouches.length) {
+                        $..body
+                        i++;
+                    }
+                } => {
+                    for (i = 0; i < rawChangedTouches.length; i++) {
+                        touch = rawChangedTouches[i];
+                        id = touch.identifier;
+                        $..body
+                    }
+                }
+                rewrite { targetIds[changedTouches[i].identifier] } => { targetIds[id] }
+                replace { changedTargetTouches.push(changedTouches[i]); } => { changedTargetTouches.push(touch); if (!seenIds[id]) { seenIds[id] = true; targetTouches.push(touch); } }
+            }
+        }
+        step "The function sorts the merged list itself when it holds more than one touch. `compareTouchIdentifier` uses the same comparison as `uniqueArray`." {
+            add fn compareTouchIdentifier
+            in fn getTouches {
+                add { if (targetTouches.length > 1) { targetTouches.sort(compareTouchIdentifier); } } before { return [uniqueArray(…), changedTargetTouches]; }
+                replace { uniqueArray(targetTouches.concat(changedTargetTouches), 'identifier', true) } => { targetTouches }
+                comment "merge targetTouches with changedTargetTouches" => "// contains ALL target touches, including 'end' and 'cancel'"
+            }
+        }
+    }
+}
+
+step "A `TouchAction`, the object that applies the CSS `touch-action` value or its JavaScript fallback, now always has its two state fields. With a non-string option, `actions` is `''` and `appliedNative` is `false`. Both were `undefined` before, and `preventDefaults` blocked nothing in that state either." {
+    file "src/touchaction.js" {
+        in fn TouchAction {
+            add { this.actions = ''; this.appliedNative = false; } after { this.manager = manager; }
+        }
+    }
+}
+
+step "Two shared helpers in `src/touchaction.js` now hold the parse of a touch-action option and the check for native CSS support. `getTouchListenerOptions`, which chooses passive or non-passive touch listeners, calls both and makes the same choice for every manager. It now throws a `TypeError` when `manager` or `manager.options` is missing. The callers in the library always pass a manager with options." {
+    step "`normalizeTouchAction` lowercases and trims a string and reduces each run of spaces to one space. It returns `''` for any other value. `TouchAction.set` and `getTouchListenerOptions` had separate copies of this code." {
+        file "src/touchaction.js" {
+            in fn set {
+                move { value.toLowerCase().trim().replace(/\s+/g, ' ') } => { normalizeTouchAction(value) } to fn normalizeTouchAction {
+                    wrap { value.toLowerCase().trim().replace(/\s+/g, ' ') } => { return typeof value === 'string' ? … : ''; }
+                }
+            }
+        }
+        file "src/input.js" {
+            in fn getTouchListenerOptions {
+                replace {
+                    var touchAction = manager && manager.options && manager.options.touchAction;
+                    var normalized = typeof touchAction === 'string' ? touchAction.toLowerCase().trim().replace(/\s+/g, ' ') : '';
+                } => { var normalized = normalizeTouchAction(manager.options.touchAction); }
+                replace { 'auto' } => { TOUCH_ACTION_AUTO }
+                replace { 'manipulation' } => { TOUCH_ACTION_MANIPULATION }
+            }
+        }
+    }
+    step "`canUseNativeTouchAction` takes the condition out of `getTouchListenerOptions` and returns it as a boolean. It needs an element with a style and native support for `none`, `pan-x`, and `pan-y`. The value must be empty, `compute`, or a value that the browser supports." {
+        file "src/input.js" {
+            in fn getTouchListenerOptions {
+                remove { var element = manager && manager.element; }
+                move {
+                    element && element.style && TOUCH_ACTION_MAP &&
+                    TOUCH_ACTION_MAP.none && TOUCH_ACTION_MAP['pan-x'] && TOUCH_ACTION_MAP['pan-y'] &&
+                    (!normalized || normalized === 'compute' || supportsTouchAction(normalized))
+                } => { canUseNativeTouchAction(manager.element, normalized) } to fn canUseNativeTouchAction in file "src/touchaction.js" {
+                    wrap { element && … } => { return !!(…); }
+                    replace { 'compute' } => { TOUCH_ACTION_COMPUTE }
+                }
+            }
+        }
+    }
+}
+
+step "Two internal functions lose code that had no effect. `normalizeSingleTouches` never reads `this`, so the single-touch handler calls it directly. `getWindowForElement` drops its check for a `null` or `undefined` element. The read of `element.ownerDocument` below that check already threw a `TypeError` for such an element." {
+    file "src/input/singletouch.js" {
+        replace { normalizeSingleTouches.call(this, ev, type) } => { normalizeSingleTouches(ev, type) }
+    }
+    file "src/utils.js" {
+        in fn getWindowForElement { replace { element && element.window === element } => { element.window === element } }
+    }
+}
+
+step "The unit tests cover the new behavior of the manager, the input handlers, and the touch action. No new test covers `set({touchAction: undefined})`." {
+    step "`recognize` does not slice the list in a normal cycle. A recognizer added by a listener does not run in the same cycle, also after a nested `recognize` call. An error of a listener reaches the caller, and a later `add` changes the array in place again." {
+        file "tests/unit/test_hammer.js" {
+            add { QUnit.test('Manager.recognize avoids per-frame slice allocations, handles mid-cycle add and re-entrancy, and recovers on throw', …); }
+        }
+    }
+    step "The test for missing arguments now expects the manager from `on` and `off`, where it expected `undefined`. It also checks that `on('tap', undefined)` stores nothing and that a handler bound at the end of a chain fires once." {
+        file "tests/unit/test_events.js" {
+            in stmt { QUnit.test("'on' and 'off' safely ignore missing arguments and unregistered events", …); } {
+                replace { "'on' and 'off' safely ignore missing arguments and unregistered events" } => { "'on' and 'off' guard missing arguments, preserve chaining, and ignore unregistered events" }
+                replace { assert.expect(4); } => { assert.expect(7); }
+                replace { hm.on(undefined, function() {}), undefined, 'on(undefined) returns early' } => { hm.on(undefined, handler), hm, 'on(undefined, fn) returns manager for chaining' }
+                replace { undefined, 'on(events, undefined) returns early' } => { hm, 'on(events, undefined) returns manager for chaining' }
+                replace { undefined, 'off(undefined) returns early' } => { hm, 'off(undefined) returns manager for chaining' }
+                replace { hm.off('swipeleft', function() {}); assert.ok(true, 'off() on unregistered event does not throw'); } => { assert.strictEqual(hm.off('swipeleft', handler), hm, 'off() on unregistered event returns manager without throwing'); }
+            }
+            add { var called = 0; var handler = function() { called++; }; } before { assert.strictEqual(hm.on(undefined, function() {}), undefined, 'on(undefined) returns early'); }
+            add { assert.strictEqual(hm.handlers.tap, undefined, …); hm.off(undefined).on('tap', undefined).on('tap', handler); } after { assert.strictEqual(hm.off(undefined), undefined, 'off(undefined) returns early'); }
+            add { hm.emit('tap', makeEventData(hm.element)); assert.equal(called, 1, …); assert.strictEqual(hm.off('tap', handler), hm, …); } before { hm.destroy(); }
+        }
+    }
+    step "Unmapped event types do not call the callback of the mouse, pointer, and touch inputs during a press. The mouse and pointer tests also check that the stored event stays and that the next release still ends the input. The pointer test includes an empty and a missing type." {
+        file "tests/unit/inputs/test_mouse.js" {
+            add { QUnit.test('ignores unmapped event types while mouse is pressed without corrupting lastEv', …); }
+        }
+        file "tests/unit/inputs/test_pointerevent.js" {
+            add { QUnit.test('ignores unmapped event types while a pointer is active without corrupting store', …); }
+        }
+        file "tests/unit/inputs/test_touch.js" {
+            add { QUnit.test('ignores unmapped event types while touches are active', …); }
+        }
+    }
+    step "`getTouches` accepts list-like objects, keeps the first touch of a duplicate identifier, and sorts by identifier. A touch that ends or is cancelled leaves `targetIds`, and the other touch stays." {
+        file "tests/unit/inputs/test_touch.js" {
+            add { QUnit.test('multi-touch getTouches deduplicates first-seen, sorts by identifier, and cleans targetIds on end/cancel', …); }
+        }
+    }
+    step "A `null` option gives a `TouchAction` with empty `actions`. The two helpers return the expected values for spaces, `null`, `undefined`, `window`, and an invalid value. After `set({touchAction: null})`, a manager that uses the JavaScript fallback keeps its actions and its non-passive listeners." {
+        file "tests/unit/test_touchaction.js" {
+            add { QUnit.test('TouchAction initializes actions and appliedNative safely when constructed with non-string value', …); }
+            add { QUnit.test('normalizeTouchAction and canUseNativeTouchAction centralize touch-action parsing and support checks', …); }
+            add { QUnit.test('Manager.set({touchAction: null}) does not downgrade active non-passive polyfill listeners', …); }
+        }
+    }
+}
+
+step "The JSDoc comments now state the types that the code accepts and returns. No code changes in this step." {
+    step "`Hammer` and `Manager` take any `EventTarget`, and `Hammer` returns a `Manager`. `add` and `remove` accept arrays. `on` and `off` return the `Manager`, and `off` removes all handlers when `handler`, not `emit`, is blank." {
+        file "src/hammer.js" { doc fn Hammer }
+        file "src/manager.js" {
+            doc fn Manager
+            doc fn add
+            doc fn remove
+            doc fn on
+            doc fn off
+        }
+    }
+    step "The `options` of `Recognizer` are optional. The four methods that link or unlink recognizers also accept a name or an array." {
+        file "src/recognizer.js" {
+            doc fn Recognizer
+            doc fn recognizeWith
+            doc fn dropRecognizeWith
+            doc fn requireFailure
+            doc fn dropRequireFailure
+        }
+    }
+    step "The input functions take a `Manager` and a numeric event type. The pointer handler describes pointer events, not mouse events. `normalizeSingleTouches` always returns an array and has no `this`." {
+        file "src/input.js" {
+            doc fn createInputInstance
+            doc fn inputHandler
+            doc fn computeInputData
+        }
+        file "src/input/pointerevent.js" { doc fn handler }
+        file "src/input/singletouch.js" { doc fn normalizeSingleTouches }
+        file "src/input/touchmouse.js" { doc fn handler }
+    }
+    step "The text about cleaning collected touch actions moves from `hasTouchActionToken` to `cleanTouchActions`, the function that it describes. `hasTouchActionToken` gets its own text." {
+        file "src/touchaction.js" {
+            doc fn hasTouchActionToken
+            doc fn cleanTouchActions
+        }
+    }
+    step "In the utilities, `context` is required for `invokeArrayArg` and optional for `each`. `each` also takes an array, `inArray` finds any value, and `getWindowForElement` takes an `EventTarget`." {
+        file "src/utils.js" {
+            doc fn invokeArrayArg
+            doc fn each
+            doc fn inArray
+            doc fn getWindowForElement
+        }
+    }
+}

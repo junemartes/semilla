@@ -1,0 +1,248 @@
+step "`xml_document` gets a move constructor and a move assignment, so a document can change its owner without a copy of its nodes. Handles to nodes and attributes stay valid and belong to the target; a handle to the source document node still names the source. The source becomes empty, except in compact mode when the hash table cannot grow: then the move throws `std::bad_alloc` and the source keeps its nodes. Look twice at two defects that no test covers: `append_child` on a target of an empty source, and later use of the source." {
+    step "The two public operations exist only when `PUGIXML_HAS_MOVE` is defined, which the header does for C++11 and later. The private helper `_move` is declared in every build, but its body also needs that macro." {
+        file "src/pugixml.hpp" {
+            in class xml_document {
+                replace { void _destroy(); } => {
+                    void _destroy();
+                    void _move(xml_document& rhs);
+                }
+                replace { ~xml_document(); } => {
+                    ~xml_document();
+
+                    #ifdef PUGIXML_HAS_MOVE
+                    // Move semantics support
+                    xml_document(xml_document&& rhs);
+                    xml_document& operator=(xml_document&& rhs);
+                    #endif
+                }
+            }
+        }
+    }
+    step "The constructor creates an empty document and then calls `_move`. The assignment returns at once for a move to itself. Otherwise it destroys the old content of the target before `_move` runs. If `_move` then fails, the target is empty and its old content is lost." {
+        file "src/pugixml.cpp" {
+            replace { PUGI__FN xml_document::~xml_document() { $..body } } => {
+                PUGI__FN xml_document::~xml_document()
+                {
+                    $..body
+                }
+
+                #ifdef PUGIXML_HAS_MOVE
+                PUGI__FN xml_document::xml_document(xml_document&& rhs): _buffer(0)
+                {
+                    _create();
+                    _move(rhs);
+                }
+
+                PUGI__FN xml_document& xml_document::operator=(xml_document&& rhs)
+                {
+                    if (this == &rhs) return *this;
+
+                    _destroy();
+                    _create();
+                    _move(rhs);
+
+                    return *this;
+                }
+                #endif
+            }
+        }
+    }
+    step "`_move` gives the buffers and memory pages of the source to the target. It visits each page and each direct child of the document to correct their owner, and it copies no node. In compact mode (`PUGIXML_COMPACT`, small nodes with a hash table for far pointers) it first reserves hash space for all direct children plus one. If that allocation fails, it throws `std::bad_alloc`, or returns silently with `PUGIXML_NO_EXCEPTIONS`; the source keeps its nodes. Defect: a source that never allocated a page has `_root` on the page inside its own object. The target copies this pointer, so a later `append_child` on the target writes to the source, even after its destruction. Defect: the reset of the source leaves `prev_sibling_c` null, so `previous_sibling()` on it reads a null pointer. In compact mode `_hash` also stays null, so `append_child` on the source fails the same way until `reset` or a load." {
+        file "src/pugixml.cpp" {
+            replace { PUGI__FN void xml_document::_destroy() { $..body } } => {
+                PUGI__FN void xml_document::_destroy()
+                {
+                    $..body
+                }
+
+                #ifdef PUGIXML_HAS_MOVE
+                PUGI__FN void xml_document::_move(xml_document& rhs)
+                {
+                    impl::xml_document_struct* doc = static_cast<impl::xml_document_struct*>(_root);
+                    impl::xml_document_struct* other = static_cast<impl::xml_document_struct*>(rhs._root);
+
+                    // save first child pointer for later; this needs hash access
+                    xml_node_struct* other_first_child = other->first_child;
+
+                #ifdef PUGIXML_COMPACT
+                    // reserve space for the hash table up front; this is the only operation that can fail
+                    // if it does, we have no choice but to throw (if we have exceptions)
+                    if (other_first_child)
+                    {
+                        size_t other_children = 0;
+                        for (xml_node_struct* node = other_first_child; node; node = node->next_sibling)
+                            other_children++;
+
+                        // in compact mode, each pointer assignment could result in a hash table request
+                        // during move, we have to relocate document first_child and parents of all children
+                        // normally there's just one child and its parent has a pointerless encoding but
+                        // we assume the worst here
+                        if (!other->_hash->reserve(other_children + 1))
+                        {
+                        #ifdef PUGIXML_NO_EXCEPTIONS
+                            return;
+                        #else
+                            throw std::bad_alloc();
+                        #endif
+                        }
+                    }
+                #endif
+
+                    // move allocation state
+                    doc->_root = other->_root;
+                    doc->_busy_size = other->_busy_size;
+
+                    // move buffer state
+                    doc->buffer = other->buffer;
+                    doc->extra_buffers = other->extra_buffers;
+                    _buffer = rhs._buffer;
+
+                #ifdef PUGIXML_COMPACT
+                    // move compact hash; note that the hash table can have pointers to other but they will be "inactive", similarly to nodes removed with remove_child
+                    doc->hash = other->hash;
+                    doc->_hash = &doc->hash;
+
+                    // make sure we don't access other hash up until the end when we reinitialize other document
+                    other->_hash = 0;
+                #endif
+
+                    // move page structure
+                    impl::xml_memory_page* doc_page = PUGI__GETPAGE(doc);
+                    assert(doc_page && !doc_page->prev && !doc_page->next);
+
+                    impl::xml_memory_page* other_page = PUGI__GETPAGE(other);
+                    assert(other_page && !other_page->prev);
+
+                    // relink pages since root page is embedded into xml_document
+                    if (impl::xml_memory_page* page = other_page->next)
+                    {
+                        assert(page->prev == other_page);
+
+                        page->prev = doc_page;
+
+                        doc_page->next = page;
+                        other_page->next = 0;
+                    }
+
+                    // make sure pages point to the correct document state
+                    for (impl::xml_memory_page* page = doc_page->next; page; page = page->next)
+                    {
+                        assert(page->allocator == other);
+
+                        page->allocator = doc;
+
+                    #ifdef PUGIXML_COMPACT
+                        // this automatically migrates most children between documents and prevents ->parent assignment from allocating
+                        if (page->compact_shared_parent == other)
+                            page->compact_shared_parent = doc;
+                    #endif
+                    }
+
+                    // move tree structure
+                    assert(!doc->first_child);
+
+                    doc->first_child = other_first_child;
+
+                    for (xml_node_struct* node = other_first_child; node; node = node->next_sibling)
+                    {
+                    #ifdef PUGIXML_COMPACT
+                        // most children will have migrated when we reassigned compact_shared_parent
+                        assert(node->parent == other || node->parent == doc);
+
+                        node->parent = doc;
+                    #else
+                        assert(node->parent == other);
+                        node->parent = doc;
+                    #endif
+                    }
+
+                    // reset other document
+                    new (other) impl::xml_document_struct(PUGI__GETPAGE(other));
+                    rhs._buffer = 0;
+                }
+                #endif
+            }
+        }
+    }
+}
+
+step "The hash table of compact mode can now reserve space for any number of new entries in one call. Before, `reserve` always made room for 16 entries and `rehash` only doubled the capacity. A move needs more when a document has many direct children. Calls with no argument still ask for 16 entries and get the same capacity as before." {
+    file "src/pugixml.cpp" {
+        step "`reserve` takes the number of extra entries, with 16 as the default. It passes the total that the table must hold to `rehash`." {
+            in fn reserve in class compact_hash_table {
+                add { size_t extra = 16 }
+                replace { _count + 16 } => { _count + extra }
+                replace { rehash() } => { rehash(_count + extra) }
+            }
+        }
+        step "`rehash` starts at a capacity of 32 and doubles it until `count` is below three quarters of it. It returns false when the allocation fails, and the old table stays as it was." {
+            in class compact_hash_table {
+                replace { bool rehash(); } => { bool rehash(size_t count); }
+            }
+            in fn compact_hash_table::rehash {
+                replace { compact_hash_table::rehash() } => { compact_hash_table::rehash(size_t count) }
+                replace { compact_hash_table rt; } => {
+                    size_t capacity = 32;
+                    while (count >= capacity - capacity / 4)
+                        capacity *= 2;
+
+                    compact_hash_table rt;
+                }
+                replace { (_capacity == 0) ? 32 : _capacity * 2 } => { capacity }
+                rewrite { sizeof(item_t) * rt._capacity } => { sizeof(item_t) * capacity }
+                replace { _capacity = rt._capacity; } => { _capacity = capacity; }
+            }
+        }
+    }
+}
+
+step "New tests prove that a move keeps the tree, that the target survives the deletion of the source, and which moves need no allocation. No test edits a target after a move from an empty source. No test calls `previous_sibling()` or adds a node on a source after its move." {
+    file "tests/test_document.cpp" {
+        step "Construction and assignment move two root nodes. The source has no child afterwards, and `parent()` of each node is the target. The assignment test starts with a target that already holds `node3`." {
+            add {
+                #ifdef PUGIXML_HAS_MOVE
+                TEST_XML(document_move_ctor, "<node1/><node2/>") { … }
+            } after { TEST(document_convert_out_of_memory) { … } }
+            add { TEST_XML(document_move_assign, "<node1/><node2/>") { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "With every new allocation set to fail, one move of a small parsed document still succeeds, also in compact mode." {
+            add { TEST_XML(document_move_zero_alloc, "<node1/><node2/>") { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "The target accepts `append_buffer` and 3000 child additions and removals after the source is deleted. The first test also keeps the nodes from two `append_buffer` calls before the move." {
+            add { TEST(document_move_append_buffer) { … } } after { TEST(document_convert_out_of_memory) { … } }
+            add { TEST(document_move_append_child) { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "An empty document can move, and its source can then be deleted; this test does not use the target. A document whose single root node has 3000 children moves, and the target can remove each child after the source is deleted." {
+            add { TEST(document_move_empty) { … } } after { TEST(document_convert_out_of_memory) { … } }
+            add { TEST(document_move_large) { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "`offset_debug()` of `node2` is 9 before and after the move, so the target knows the parse buffer." {
+            add { TEST_XML(document_move_buffer, "<node1/><node2/>") { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "With every new allocation set to fail, the target can still add a node in the space of the moved page. A chain of 31 moves of empty documents also succeeds." {
+            add { TEST_XML(document_move_append_child_zero_alloc, "<node1/><node2/>") { … } } after { TEST(document_convert_out_of_memory) { … } }
+            add { TEST(document_move_empty_zero_alloc) { … } } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "Outside compact mode, a chain of 31 moves of a document with nodes needs no allocation. Each source ends empty, and the last target has the tree." {
+            add {
+                #ifndef PUGIXML_COMPACT
+                TEST(document_move_repeated_zero_alloc) { … }
+                #endif
+            } after { TEST(document_convert_out_of_memory) { … } }
+        }
+        step "In compact mode, 21 moves in a chain succeed, and the next one must grow the hash table and fails. After the failure the source keeps its tree, and the target is empty. The number 21 depends on the initial table capacity of 32." {
+            add {
+                #ifdef PUGIXML_COMPACT
+                TEST(document_move_compact_fail) { … }
+                #endif
+                #endif
+            } after { TEST(document_convert_out_of_memory) { … } }
+        }
+    }
+}
+
+step "The `sanitize` build now uses the undefined behavior sanitizer on macOS too. Before, the Makefile left it out when `uname` was `Darwin`. Other systems keep both sanitizers, now in one flag." {
+    file "Makefile" changed {
+        replace "-fsanitize=address\n\tLDFLAGS+=-fsanitize=address\n\n\tifneq ($(shell uname),Darwin)\n\t\tCXXFLAGS+=-fsanitize=undefined\n\t\tLDFLAGS+=-fsanitize=undefined\n\tendif\n" => "-fsanitize=address,undefined\n\tLDFLAGS+=-fsanitize=address,undefined\n"
+    }
+}

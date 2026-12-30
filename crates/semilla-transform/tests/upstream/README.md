@@ -1,6 +1,6 @@
 # Upstream pull requests
 
-This corpus contains 3,143 merged pull requests from 410 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. [list.tsv](list.tsv) has 1,022 PRs of Rust projects and their tools. Of these, 810 change at least one Rust file. The other 212 include Python implementations and tests, packaging, build settings, fixtures, and documentation. The other 2,121 PRs change code in one of [seven other languages](#pull-requests-in-seven-other-languages), with one table for each language. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
+This corpus contains 3,507 merged pull requests from 486 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. [list.tsv](list.tsv) has 1,022 PRs of Rust projects and their tools. Of these, 810 change at least one Rust file. The other 212 include Python implementations and tests, packaging, build settings, fixtures, and documentation. The other 2,121 PRs change code in one of [seven other languages](#pull-requests-in-seven-other-languages), with one table for each language. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
 
 ## Run the corpus
 
@@ -43,25 +43,27 @@ All rows use the open split for tuning. Selection favors bounded changes that co
 
 ## Pull requests in seven other languages
 
-Each language has about 300 PRs. They go from a change of one line to diffs of 1,000 lines. In the table, a size is the number of added and deleted lines.
+Each language has about 360 PRs. They go from a change of one line to diffs of 1,000 lines. In the table, a size is the number of added and deleted lines.
 
 | Language | PRs | Projects | Under 10 | 10–49 | 50–99 | 100–249 | 250–499 | 500–1,000 | Median | Largest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [TypeScript](list-typescript.tsv) | 304 | 45 | 30 | 80 | 63 | 67 | 35 | 29 | 74 | 989 |
-| [JavaScript](list-javascript.tsv) | 304 | 42 | 29 | 92 | 56 | 61 | 35 | 31 | 66.5 | 997 |
-| [Python](list-python.tsv) | 298 | 43 | 26 | 79 | 62 | 61 | 37 | 33 | 76.5 | 963 |
-| [Go](list-go.tsv) | 304 | 43 | 31 | 79 | 67 | 57 | 36 | 34 | 70.5 | 996 |
-| [Java](list-java.tsv) | 304 | 41 | 27 | 87 | 59 | 72 | 30 | 29 | 75 | 995 |
-| [C](list-c.tsv) | 303 | 39 | 31 | 85 | 60 | 74 | 31 | 22 | 71 | 1,000 |
-| [C++](list-cpp.tsv) | 304 | 46 | 34 | 83 | 62 | 67 | 32 | 26 | 69 | 968 |
+| [TypeScript](list-typescript.tsv) | 362 | 57 | 30 | 80 | 63 | 67 | 63 | 59 | 111 | 989 |
+| [JavaScript](list-javascript.tsv) | 358 | 58 | 29 | 92 | 56 | 61 | 68 | 52 | 103.5 | 997 |
+| [Python](list-python.tsv) | 355 | 54 | 26 | 79 | 62 | 61 | 71 | 56 | 113 | 965 |
+| [Go](list-go.tsv) | 357 | 54 | 31 | 79 | 67 | 57 | 67 | 56 | 103 | 996 |
+| [Java](list-java.tsv) | 357 | 50 | 27 | 87 | 59 | 72 | 60 | 52 | 105 | 995 |
+| [C](list-c.tsv) | 348 | 47 | 31 | 85 | 60 | 74 | 55 | 43 | 95 | 1,000 |
+| [C++](list-cpp.tsv) | 348 | 57 | 34 | 83 | 62 | 67 | 59 | 43 | 91.5 | 999 |
 
-Of these PRs, 1,660 change more than one file. The largest contributor of a language supplies 11 PRs. [language-sizes.tsv](language-sizes.tsv) records the sizes of each PR.
+Of these PRs, 2,009 change more than one file. The largest contributor of a language supplies 13 PRs. [language-sizes.tsv](language-sizes.tsv) records the sizes of each PR.
 
-**Selection.** The PRs come from projects with a permissive license. At least 60 % of the changed lines are code of the language, and at most 20 files change. PRs of bots, version bumps, reverts, and changes to generated or vendored code are left out. Within these rules the choice was random, with a fixed share for each size and at most 12 PRs for each project.
+**Selection.** The PRs come from projects with a permissive license. At least 60 % of the changed lines are code of the language, and at most 20 files change. PRs of bots, version bumps, reverts, and changes to generated or vendored code are left out. Within these rules the choice was random, with a fixed share for each size and at most 13 PRs for each project.
 
 **Writing.** Claude models wrote the intents. A writer read the PR, its diff, and both trees, and revised the intent until the strict replay and all seven review properties passed. A second reader then compared the sentences of each intent with both revisions. It corrected 772 of 2,121 intents: a claim that the code does not support, or an effect that the intent did not name. After that, a stricter reader checked 1,313 claims in a random sample of 40 intents. It found 14 that were wrong or incomplete, in 11 of the intents, and corrected them. So expect that about 1 % of the claims in the other intents are not exact. No person has read every intent.
 
-**What the numbers do not show.** The writers tried 2,180 PRs. 48 of them have no intent that passes, and 11 have an intent that quotes the email address of a person. These PRs are not in the tables. Many defects of the tool that the writers found were fixed before the last replay, so the tables do not show how the tool does on unseen PRs.
+**Large PRs.** A second batch added 364 PRs with 250 to 1,000 changed lines, so that about a third of each table is a large PR. A reviewer of such a PR needs the main effect first, so the first steps of these intents give it, and each part of a long step has a substep with its own text. The second reader first wrote down the facts that a reviewer must learn from the PR. Then it checked each claim against both revisions, and it checked that the intent gives these facts. It corrected 309 of the 364 intents. After that, a reader with a stronger model checked 2,996 claims in a random sample of 56 of these intents. It found 33 claims that were wrong, not supported, not clear, or incomplete, in 20 of the intents, and corrected them. 15 of the 33 were wrong or not supported. So expect that about 1 % of the claims in the other large intents are not exact.
+
+**What the numbers do not show.** The writers tried 2,554 PRs. 56 of them have no intent that passes, and 13 have an intent that quotes the email address of a person. These PRs are not in the tables. Many defects of the tool that the writers found were fixed before the last replay, so the tables do not show how the tool does on unseen PRs.
 
 These cases show effects that the PR text does not name.
 

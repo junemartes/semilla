@@ -1,0 +1,9 @@
+step "`is_empty` of `mpmc_bounded_queue`, the queue of the async logger, now compares queue positions at full `size_t` width. The diff also converts the line ends of this header from LF to CRLF. Only three lines had CRLF before. The message does not name this conversion, which changes no code." {
+    step "The atomics `enqueue_pos_` and `dequeue_pos_` hold `size_t`, but the local copies were `unsigned`. Where `size_t` is wider, each load dropped the high bits. With a 32-bit `unsigned`, a queue with exactly 2^32 waiting items looked empty, so `async_logger::flush` could stop its wait too early. No test covers a queue of that size." {
+        file "include/spdlog/details/mpmc_bounded_q.h" {
+            in fn is_empty {
+                replace { unsigned front, front1, back; } => { size_t front, front1, back; }
+            }
+        }
+    }
+}

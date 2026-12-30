@@ -1,0 +1,220 @@
+step "Two pools can now use the same Prometheus `CollectorRegistry`. Before, the second pool failed at start with `Collector already registered that provides name: hikaricp_connection_timeout_total`. Look twice at the gauges: when each pool has its own factory, the registry exports the gauges of the first factory only. Pools that use `PrometheusHistogramMetricsTrackerFactory` do not get this fix, so a second one on the same registry still fails." {
+    step "The timeout counter and the three summaries are now static, so all trackers in the JVM share one set. The `pool` label separates the pools. As a side effect, each registry that has these collectors exports their series for all pools, also for pools that use a different registry." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTracker.java" {
+            replace { private final Counter CONNECTION_TIMEOUT_COUNTER = $v; } => { private final static Counter CONNECTION_TIMEOUT_COUNTER = $v; }
+            rewrite { private final Summary $name = $v; } => { private final static Summary $name = $v; }
+            rename fn registerSummary => createSummary
+            move { private Summary registerSummary(String name, String help) { … } } to after { public void recordConnectionTimeout() { … } } {
+                replace { private Summary } => { private static Summary }
+            }
+        }
+    }
+    step "`registerMetrics` registers the four shared collectors only for the first tracker of a registry. The static map `registrationStatuses` marks a registry before the registration and never removes the mark. After `CollectorRegistry.clear()` or a failed registration, a later tracker does not register the collectors again. The map also keeps each registry in memory." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTracker.java" {
+            add { private final static Map<CollectorRegistry, RegistrationStatus> registrationStatuses = new ConcurrentHashMap<>(); }
+            in fn registerMetrics {
+                wrap { CONNECTION_TIMEOUT_COUNTER.register(collectorRegistry); … ELAPSED_CREATION_SUMMARY.register(collectorRegistry); } => {
+                    if (registrationStatuses.putIfAbsent(collectorRegistry, REGISTERED) == null) { … }
+                }
+            }
+            add { import com.zaxxer.hikari.metrics.prometheus.PrometheusMetricsTrackerFactory.RegistrationStatus; }
+            add { import java.util.Map; }
+            add { import java.util.concurrent.ConcurrentHashMap; }
+            add { import static com.zaxxer.hikari.metrics.prometheus.PrometheusMetricsTrackerFactory.RegistrationStatus.REGISTERED; }
+        }
+    }
+    step "`PrometheusMetricsTrackerFactory` registers its `HikariCPCollector`, the collector of the six pool gauges, only when no other factory of this class did so for the same registry. Each factory still has its own collector. The collector of a second factory is never registered, so the gauges of its pools are missing without an error. Pools that share the first factory keep all gauges." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+            add { private final static Map<CollectorRegistry, RegistrationStatus> registrationStatuses = new ConcurrentHashMap<>(); } before { private HikariCPCollector collector; }
+            replace { private HikariCPCollector collector; } => { private final HikariCPCollector collector = new HikariCPCollector(); }
+            replace {
+                /**
+                 * initialize and register collector if it isn't initialized yet
+                 */
+                private HikariCPCollector getCollector() {
+                    if (collector == null) {
+                        collector = new HikariCPCollector().register(this.collectorRegistry);
+                    }
+                    return collector;
+                }
+            } => {
+                private void registerCollector(Collector collector, CollectorRegistry collectorRegistry) {
+                    if (registrationStatuses.putIfAbsent(collectorRegistry, REGISTERED) == null) {
+                        collector.register(collectorRegistry);
+                    }
+                }
+            }
+            replace { getCollector().add(poolName, poolStats); } => { registerCollector(this.collector, this.collectorRegistry); this.collector.add(poolName, poolStats); }
+            add { import io.prometheus.client.Collector; }
+            add { import java.util.Map; }
+            add { import java.util.concurrent.ConcurrentHashMap; }
+            add { import static com.zaxxer.hikari.metrics.prometheus.PrometheusMetricsTrackerFactory.RegistrationStatus.REGISTERED; }
+        }
+    }
+    step "The new public enum `RegistrationStatus` has the one value `REGISTERED`. It is only the value type of the two maps, but it becomes part of the public API of the factory." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+            add enum RegistrationStatus after { private CollectorRegistry collectorRegistry; }
+        }
+    }
+}
+
+step "When a pool shuts down, its Prometheus series disappear from the registry. Before, `PrometheusMetricsTracker` did not override `close`, so the series stayed. Two open pools with the same name share the counter and summary series, so the shutdown of one removes them for both. Pools that use `PrometheusHistogramMetricsTrackerFactory` do not get this change, so their gauges still stay after shutdown." {
+    step "`close` removes the pool label from the counter and the three summaries, and the pool from the gauges. For this, the tracker now keeps the pool name and gets the `HikariCPCollector` in its constructor." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTracker.java" {
+            add fn close
+            add field poolName
+            add field hikariCPCollector
+            replace { PrometheusMetricsTracker(String poolName, CollectorRegistry collectorRegistry) { registerMetrics(collectorRegistry); $..rest } } => { PrometheusMetricsTracker(String poolName, CollectorRegistry collectorRegistry, HikariCPCollector hikariCPCollector) { registerMetrics(collectorRegistry); this.poolName = poolName; this.hikariCPCollector = hikariCPCollector; $..rest } }
+        }
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+            replace { new PrometheusMetricsTracker($..args) } => { new PrometheusMetricsTracker($..args, this.collector) }
+        }
+    }
+    step "`HikariCPCollector.remove` deletes the statistics of one pool, so the next `collect` has no gauge sample for it. `add` now returns nothing and is package-private instead of `protected`. No caller used its result." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/HikariCPCollector.java" {
+            add fn remove
+            replace { protected HikariCPCollector add($..params) { $a; return this; } } => { void add($..params) { $a; } }
+        }
+    }
+}
+
+step "Internal cleanup of the two Prometheus classes, with no change of behavior." {
+    step "The summary of `hikaricp_connection_usage_millis` and its child are now named after `usage`, not `borrowed`. The exported metric name stays the same." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTracker.java" {
+            rename ELAPSED_BORROWED_SUMMARY => ELAPSED_USAGE_SUMMARY
+            rename elapsedBorrowedSummaryChild => elapsedUsageSummaryChild
+        }
+    }
+    step "The registry field of the factory is now `final`. The default constructor passes `CollectorRegistry.defaultRegistry` to the other constructor." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+            replace { private CollectorRegistry collectorRegistry; } => { private final CollectorRegistry collectorRegistry; }
+            replace { this.collectorRegistry = CollectorRegistry.defaultRegistry; } => { this(CollectorRegistry.defaultRegistry); }
+        }
+    }
+}
+
+step "Tests of the shared registry and of the removal at shutdown. No test checks the gauges of a second factory on one registry. No test shows that, while two pools are open, each registry also exports the counter of the pool on the other registry." {
+    step "`testMultiplePoolNameWithOneCollectorRegistry` starts two pools with two factories on one registry. It checks that each pool has a timeout counter of 0. It does not check the gauges, which are missing for the second pool." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" {
+            add fn testMultiplePoolNameWithOneCollectorRegistry
+        }
+    }
+    step "The old test of two pools on two registries is now `testMultiplePoolNameWithDifferentCollectorRegistries`. It makes both configurations before it starts the first pool. The assertions stay: each pool has a timeout counter of 0 in its own registry." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" {
+            rename fn testMultiplePoolName => testMultiplePoolNameWithDifferentCollectorRegistries
+            in fn testMultiplePoolName {
+                remove { throws Exception }
+                remove { String[] labelNames = {POOL_LABEL_NAME}; }
+                rewrite { labelNames } => { LABEL_NAMES }
+                move { HikariConfig config2 = newHikariConfig(); … config2.setConnectionTimeout(250); } to after { config.setConnectionTimeout(250); }
+                move { String[] labelValues2 = {config2.getPoolName()}; } to after { String[] labelValues1 = {config.getPoolName()}; }
+                remove { CollectorRegistry collectorRegistry2 = new CollectorRegistry(); }
+                rename collectorRegistry2 => customCollectorRegistry
+                rename local config => configFirstPool
+                rename local config2 => configSecondPool
+                rename local labelValues1 => labelValuesFirstPool
+                rename local labelValues2 => labelValuesSecondPool
+                rename local ignored => ignoredFirstPool
+                rename local ignored2 => ignoredSecondPool
+            }
+        }
+    }
+    step "`testMetricsRemovedAfterShutDown` closes the second of two pools on two registries. The first registry must then have no timeout counter for the second pool and must keep the one of the first pool. The test does not look at the second registry after the shutdown." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" {
+            add fn testMetricsRemovedAfterShutDown
+        }
+    }
+    step "`testCloseMethod` records one value of each kind on a tracker and reads the counter, the summary sums, and the six gauges. After `close`, each of these samples must be `null`." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" {
+            add fn testCloseMethod
+            add { import com.zaxxer.hikari.metrics.IMetricsTracker; }
+            add { import com.zaxxer.hikari.mocks.StubPoolStats; }
+            add { import static org.junit.Assert.assertNull; }
+        }
+    }
+    step "The tracker tests now have two registries, `defaultCollectorRegistry` and `customCollectorRegistry`. Both are new for each test; the first is not `CollectorRegistry.defaultRegistry`. The constant `LABEL_NAMES` replaces the local arrays with the `pool` label." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" {
+            rename collectorRegistry => defaultCollectorRegistry
+            add field customCollectorRegistry
+            add { this.customCollectorRegistry = new CollectorRegistry(); } after { this.collectorRegistry = new CollectorRegistry(); }
+            add field LABEL_NAMES
+            in fn recordConnectionTimeout {
+                remove { String[] labelNames = {POOL_LABEL_NAME}; }
+                replace { labelNames } => { LABEL_NAMES }
+            }
+            in fn checkSummaryMetricFamily {
+                rewrite { new String[]{POOL_LABEL_NAME} } => { LABEL_NAMES }
+            }
+        }
+    }
+    step "`poolStatsRemovedAfterShutDown` checks the six gauges of an open pool, closes the pool, and expects `null` for each gauge. `getValue` returns `Double` instead of `double`, because a missing sample is `null`." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/HikariCPCollectorTest.java" {
+            add fn poolStatsRemovedAfterShutDown
+            replace { private double getValue } => { private Double getValue }
+            add { import static org.junit.Assert.assertNull; }
+        }
+    }
+    step "`testHikariCPCollectorGaugesMetricsInitialization` gives a collector fixed pool statistics. It expects exactly six gauge families, each with the value from these statistics." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/HikariCPCollectorTest.java" {
+            add fn testHikariCPCollectorGaugesMetricsInitialization
+            add fn poolStatsWithPredefinedValues
+            add { import java.util.List; }
+            add { import com.zaxxer.hikari.metrics.PoolStats; }
+            add { import io.prometheus.client.Collector; }
+        }
+    }
+}
+
+step "Three older test classes and the new `testCloseMethod` share one stub of the pool statistics, `StubPoolStats`. Its `update` does nothing, so each value stays 0. The checks of the three older classes stay the same." {
+    step "The new mock class takes the reload timeout as its only argument. Its empty `update` comes from the anonymous class in the Prometheus factory test." {
+        add file "src/test/java/com/zaxxer/hikari/mocks/StubPoolStats.java"
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" {
+            move fn update to class StubPoolStats in file "src/test/java/com/zaxxer/hikari/mocks/StubPoolStats.java" {
+                comment "do nothing" => "// Do nothing"
+            }
+        }
+    }
+    step "The Dropwizard, Micrometer, and Prometheus factory tests use the stub instead of their own anonymous `PoolStats` classes. The timeouts stay 0, 1000, and 0." {
+        file "src/test/java/com/zaxxer/hikari/metrics/dropwizard/CodaHaleMetricsTrackerTest.java", "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" {
+            rewrite { poolStats() } => { new StubPoolStats(0) }
+        }
+        file "src/test/java/com/zaxxer/hikari/metrics/dropwizard/CodaHaleMetricsTrackerTest.java" { remove fn poolStats }
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" { remove fn poolStats }
+        file "src/test/java/com/zaxxer/hikari/metrics/micrometer/MicrometerMetricsTrackerTest.java" {
+            replace { new PoolStats(1000L) { @Override protected void update() { // nothing
+            } } } => { new StubPoolStats(1000L) }
+        }
+        file "src/test/java/com/zaxxer/hikari/metrics/dropwizard/CodaHaleMetricsTrackerTest.java", "src/test/java/com/zaxxer/hikari/metrics/micrometer/MicrometerMetricsTrackerTest.java" {
+            rewrite { import com.zaxxer.hikari.metrics.PoolStats; } => { import com.zaxxer.hikari.mocks.StubPoolStats; }
+        }
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" {
+            add { import com.zaxxer.hikari.mocks.StubPoolStats; }
+        }
+    }
+}
+
+step "Documentation and format, with no effect on behavior. The line differences that no step names are only spaces and line breaks, mostly opening braces that go to their own line." {
+    step "The class comment of the factory now also shows how to pass a new `CollectorRegistry`." {
+        file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+            doc class PrometheusMetricsTrackerFactory
+        }
+    }
+    step "The two `close` tests and the two `noConnection` tests no longer declare `throws Exception`. Their bodies throw no checked exception." {
+        file "src/test/java/com/zaxxer/hikari/metrics/dropwizard/CodaHaleMetricsTrackerTest.java", "src/test/java/com/zaxxer/hikari/metrics/micrometer/MicrometerMetricsTrackerTest.java" {
+            in fn close { rewrite { throws Exception } => { } }
+        }
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/HikariCPCollectorTest.java" {
+            in fn noConnection { remove { throws Exception } }
+            in fn noConnectionWithoutPoolName { remove { throws Exception } }
+        }
+    }
+    step "The cleanup method of the factory test moves above the tests, and two imports of the Dropwizard test change their order." {
+        file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" {
+            move { public void clearCollectorRegistry() { … } } to before { public void registersToProvidedCollectorRegistry() { … } }
+        }
+        file "src/test/java/com/zaxxer/hikari/metrics/dropwizard/CodaHaleMetricsTrackerTest.java" {
+            move { import com.codahale.metrics.MetricRegistry; } to before { import com.zaxxer.hikari.metrics.PoolStats; }
+            move { import static org.mockito.Mockito.verify; } to after { import org.mockito.junit.MockitoJUnitRunner; }
+        }
+    }
+}

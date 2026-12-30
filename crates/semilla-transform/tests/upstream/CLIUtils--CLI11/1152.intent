@@ -1,0 +1,229 @@
+step "A command line can now select a subcommand by an unambiguous prefix of its name or alias, such as `upg` for `upgrade`. The mode is off by default. `allow_subcommand_prefix_matching()` on the parent `App` turns it on for the subcommands that are created after the call. A prefix that fits two direct subcommands selects neither of them, unless the command line already used one." {
+    step "The new setter stores the flag, and the new getter `get_allow_subcommand_prefix_matching` reads it. The setter does not check the existing subcommands for conflicts, unlike `ignore_case` and `ignore_underscore`." {
+        file "include/CLI/App.hpp" {
+            in class App {
+                replace { bool allow_non_standard_options_{false}; } => {
+                    bool allow_non_standard_options_{false};
+
+                    /// indicator to allow subcommands to match with prefix matching
+                    bool allow_prefix_matching_{false};
+                }
+                replace { App *allow_non_standard_option_names(bool allowed = true) { $..body } } => {
+                    App *allow_non_standard_option_names(bool allowed = true) {
+                        $..body
+                    }
+
+                    /// allow prefix matching for subcommands
+                    App *allow_subcommand_prefix_matching(bool allowed = true) {
+                        allow_prefix_matching_ = allowed;
+                        return this;
+                    }
+                }
+                replace { CLI11_NODISCARD bool get_allow_non_standard_option_names() const { return allow_non_standard_options_; } } => {
+                    CLI11_NODISCARD bool get_allow_non_standard_option_names() const { return allow_non_standard_options_; }
+
+                    /// Get the status of allowing prefix matching for subcommands
+                    CLI11_NODISCARD bool get_allow_subcommand_prefix_matching() const { return allow_prefix_matching_; }
+                }
+            }
+        }
+    }
+    step "A subcommand copies the flag from its parent in its constructor, and its own flag decides if its name accepts a prefix. A subcommand that exists before the setter call keeps exact matching. So does an `App` that is built alone and added by pointer, unless its own flag is set. No test covers this order." {
+        file "include/CLI/impl/App_inl.hpp" {
+            replace { require_subcommand_max_ = parent_->require_subcommand_max_; } => {
+                require_subcommand_max_ = parent_->require_subcommand_max_;
+                allow_prefix_matching_ = parent_->allow_prefix_matching_;
+            }
+        }
+    }
+    step "`_find_subcommand` is the lookup behind parsing, `get_subcommand(name)` and `got_subcommand(name)`. It returned the first match before. With the flag on, it keeps a prefix match in `bcom` and continues the search." {
+        file "include/CLI/impl/App_inl.hpp" {
+            in fn App::_find_subcommand {
+                step "The function returns the one stored match at the end, or null when nothing fits." {
+                    replace { for(const App_p &com : subcommands_) { $..loop } } => {
+                        App *bcom{nullptr};
+                        for(const App_p &com : subcommands_) {
+                            $..loop
+                        }
+                    }
+                    replace { return nullptr; } => { return bcom; }
+                }
+                step "With the flag on, a match inside a nameless subcommand, such as an option group, is only a candidate, even when it is exact. A second candidate gives null. A group with two prefix matches also gives null, which looks like no match. The outer search can then select a third subcommand although the prefix is ambiguous." {
+                    replace { return subc; } => {
+                        if(bcom != nullptr) {
+                            return nullptr;
+                        }
+                        bcom = subc;
+                        if(!allow_prefix_matching_) {
+                            return bcom;
+                        }
+                    }
+                }
+                step "An exact match of a direct subcommand returns at once. A second prefix match returns null, so the parser treats the argument as unknown. The parser first skips subcommands that it already parsed, so `sub_` after `sub_long` selects `sub_elong_prefix`. With the flag off, the first match still returns immediately." {
+                    replace {
+                        if(com->check_name(subc_name)) {
+                            if($unused)
+                                return com.get();
+                        }
+                    } => {
+                        auto res = com->check_name_detail(subc_name);
+                        if(res != NameMatch::none) {
+                            if($unused) {
+                                if(res == NameMatch::exact) {
+                                    return com.get();
+                                }
+                                if(bcom != nullptr) {
+                                    return nullptr;
+                                }
+                                bcom = com.get();
+                                if(!allow_prefix_matching_) {
+                                    return bcom;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The name check now tells an exact match from a prefix match, and `check_name` accepts both. The duplicate check for subcommands calls `check_name`, so a name or alias that is a prefix of a sibling name now throws `OptionAlreadyAdded` in this mode. `get_subcommand_ptr(name)` also calls it and returns the first prefix match, with no check for ambiguity." {
+    step "The public enum `NameMatch` has the results `none`, `exact` and `prefix`. The new public function `check_name_detail` returns it." {
+        file "include/CLI/App.hpp" {
+            in class App {
+                replace { CLI11_NODISCARD bool check_name(std::string name_to_check) const; } => {
+                    CLI11_NODISCARD bool check_name(std::string name_to_check) const;
+
+                    /// @brief  enumeration of matching possibilities
+                    enum class NameMatch : std::uint8_t { none = 0, exact = 1, prefix = 2 };
+
+                    /// Check the name, case-insensitive and underscore insensitive if set
+                    /// @return NameMatch::none if no match, NameMatch::exact if the match is exact NameMatch::prefix if prefix is
+                    /// enabled and a prefix matches
+                    CLI11_NODISCARD NameMatch check_name_detail(std::string name_to_check) const;
+                }
+            }
+        }
+    }
+    step "The body of `check_name` moves to `check_name_detail`, and `check_name` returns true for each result except `none`. With the flag on, a shorter text that starts the name or an alias gives `prefix`. The comparison comes after the case and underscore changes. An empty text is a prefix of every name, so an empty argument can select the only subcommand." {
+        file "include/CLI/impl/App_inl.hpp" {
+            replace { CLI11_NODISCARD CLI11_INLINE bool App::check_name(std::string name_to_check) const { $..body } } => {
+                CLI11_NODISCARD CLI11_INLINE bool App::check_name(std::string name_to_check) const {
+                    auto result = check_name_detail(std::move(name_to_check));
+                    return (result != NameMatch::none);
+                }
+
+                CLI11_NODISCARD CLI11_INLINE App::NameMatch App::check_name_detail(std::string name_to_check) const {
+                    $..body
+                }
+            } {
+                replace { if(local_name == name_to_check) { return true; } } => {
+                    if(local_name == name_to_check) {
+                        return App::NameMatch::exact;
+                    }
+                    if(allow_prefix_matching_ && name_to_check.size() < local_name.size()) {
+                        if(local_name.compare(0, name_to_check.size(), name_to_check) == 0) {
+                            return App::NameMatch::prefix;
+                        }
+                    }
+                }
+                replace { if(les == name_to_check) { return true; } } => {
+                    if(les == name_to_check) {
+                        return App::NameMatch::exact;
+                    }
+                    if(allow_prefix_matching_ && name_to_check.size() < les.size()) {
+                        if(les.compare(0, name_to_check.size(), name_to_check) == 0) {
+                            return App::NameMatch::prefix;
+                        }
+                    }
+                }
+                replace { return false; } => { return App::NameMatch::none; }
+            }
+        }
+    }
+}
+
+step "A new example program, `close_match`, combines prefix matching with a suggestion for a misspelled subcommand. The suggestion is code of the example and not a feature of the library." {
+    step "`addSubcommandCloseMatchDetection` allows extra arguments on the app, so an unknown command is no longer a parse error. After the parse, it compares each remaining argument that does not start with `-` with all subcommand names and aliases. It prints the nearest name when the Levenshtein distance, the number of single-character edits, is at most `minDistance`. That parameter is a maximum in spite of its name. `main` passes 5, so a short unrelated word also gets a suggestion. `main` then prints the name of each selected subcommand. The comment `Swap vectors efficiently` is not exact: `std::exchange(curr, prev)` copies `prev`." {
+        add file "examples/close_match.cpp"
+    }
+    step "CMake builds the example and its four tests only for a C++ standard above 13, and the project default is 11. The tests expect `i` to print `install`, and `upgrde` to print `closest match is upgrade`. The tests for `upg` and `rem` would pass without prefix matching, because the suggestion text also contains `upgrade` or `remove`." {
+        file "examples/CMakeLists.txt" changed {
+            insert "if(CMAKE_CXX_STANDARD GREATER 13)
+  add_cli_exe(close_match close_match.cpp)
+
+  add_test(NAME close_match_test COMMAND close_match i)
+  add_test(NAME close_match_test2 COMMAND close_match upg)
+  add_test(NAME close_match_test3 COMMAND close_match rem)
+  add_test(NAME close_match_test4 COMMAND close_match upgrde)
+
+  set_property(TEST close_match_test PROPERTY PASS_REGULAR_EXPRESSION \"install\")
+
+  set_property(TEST close_match_test2 PROPERTY PASS_REGULAR_EXPRESSION \"upgrade\")
+
+  set_property(TEST close_match_test3 PROPERTY PASS_REGULAR_EXPRESSION \"remove\")
+
+  set_property(TEST close_match_test4 PROPERTY PASS_REGULAR_EXPRESSION \"closest match is upgrade\")
+endif()
+" after "set_property(TEST retired_deprecated PROPERTY PASS_REGULAR_EXPRESSION \"deprecated.*not_deprecated\")\n\n"
+        }
+    }
+}
+
+step "The unit tests prove the prefix match, the ambiguous case and the name conflicts. They do not cover option groups, disabled subcommands, an empty argument, or a flag that is set after the subcommands exist." {
+    file "tests/SubcommandTest.cpp" {
+        step "Full text and shorter prefixes down to `c` select a subcommand with the name `crazy name with spaces`. `got_subcommand` also accepts a prefix." {
+            add { TEST_CASE_METHOD(TApp, "subcommandPrefix", "[subcom]") { … } }
+        }
+        step "The same inputs select the subcommand when the text is an alias of `sub1`." {
+            add { TEST_CASE_METHOD(TApp, "subcommandPrefixAlias", "[subcom]") { … } }
+        }
+        step "`sub_long` and `sub_e` each select one of two subcommands. The shared prefix `sub_` throws `ExtrasError`." {
+            add { TEST_CASE_METHOD(TApp, "subcommandPrefixMultiple", "[subcom]") { … } }
+        }
+        step "A new subcommand or alias `sub` throws `OptionAlreadyAdded` beside `sub_test` and `sub_deploy`. The aliases `SUB_` and `su_bt` also throw when the sibling ignores case or underscores." {
+            add { TEST_CASE_METHOD(TApp, "DuplicateErrorsPrefix", "[subcom]") { … } }
+        }
+    }
+}
+
+step "The documents describe the modifier, and two comments in `App.hpp` now fit their functions." {
+    step "The README and the book say that a prefix matches only when no other subcommand matches it. They also say that a name cannot be a full prefix of another subcommand. The book lists the setting among the values that a subcommand inherits at its creation. The README does not say that the call must come before the subcommands." {
+        file "README.md" changed {
+            insert "- `.allow_subcommand_prefix_matching()`:🚧 If this modifier is enabled,
+  unambiguious prefix portions of a subcommand will match. For example
+  `upgrade_package` would match on `upgrade_`, `upg`, `u` as long as no other
+  subcommand would also match. It also disallows subcommand names that are full
+  prefixes of another subcommand.
+" before "- `.fallthrough()`: Allow extra"
+        }
+        file "book/chapters/subcommands.md" changed {
+            insert "- prefix_matching\n" after "- Max required subcommands\n"
+            insert "### prefix matching
+
+A modifier is available for subcommand matching,
+`->allow_subcommand_prefix_matching()`. if this is enabled unambiguious prefix
+portions of a subcommand will match. For Example `upgrade_package` would match
+on `upgrade_`, `upg`, `u` as long as no other subcommand would also match. It
+also disallows subcommand names that are full prefixes of another subcommand.
+
+" before "### Silent subcommands\n"
+        }
+    }
+    step "The comment of `check_name` names prefix matching and the return value. The comment of `get_allow_non_standard_option_names` no longer says that the function returns the status of silence." {
+        file "include/CLI/App.hpp" {
+            in class App {
+                text "underscore insensitive if set" => "underscore insensitive, and prefix matching if set\n/// @return true if matched"
+                doc fn get_allow_non_standard_option_names
+            }
+        }
+    }
+}
+
+step "The configuration of Codacy, the code analysis service, gets a `cppcheck` engine entry with the language `c++`. It also gets a top-level `ignore` list with the entry `style`. The pull request text does not mention this change." {
+    file ".codacy.yml" changed {
+        insert "  cppcheck:\n    language: c++\n" before "languages:\n"
+        insert "ignore:\n  - \"style\"\n\n" before "exclude_paths:\n"
+    }
+}

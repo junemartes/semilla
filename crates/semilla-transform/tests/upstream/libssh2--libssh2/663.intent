@@ -1,0 +1,388 @@
+step "Keyboard-interactive login now decodes the prompt request of the server (`SSH_MSG_USERAUTH_INFO_REQUEST`) in a separate function that checks each length before it uses it. The code moves to its own file so that a unit test can call it. This is not a pure refactor: several error codes and messages change for a malformed request. The response callback now gets an `echo` flag of 0 or 1, and an empty name or instruction is no longer a NULL pointer." {
+    step "The decoding code moves from `userauth_keyboard_interactive` to `userauth_keyboard_interactive_decode_info_request` in a new file. On -1 the caller goes to `cleanup`, which frees the fields. For the first request, `cleanup` then returns -1; after an answered request it waits for the next message, as before. The limit of 100 prompts and the allocation of the two arrays stay the same." {
+        add file "src/userauth_kbd_packet.c"
+        file "src/userauth.c" {
+            in fn userauth_keyboard_interactive {
+                move { s = session->userauth_kybd_data + 1; … if(session->userauth_kybd_num_prompts) { … } } => {
+                    /* server requested PAM-like conversation */
+                    if(userauth_keyboard_interactive_decode_info_request(session) < 0) {
+                        goto cleanup;
+                    }
+                } to fn userauth_keyboard_interactive_decode_info_request in file "src/userauth_kbd_packet.c" {
+                    step "Each failure returns -1 to the caller, because the `cleanup` label stays in the old function." {
+                        rewrite { goto cleanup; } => { return -1; }
+                    }
+                    step "A request of fewer than 17 bytes now fails at once with `LIBSSH2_ERROR_BUFFER_TOO_SMALL`. 17 bytes hold the type byte, three empty strings, and the number of prompts. Before, this first check asked for only 5 bytes. For a name that was too long, the old code returned `LIBSSH2_ERROR_OUT_OF_BOUNDARY` without `cleanup`, so the packet stayed allocated; that exit is gone." {
+                        replace {
+                            /* server requested PAM-like conversation */
+                            s = session->userauth_kybd_data + 1;
+                            if(session->userauth_kybd_data_len >= 5) {
+                                /* string    name (ISO-10646 UTF-8) */
+                                session->userauth_kybd_auth_name_len = _libssh2_ntohu32(s);
+                                if(session->userauth_kybd_auth_name_len >
+                                   session->userauth_kybd_data_len - 5)
+                                    return _libssh2_error(session,
+                                                          LIBSSH2_ERROR_OUT_OF_BOUNDARY,
+                                                          "Bad keyboard auth name");
+                                s += 4;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small"
+                                               "to get length");
+                                goto cleanup;
+                            }
+                        } => {
+                            unsigned char *language_tag;
+                            size_t language_tag_len;
+                            unsigned int i;
+                            unsigned char packet_type;
+
+                            struct string_buf decoded;
+
+                            decoded.data = session->userauth_kybd_data;
+                            decoded.dataptr = session->userauth_kybd_data;
+                            decoded.len = session->userauth_kybd_data_len;
+
+                            if(session->userauth_kybd_data_len < 17) {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small "
+                                               "to get length");
+                                return -1;
+                            }
+
+                            /* byte      SSH_MSG_USERAUTH_INFO_REQUEST */
+                            _libssh2_get_byte(&decoded, &packet_type);
+                        }
+                    }
+                    step "`_libssh2_copy_string` now reads the name and the instruction, and it checks the length before it allocates. Before, the instruction was allocated with the length from the server first. Every failure here now reports `LIBSSH2_ERROR_ALLOC`, also when the packet is too short. An empty field now makes a zero-byte allocation instead of a NULL pointer, so an allocator that returns NULL for size 0 makes the login fail." {
+                        replace {
+                            if(session->userauth_kybd_auth_name_len) {
+                                session->userauth_kybd_auth_name =
+                                    LIBSSH2_ALLOC(session,
+                                                  session->userauth_kybd_auth_name_len);
+                                if(!session->userauth_kybd_auth_name) {
+                                    _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                                   "Unable to allocate memory for "
+                                                   "keyboard-interactive 'name' "
+                                                   "request field");
+                                    goto cleanup;
+                                }
+                                if(s + session->userauth_kybd_auth_name_len <=
+                                   session->userauth_kybd_data +
+                                   session->userauth_kybd_data_len) {
+                                    memcpy(session->userauth_kybd_auth_name, s,
+                                           session->userauth_kybd_auth_name_len);
+                                    s += session->userauth_kybd_auth_name_len;
+                                }
+                                else {
+                                    _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                                   "userauth keyboard data buffer too small"
+                                                   "for auth name");
+                                    goto cleanup;
+                                }
+                            }
+                        } => {
+                            /* string    name (ISO-10646 UTF-8) */
+                            if(_libssh2_copy_string(session, &decoded,
+                                                    &session->userauth_kybd_auth_name,
+                                                    &session->userauth_kybd_auth_name_len) == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                               "Unable to decode "
+                                               "keyboard-interactive 'name' "
+                                               "request field");
+                                return -1;
+                            }
+                        }
+                        replace {
+                            if(s + 4 <= session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* string    instruction (ISO-10646 UTF-8) */
+                                session->userauth_kybd_auth_instruction_len =
+                                    _libssh2_ntohu32(s);
+                                s += 4;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small"
+                                               "for auth instruction length");
+                                goto cleanup;
+                            }
+
+                            if(session->userauth_kybd_auth_instruction_len) {
+                                session->userauth_kybd_auth_instruction =
+                                    LIBSSH2_ALLOC(session,
+                                                  session->userauth_kybd_auth_instruction_len);
+                                if(!session->userauth_kybd_auth_instruction) {
+                                    _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                                   "Unable to allocate memory for "
+                                                   "keyboard-interactive 'instruction' "
+                                                   "request field");
+                                    goto cleanup;
+                                }
+                                if(s + session->userauth_kybd_auth_instruction_len <=
+                                   session->userauth_kybd_data +
+                                   session->userauth_kybd_data_len) {
+                                    memcpy(session->userauth_kybd_auth_instruction, s,
+                                           session->userauth_kybd_auth_instruction_len);
+                                    s += session->userauth_kybd_auth_instruction_len;
+                                }
+                                else {
+                                    _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                                   "userauth keyboard data buffer too small"
+                                                   "for auth instruction");
+                                    goto cleanup;
+                                }
+                            }
+                        } => {
+                            /* string    instruction (ISO-10646 UTF-8) */
+                            if(_libssh2_copy_string(session, &decoded,
+                                                    &session->userauth_kybd_auth_instruction,
+                                                    &session->userauth_kybd_auth_instruction_len)
+                               == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                               "Unable to decode "
+                                               "keyboard-interactive 'instruction' "
+                                               "request field");
+                                return -1;
+                            }
+                        }
+                    }
+                    step "The language tag is still read and ignored. The new check compares its length with the bytes that remain. The old check added the length to a pointer, and that sum can overflow on a 32-bit platform. A tag that is too long now reports `LIBSSH2_ERROR_ALLOC` instead of `LIBSSH2_ERROR_BUFFER_TOO_SMALL`." {
+                        replace {
+                            if(s + 4 <= session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* string    language tag (as defined in [RFC-3066]) */
+                                language_tag_len = _libssh2_ntohu32(s);
+                                s += 4;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small"
+                                               "for auth language tag length");
+                                goto cleanup;
+                            }
+
+                            if(s + language_tag_len <= session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* ignoring this field as deprecated */
+                                s += language_tag_len;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small"
+                                               "for auth language tag");
+                                goto cleanup;
+                            }
+                        } => {
+                            /* string    language tag (as defined in [RFC-3066]) */
+                            if(_libssh2_get_string(&decoded, &language_tag,
+                                                   &language_tag_len) == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                               "Unable to decode "
+                                               "keyboard-interactive 'language tag' "
+                                               "request field");
+                                return -1;
+                            }
+                        }
+                    }
+                    step "`_libssh2_get_u32` reads the number of prompts. A missing number still reports `LIBSSH2_ERROR_BUFFER_TOO_SMALL`, with a new message. With 0 prompts the function returns 0 early and leaves both arrays NULL, as before." {
+                        replace {
+                            if(s + 4 <= session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* int       num-prompts */
+                                session->userauth_kybd_num_prompts = _libssh2_ntohu32(s);
+                                s += 4;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too small"
+                                               "for auth num keyboard prompts");
+                                goto cleanup;
+                            }
+                        } => {
+                            /* int       num-prompts */
+                            if(_libssh2_get_u32(&decoded, &session->userauth_kybd_num_prompts) == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "Unable to decode "
+                                               "keyboard-interactive number of keyboard prompts");
+                                return -1;
+                            }
+                        }
+                        replace { if(session->userauth_kybd_num_prompts) { $..body } } => {
+                            if(session->userauth_kybd_num_prompts == 0) {
+                                return 0;
+                            }
+                            $..body
+                            return 0;
+                        }
+                    }
+                    step "Each prompt text is now allocated only after its length passes the check, and a bad length reports `LIBSSH2_ERROR_ALLOC`. The `echo` flag that the callback gets is now always 0 or 1. Before, it was the raw byte from the server." {
+                        replace {
+                            if(s + 4 <= session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* string    prompt[1] (ISO-10646 UTF-8) */
+                                session->userauth_kybd_prompts[i].length =
+                                    _libssh2_ntohu32(s);
+                                s += 4;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too "
+                                               "small for auth keyboard "
+                                               "prompt length");
+                                goto cleanup;
+                            }
+
+                            session->userauth_kybd_prompts[i].text =
+                                LIBSSH2_CALLOC(session,
+                                               session->userauth_kybd_prompts[i].
+                                               length);
+                            if(!session->userauth_kybd_prompts[i].text) {
+                                _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                               "Unable to allocate memory for "
+                                               "keyboard-interactive prompt message");
+                                goto cleanup;
+                            }
+
+                            if(s + session->userauth_kybd_prompts[i].length <=
+                               session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                memcpy(session->userauth_kybd_prompts[i].text, s,
+                                       session->userauth_kybd_prompts[i].length);
+                                s += session->userauth_kybd_prompts[i].length;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too "
+                                               "small for auth keyboard prompt");
+                                goto cleanup;
+                            }
+                        } => {
+                            /* string    prompt[1] (ISO-10646 UTF-8) */
+                            if(_libssh2_copy_string(session, &decoded,
+                                                    &session->userauth_kybd_prompts[i].text,
+                                                    &session->userauth_kybd_prompts[i].length)
+                               == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_ALLOC,
+                                               "Unable to decode "
+                                               "keyboard-interactive prompt message");
+                                return -1;
+                            }
+                        }
+                        replace {
+                            if(s < session->userauth_kybd_data +
+                               session->userauth_kybd_data_len) {
+                                /* boolean   echo[1] */
+                                session->userauth_kybd_prompts[i].echo = *s++;
+                            }
+                            else {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "userauth keyboard data buffer too "
+                                               "small for auth keyboard prompt echo");
+                                goto cleanup;
+                            }
+                        } => {
+                            /* boolean   echo[1] */
+                            if(_libssh2_get_boolean(&decoded,
+                                                    &session->userauth_kybd_prompts[i].echo)
+                               == -1) {
+                                _libssh2_error(session, LIBSSH2_ERROR_BUFFER_TOO_SMALL,
+                                               "Unable to decode "
+                                               "user auth keyboard prompt echo");
+                                return -1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`userauth.c` includes the new header, which declares the decoder. The local `language_tag_len` goes, because only the moved code used it." {
+        add file "src/userauth_kbd_packet.h"
+        file "src/userauth.c" {
+            add { #include "userauth_kbd_packet.h" }
+            in fn userauth_keyboard_interactive { remove { unsigned int language_tag_len; } }
+        }
+    }
+}
+
+step "The public struct `LIBSSH2_USERAUTH_KBDINT_PROMPT`, which the response callback of an application receives, changes its types. `text` is now `unsigned char *` instead of `char *`, and `length` is `size_t` instead of `unsigned int`. Where `size_t` is wider than `unsigned int`, the struct layout changes, so an application must be compiled again. A callback that prints a prompt with `%.*s` must now cast `length` to `int`; two existing tests do not." {
+    file "include/libssh2.h" {
+        in struct _LIBSSH2_USERAUTH_KBDINT_PROMPT {
+            replace { char *text; } => { unsigned char *text; }
+            replace { unsigned int length; } => { size_t length; }
+        }
+    }
+}
+
+step "The session fields for the name and the instruction get the types that `_libssh2_copy_string` writes: `unsigned char *` and `size_t`. The callback type keeps `const char *` and `int`, so the call now casts both pointers." {
+    file "src/libssh2_priv.h" {
+        in struct _LIBSSH2_SESSION {
+            step "The decoder passes the address of each field to `_libssh2_copy_string`, which stores the new buffer and its length there." {
+                replace { unsigned int userauth_kybd_auth_name_len; } => { size_t userauth_kybd_auth_name_len; }
+                replace { char *userauth_kybd_auth_name; } => { unsigned char *userauth_kybd_auth_name; }
+                replace { unsigned userauth_kybd_auth_instruction_len; } => { size_t userauth_kybd_auth_instruction_len; }
+                replace { char *userauth_kybd_auth_instruction; } => { unsigned char *userauth_kybd_auth_instruction; }
+            }
+        }
+    }
+    file "src/userauth.c" {
+        in fn userauth_keyboard_interactive {
+            step "The casts do not change the bytes that the callback gets." {
+                replace { response_callback(session->userauth_kybd_auth_name, $..rest) } => { response_callback((const char *)session->userauth_kybd_auth_name, $..rest) }
+                replace { session->userauth_kybd_auth_instruction, session->userauth_kybd_auth_instruction_len } => { (const char *)session->userauth_kybd_auth_instruction, session->userauth_kybd_auth_instruction_len }
+            }
+        }
+    }
+}
+
+step "Two new internal readers work on `string_buf`, the bounded read cursor of the library. `_libssh2_get_byte` returns the next byte, and `_libssh2_get_boolean` returns 0 for a zero byte and 1 for any other byte. Both return -1 and do not move the cursor when no byte remains." {
+    step "The decoder uses the first for the message type and the second for the `echo` flag of a prompt." {
+        file "src/misc.c" {
+            add fn _libssh2_get_byte
+            add fn _libssh2_get_boolean
+        }
+    }
+    step "`misc.h` declares them for the decoder." {
+        file "src/misc.h" {
+            replace {
+                int _libssh2_get_u32(struct string_buf *buf, uint32_t *out);
+            } => {
+                int _libssh2_get_boolean(struct string_buf *buf, unsigned char *out);
+                int _libssh2_get_byte(struct string_buf *buf, unsigned char *out);
+                int _libssh2_get_u32(struct string_buf *buf, uint32_t *out);
+            }
+        }
+    }
+}
+
+step "The CMake list and `Makefile.inc`, which Autotools and the other make builds read, get the new source file. The CMake list also names its header. `HHEADERS` in `Makefile.inc` does not get the header, although it lists `userauth.h`. Autotools packs only listed headers, so a release archive from `make dist` lacks this header and does not compile." {
+    file "Makefile.inc" changed {
+        insert " userauth_kbd_packet.c \\\n" before " version.c knownhost.c"
+    }
+    file "src/CMakeLists.txt" changed {
+        insert "  userauth_kbd_packet.c\n  userauth_kbd_packet.h\n" before "  userauth.c\n"
+    }
+}
+
+step "A new unit test calls the decoder in 18 cases and compares the return code, the last error code, and the message. A mismatch cannot fail the test run: `main` ignores the result of `test_case` and always returns 0. Only the CMake build has this test." {
+    step "16 cases cover short packets, a length that is too long in each string field, a missing prompt count, too many prompts, and a missing echo byte. They also cover valid packets with zero, one, and two prompts, and a language tag length that can overflow a 32-bit pointer. Two more cases make the allocation of the prompts array and of the responses array fail. No case checks the decoded name, instruction, text, or echo." {
+        add file "tests/test_keyboard_interactive_auth_info_request.c"
+    }
+    step "The test calls internal functions, so CMake compiles the decoder into the test program. It also needs the define and the include directory of the crypto library that the build uses, and each backend branch now sets both. A Windows build with a shared library also compiles `misc.c` into the test. With GCC and `gcov`, the test is built with coverage data." {
+        file "tests/CMakeLists.txt" changed {
+            insert "    set(CRYPTO_BACKEND_DEFINE \"LIBSSH2_OPENSSL\")\n    set(CRYPTO_BACKEND_INCLUDE_DIR ${OPENSSL_INCLUDE_DIR})\n" after "    set(CRYPTO_BACKEND \"OpenSSL\")\n"
+            insert "    set(CRYPTO_BACKEND_DEFINE \"LIBSSH2_LIBGCRYPT\")\n    set(CRYPTO_BACKEND_INCLUDE_DIR ${LIBGCRYPT_INCLUDE_DIRS})\n" after "    set(CRYPTO_BACKEND \"Libgcrypt\")\n"
+            insert "    set(CRYPTO_BACKEND_DEFINE \"LIBSSH2_WINCNG\")\n    set(CRYPTO_BACKEND_INCLUDE_DIR \"\")\n" after "    set(CRYPTO_BACKEND \"WinCNG\")\n"
+            insert "    set(CRYPTO_BACKEND_DEFINE \"LIBSSH2_MBEDTLS\")\n    set(CRYPTO_BACKEND_INCLUDE_DIR ${MBEDTLS_INCLUDE_DIR})\n" after "    set(CRYPTO_BACKEND \"mbedTLS\")\n"
+            insert "if(WIN32 AND BUILD_SHARED_LIBS)\n  # Workaround for Visual Studio\n  add_executable(test_keyboard_interactive_auth_info_request test_keyboard_interactive_auth_info_request.c ../src/userauth_kbd_packet.c ../src/misc.c)\nelse()\n  add_executable(test_keyboard_interactive_auth_info_request test_keyboard_interactive_auth_info_request.c ../src/userauth_kbd_packet.c)\nendif()\ntarget_compile_definitions(test_keyboard_interactive_auth_info_request PRIVATE \"${CRYPTO_BACKEND_DEFINE}\")\ntarget_include_directories(test_keyboard_interactive_auth_info_request PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}\" \"../src/\" \"${CRYPTO_BACKEND_INCLUDE_DIR}\")\nfind_program(GCOV_PATH gcov)\nif(CMAKE_COMPILER_IS_GNUCC AND GCOV_PATH)\n  target_compile_options(test_keyboard_interactive_auth_info_request BEFORE PRIVATE\n    -g --coverage -fprofile-abs-path)\n  target_link_libraries(test_keyboard_interactive_auth_info_request ${LIBRARIES} libssh2 gcov)\nelse()\n  target_link_libraries(test_keyboard_interactive_auth_info_request ${LIBRARIES} libssh2)\nendif()\nadd_test(\n  NAME test_keyboard_interactive_auth_info_request COMMAND $<TARGET_FILE:test_keyboard_interactive_auth_info_request>\n  WORKING_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}\")\n\n" before "add_target_to_copy_dependencies("
+        }
+    }
+}
+
+step "Two new CMake targets handle test coverage. `coverage` runs `gcovr` without the `tests` files, prints a text report, and writes an HTML report to `coverage/` in the build directory of the tests. `clean-coverage` deletes that directory. `coverage` needs `gcovr`, but CMake does not look for it." {
+    file "tests/CMakeLists.txt" changed {
+        insert "add_custom_target(coverage\n  COMMAND gcovr -r \"${CMAKE_SOURCE_DIR}\" --exclude tests/*\n  COMMAND mkdir -p \"${CMAKE_CURRENT_BINARY_DIR}/coverage/\"\n  COMMAND gcovr -r \"${CMAKE_SOURCE_DIR}\" --exclude tests/* --html-details --output \"${CMAKE_CURRENT_BINARY_DIR}/coverage/index.html\")\n\nadd_custom_target(clean-coverage\n  COMMAND rm -rf \"${CMAKE_CURRENT_BINARY_DIR}/coverage/\")\n\n" before "add_target_to_copy_dependencies("
+    }
+}

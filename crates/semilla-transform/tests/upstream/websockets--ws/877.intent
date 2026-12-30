@@ -1,0 +1,243 @@
+step "`Receiver`, the parser for incoming WebSocket frames, becomes a state machine with one method for each part of a frame. Before, `expectData` stored a callback for the next bytes, and the table `opcodes` repeated the same code for each opcode. The rewrite also changes behavior, as this step and the next three steps show. Look twice at `dataMessage`: a handler that calls `cleanup` can now cause a `TypeError`." {
+    file "lib/Receiver.js" {
+        step "`state` names the part of the frame that the parser reads next. In `HANDLE_DATA` a decompression runs, and `add` only stores the new bytes." {
+            add { const START = 0; … const HANDLE_DATA = 5; }
+            in fn constructor {
+                add { this.state = START; }
+            }
+        }
+        step "`add` stores the bytes and calls the method of the current state. Each reading method returns at once when too few bytes are there. The next `add` then calls it again." {
+            in fn add {
+                doc fn add
+                replace { this.buffers.push(data); this.bufferedBytes += data.length; } => { this.bufferedBytes += data.length; this.buffers.push(data); }
+                replace { this.process(); } => {
+                    switch (this.state) {
+                        case START:
+                            this.start();
+                            break;
+                        case GET_PAYLOAD_LENGTH_16:
+                            this.getPayloadLength16();
+                            break;
+                        case GET_PAYLOAD_LENGTH_64:
+                            this.getPayloadLength64();
+                            break;
+                        case GET_MASK:
+                            this.getMask();
+                            break;
+                        case GET_DATA:
+                            this.getData();
+                    }
+                }
+            }
+        }
+        step "`start` replaces `processPacket` and checks the first two bytes of a frame. The same frames as before fail with code 1002, but the error texts are new. Opcodes 3 to 7 and 11 to 15 now give `invalid opcode: N`. Only a text or binary opcode now sets `compressed`. Before, a ping between the fragments of a compressed message cleared this flag, and the parser did not decompress the next fragment. No test covers this fix." {
+            remove fn processPacket
+            add fn start unlike { this . extensions [ PerMessageDeflate . … ] }: "the condition is new: one check of RSV1 replaces the two checks of the reserved bits"
+        }
+        step "The constructor sets plain fields for the current frame. They replace the object `state` and the two fields that held the expected byte count and its callback. `fragmented` holds the opcode of an unfinished message, or 0." {
+            in fn constructor {
+                replace {
+                    this.state = {
+                        activeFragmentedOperation: null,
+                        lastFragment: false,
+                        masked: false,
+                        opcode: 0
+                    };
+                    this.expectBytes = 0;
+                    this.expectHandler = null;
+                } => {
+                    this.compressed = false;
+                    this.payloadLength = 0;
+                    this.fragmented = 0;
+                    this.masked = false;
+                    this.fin = false;
+                    this.mask = null;
+                    this.opcode = 0;
+                }
+            }
+        }
+        step "These methods read the length, the mask and the data for all opcodes. `haveLength` applies `maxPayload` to data frames only, as before. `getData` unmasks the bytes in place and selects the handler for the frame. A frame with no data gives the shared `EMPTY_BUFFER`." {
+            add fn getPayloadLength16
+            add fn haveLength
+            add fn getMask
+            add fn getData
+            add const EMPTY_BUFFER
+        }
+        step "`decompress` is the old `handleDataCompressed`. It still ignores a result that arrives after `cleanup`. When the result exceeds `maxPayload`, it now stops and does not call `dataMessage`." {
+            remove fn handleDataCompressed
+            add fn decompress
+            move { const extension = …; extension.decompress(…); } to fn decompress {
+                replace { extension.decompress(packet, this.state.lastFragment, $callback) } => { extension.decompress(data, this.fin, $callback) }
+                replace { (err, buffer) => { $..b } } => { (err, buf) => { $..b } }
+                replace { this.handleData(buffer); this.endPacket(); } => { if (this.pushFragment(buf)) this.dataMessage(); }
+            }
+        }
+        step "`dataMessage` is the old `handleData` without the size check, which is now in `pushFragment`. On the last fragment it joins the fragments, resets the counters and emits the message, and then `start` reads the next frame. Look twice: the old `endPacket` stopped when the receiver was dead, but `start` has no such check. If a message, ping or pong handler calls `cleanup` while two or more bytes wait, `start` reads the null `buffers` and throws." {
+            remove fn handleData
+            add fn dataMessage
+            move { if (this.state.lastFragment) { … } } to fn dataMessage {
+                replace { this.state.lastFragment } => { this.fin }
+                replace {
+                    const messageBuffer = this.currentMessage.length === 1
+                        ? this.currentMessage[0]
+                        : Buffer.concat(this.currentMessage, this.currentMessageLength);
+                } => {
+                    const buf = this.fragments.length > 1
+                        ? Buffer.concat(this.fragments, this.messageLength)
+                        : this.fragments.length === 1
+                            ? this.fragments[0]
+                            : EMPTY_BUFFER;
+                }
+                replace {
+                    this.currentMessage = [];
+                    this.currentMessageLength = 0;
+                } => {
+                    this.totalPayloadLength = 0;
+                    this.fragments.length = 0;
+                    this.messageLength = 0;
+                    this.fragmented = 0;
+                }
+                replace { this.state.opcode } => { this.opcode }
+                rewrite { this.state.masked } => { this.masked }
+                rewrite { Validation.isValidUTF8(messageBuffer) } => { Validation.isValidUTF8(buf) }
+                rewrite { messageBuffer.toString() } => { buf.toString() }
+                replace { this.onbinary(messageBuffer, $f) } => { this.onbinary(buf, $f) }
+            }
+        }
+        step "The counters get new names. When `maxPayload` is set, `totalPayloadLength` adds up the frame lengths of a message. `messageLength` counts the bytes of the message after decompression. `fragments` holds the parts of the message." {
+            rename currentPayloadLength => totalPayloadLength
+            rename currentMessageLength => messageLength
+            rename currentMessage => fragments
+        }
+        step "The callback code and the table `opcodes` go away. `process` and `expectData` waited for bytes, `endPacket` prepared the next frame, and `reset` cleared the parser fields after a close or an error. `getData` now does the work of `unmask`. `ws` exports `Receiver`, so outside code that calls these methods fails." {
+            remove fn process
+            remove fn expectData
+            remove fn endPacket
+            remove fn reset
+            remove fn unmask
+            remove { const opcodes = { … }; }
+            in fn constructor { remove { this.expectData(2, this.processPacket); } }
+        }
+    }
+}
+
+step "Each error now makes the receiver dead, so it ignores all later bytes. Before, only a frame length above `maxPayload` did this. After most other errors, the old parser stored later bytes but did not parse them. After invalid UTF-8 in a text message or an oversized decompressed message, it parsed the next `add` as a new frame." {
+    file "lib/Receiver.js" {
+        step "`error` calls `onerror` first and `cleanup` second, and it no longer returns `this`. Before, it reset the parser and then called `onerror`. Look twice: if `onerror` throws, `cleanup` does not run and the receiver stays active. `WebSocket` emits `error` in this handler, and that throws when the user has no `error` listener." {
+            in fn error {
+                doc fn error
+                rename local protocolErrorCode => code
+                remove { this.reset(); }
+                replace { return this; } => { this.cleanup(); }
+            }
+        }
+        step "`cleanup` marks the receiver dead and drops its buffers and handlers. It now sets `buffers` to null, not to an empty array, and it does not reset `bufferedBytes` or `state`. It also releases `extensions` and `mask`." {
+            move fn cleanup to class Receiver {
+                doc fn cleanup
+                remove { this.expectBytes = 0; }
+                remove { this.expectHandler = null; }
+                remove { this.bufferedBytes = 0; }
+                remove { this.state = null; }
+                replace { this.buffers = []; } => { this.buffers = null; }
+                add { this.extensions = null; }
+                add { this.mask = null; }
+                move { this.currentMessage = null; } to before { this.buffers = []; }
+                move { this.onerror = null; this.ontext = null; } to after { this.onclose = null; }
+            }
+        }
+    }
+}
+
+step "The parser accepts longer frames, and all its own size errors now have one text. A 64-bit length of 2^32 or more no longer fails by itself. The new error `max payload size exceeded` does not name the limit, as the old text did." {
+    file "lib/Receiver.js" {
+        step "`getPayloadLength64` accepts a length up to 2^53 - 1 and refuses a larger one with code 1009. Before, a length of 2^32 or more failed with code 1008. A `WebSocket` client has no `maxPayload` option, so it now stores the bytes of such a frame until it is complete. No test covers these lengths." {
+            add fn getPayloadLength64
+        }
+        step "`maxPayloadExceeded` still adds the frame length to the total of the message and fails with code 1009 above the limit. `error` now does the `cleanup`. The new shortcut for length 0 does not change a result." {
+            in fn maxPayloadExceeded {
+                doc fn maxPayloadExceeded
+                replace { this.maxPayload < 1 } => { length === 0 || this.maxPayload < 1 }
+                replace { new Error(`payload cannot exceed ${this.maxPayload} bytes`) } => { new Error('max payload size exceeded') }
+                remove { this.cleanup(); }
+            }
+        }
+        step "`pushFragment` takes the second size check from `handleData`. It checks the size after decompression and returns false after the error, so the caller stops. It does not store an empty fragment. An oversized result that the compression extension itself detects keeps the old text `payload cannot exceed N bytes`." {
+            add fn pushFragment
+        }
+    }
+}
+
+step "A ping or pong with no data now gives its handler an empty `Buffer`, where it gave `null` before. Users see this in the `ping` and `pong` events of `WebSocket`. Errors in control frames are now always `Error` objects, where most were plain strings before. A valid close frame now makes the receiver dead." {
+    file "lib/Receiver.js" {
+        step "`controlMessage` handles close, ping and pong frames in one method. A close frame with no data still reports code 1000 and an empty text. One byte of data, an invalid status code or invalid UTF-8 is an error, as before. After `onclose`, `cleanup` runs, where `reset` ran before; after a ping or pong, `start` reads the next frame." {
+            add fn controlMessage unlike { data . readUInt16BE ( 0 , … ) }: "this call reads the status code of a close frame; the old call read a frame length"
+        }
+    }
+}
+
+step "The tests now expect an empty `Buffer` for a ping with no data. The three tests of `totalPayloadLength` use the new name and prove the same values as before. Only the last fragment sets it to 0, and a ping between fragments does not. The tests do not cover the new error texts, the longer lengths or a `cleanup` in a handler." {
+    file "test/Receiver.test.js" {
+        replace { assert.strictEqual(data, null) } => { assert.ok(data.equals(Buffer.alloc(0))) }
+        rename currentPayloadLength => totalPayloadLength
+        text "`currentPayloadLength`" => "`totalPayloadLength`"
+    }
+}
+
+step "The parser benchmark works with the new `Receiver` and uses other data, so its numbers do not compare with older runs." {
+    file "bench/parser.benchmark.js" {
+        step "One receiver now serves all benchmarks, with no `maxPayload`. Before, each benchmark got a new receiver, and the first one had a limit of 1 MiB. A close frame now calls `cleanup`, so the file replaces that method with one that starts the next frame. The close benchmark no longer needs `endPacket`." {
+            add {
+                //
+                // Override the `cleanup` method to make the "close message" test work as
+                // expected.
+                //
+                Receiver.prototype.cleanup = function () { … };
+            }
+            replace { var receiver = new Receiver({}, 1024 * 1024); } => { const receiver = new Receiver(); }
+            replace { () => { $add; receiver.endPacket(); } } => { () => $add }
+            replace { (e) => { $log; receiver = new Receiver(); } } => { (e) => $log }
+        }
+        step "The binary packets hold random bytes instead of a repeated pattern of 0 to 9." {
+            add const crypto
+            in fn createBinaryPacket {
+                replace { Buffer.alloc(length) } => { crypto.randomBytes(length) }
+                remove { for (var i = 0; i < length; ++i) message[i] = i % 10; }
+            }
+        }
+        step "The text packet holds 20 times the letter `a` instead of a fixed message of 19 bytes, and the benchmark name says so. The parser unmasks the packet in place, so each run reads different bytes. With the mask `61616161` they alternate between `a` and zero bytes, which are both valid UTF-8." {
+            add const textMessage
+            move { const maskedTextPacket = …; } to after { const pingPacket1 = …; } {
+                replace { '81933483a86801b992524fa1c60959e68a5216e6cb005ba1d5' } => {
+                    '81' + util.pack(2, 0x80 | textMessage.length) +
+                    '61616161' + util.mask(textMessage, '61616161').toString('hex')
+                }
+            }
+            replace { 'masked text message' } => { 'masked text message (20 bytes)' }
+        }
+    }
+}
+
+step "The rest of `lib/Receiver.js` changes only in order and in comments, with no effect on behavior." {
+    file "lib/Receiver.js" {
+        step "The imports and some assignments of the constructor get a new order." {
+            move { const PerMessageDeflate = …; } to before { const Validation = …; }
+            move { const bufferUtil = …; } to before { const Validation = …; }
+            in fn constructor {
+                move { this.bufferedBytes = 0; } to after { this.maxPayload = maxPayload | 0; }
+                move { this.buffers = []; } to after { this.bufferedBytes = 0; }
+                move { this.currentPayloadLength = 0; } to before { this.currentMessageLength = 0; }
+                move { this.currentMessage = []; } to after { this.currentMessageLength = 0; }
+                move { this.onerror = noop; this.ontext = noop; } to after { this.onclose = noop; }
+            }
+        }
+        step "`readBuffer`, which takes the next bytes from the stored buffers, now stands above `add`. Its code is the same except for the order of two declarations." {
+            move fn readBuffer to class Receiver {
+                doc fn readBuffer
+                move { var bufoff = 0; } to before { var dst; }
+            }
+        }
+        step "The constructor gets a comment that describes its parameters." {
+            doc fn constructor
+        }
+    }
+}

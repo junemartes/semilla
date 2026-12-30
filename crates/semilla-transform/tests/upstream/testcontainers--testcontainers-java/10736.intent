@@ -1,0 +1,227 @@
+step "The tests of the gcloud module run on JUnit Jupiter instead of JUnit 4. Production code, container images, and assertions stay the same. Look twice at new tests here: JUnit 4 stays on the classpath through the core module, but no Vintage engine is added. A test that imports `org.junit.Test` still compiles, but Gradle does not run it." {
+    step "`useJUnitPlatform()` makes the Gradle `test` task run tests through the JUnit Platform. `junit-jupiter` 5.13.4 supplies the test API and the engine. The launcher 1.11.0 is needed only when the tests run." {
+        file "modules/gcloud/build.gradle" changed {
+            insert "    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.0'\n\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'\n" before "    testImplementation platform("
+            insert "\ntest {\n    useJUnitPlatform()\n}\n" at end
+        }
+    }
+    step "All six test classes of the module take `@Test` from Jupiter, so the Jupiter engine finds every test method. No JUnit 4 test remains in the module." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigQueryEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/DatastoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/SpannerEmulatorContainerTest.java" {
+            rewrite { import org.junit.Test; } => { import org.junit.jupiter.api.Test; }
+        }
+    }
+}
+
+step "In five test classes, `testSimple` now creates its emulator container in a try-with-resources statement and calls `start()` itself. Before, a JUnit 4 `@Rule` field started the container before each test method and stopped it afterwards. Jupiter ignores that annotation, so the container would never start. The page `docs/modules/gcloud.md` includes these code blocks, so its samples now show the container as a local resource instead of a field." {
+    step "The five classes no longer import `Rule`. `BigQueryEmulatorContainerTest` never used a rule." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/DatastoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/SpannerEmulatorContainerTest.java" {
+            rewrite { import org.junit.Rule; } => { }
+        }
+    }
+    step "Bigtable: the channel, the table, and the client are now created inside the container block. The inner `finally` shuts the channel down before the container stops. As before, a failure in `createTable` skips that `finally` and leaves the channel open." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java" {
+            move { new BigtableEmulatorContainer(…) } to fn testSimple in class BigtableEmulatorContainerTest
+            in class BigtableEmulatorContainerTest {
+                replace {
+                    @Rule
+                    // emulatorContainer {
+                    public BigtableEmulatorContainer emulator = new BigtableEmulatorContainer(
+                        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                    );
+
+                    // }
+
+                    @Test
+                    $..rest
+                } => {
+                    @Test
+                    $..rest
+                }
+            }
+            in fn testSimple {
+                wrap { ManagedChannel channel = …; … try (…) { … } finally { … } } => {
+                    try (
+                        // emulatorContainer {
+                        BigtableEmulatorContainer emulator = new BigtableEmulatorContainer(
+                            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                        );
+                        // }
+                    ) {
+                        emulator.start();
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Datastore: only `testSimple` starts this container now. `testWithFlags` and `testWithMultipleFlags` already create their own container, but the rule also started a second, unused one for each of them." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/DatastoreEmulatorContainerTest.java" {
+            move { new DatastoreEmulatorContainer(DockerImageName.parse(…)) } to fn testSimple in class DatastoreEmulatorContainerTest
+            in class DatastoreEmulatorContainerTest {
+                replace {
+                    @Rule
+                    // creatingDatastoreEmulatorContainer {
+                    public DatastoreEmulatorContainer emulator = new DatastoreEmulatorContainer(
+                        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                    );
+
+                    // }
+
+                    //  startingDatastoreEmulatorContainer {
+                    @Test
+                    $..rest
+                } => {
+                    //  startingDatastoreEmulatorContainer {
+                    @Test
+                    $..rest
+                }
+            }
+            in fn testSimple {
+                wrap { DatastoreOptions options = …; … assertThat(…).isEqualTo(…); } => {
+                    try (
+                        // creatingDatastoreEmulatorContainer {
+                        DatastoreEmulatorContainer emulator = new DatastoreEmulatorContainer(
+                            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                        );
+                        // }
+                    ) {
+                        emulator.start();
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Firestore: only `testSimple` starts this container now. The rule also started an unused one for `testWithFlags`, which creates its own container." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java" {
+            move { new FirestoreEmulatorContainer(DockerImageName.parse(…)) } to fn testSimple in class FirestoreEmulatorContainerTest
+            in class FirestoreEmulatorContainerTest {
+                replace {
+                    @Rule
+                    // emulatorContainer {
+                    public FirestoreEmulatorContainer emulator = new FirestoreEmulatorContainer(
+                        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                    );
+
+                    // }
+
+                    // testWithEmulatorContainer {
+                    @Test
+                    $..rest
+                } => {
+                    // testWithEmulatorContainer {
+                    @Test
+                    $..rest
+                }
+            }
+            in fn testSimple {
+                wrap { FirestoreOptions options = …; … assertThat(…).containsEntry(…); } => {
+                    try (
+                        // emulatorContainer {
+                        FirestoreEmulatorContainer emulator = new FirestoreEmulatorContainer(
+                            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                        );
+                        // }
+                    ) {
+                        emulator.start();
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Pub/Sub: the endpoint is read after `start()`, inside the container block. The existing `try`/`finally` moves inside unchanged, so the channel shuts down before the container stops." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java" {
+            move { new PubSubEmulatorContainer(…) } to fn testSimple in class PubSubEmulatorContainerTest
+            in class PubSubEmulatorContainerTest {
+                replace {
+                    @Rule
+                    // emulatorContainer {
+                    public PubSubEmulatorContainer emulator = new PubSubEmulatorContainer(
+                        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                    );
+
+                    // }
+
+                    @Test
+                    $..rest
+                } => {
+                    @Test
+                    $..rest
+                }
+            }
+            in fn testSimple {
+                wrap { String hostport = …; … try { … } finally { … } } => {
+                    try (
+                        // emulatorContainer {
+                        PubSubEmulatorContainer emulator = new PubSubEmulatorContainer(
+                            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+                        );
+                        // }
+                    ) {
+                        emulator.start();
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Spanner: the client setup, the transaction, and the query now run inside the container block. As before, the test does not close the `Spanner` client." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/SpannerEmulatorContainerTest.java" {
+            move { new SpannerEmulatorContainer(…) } to fn testSimple in class SpannerEmulatorContainerTest
+            in class SpannerEmulatorContainerTest {
+                replace {
+                    @Rule
+                    // emulatorContainer {
+                    public SpannerEmulatorContainer emulator = new SpannerEmulatorContainer(
+                        DockerImageName.parse("gcr.io/cloud-spanner-emulator/emulator:1.4.0")
+                    );
+
+                    // }
+
+                    private static final String PROJECT_NAME = $name;
+                } => {
+                    private static final String PROJECT_NAME = $name;
+                }
+            }
+            in fn testSimple {
+                wrap { SpannerOptions options = …; … assertThat(resultSet.getString(1)).isEqualTo(…); } => {
+                    try (
+                        // emulatorContainer {
+                        SpannerEmulatorContainer emulator = new SpannerEmulatorContainer(
+                            DockerImageName.parse("gcr.io/cloud-spanner-emulator/emulator:1.4.0")
+                        );
+                        // }
+                    ) {
+                        emulator.start();
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Most test classes and test methods lose `public`, which Jupiter does not require. No test is added, removed, or renamed." {
+    step "Five test classes become package-private. `DatastoreEmulatorContainerTest` stays public." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigQueryEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/SpannerEmulatorContainerTest.java" {
+            rewrite { public class $name { $..body } } => { class $name { $..body } }
+        }
+    }
+    step "Eight of the nine test methods become package-private. `testSimple` of the Datastore class keeps `public`, and Jupiter still runs it." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigQueryEmulatorContainerTest.java" { in fn test { remove { public } } }
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/SpannerEmulatorContainerTest.java" {
+            in fn testSimple { rewrite { public } => { } }
+        }
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/DatastoreEmulatorContainerTest.java" {
+            in fn testWithFlags { remove { public } }
+            in fn testWithMultipleFlags { remove { public } }
+        }
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/FirestoreEmulatorContainerTest.java" { in fn testWithFlags { remove { public } } }
+    }
+    step "`PROJECT_ID` in the Bigtable and Pub/Sub tests and `INSTANCE_ID` in the Bigtable test become private. No other class uses them." {
+        file "modules/gcloud/src/test/java/org/testcontainers/containers/BigtableEmulatorContainerTest.java", "modules/gcloud/src/test/java/org/testcontainers/containers/PubSubEmulatorContainerTest.java" {
+            rewrite { public static final String $name = $value; } => { private static final String $name = $value; }
+        }
+    }
+}

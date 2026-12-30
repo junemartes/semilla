@@ -1,0 +1,418 @@
+step "A BrowserStack browser now stays open and runs one test page after another. Before, the test runner started a new worker, which is a remote browser session, for each test run. When a page finishes, the local test server answers its report with the URL of the next page, and the browser goes there. Look twice at the restart rules, because some restarts have no limit. The option `--concurrency` no longer has an effect in BrowserStack." {
+    step "The server sends the return value of the `report` callback to the browser as JSON. With no value it still answers 204. The callback must therefore return its value directly: a promise would count as a response." {
+        file "test/runner/createTestServer.js" {
+            replace { report( req.body ); } => {
+                const response = report( req.body );
+                if ( response ) {
+                    res.json( response );
+                    return;
+                }
+            }
+        }
+    }
+    step "`listeners.js` runs in the test page. After the `runEnd` report it reads the response, and on status 200 with a body it sets `window.location` to `json.url`. On a 204 the page stays where it is. A body that is not JSON is only logged in the browser console." {
+        file "test/runner/listeners.js" {
+            in fn send { add { return request; } }
+            replace { send( "runEnd", data ); } => {
+                var request = send( "runEnd", data );
+                request.onload = function() {
+                    if ( request.status === 200 && request.responseText ) {
+                        try {
+                            var json = JSON.parse( request.responseText );
+                            window.location = json.url;
+                        } catch ( e ) {
+                            console.error( e );
+                        }
+                    }
+                };
+            }
+        }
+    }
+    step "The new `browserstack/queue.js` holds the test pages that are not finished. `getNextBrowserTest` removes the finished page and returns the URL of the next page for the same browser. `retryTest` returns the failed page itself while its retry count is within the limit. The page stays in the queue, so the run cannot end before the retry reports. Before, the worker was deleted after a failure, also when a retry was due. `runAllBrowserStack` starts one worker for each browser, one after the other, and looks for silent browsers between its rounds. It takes no parameters, so the `verbose` that `run` passes is ignored. After `reject` its loop goes on until the queue is empty or the process exits." {
+        add file "test/runner/browserstack/queue.js"
+    }
+    step "`browsers.js` replaces `workers.js` and keeps one worker for each browser string, not for each report ID." {
+        file "test/runner/browserstack/workers.js" => "test/runner/browserstack/browsers.js" {
+            step "The time limit for the first message of a worker goes from 8 to 5 minutes. The limit of 5 restarts stays. The constants for page refresh and polling go away with the code that used them." {
+                in use "./api.js" { remove { changeUrl }; replace { getWorker } => { getAvailableSessions } }
+                add comment "/**\n * Keys are browser strings\n * Structure of a worker:\n * {\n * \t debug: boolean, // Stops the worker from being cleaned up when finished\n *   id: string,\n *   lastTouch: number, // The last time a request was received\n *   url: string,\n *   browser: object, // The browser object\n *   options: object // The options to create the worker\n * }\n */" after { const workers = Object.create( null ); }
+                replace { const ACKNOWLEDGE_WORKER_TIMEOUT = 60 * 1000 * 8; const ACKNOWLEDGE_WORKER_INTERVAL = 1000; } => { const ACKNOWLEDGE_INTERVAL = 1000; const ACKNOWLEDGE_TIMEOUT = 60 * 1000 * 5; }
+                move { const MAX_WORKER_RESTARTS = 5; } to before { const RUN_WORKER_TIMEOUT = 60 * 1000 * 2; }
+                remove const MAX_WORKER_REFRESHES
+                remove const POLL_WORKER_TIMEOUT
+            }
+            step "`touchBrowser` records the time of the last message of a browser. It does nothing for a browser with no worker, such as a local Selenium browser." {
+                rename fn touchWorker => touchBrowser
+                in fn touchWorker {
+                    replace { ( reportId ) } => { ( browser ) }
+                    add { const fullBrowser = getBrowserString( browser ); } before { const worker = workers[ reportId ]; }
+                    replace { workers[ reportId ] } => { workers[ fullBrowser ] }
+                }
+                doc fn touchWorker
+            }
+            step "`waitForAck` clears `lastTouch` and waits until a message sets it again. `ensureAcknowledged` deletes a worker that stays silent and creates a new one with a restart count that is one higher." {
+                in fn waitForAck {
+                    replace { ( id, verbose ) } => { ( worker, { fullBrowser, verbose } ) }
+                    add { delete worker.lastTouch; } before { return new Promise( … ); }
+                    remove { const worker = workers[ id ]; if ( !worker ) { … } }
+                    replace { `\nWorker ${ id } acknowledged.` } => { `\n${ fullBrowser } acknowledged.` }
+                    rewrite { ACKNOWLEDGE_WORKER_INTERVAL } => { ACKNOWLEDGE_INTERVAL }
+                    replace {
+                        const worker = workers[ id ];
+                        reject( new Error( `Worker ${ worker ? worker.id : "" } for test ${ id } not acknowledged after ${ ACKNOWLEDGE_WORKER_TIMEOUT / 1000 }s.` ) );
+                    } => {
+                        reject( new Error( `${ fullBrowser } not acknowledged after ${ ACKNOWLEDGE_TIMEOUT / 1000 / 60 }min.` ) );
+                    }
+                    rewrite { ACKNOWLEDGE_WORKER_TIMEOUT } => { ACKNOWLEDGE_TIMEOUT }
+                }
+                add fn ensureAcknowledged after { async function waitForAck( … ) { … } }
+            }
+            step "`createBrowserWorker` waits for a free session, creates the worker and waits for its first message. It throws when the restart count is above 5. Before, `runWorker` also polled BrowserStack until the test ended. The worker no longer gets a `name`, and `tunnelId` replaces `runId` as its local identifier. The code sets `browser.debug`, but no condition in the runner checks that value. `setBrowserWorkerUrl` stores the current page, so that a restart loads the right one." {
+                rename fn runWorker => createBrowserWorker
+                in fn runWorker {
+                    add {
+                        if ( restarts > MAX_WORKER_RESTARTS ) {
+                            throw new Error(
+                                `Reached the maximum number of restarts for ${ chalk.yellow(
+                                    getBrowserString( browser )
+                                ) }`
+                            );
+                        }
+                        const verbose = options.verbose;
+                        while ( ( await getAvailableSessions() ) <= 0 ) { $log:stmt $wait; }
+                    } before { const { modules, reportId, runId, verbose } = options; } {
+                        file "test/runner/queue.js" {
+                            move { if ( verbose ) { console.log( "\nWaiting for available sessions..." ); } } to $log
+                            move { await new Promise( ( resolve ) => setTimeout( resolve, WORKER_WAIT_TIME ) ) } to $wait
+                        }
+                    } unlike { chalk . yellow ( getBrowserString ( … ) ) }: "the new error message names the browser; the old log line with this call goes away"
+                    replace { const { modules, reportId, runId, verbose } = options; } => {
+                        const { debug, runId, tunnelId } = options;
+                        const fullBrowser = getBrowserString( browser );
+                    }
+                    remove { name: `${ modules.join( "," ) } (${ reportId })` }
+                    comment "Set the max here" => "// This is the maximum timeout allowed\n// by BrowserStack. We do this because\n// we control the timeout in the runner.\n// See https://github.com/browserstack/api/blob/b324a6a5bc1b6052510d74e286b8e1c758c308a7/README.md#timeout300"
+                    replace { "browserstack.localIdentifier": runId } => { "browserstack.localIdentifier": tunnelId }
+                    replace { workers[ reportId ] = worker; } => {
+                        browser.debug = !!debug;
+                        worker.url = url;
+                        worker.browser = browser;
+                        worker.restarts = restarts;
+                        worker.options = options;
+                        touchBrowser( browser );
+                        workers[ fullBrowser ] = worker;
+                    }
+                    remove { const timeMessage = … return new Promise( … ); }
+                    add { return ensureAcknowledged( worker, restarts ); } after { workers[ reportId ] = worker; }
+                }
+                add fn setBrowserWorkerUrl after { export async function runWorker( … ) { … } }
+            }
+            step "`checkLastTouches` replaces each worker that sent nothing for 2 minutes and loads its last URL again. It passes `worker.restarts` unchanged, so these restarts never reach the limit of 5. A browser with no pages left stays in the list. If another browser still has pages, the idle one is restarted after 2 minutes and repeats its last page." {
+                add fn checkLastTouches before { export async function cleanupWorker( … ) { … } }
+            }
+            step "`cleanupWorker` and `cleanupAllBrowsers` delete one worker or all workers. When the delete request of `cleanupWorker` fails, the error now goes to the caller, and `runAllBrowserStack` then rejects. Before, the error was only logged." {
+                move { export async function cleanupWorker( … ) { … } } to after { export async function runWorker( … ) { … } } {replace fn cleanupWorker }
+                move { export async function cleanupAllWorkers( … ) { … } } to after { export async function cleanupWorker( … ) { … } } {replace fn cleanupAllWorkers }
+            }
+            step "The retry count moves to the queue entry in `queue.js`. `debugWorker` goes away, so `--debug` no longer marks the worker of a failed test." {
+                remove fn retryTest
+                remove fn debugWorker
+            }
+        }
+    }
+    step "`run` connects the server to the queue and the browsers." {
+        file "test/runner/run.js" {
+            step "The callback is no longer `async`, because the server uses its return value. Each message calls `touchBrowser` for the browser of its report. An `ack` message with an unknown report ID now throws, because `report` is undefined." {
+                replace { async( message ) => $b } => { ( message ) => $b }
+                replace { touchWorker( reportId ); const errors = reportTest( message.data, reportId, reports[ reportId ] ); } => { const report = reports[ reportId ]; touchBrowser( report.browser ); const errors = reportTest( message.data, reportId, report ); }
+                replace { pendingErrors[ reportId ] ||= {}; } => { pendingErrors[ reportId ] ??= Object.create( null ); }
+                add { touchBrowser( report.browser ); } before { const { failed, total } = reportEnd( … ); }
+                replace {
+                    touchWorker( message.id );
+                    if ( verbose ) {
+                        console.log( `\nWorker for test ${ message.id } acknowledged.` );
+                    }
+                } => {
+                    const report = reports[ message.id ];
+                    touchBrowser( report.browser );
+                }
+            }
+            step "At the end of a page, a failure returns the retry when one is left, or else it records the errors. A final failure and a success both return the next page. The worker is not deleted here any more. The success path now accepts a report with no `testEnd` message." {
+                replace {
+                    if ( failed ) {
+                        if ( !retryTest( reportId, retries ) ) {
+                            if ( debug ) {
+                                debugWorker( reportId );
+                            }
+                            $push
+                        }
+                    } else {
+                        if ( Object.keys( pendingErrors[ reportId ] ).length ) { $..flaky }
+                    }
+                    await cleanupWorker( reportId, verbose );
+                    cleanupJSDOM( reportId, verbose );
+                    break;
+                } => {
+                    cleanupJSDOM( reportId, { verbose } );
+
+                    // Handle failure
+                    if ( failed ) {
+                        const retry = retryTest( reportId, retries );
+                        if ( retry ) {
+                            return retry;
+                        }
+                        $push
+                        return getNextBrowserTest( reportId );
+                    }
+
+                    // Handle success
+                    if (
+                        pendingErrors[ reportId ] &&
+                        Object.keys( pendingErrors[ reportId ] ).length
+                    ) { $..flaky }
+                    return getNextBrowserTest( reportId );
+                }
+            }
+            step "`run` puts each page in the BrowserStack queue or in the Selenium queue, and then runs that queue. The retry limit is no longer an option of the page, because the callback passes it to `retryTest`. `runAllBrowserStack` does not receive `concurrency`. The checklist of the message says that new tests were added, but this change has no test for the runner." {
+                replace { import { cleanupAllWorkers, cleanupWorker, debugWorker, retryTest, touchWorker } from "./browserstack/workers.js"; } => { }
+                remove { import { addRun, runFullQueue } from "./queue.js"; }
+                add { import { cleanupAllBrowsers, touchBrowser } from "./browserstack/browsers.js"; }
+                add { import { addBrowserStackRun, getNextBrowserTest, retryTest, runAllBrowserStack } from "./browserstack/queue.js"; }
+                add { import { addSeleniumRun, runAllSelenium } from "./selenium/queue.js"; }
+                replace { addRun( url, browser, { debug, headless, modules, reportId, retries, runId, verbose } ); } => {
+                    const options = { debug, headless, modules, reportId, runId, tunnelId, verbose };
+
+                    if ( browserstack ) {
+                        addBrowserStackRun( url, browser, options );
+                    } else {
+                        addSeleniumRun( url, browser, options );
+                    }
+                }
+                replace { await runFullQueue( { browserstack, concurrency, verbose } ); } => {
+                    if ( browserstack ) {
+                        await runAllBrowserStack( { verbose } );
+                    } else {
+                        await runAllSelenium( { concurrency, verbose } );
+                    }
+                }
+                replace { await cleanupAllWorkers( verbose ); } => { await cleanupAllBrowsers( { verbose } ); }
+            }
+        }
+    }
+    step "`changeUrl` goes away: the page itself now changes its URL. The message says that this BrowserStack API was slower and caused many errors. `deleteWorker` returns the response and no longer logs a line for each worker." {
+        file "test/runner/browserstack/api.js" {
+            remove fn changeUrl
+            in fn deleteWorker {
+                replace { await fetchAPI( $p, $o ); if ( verbose ) { console.log( `\nWorker ${ id } stopped.` ); } } => { return fetchAPI( $p, $o ); }
+                remove { verbose }
+            }
+        }
+    }
+}
+
+step "A BrowserStack filter accepts `latest` and `latest-N` as the browser version, and it can select a beta version by name. Two matching rules also change for existing filters: the OS version now matches by prefix, and versions with equal numbers have a new order." {
+    file "test/runner/browserstack/api.js" {
+        step "`filterBrowsers` first filters by name, OS and device, and then by version. For `latest` it returns the newest final version of each browser name. `latest-N` subtracts N from the major version, and it gives no result when that version does not exist. Mobile devices have no browser version, so they match `latest` but never `latest-N`." {
+            in fn filterBrowsers {
+                replace { return browsers.filter( $f ); } => { const filteredWithoutVersion = browsers.filter( $f ); }
+                replace { $a && ( !filterVersion || matchVersion( browser.browser_version, filterVersion ) ) } => { $a }
+                add { if ( !filterVersion ) { return filteredWithoutVersion; } … return filteredWithoutVersion.filter( ( browser ) => { return $match; } ); } after { return browsers.filter( … ); } {
+                    move { matchVersion( browser.browser_version, filterVersion ) } to $match
+                }
+            }
+            add const rlatest
+        }
+        step "The OS version matches by prefix and no longer needs to be equal. `17` also selects `17.2`, but `8` also selects `8.1`." {
+            in fn filterBrowsers {
+                replace { filterOsVersion === browser.os_version.toLowerCase() } => { matchVersion( browser.os_version, filterOsVersion ) }
+            }
+        }
+        step "`getLatestBrowser` uses `latest` when the filter has no browser version, and it writes that value into the filter of the caller. With a version, it no longer drops the versions that are not final. This is how a beta version can be selected." {
+            in fn getLatestBrowser {
+                add { if ( !filter.browser_version ) { filter.browser_version = "latest"; } }
+                replace {
+                    // The list is sorted in ascending order,
+                    // so the last item is the latest.
+                    return browsers.findLast( ( browser ) => rfinalVersion.test( browser.browser_version ) );
+                } => { return browsers[ browsers.length - 1 ]; }
+            }
+        }
+        step "When all numbers are equal, a version with other text, such as a beta, sorts before the plain one. Look twice: `rnonDigits` has the `g` flag, so the second `test` starts where the first one matched. Two equal beta versions compare as -1 and not as 0. OS versions that are names, such as macOS versions, also reach this code." {
+            in fn compareVersionNumbers {
+                add { if ( rnonDigits.test( a ) && !rnonDigits.test( b ) ) { return -1; } … return 0; } after { for ( … ) { … } }
+            }
+        }
+    }
+}
+
+step "All modules now run in one page by default. The flag `--isolate` runs each module in its own page, and it replaces `--no-isolate`. The command also rejects unknown options, accepts `--run-id`, and allows `--retries` only with `--browserstack`." {
+    step "In `run`, `isolate` has no default, so it is off. Before, it was on. The default for `retries` goes from 3 to 0, which the command already used. The argument of `run` is now required, and it can hold a `runId`." {
+        file "test/runner/run.js" {
+            replace { isolate = true } => { isolate }
+            replace { retries = 3 } => { retries = 0, runId }
+            replace { export async function run( { $..p } = {} ) { $..b } } => { export async function run( { $..p } ) { $..b } }
+        }
+    }
+    step "`--run-id` sets the ID that names the BrowserStack build. Without it, the generated ID is used as before. The local tunnel always uses the generated `tunnelId`, so runs that share a run ID do not share a tunnel ID. In `command.js`, the option `no-isolate` next to it becomes `isolate`." {
+        file "test/runner/run.js" {
+            replace {
+                // A unique identifier for this run
+                const runId = generateHash( $h );
+            } => { const tunnelId = generateHash( $h ); }
+            add { if ( !runId ) { runId = tunnelId; } }
+            replace { localTunnel( runId ) } => { localTunnel( tunnelId ) }
+        }
+        file "test/runner/command.js" {
+            replace { $c.option( "no-isolate", $o ) } => { $c.option( "run-id", { type: "string", description: "A unique identifier for this run." } ).option( "isolate", $o ) }
+        }
+    }
+    step "`strict()` makes a mistyped option an error. The help text explains `latest` and `latest-n`. The help for `--concurrency` still promises the plan maximum for BrowserStack, but BrowserStack runs now ignore this option." {
+        file "test/runner/command.js" {
+            replace { yargs( $a ).version( false ) } => { yargs( $a ).version( false ).strict() }
+            replace { "Run all modules in the same browser instance." } => { "Run each module by itself in the test page. This can extend testing time." }
+            replace { "Number of times to retry failed tests." } => { "Number of times to retry failed tests in BrowserStack." }
+            replace { default: 0 } => { implies: [ "browserstack" ] }
+            replace { "Defaults to 8 in normal mode. In browserstack mode, defaults to the maximum available under your BrowserStack plan." } => { "Defaults to 8 in normal mode. In browserstack mode, " + "defaults to the maximum available under your BrowserStack plan." }
+            replace { "Run tests in BrowserStack.\nRequires BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY environment variables.\n" } => { "Run tests in BrowserStack.\n" + "Requires BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY environment variables.\n" }
+            replace { "Pass multiple browsers by repeating the option. The --browser option is ignored when --browserstack has a value.\n" } => { "Pass multiple browsers by repeating the option.\n" + "The --browser option is ignored when --browserstack has a value.\n" }
+            replace { "Otherwise, the --browser option will be used, with the latest version/device for that browser, on a matching OS." } => { "Otherwise, the --browser option will be used, " + "with the latest version/device for that browser, on a matching OS." }
+            replace { "separated by an underscore to filter the list (any can be omitted).\n" } => { "separated by an underscore to filter the list (any can be omitted).\n" + "\"latest\" can be used in place of \"browserVersion\" to find the latest version.\n" + "\"latest-n\" can be used to find the nth latest browser version.\n" }
+            replace { "Examples: \"chrome__windows_10\", \"Mobile Safari\", \"Android Browser_:Google Pixel 8 Pro\".\n" } => { "Examples: \"chrome__windows_10\", \"safari_latest\", " + "\"Mobile Safari\", \"Android Browser_:Google Pixel 8 Pro\".\n" }
+        }
+    }
+    step "The npm scripts drop `--no-isolate`, because one shared page is now the default. `npm test` now calls `test:esm`. Before, it called `test:esmodules`, a script that does not exist." {
+        file "package.json" changed {
+            replace "-b chrome -b firefox --no-isolate -h" => "-b chrome -b firefox -h"
+            replace "-v -b firefox --no-isolate -h" => "-v -b firefox -h"
+            replace "-b safari --no-isolate" => "-b safari"
+            replace "--esm --no-isolate -h" => "--esm -h"
+            replace "-e deprecated && npm run test:unit -- --no-isolate -h" => "-e deprecated && npm run test:unit -- -h"
+            replace "-e selector && npm run test:unit -- --no-isolate -h" => "-e selector && npm run test:unit -- -h"
+            replace "--slim && npm run test:unit -- --no-isolate -h" => "--slim && npm run test:unit -- -h"
+            replace "npm run test:esmodules" => "npm run test:esm"
+        }
+    }
+}
+
+step "The BrowserStack workflow follows new browser releases by itself and shares browsers inside each job." {
+    step "The fixed versions of Safari, Chrome, Edge, Firefox and Opera become `latest` and `latest-1`; Opera has only `latest`. IE 11, Firefox 115 and the iOS versions stay fixed. A new browser release can now make the job fail with no change in jQuery." {
+        file ".github/workflows/browserstack.yml" changed {
+            replace "'Safari_17'" => "'Safari_latest'"
+            replace "'Safari_16'" => "'Safari_latest-1'"
+            replace "'Chrome_120'" => "'Chrome_latest'"
+            replace "'Chrome_119'\n" => "'Chrome_latest-1'\n          - 'Opera_latest'\n"
+            replace "'Edge_120'" => "'Edge_latest'"
+            replace "'Edge_119'" => "'Edge_latest-1'"
+            replace "'Firefox_121'" => "'Firefox_latest'"
+            replace "'Firefox_120'" => "'Firefox_latest-1'"
+            delete "          - 'Opera_106'\n"
+        }
+    }
+    step "A job stops after 30 minutes. It passes the GitHub run ID as `--run-id`, so all jobs of one run have the same build name. It sets `--isolate`, so each module still has its own page." {
+        file ".github/workflows/browserstack.yml" changed {
+            insert "    timeout-minutes: 30\n" before "    strategy:\n"
+            insert "--run-id ${{ github.run_id }} --isolate " before "--retries 3"
+        }
+    }
+}
+
+step "Errors around BrowserStack sessions are handled in a different way. Look twice at the first two parts. A failed session request now leads to a wait, and the code goes on after a browser is not found." {
+    step "`getAvailableSessions` logs a failed request and returns 0. Before, the error stopped the run. `createBrowserWorker` reads 0 as no free session, so a permanent error makes it wait and try again without a limit." {
+        file "test/runner/browserstack/api.js" {
+            in fn getAvailableSessions {
+                wrap { const [ plan, workers ] = …; return plan.parallel_sessions_max_allowed - workers.length; } => {
+                    try {
+                        …
+                    } catch ( error ) {
+                        console.error( error );
+                        return 0;
+                    }
+                } unlike { console . error ( error ) }: "a new error handler for the session count; the removed one was for a page refresh"
+            }
+        }
+    }
+    step "For a browser that BrowserStack does not have, `run` prints a red message and calls `gracefulExit( 1 )`. Before, it threw an error. The next line still runs and returns the undefined match." {
+        file "test/runner/run.js" {
+            replace { throw new Error( `Browser not found: ${ getBrowserString( browser ) }.` ); } => {
+                console.error(
+                    chalk.red( `Browser not found: ${ getBrowserString( browser ) }.` )
+                );
+                gracefulExit( 1 );
+            }
+        }
+    }
+    step "`--stop-workers` prints the number of workers first and a final line at the end, not one line for each worker. The final line says that all workers stopped, also when a delete request failed." {
+        file "test/runner/browserstack/api.js" {
+            in fn stopWorkers {
+                add { console.log( `${ workers.length } workers running...` ); } before { for ( … ) { … } }
+                replace { deleteWorker( worker.id, true ) } => { deleteWorker( worker.id ) }
+                add { console.log( "All workers stopped." ); } after { for ( … ) { … } }
+            }
+        }
+    }
+}
+
+step "The old shared queue now serves only local Selenium browsers and jsdom, and it moves to `selenium/queue.js`. The order of the runs and the default of 8 parallel runs stay the same." {
+    file "test/runner/queue.js" => "test/runner/selenium/queue.js" {
+        step "The branches for BrowserStack go away: the longer pause, the check for free sessions and the call of `runWorker`. The wait of 30 seconds between two checks for a free session moves to `browsers.js`, where `createBrowserWorker` uses it." {
+            remove { import { getAvailableSessions } from "./browserstack/api.js"; }
+            remove { import { runWorker } from "./browserstack/workers.js"; }
+            remove const BROWSERSTACK_WAIT_TIME
+            move { const WORKER_WAIT_TIME = 30000; } to file "test/runner/browserstack/workers.js"
+            replace { browserstack ? BROWSERSTACK_WAIT_TIME : SELENIUM_WAIT_TIME } => { SELENIUM_WAIT_TIME }
+            remove { if ( concurrency <= 0 ) { … } }
+            replace { if ( browserstack ) { promise = runWorker( url, browser, options ); } else $b } => { $b }
+        }
+        step "`concurrency` gets its default of 8 in the parameter list, so only a missing value takes the default. Before, 0 also gave 8; now 0 runs one test page at a time. The verbose log no longer prints the concurrency." {
+            replace { { browserstack, concurrency: defaultConcurrency, verbose } } => { { concurrency = MAX_CONCURRENCY, verbose } }
+            remove { const concurrency = browserstack && !defaultConcurrency ? await getAvailableSessions() : defaultConcurrency || MAX_CONCURRENCY; }
+            replace { `\nConcurrency: ${ concurrency }. Tests remaining: ${ queue.length + 1 }.` } => { `\nTests remaining: ${ queue.length + 1 }.` }
+        }
+        step "The two exported functions get names that say Selenium, and the import paths follow the new folder." {
+            rename fn addRun => addSeleniumRun
+            rename fn runFullQueue => runAllSelenium
+            replace { "./lib/getBrowserString.js" } => { "../lib/getBrowserString.js" }
+            replace { "./selenium/runSelenium.js" } => { "./runSelenium.js" }
+            replace { "./jsdom.js" } => { "../jsdom.js" }
+            move { const queue = []; } to after { const promises = []; }
+        }
+    }
+}
+
+step "The jsdom cleanup functions take `verbose` in an options object, like the new BrowserStack cleanup functions. What they clean up and log stays the same." {
+    step "`cleanupJSDOM` closes the window of one report, and `cleanupAllJSDOM` closes all windows that remain. A call without the options object now throws." {
+        file "test/runner/jsdom.js" {
+            in fn cleanupJSDOM { replace { ( reportId, verbose ) } => { ( reportId, { verbose } ) } }
+            replace { export function cleanupAllJSDOM( verbose ) { $..b } } => { export function cleanupAllJSDOM( { verbose } ) { $..b } }
+            replace { cleanupJSDOM( id, verbose ) } => { cleanupJSDOM( id, { verbose } ) }
+        }
+    }
+    step "The exit cleanup of `run` passes the object." {
+        file "test/runner/run.js" {
+            replace { cleanupAllJSDOM( verbose ) } => { cleanupAllJSDOM( { verbose } ) }
+        }
+    }
+}
+
+step "`loadTests` in the browser test page no longer calls `QUnit.load()`. It still starts the tests with `QUnit.start()` after the last test file loads, and the comment in `index.html` now names that call." {
+    file "test/data/testinit.js" { remove { QUnit.load(); } }
+    file "test/index.html" changed "will call `QUnit.load()`" => "will call `QUnit.start()`"
+}
+
+step "ESLint now checks the files in `test/runner` with their own settings, and some code changes its format." {
+    step "The settings for `test/runner` move after the block for `test/**`, and a later block wins. The runner files are modules with Node globals, and the jQuery rules apply to them again. `listeners.js` runs in the browser, so it stays a script and may use only ECMAScript 5 syntax." {
+        file "eslint.config.js" {
+            remove { "test/runner/**/*.js" }
+            move { { files: [ "test/runner/listeners.js" ], … } } to before { { files: [ "test/data/testrunner.js", … ], … } } {
+                replace { sourceType: "script" } => { ecmaVersion: 5, sourceType: "script" }
+            }
+            add { { files: [ "test/runner/**/*.js" ], … } }
+        }
+    }
+    step "`runSelenium.js` loses an import that it did not use. The message about headless mode is split into two strings, and the space between its two sentences is lost: it now prints `.Running`." {
+        file "test/runner/selenium/runSelenium.js" { remove { import chalk from "chalk"; } }
+        file "test/runner/selenium/createDriver.js" {
+            replace { `Headless mode is not supported for ${ browserName }. Running in normal mode instead.` } => { `Headless mode is not supported for ${ browserName }.` + "Running in normal mode instead." }
+        }
+    }
+}

@@ -1,0 +1,67 @@
+step "Three crypto-only configuration headers leave `configs/` and move to a different repository. The message says that pull request 164 of TF-PSA-Crypto, the crypto library in the submodule `tf-psa-crypto`, is the related change. A user who builds with one of the old paths gets a missing file, because no forwarding header stays. The crypto headers for the TLS examples, such as Suite B and Thread, stay in `configs/`. Look twice: the diff contains neither the new copies nor an update of the submodule." {
+    step "The Medium crypto profile of TF-M (Trusted Firmware-M) goes. This header selects the PSA mechanisms for TF-M builds, such as CCM, HKDF, SHA-256, and ECDH and ECDSA on P-256. The header also undoes some TF-M settings for builds in Mbed TLS, such as `MBEDTLS_PSA_CRYPTO_SPM`. The Mbed TLS half of the profile, `tfm_mbedcrypto_config_profile_medium.h`, stays in `configs/ext`. `mbedtls_entropy_nv_seed_config.h` also stays there, but no file in this repository includes it now." {
+        remove file "configs/ext/crypto_config_profile_medium.h" unlike macro PSA_WANT_ALG_CCM: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PSK_TO_MS: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_ALG_HMAC: "the Thread header had this macro before" unlike macro PSA_WANT_KEY_TYPE_DERIVE: "the Thread header had this macro before" unlike macro PSA_WANT_KEY_TYPE_HMAC: "the Thread header had this macro before" unlike macro PSA_WANT_KEY_TYPE_RAW_DATA: "the Thread header had this macro before" unlike macro PSA_WANT_ALG_ECDH: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_ECDSA: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_SHA_256: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PRF: "the Suite B header had this macro before" unlike macro PSA_WANT_ECC_SECP_R1_256: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_AES: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_BASIC: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_GENERATE: "the Suite B header had this macro before" unlike macro MBEDTLS_ECP_FIXED_POINT_OPTIM: "the Suite B header had this macro before"
+    }
+    step "The configuration without asymmetric cryptography goes. Its partner `configs/config-symmetric-only.h` stays, so the two halves of this example are now in two repositories." {
+        remove file "configs/crypto-config-symmetric-only.h" unlike macro PSA_WANT_ALG_CCM: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PSK_TO_MS: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_ALG_ECB_NO_PADDING: "the Thread header had this macro before" unlike macro PSA_WANT_ALG_HMAC: "the Thread header had this macro before" unlike macro PSA_WANT_ALG_TLS12_ECJPAKE_TO_PMS: "the Thread header had this macro before" unlike macro PSA_WANT_KEY_TYPE_HMAC: "the Thread header had this macro before" unlike macro PSA_WANT_ALG_GCM: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_SHA_256: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_SHA_384: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_SHA_512: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PRF: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_AES: "the Suite B header had this macro before"
+    }
+    step "The small configuration for AES-CCM, SHA-256 and the TLS 1.2 key derivation goes. One test component of `all.sh` uses it, and it has no TLS partner file." {
+        remove file "configs/crypto-config-ccm-aes-sha256.h" unlike macro PSA_WANT_ALG_CCM: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PSK_TO_MS: "the CCM-PSK header had this macro before" unlike macro PSA_WANT_KEY_TYPE_DERIVE: "the Thread header had this macro before" unlike macro PSA_WANT_KEY_TYPE_RAW_DATA: "the Thread header had this macro before" unlike macro PSA_WANT_ALG_SHA_256: "the Suite B header had this macro before" unlike macro PSA_WANT_ALG_TLS12_PRF: "the Suite B header had this macro before" unlike macro PSA_WANT_KEY_TYPE_AES: "the Suite B header had this macro before"
+    }
+}
+
+step "The code size script and the CI components read the three headers from `tf-psa-crypto/configs`. The build options and the checks stay the same. Each of these commands now fails if the checked-out submodule does not contain the headers." {
+    step "`code_size_compare.py` copies the TF-M crypto profile from the submodule before it builds the `tfm-medium` configuration. The default configuration does not use this path." {
+        file "scripts/code_size_compare.py" {
+            replace { 'configs/ext/crypto_config_profile_medium.h' } => { 'tf-psa-crypto/configs/ext/crypto_config_profile_medium.h' }
+        }
+    }
+    step "The TF-M components take the crypto profile from the submodule. Two of them check that the profile builds for Armv7-M, one with armclang and one with clang. `component_test_tfm_config_as_is` passes the path to CMake. `common_tfm_config` copies the file for two tests, one with and one without p256-m, a small driver for the curve P-256." {
+        file "tests/scripts/components-compiler.sh" changed "cp configs/ext/crypto_config_profile_medium.h" => "cp tf-psa-crypto/configs/ext/crypto_config_profile_medium.h"
+        file "tests/scripts/components-configuration.sh" changed "cp configs/ext/crypto_config_profile_medium.h" => "cp tf-psa-crypto/configs/ext/crypto_config_profile_medium.h"
+        file "tests/scripts/components-configuration-crypto.sh" changed {
+            replace "CRYPTO_CONFIG=\"configs/ext/crypto_config_profile_medium.h\"" => "CRYPTO_CONFIG=\"tf-psa-crypto/configs/ext/crypto_config_profile_medium.h\""
+            replace "cp configs/ext/crypto_config_profile_medium.h" => "cp tf-psa-crypto/configs/ext/crypto_config_profile_medium.h"
+        }
+    }
+    step "The symmetric-only test passes the submodule path to CMake as `TF_PSA_CRYPTO_CONFIG_FILE`. The TLS configuration still comes from `configs/config-symmetric-only.h`." {
+        file "tests/scripts/components-configuration-crypto.sh" changed "CRYPTO_CONFIG=\"configs/crypto-config-symmetric-only.h\"" => "CRYPTO_CONFIG=\"tf-psa-crypto/configs/crypto-config-symmetric-only.h\""
+    }
+    step "The CCM, AES and SHA-256 test copies its header from the submodule over the default crypto configuration. It still uses a blank TLS configuration." {
+        file "tests/scripts/components-configuration-crypto.sh" changed "cp configs/crypto-config-ccm-aes-sha256.h" => "cp tf-psa-crypto/configs/crypto-config-ccm-aes-sha256.h"
+    }
+}
+
+step "`configs/ext/README.md` describes only the TF-M header that stays, `tfm_mbedcrypto_config_profile_medium.h`. It no longer says that the file is a verbatim copy from TF-M." {
+    step "The summary names one file instead of two. The license statement for that file is the same: Apache 2.0 or GPLv2 or later." {
+        file "configs/ext/README.md" changed {
+            replace "The two files:\n\n* crypto_config_profile_medium.h\n" => "The file:\n\n"
+            replace "are copyright The" => "is copyright The"
+            replace "and are distributed under the license" => "and is distributed under the license"
+        }
+    }
+    step "The background now says that the header was derived from the TF-M file of the same name. It says that the derivation follows the split of the configuration files. It links to the `config-split.md` proposal." {
+        file "configs/ext/README.md" changed {
+            replace "The two files crypto_config_profile_medium.h and tfm_mbedcrypto_config_profile_medium.h\nare taken verbatim from" => "The file tfm_mbedcrypto_config_profile_medium.h was derived from the file tfm_mbedcrypto_config_profile_medium.h taken from"
+            insert "It was derived according to the Mbed TLS configuration file split that occurred as part of the Mbed TLS repository split, see  https://github.com/Mbed-TLS/mbedtls/blob/development/docs/proposed/config-split.md.\n\n" before "In TF-M, they"
+        }
+    }
+    step "The license text separates the two versions. The original in TF-M has the 3-Clause BSD license, and the derived file here has the dual license. Look twice: the notice at the top of the derived file names only Apache-2.0, and this change does not touch it." {
+        file "configs/ext/README.md" changed {
+            replace "In TF-M, they are distributed" => "In TF-M, the original file is distributed"
+            replace "as noted at the top of the files." => "as noted at the top of the file."
+            replace "TF-M project, they are" => "TF-M project, tfm_mbedcrypto_config_profile_medium.h is"
+        }
+    }
+    step "The last paragraph goes. It explained that the note at the top of each header stays because the intent was to take the headers verbatim. It also said that their changes show the adaptation for version 4.0." {
+        file "configs/ext/README.md" changed {
+            delete "\nWe only retain the note at the top of the files because the intent is to take these files verbatim,\nfor ease of maintenance. Currently however, they contain changes, showing how these configurations\nwill need to be adapted for 4.0.\n"
+        }
+    }
+}
+
+step "The file comment of `crypto-config-suite-b.h` gives its own name. Before, it named `crypto-config-symmetric-only.h` by mistake. This header stays in `configs/`, and its settings do not change." {
+    file "configs/crypto-config-suite-b.h" {
+        text "crypto-config-symmetric-only.h" => "crypto-config-suite-b.h"
+    }
+}

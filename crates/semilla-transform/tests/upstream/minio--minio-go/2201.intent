@@ -1,0 +1,282 @@
+step "Requests to an AWS S3 on Outposts endpoint are now signed with the service name `s3-outposts`. Before, the client signed them with `s3`, and AWS rejected them. `PresignedPostPolicy`, which signs form uploads, still uses `s3`, although the message claims all request types. No test covers the new branches in `newRequest` and in the bucket location request." {
+    step "`New` forces signature V4 for an Outposts endpoint, also when the credentials ask for V2. Unlike the Amazon S3 branch, it does not enable dual-stack hosts." {
+        file "api.go" {
+            in fn New {
+                replace {
+                    if s3utils.IsAmazonEndpoint(*clnt.endpointURL) { $..b }
+                } => {
+                    if s3utils.IsAmazonEndpoint(*clnt.endpointURL) { $..b } else if s3utils.IsAmazonOutpostsEndpoint(*clnt.endpointURL) {
+                        // S3 on Outposts uses signature v4 with service name s3-outposts.
+                        clnt.overrideSignerType = credentials.SignatureV4
+                    }
+                }
+            }
+        }
+    }
+    step "`newRequest` selects the Outposts signer in its three V4 paths. These are presigned URLs, streaming uploads over plain HTTP, and all other signed requests, with or without a trailer. Every other endpoint keeps its signer." {
+        file "api.go" {
+            in fn newRequest {
+                wrap { req = signer.PreSignV4(*req, accessKeyID, secretAccessKey, sessionToken, location, metadata.expires) } => {
+                    if s3utils.IsAmazonOutpostsEndpoint(*c.endpointURL) {
+                        req = signer.PreSignV4Outposts(*req, accessKeyID, secretAccessKey, sessionToken, location, metadata.expires)
+                    } else {
+                        …
+                    }
+                }
+                replace {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) { req = signer.StreamingSignV4Express($..a) } else { $..b }
+                } => {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) { req = signer.StreamingSignV4Express($..a) } else if s3utils.IsAmazonOutpostsEndpoint(*c.endpointURL) {
+                        req = signer.StreamingSignV4Outposts(req, accessKeyID,
+                            secretAccessKey, sessionToken, location, metadata.contentLength, time.Now().UTC(), c.sha256Hasher())
+                    } else { $..b }
+                }
+                replace {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) { req = signer.SignV4TrailerExpress($..a) } else { $..b }
+                } => {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) { req = signer.SignV4TrailerExpress($..a) } else if s3utils.IsAmazonOutpostsEndpoint(*c.endpointURL) {
+                        req = signer.SignV4TrailerOutposts(*req, accessKeyID, secretAccessKey, sessionToken, location, metadata.trailer)
+                    } else { $..b }
+                }
+            }
+        }
+    }
+    step "The bucket location request for Outposts is signed for the client region, or else the region in the host name. Other endpoints still sign it for `us-east-1`. The client sends this request only when it has no region. `New` normally reads the region from the host, so this path is rare." {
+        file "bucket-cache.go" {
+            in fn getBucketLocationRequest {
+                wrap { req = signer.SignV4(*req, accessKeyID, secretAccessKey, sessionToken, "us-east-1") } => {
+                    if s3utils.IsAmazonOutpostsEndpoint(*c.endpointURL) {
+                        region := getDefaultLocation(*c.endpointURL, c.region)
+                        req = signer.SignV4Outposts(*req, accessKeyID, secretAccessKey, sessionToken, region)
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The client recognizes a host of the form `<prefix>.s3-outposts.<region>.amazonaws.com` as Outposts. It now reads the region from the host when the caller gives none. It sends requests to exactly this host and puts the bucket in the path by default." {
+    step "The new public function `IsAmazonOutpostsEndpoint` matches the host name against this pattern. The prefix can be any text that is not empty." {
+        file "pkg/s3utils/utils.go" {
+            add var amazonS3HostOutposts
+            add fn IsAmazonOutpostsEndpoint
+        }
+    }
+    step "`GetRegionFromURL` returns the region part of an Outposts host. Look twice at the order: the older patterns run first. A host that starts with `s3-` matches one of them and gives a wrong region. A host that contains `elb` gives no region. An explicit `Region` option avoids both cases." {
+        file "pkg/s3utils/utils.go" {
+            in fn GetRegionFromURL {
+                add {
+                    parts = amazonS3HostOutposts.FindStringSubmatch(endpointURL.Hostname())
+                    if len(parts) > 2 {
+                        return parts[2]
+                    }
+                } before { parts = amazonS3HostDot.FindStringSubmatch(endpointURL.Hostname()) }
+            }
+        }
+    }
+    step "`IsAmazonEndpoint` returns false for Outposts before it looks at the region. Without this check, the new region result would make the client replace the host and use virtual-host style." {
+        file "pkg/s3utils/utils.go" {
+            in fn IsAmazonEndpoint {
+                add {
+                    if IsAmazonOutpostsEndpoint(endpointURL) {
+                        return false
+                    }
+                } before { if endpointURL.Hostname() == "s3-external-1.amazonaws.com" || … { … } }
+            }
+            doc fn IsAmazonEndpoint
+        }
+    }
+}
+
+step "`New` now fails with an invalid-argument error when the host contains `s3-outposts` but does not match the Outposts pattern. Look twice: the check is a plain substring test. A custom host such as `s3-outposts.example.com` was accepted before and now fails, although the message says that existing endpoints do not change." {
+    file "utils.go" {
+        in fn isValidEndpointURL {
+            add {
+                if strings.Contains(host, "s3-outposts") {
+                    if !s3utils.IsAmazonOutpostsEndpoint(endpointURL) {
+                        return errInvalidArgument("S3 Outposts endpoint must match <prefix>.s3-outposts.<region>.amazonaws.com")
+                    }
+                }
+            } after { if strings.Contains(host, ".googleapis.com") { … } }
+        }
+    }
+}
+
+step "`StreamingReader`, which signs an upload chunk by chunk, can now sign for a service other than `s3`. An empty service name means `s3`. The S3 and S3 Express streaming signers leave it empty, so their signatures do not change." {
+    step "The reader stores the service name in `serviceType`. The seed signature, the chunk signatures, and the trailer signature use it instead of the fixed `s3`. The seed signature covers the request headers and starts the chain of chunk signatures." {
+        file "pkg/signer/request-signature-streaming.go" {
+            in struct StreamingReader { add field serviceType }
+            in fn setSeedSignature {
+                add {
+                    serviceType := s.serviceType
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { canonicalRequest := getCanonicalRequest(…) }
+                rewrite { ServiceTypeS3 } => { serviceType }
+                comment "Get canonical request" => ""
+                comment "Get string to sign from canonical request." => ""
+                comment "Calculate signature." => ""
+            }
+            in fn signChunk {
+                add {
+                    serviceType := s.serviceType
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { signature := buildChunkSignature(…) }
+                add { serviceType } after { s.secretAccessKey }
+            }
+            in fn addSignedTrailer {
+                add {
+                    serviceType := s.serviceType
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { signature := buildTrailerChunkSignature(…) }
+                add { serviceType } after { s.secretAccessKey }
+                comment "Compute chunk signature" => ""
+            }
+        }
+    }
+    step "`buildChunkSignature` and `buildTrailerChunkSignature` take the service name as a new last parameter. They use it for the signing key and pass it to the string to sign." {
+        file "pkg/signer/request-signature-streaming.go" {
+            in fn buildChunkSignature {
+                replace { previousSignature, secretAccessKey string } => { previousSignature, secretAccessKey, serviceType string }
+                add {
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { chunkStringToSign := buildChunkStringToSign(…) }
+                add { serviceType } after { chunkCheckSum }
+                replace { ServiceTypeS3 } => { serviceType }
+            }
+            doc fn buildChunkSignature
+            in fn buildTrailerChunkSignature {
+                replace { previousSignature, secretAccessKey string } => { previousSignature, secretAccessKey, serviceType string }
+                add {
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { chunkStringToSign := buildTrailerChunkStringToSign(…) }
+                add { serviceType } after { chunkChecksum }
+                replace { ServiceTypeS3 } => { serviceType }
+            }
+            doc fn buildTrailerChunkSignature
+        }
+    }
+    step "The two functions that build the string to sign get the suffix `WithService` and put the given service name in the scope. Their new comments refer to the old names, which no longer exist." {
+        file "pkg/signer/request-signature-streaming.go" {
+            rename fn buildChunkStringToSign => buildChunkStringToSignWithService
+            in fn buildChunkStringToSign {
+                replace { region, previousSig, chunkChecksum string } => { region, previousSig, chunkChecksum, serviceType string }
+                add {
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { stringToSignParts := … }
+                replace { ServiceTypeS3 } => { serviceType }
+            }
+            doc fn buildChunkStringToSign
+            rename fn buildTrailerChunkStringToSign => buildTrailerChunkStringToSignWithService
+            in fn buildTrailerChunkStringToSign {
+                replace { region, previousSig, chunkChecksum string } => { region, previousSig, chunkChecksum, serviceType string }
+                add {
+                    if serviceType == "" {
+                        serviceType = ServiceTypeS3
+                    }
+                } before { stringToSignParts := … }
+                replace { ServiceTypeS3 } => { serviceType }
+            }
+            doc fn buildTrailerChunkStringToSign
+        }
+    }
+}
+
+step "The `signer` package gets four public Outposts signers and the public constant `ServiceTypeS3Outposts`. Each signer is a copy of the S3 signer with a different service name." {
+    step "`SignV4Outposts` signs a request without a trailer, and `SignV4TrailerOutposts` accepts one. Both pass `ServiceTypeS3Outposts` to the shared `signV4`, so the credential scope and the signing key use `s3-outposts`." {
+        file "pkg/signer/request-signature-v4.go" {
+            add { ServiceTypeS3Outposts = "s3-outposts" }
+            copy fn SignV4 to SignV4Outposts {
+                replace { ServiceTypeS3 } => { ServiceTypeS3Outposts }
+                doc fn SignV4Outposts
+            }
+            copy fn SignV4Trailer to SignV4TrailerOutposts {
+                replace { ServiceTypeS3 } => { ServiceTypeS3Outposts }
+                doc fn SignV4TrailerOutposts
+            }
+        }
+    }
+    step "`PreSignV4Outposts` creates a presigned URL. It uses the Outposts service name in the credential, the string to sign, and the signing key. As in `PreSignV4`, empty keys return the request unsigned." {
+        file "pkg/signer/request-signature-v4.go" {
+            copy fn PreSignV4 to PreSignV4Outposts {
+                rewrite { ServiceTypeS3 } => { ServiceTypeS3Outposts }
+                doc fn PreSignV4Outposts
+                comment "Initial time." => ""
+                comment "Get credential string." => ""
+                comment "Get all signed headers." => ""
+                comment "Set URL query." => ""
+                comment "Set session token if available." => ""
+                comment "Get canonical request." => ""
+                comment "Get string to sign from canonical request." => ""
+                comment "Gext hmac signing key." => ""
+                comment "Calculate signature." => ""
+                comment "Add signature header to RawQuery." => ""
+            }
+        }
+    }
+    step "`StreamingSignV4Outposts` signs a chunked upload. It sets the new `serviceType` field of the reader, so the seed, each chunk, and the trailer are signed for Outposts. No test covers this function." {
+        file "pkg/signer/request-signature-streaming.go" {
+            copy fn StreamingSignV4 to StreamingSignV4Outposts {
+                add { serviceType: ServiceTypeS3Outposts } after { region: region }
+                replace { stReader.setStreamingAuthHeader(req, ServiceTypeS3) } => { stReader.setStreamingAuthHeader(req, ServiceTypeS3Outposts) }
+                doc fn StreamingSignV4Outposts
+                comment "Set headers needed for streaming signature." => ""
+                comment "Remove..." => ""
+                comment "Add the request headers required for chunk upload signing." => ""
+                comment "Compute the seed signature." => ""
+                comment "Set the authorization header with the seed signature." => ""
+                comment "Set seed signature as prevSignature for subsequent" => ""
+            }
+        }
+    }
+}
+
+step "The unit tests prove host detection, the region, endpoint validation, and the scope of `SignV4Outposts`. They do not cover the presign, streaming, or trailer signers for Outposts." {
+    step "`GetRegionFromURL` returns the region of two Outposts hosts. `IsAmazonOutpostsEndpoint` accepts three Outposts hosts and rejects two Amazon S3 hosts and a Google host." {
+        file "pkg/s3utils/utils_test.go" {
+            in fn TestGetRegionFromURL {
+                add {
+                    // S3 on Outposts.
+                    {u: "test-access-point-000000000000.op-00000000000000000.s3-outposts.eu-central-1.amazonaws.com", expectedRegion: "eu-central-1"}
+                }
+                add { {u: "myap-123456789012.op-0ab1c2d3e4f5.s3-outposts.us-west-2.amazonaws.com", expectedRegion: "us-west-2"} }
+            }
+            add fn TestIsAmazonOutpostsEndpoint
+        }
+    }
+    step "`isValidEndpointURL` accepts a full Outposts host. It rejects `s3-outposts.eu-central-1.amazonaws.com`, which has no prefix, with the new error." {
+        file "utils_test.go" {
+            in fn TestIsValidEndpointURL {
+                add { {"https://test-access-point-000000000000.op-00000000000000000.s3-outposts.eu-central-1.amazonaws.com", nil, true} }
+                add { {"https://s3-outposts.eu-central-1.amazonaws.com", errInvalidArgument("S3 Outposts endpoint must match <prefix>.s3-outposts.<region>.amazonaws.com"), false} }
+            }
+        }
+    }
+    step "`SignV4Outposts` writes an `Authorization` header that contains `s3-outposts`. The test does not compare the signature with a known value." {
+        file "pkg/signer/request-signature-v4_test.go" {
+            add fn TestSignV4OutpostsCredentialScope
+        }
+    }
+    step "The chunk and trailer signature tests now pass `ServiceTypeS3`. The expected signatures stay the same, so the S3 result of these two functions did not change." {
+        file "pkg/signer/request-signature-streaming_test.go" {
+            rewrite { $f($..a, secretAccessKeyID) } => { $f($..a, secretAccessKeyID, ServiceTypeS3) }
+        }
+    }
+}
+
+step "A new example program uploads a small text object to an Outposts bucket, reads it back, and prints it. It takes the endpoint, the bucket, and the region from environment variables, and stops when one is missing. Credentials come from an AWS profile or from the two access key variables. It ignores `AWS_SESSION_TOKEN`, so temporary keys work only through a profile." {
+    add file "examples/s3/s3-outposts-put-get.go"
+}

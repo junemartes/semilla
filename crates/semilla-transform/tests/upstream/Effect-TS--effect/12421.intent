@@ -1,0 +1,90 @@
+step "`Cron.next`, `Cron.prev` and `Cron.sequence` no longer skip runs near a gap, the local times that clocks skip when they move forward. A skipped time runs one gap length later, so it can run after a real time with a later wall clock. The old search took the first match in wall-clock order: `0 0,50 3 * * *` in Pacific/Chatham lost its real 03:50 run. The new search compares instants, for gaps, for folds (repeated local times), for each `onDstOverlap` policy, and in both directions." {
+    file "packages/effect/src/Cron.ts" {
+        step "When the offset changes within a day of the input, `searchCron` scans under the old and the new offset, and returns the nearest instant. `findTransition` finds the first second of the new offset by binary search. In a gap the old offset counts for one more gap length, and in a fold the policy can drop one occurrence. For a result farther away, it checks the offsets around that result too, because the offset can change on the way. Look twice: the code assumes at most one offset change within a day of an instant, and the new test never needs the second search." {
+            add const searchCron
+        }
+        step "`dayMillis` is one day: the search compares the offsets one day before and one day after an instant to detect a change." {
+            add const dayMillis
+        }
+        step "`stepCron`, the shared entry of `next` and `prev`, now makes one `searchCron` call, whatever the policy is. Before, `both` ran a full search for `earlier` and one for `later`, and took the nearer result. `searchCron` now returns epoch milliseconds, and `stepCron` makes the `Date`." {
+            in const stepCron {
+                remove { if (cron.onDstOverlap !== "both") { … } }
+                remove { const earlier = … }
+                remove { const later = … }
+                remove { if (direction === "next") { … } }
+                replace { return earlier >= later ? earlier : later } => { return new Date(searchCron(cron, zoned, direction)) }
+            }
+        }
+    }
+}
+
+step "The calendar loop of the old `searchCron` becomes `scanCalendar`, which finds the nearest matching wall time and knows no time zone. The rules that match seconds, minutes, hours, days, weekdays and months stay the same. A schedule with no match still throws `Unable to find cron date` after 10,000 loop passes." {
+    file "packages/effect/src/Cron.ts" {
+        step "`scanCalendar` takes and returns a wall time encoded as UTC milliseconds. The start itself can match for `next`, but not for `prev`. The start must be a whole second, and the function does not check this." {
+            rename const searchCron => scanCalendar
+            add comment "// Finds the nearest matching wall time, encoded as UTC milliseconds: at or after\n// `wallMillis` for \"next\", before it for \"prev\". Expects a whole second." before { const searchCron = … }
+            in const searchCron {
+                replace { zoned: DateTime.Zoned } => { wallMillis: number }
+                remove { onDstOverlap: "earlier" | "later" }
+                replace { : Date => } => { : number => }
+            }
+        }
+        step "The loop no longer runs inside `dateTime.mutate`, which converted the zoned input to a wall time and the result back to an instant. The code that moved the start back into a fold also goes, because each scan now has one fixed offset. The rounding to a whole second is now in `searchCron`. The old start lost a run: in Europe/Berlin, 01:10Z is 03:10 after the gap, so the `next` search began past the skipped 02:30." {
+            in const searchCron {
+                replace {
+                    const result = dateTime.mutate(zoned, (current) => { $..body }, { disambiguation })
+                    return dateTime.toDateUtc(result)
+                } => {
+                    const current = new Date(reverse ? wallMillis - 1000 : wallMillis)
+                    $..body
+                }
+                remove { const shift = … }
+                remove { if (reverse ? shift > 0 : shift < 0) { … } }
+                remove { const offset = reverse && … }
+                remove { current.setUTCSeconds(current.getUTCSeconds() + offset, 0) }
+            }
+        }
+        step "The loop no longer calls `adjustDst` after each step. `adjustDst` moved a candidate only when its resolved local time was earlier than the candidate. A time in a gap resolves to a later local time, so the call had no effect there." {
+            in const searchCron {
+                remove { const utc = … }
+                remove { const adjustDst = … }
+                rewrite { adjustDst(current) } => { }
+            }
+        }
+        step "The first wall time that matches all fields is now the result. Before, the loop resolved it to an instant and skipped it when that instant was on the wrong side of the input. `searchCron` now starts each scan on the correct side of the input, so the skip and its binary search go." {
+            in const searchCron {
+                remove { const disambiguation = … }
+                remove { const resolve = … }
+                remove { const isOutOfRange = … }
+                remove { let foldSeconds: number | undefined }
+                remove { const skipOutOfRange = … }
+                replace {
+                    if (isOutOfRange($wall)) {
+                        skipOutOfRange(current)
+                        i = -1 // skipped fold candidates do not count against the search budget
+                        continue
+                    }
+                    return
+                } => {
+                    return $wall
+                }
+            }
+            in use "./Function.ts" { remove { constFalse } }
+        }
+    }
+}
+
+step "A new test proves that `next` and `prev` visit every run around three gaps, in order and under all three policies. Europe/Berlin has a skipped run soon after the input, and Pacific/Chatham and Australia/Lord_Howe have a real run before a shifted one. `sequence` must give the expected instants, and `prev` from each later one must give the one before it." {
+    file "packages/effect/test/Cron.test.ts" {
+        add { it("next and prev visit every occurrence around a spring-forward gap", …) }
+    }
+}
+
+step "The API docs drop the warning about lost runs near a gap, and a release note announces the fix." {
+    step "The `DstOverlapPolicy` docs no longer warn that `next` and `prev` can miss the nearest run near a gap. They now say that a skipped time shifts forward by the gap length, for example from 02:30 to 03:30. The old text said that it resolves to the instant after the gap. Only the text is new here: the old code already gave 03:30." {
+        file "packages/effect/src/Cron.ts" { doc type DstOverlapPolicy }
+    }
+    step "The changeset announces a patch release of `effect` with the fix for `Cron.next`, `Cron.prev` and `Cron.sequence`." {
+        add file ".changeset/cron-dst-gap.md"
+    }
+}

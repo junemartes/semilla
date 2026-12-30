@@ -1,0 +1,35 @@
+step "On the client, the Solid router now acts on the redirect and revalidate headers of a server-function response. A mutation that returns `redirect()` navigates, and one that declares a revalidation reloads route data. Before, the router registered no consumer for these headers, so the caller had to wrap the call. The message says that `@solidjs/web` 2.0.0-rc.8 delivers only responses to which the server added fresh data, so other responses still have no effect there." {
+    step "`applyResponseMetadata` turns the headers of one response into router calls. With no valid redirect and no `X-Revalidate` header, it does nothing. A same-origin redirect replaces the history entry, then `router.invalidate()` reloads the route data. The origin to compare is `router.options.origin`, or the page origin when that option is absent. This order keeps the loaders of the old page from a rerun, unless a navigation blocker delays `history.replace` until after `invalidate()` starts. Any key, `*`, or a redirect without the header causes the reload, and an empty header prevents it. A redirect to another origin passes the full URL to `navigate`, which loads a new document, and skips a declared reload. That call has no `catch`, unlike the other two calls." {
+        file "packages/solid-router/src/flightData.ts" { add fn applyResponseMetadata }
+    }
+    step "`setupFlightDataConsumer` subscribes to Solid's server-function transport without a source id, which makes the router its unnamed consumer. The router ignores the data argument, so a declared write reloads route data even when the response already carries fresh loader data. The subscription also makes the transport tag mutation requests for single-flight, where the server puts fresh data into the same response." {
+        add file "packages/solid-router/src/flightData.ts"
+    }
+    step "`RouterContextProvider` registers the consumer when it renders on the client, and removes it on cleanup. Each app that uses this provider gets the behavior, with no option to turn it off. The server never registers it. The comment here also names `reload()`, but a bare `reload()` sets no header and causes no reload." {
+        file "packages/solid-router/src/RouterProvider.tsx" {
+            add { import { setupFlightDataConsumer } from './flightData' }
+            in fn RouterContextProvider {
+                add { if (!(isServer ?? router.isServer)) { … } }
+            }
+        }
+    }
+}
+
+step "The new unit tests call the registered consumer, or `applyResponseMetadata` directly, with hand-made responses. They do not prove that the installed transport delivers such responses. The consumer exists only while the provider is mounted. A same-origin redirect keeps the history length, loads the destination once, reloads the root once, and does not rerun the old page. A redirect to another origin calls `navigate` with the full URL and never calls `invalidate`. Named keys and `*` rerun the current loaders, an empty header reruns none, and a redirect with an empty header loads only the destination. A response without metadata and a `javascript:` redirect cause no navigation. No test covers a navigation blocker or a custom `origin` option." {
+    add file "packages/solid-router/tests/flightData.test.tsx"
+}
+
+step "The end-to-end test now expects a mutation request to advertise two consumers in `x-single-flight`: `true` for the router and `tsr` for the loader data of Solid Start. Before, it expected only `tsr`. The test sorts the ids, so their order does not matter. The response must still name only `tsr`." {
+    file "e2e/solid-start/server-functions/tests/server-functions.spec.ts" {
+        in stmt { test('POST server functions return single-flight loader data', …) } {
+            in stmt { expect(response.request()…) } {
+                replace { expect($a).toBe('tsr') } => { expect($a.split(',').sort()).toEqual(['true', 'tsr']) }
+            }
+            comment "The router subscribes under its named source id" => "// Two consumers ride the mutation (Solid's multi-source single-flight\n// protocol): Start's loader-data slice under its named source id \"tsr\",\n// and the router's response-metadata consumer under the reserved unnamed\n// id \"true\". The request advertises every source the client consumes;\n// the response echoes only the ones the server folded — nothing collects\n// for the unnamed slot, so the router's id never comes back."
+        }
+    }
+}
+
+step "The changeset announces a patch release of `@tanstack/solid-router` with this behavior. It says that a redirect costs one load, without the exception for navigation blockers." {
+    add file ".changeset/solid-router-server-function-metadata.md"
+}

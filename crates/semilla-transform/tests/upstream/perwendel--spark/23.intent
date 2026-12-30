@@ -1,0 +1,43 @@
+step "A route or filter can now read bracketed request parameters as a nested map, in the style of Sinatra. For `user[name]=federico`, both `request.queryMap(\"user\").get(\"name\").value()` and `request.queryMap(\"user\").value(\"name\")` return `federico`. The existing `queryParams` methods do not change. Look twice at the key parser: it drops the values of `user[]=a` without an error." {
+    step "`queryMap()` returns the map of all parameters, and `queryMap(key)` returns the part below one top-level key. The first call builds the map from `raw()`, the servlet request, and later calls on the same `Request` object return the same map. `RequestWrapper`, the object that filters and routes receive, does not override these methods. It still works, because its `raw()` delegates, but it keeps its own cached map." {
+        file "src/main/java/spark/Request.java" {
+            in class Request {
+                add { private QueryParamsMap queryMap; }
+                add { public QueryParamsMap queryMap() { … } }
+                add { public QueryParamsMap queryMap(String key) { … } }
+                add fn initQueryMap
+            }
+        }
+    }
+    step "`QueryParamsMap` is a tree node with optional values and child nodes by key; `user[info][name]` makes three levels. `get` never returns null: a missing key gives a shared empty node, whose `value()` is null. `value()` returns only the first value, and `values()` returns all of them. The typed getters return null without a value, but the numeric ones throw `NumberFormatException` for text such as `abc`. `toMap()` covers only the direct children, with a null entry for a child that has no value of its own. The parser ignores a key part with no name, so `user[]=a` creates `user` without the value `a`. It also cuts a character from an unclosed part: `user[name=x` is stored under `user` and `nam`. A null servlet request causes an `IllegalArgumentException`." {
+        add file "src/main/java/spark/QueryParamsMap.java"
+    }
+}
+step "`Request` imports `java.util.*` in place of eight single imports from `java.util`. The behavior stays the same." {
+    file "src/main/java/spark/Request.java" {
+        replace {
+            import java.util.Collections;
+            import java.util.Enumeration;
+            import java.util.HashMap;
+            import java.util.HashSet;
+            import java.util.List;
+            import java.util.Map;
+            import java.util.Set;
+            import java.util.TreeSet;
+        } => { import java.util.*; }
+    }
+}
+step "The new tests cover the parser, the typed getters, and the access through `Request`. No test covers `user[]`, an unclosed bracket, a number that does not parse, or `queryMap` through `RequestWrapper`." {
+    step "`QueryParamsMapTest` proves that `user[info][name]` is reachable by chained `get` calls and by one `get` with three keys. `parseKey` must split off the first key part and return the rest. The value `10` must convert to each numeric type, and `true` to a Boolean. A chain of missing keys must end in null, not in an exception. `toMap()` must return the two children of `user[info]` with their values." {
+        add file "src/test/java/spark/QueryParamsMapTest.java"
+    }
+    step "`RequestTest` checks two reads through a real `Request`. `queryParams(\"name\")` must return the plain parameter, which is existing behavior. `queryMap(\"user\").value(\"name\")` must return the value of `user[name]`. The nested `MockedHttpServletRequest` serves only `getParameter` and `getParameterMap` from a given map. Its other getters return null, 0, or false, and its setters do nothing." {
+        add file "src/test/java/spark/RequestTest.java"
+    }
+}
+step "`pom.xml` changes only in white space. The empty line before `</plugins>` is removed, and a line with a single tab is added before `</project>`. The build stays the same." {
+    file "pom.xml" changed {
+        delete "\n" before "\t\t</plugins>"
+        insert "\t\n" before "</project>"
+    }
+}

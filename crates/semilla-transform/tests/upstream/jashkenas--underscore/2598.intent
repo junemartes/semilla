@@ -1,0 +1,5 @@
+step "The tests now compare a result with its expected value by `===`, so a result of the wrong type fails. Before, `assert.equal` used `==` and accepted, for example, `null` where the test names `undefined`. Only test files change: the library code and every expected value stay the same. No lint rule stops a new `assert.equal`." {
+    step "381 calls in seven test files go from `assert.equal` to `assert.strictEqual` with the same arguments. The message says that all assertions switch, but one `assert.equal` stays, in the test 'lookupIterator with contexts' of `test/collections.js`. There a primitive `context`, such as `1`, reaches the callback as a wrapper object in `this`. The test proves that the two are equal after coercion, so `===` would fail." {
+        rewrite { assert.equal } => { assert.strictEqual } except in stmt { assert.equal(this, context, …) }
+    }
+}

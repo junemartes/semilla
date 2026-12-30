@@ -1,0 +1,184 @@
+step "`--benchmark_min_time=<integer>x` now sets an exact iteration count, and `<float>s` sets the minimum seconds. A number with no suffix still means seconds, but it now prints a message to stderr. An `x` value also takes priority over `MinTime(t)` of a benchmark. Look twice at malformed values: a library built with `NDEBUG` no longer rejects them." {
+    step "The flag is now a string, so the command line and the `BENCHMARK_MIN_TIME` environment variable accept any text. Before, text that is not a number gave an error and left the flag unchanged. The default stays 0.5 seconds, now as the public constant `kDefaultMinTimeStr`." {
+        file "include/benchmark/benchmark.h" {
+            add { const char kDefaultMinTimeStr[] = "0.5s"; } after { class BenchmarkReporter; }
+        }
+        file "src/benchmark.cc" {
+            replace { BM_DEFINE_double(benchmark_min_time, 0.5); } => { BM_DEFINE_string(benchmark_min_time, kDefaultMinTimeStr); }
+            in fn ParseCommandLineFlags {
+                replace { ParseDoubleFlag($arg, "benchmark_min_time", $flag) } => { ParseStringFlag($arg, "benchmark_min_time", $flag) }
+            }
+        }
+        file "src/benchmark_runner.h" {
+            replace { BM_DECLARE_double(benchmark_min_time); } => { BM_DECLARE_string(benchmark_min_time); }
+        }
+    }
+    step "`ParseBenchMinTime` turns the text of the flag into a `BenchTimeType`. This type holds either an iteration count or a time in seconds, and `tag` says which one is valid. Both are exported from the library, and the new unit test calls the parser directly." {
+        file "src/benchmark_runner.h" {
+            add struct BenchTimeType
+            add { BENCHMARK_EXPORT BenchTimeType ParseBenchMinTime(const std::string& value); }
+        }
+    }
+    step "A malformed value such as `123ms` aborts through `BM_CHECK`, the assertion macro of the library. With `NDEBUG`, `BM_CHECK` does nothing, so `123ms` silently means 123 seconds and `abc` means 0. The value `0x` passes the check and gives 0 iterations. The error text for bad seconds wrongly recommends `<float>x` instead of `<float>s`." {
+        file "src/benchmark_runner.cc" {
+            add fn ParseBenchMinTime
+        }
+    }
+    step "`BenchmarkRunner`, which runs one benchmark instance, parses the flag in its constructor. A missing suffix therefore prints one message for each instance. The message has no line break at its end." {
+        file "src/benchmark_runner.h" {
+            in class BenchmarkRunner {
+                add { BenchTimeType parsed_benchtime_flag; } before { const double min_time; }
+            }
+        }
+        file "src/benchmark_runner.cc" {
+            in fn BenchmarkRunner::BenchmarkRunner {
+                add { parsed_benchtime_flag(ParseBenchMinTime(FLAGS_benchmark_min_time)) } after { reports_for_family(reports_for_family_) }
+            }
+        }
+    }
+    step "An `x` value counts as an explicit iteration count, so each repetition measures one run of that length. `Iterations(n)` on the benchmark still wins over the flag. `MinTime(t)` on the benchmark does not win over an `x` value, although it still wins over a time value." {
+        file "src/benchmark_runner.cc" {
+            add fn ComputeIters
+            in fn BenchmarkRunner::BenchmarkRunner {
+                replace { has_explicit_iteration_count($own) } => { has_explicit_iteration_count($own ||parsed_benchtime_flag.tag == BenchTimeType::ITERS) }
+                replace { iters(has_explicit_iteration_count ? b.iterations() : 1) } => { iters(has_explicit_iteration_count ? ComputeIters(b_, parsed_benchtime_flag) : 1) }
+            }
+        }
+    }
+    step "`ComputeMinTime` keeps the old order for a time: `MinTime(t)` of the benchmark first, then the flag. When the flag holds iterations and the benchmark has no `MinTime(t)`, it returns the default of 0.5 seconds. That value does not limit the measured run." {
+        file "src/benchmark_runner.cc" {
+            add { const double kDefaultMinTime = std::strtod(::benchmark::kDefaultMinTimeStr, /*p_end*/ nullptr); } after { static constexpr IterationCount kMaxIterations = 1000000000; }
+            move { !IsZero(b.min_time()) ? b.min_time() : FLAGS_benchmark_min_time } => { ComputeMinTime(b_, parsed_benchtime_flag) } to fn ComputeMinTime {
+                replace { $own ? $time : FLAGS_benchmark_min_time } => {
+                    if ($own) return $time;
+                    // If the flag was used to specify number of iters, then return the default
+                    // min_time.
+                    if (iters_or_time.tag == BenchTimeType::ITERS) return kDefaultMinTime;
+
+                    return iters_or_time.time;
+                }
+            }
+        }
+    }
+    step "The runner source gets three standard headers. The new code there uses `errno`, but the change does not include `<cerrno>`." {
+        file "src/benchmark_runner.cc" {
+            add { #include <climits> } after { #include <atomic> }
+            add { #include <cmath> } before { #include <condition_variable> }
+            add { #include <limits> } after { #include <iostream> }
+        }
+    }
+}
+
+step "Reporters get a new virtual method, `ReportRunsConfig`, that receives the minimum time, whether the iteration count is explicit, and the iteration count. The default does nothing, and no built-in reporter overrides it, so their reports stay the same." {
+    step "`BenchmarkReporter` declares the method with an empty body, so existing custom reporters need no source change." {
+        file "include/benchmark/benchmark.h" {
+            in class BenchmarkReporter { add fn ReportRunsConfig }
+        }
+    }
+    step "`RunBenchmarks` calls it on the display reporter, and on the file reporter if there is one. The call comes after the last repetition of a benchmark and before `ReportRuns`. The count is thus the final one, not the initial 1." {
+        file "src/benchmark.cc" {
+            in fn RunBenchmarks {
+                add { display_reporter->ReportRunsConfig(runner.GetMinTime(), runner.HasExplicitIters(), runner.GetIters()); } before { RunResults run_results = runner.GetResults(); }
+                add { if (file_reporter) file_reporter->ReportRunsConfig(runner.GetMinTime(), runner.HasExplicitIters(), runner.GetIters()); } before { RunResults run_results = runner.GetResults(); }
+            }
+        }
+    }
+    step "Three read-only getters on `BenchmarkRunner` supply the values. For an `x` flag, `GetMinTime` still returns a time that the measured run did not use." {
+        file "src/benchmark_runner.h" {
+            in class BenchmarkRunner {
+                add fn GetMinTime
+                add fn HasExplicitIters
+                add fn GetIters
+            }
+        }
+    }
+}
+
+step "Two new programs run a benchmark with the flag, and a unit test checks malformed seconds values. No test covers malformed `x` values, or an `x` value together with `MinTime` or `Iterations`." {
+    step "With `--benchmark_min_time=4x`, the test asserts that the first reported run has exactly 4 iterations." {
+        add file "test/benchmark_min_time_flag_iters_test.cc"
+    }
+    step "The test asserts that `ReportRunsConfig` receives 4.0 seconds for `--benchmark_min_time=4`. It also means to check `4.0s`, but that value is never parsed. The first `Initialize` removes the flag and lowers `fake_argc`, so the second flag lies past the end of the arguments. The second assertion passes because the flag still holds `4`." {
+        add file "test/benchmark_min_time_flag_time_test.cc"
+    }
+    step "The unit test expects `abc`, `123ms`, `1z`, and `1hs` to abort with the malformed seconds message. It checks nothing when the library has no assertions, so the silent acceptance there is not visible." {
+        add file "test/min_time_parse_gtest.cc"
+    }
+    step "CMake builds and runs the three tests. The unit test needs `BENCHMARK_ENABLE_GTEST_TESTS`." {
+        file "test/CMakeLists.txt" changed {
+            insert "compile_benchmark_test(benchmark_min_time_flag_time_test)\nadd_test(NAME min_time_flag_time COMMAND benchmark_min_time_flag_time_test)\n\ncompile_benchmark_test(benchmark_min_time_flag_iters_test)\nadd_test(NAME min_time_flag_iters COMMAND benchmark_min_time_flag_iters_test)\n\n" before "add_filter_test(filter_simple \"Foo\" 3)"
+            insert "  add_gtest(min_time_parse_gtest)\n" after "  add_gtest(time_unit_gtest)\n"
+        }
+    }
+}
+
+step "The existing tests pass their minimum time with the `s` suffix. The durations stay the same, and the tests avoid the message about a missing suffix." {
+    step "Bazel passes `0.01s` to each test of the shared test list." {
+        file "test/BUILD" changed "--benchmark_min_time=0.01" => "--benchmark_min_time=0.01s"
+    }
+    step "Each CMake test command that passed `0.01` now passes `0.01s`. The complexity test takes its value from a variable, which becomes `0.5s` on Appveyor and `0.01s` elsewhere." {
+        file "test/CMakeLists.txt" changed {
+            replace "0.01" => "0.01s" after "COMMAND benchmark_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND filter_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND options_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND basic_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND repetitions_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND diagnostics_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND skip_with_error_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND donotoptimize_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND fixture_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND register_benchmark_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND map_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND multiple_ranges_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND args_product_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND link_main_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND reporter_output_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND templated_fixture_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND user_counters_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND perf_counters_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND internal_threading_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND report_aggregates_only_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND display_aggregates_only_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND user_counters_tabular_test --benchmark_counters_tabular=true --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND user_counters_thousands_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND memory_manager_test --benchmark_min_time="
+            replace "0.01" => "0.01s" after "COMMAND cxx03_test --benchmark_min_time="
+            replace "0.5" => "0.5s" after "set(COMPLEXITY_MIN_TIME \""
+            replace "0.01" => "0.01s" after "set(COMPLEXITY_MIN_TIME \""
+        }
+    }
+}
+
+step "The help text and the comments describe the two value forms. `docs/random_interleaving.md` is not part of the change and still shows `--benchmark_min_time=0.1` without a suffix." {
+    step "The `--help` output and the comment of the flag show the forms `<integer>x` and `<float>s`. The comment also says that a value without a suffix still means seconds." {
+        file "src/benchmark.cc" {
+            text "Minimum number of seconds we should run benchmark before results are\nconsidered significant.  For cpu-time based tests, this is the lower bound" => "Specification of how long to run the benchmark.\n\nIt can be either an exact number of iterations (specified as `<integer>x`),\nor a minimum number of seconds (specified as `<float>s`). If the latter\nformat (ie., min seconds) is used, the system may run the benchmark longer\nuntil the results are considered significant.\n\nFor backward compatibility, the `s` suffix may be omitted, in which case,\nthe specified number is interpreted as the number of seconds.\n\nFor cpu-time based tests, this is the lower bound"
+            text "[--benchmark_min_time=<min_time>]" => "[--benchmark_min_time=`<integer>x` OR `<float>s` ]"
+        }
+    }
+    step "The comment of `Iterations` now says that this option overrides the flag. That matches the code for both value forms. The comment of `MinTime` still makes the same claim, which is now false for an `x` value." {
+        file "include/benchmark/benchmark.h" {
+            text "should be run by this benchmark.\nREQUIRES: 'n > 0' and `MinTime`" => "should be run by this benchmark.\nThis option overrides the `benchmark_min_time` flag.\nREQUIRES: 'n > 0' and `MinTime`"
+            text "`--benchmark_min_time=N`" => "`--benchmark_min_time=<N>s`"
+        }
+    }
+}
+
+step "The Bazel test file gets format changes only: spaces, end commas, and redundant parentheses. `target_compatible_with` of `cxx03_test` moves above `deps` with the same value." {
+    step "The argument table loses its parentheses and the spaces before two colons. The shared test rule loses a space before a comma and gets an end comma after `deps`." {
+        file "test/BUILD" changed {
+            delete "(" after "PER_SRC_TEST_ARGS = "
+            delete " " after "\"spec_arg_test.cc\""
+            delete " " after "\"spec_arg_verbosity_test.cc\""
+            delete ")" before "\n\ncc_library("
+            delete " " after "PER_SRC_COPTS.get(test_src, [])"
+            insert "," before "\n        # FIXME: Add support"
+        }
+    }
+    step "The test stays incompatible with Windows." {
+        file "test/BUILD" changed {
+            insert "    target_compatible_with = select({\n        \"//:windows\": [\"@platforms//:incompatible\"],\n        \"//conditions:default\": [],\n    }),\n" after "    copts = TEST_COPTS + [\"-std=c++03\"],\n"
+            delete "    target_compatible_with = select({\n        \"//:windows\": [\"@platforms//:incompatible\"],\n        \"//conditions:default\": [],\n    })\n"
+        }
+    }
+}

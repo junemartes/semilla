@@ -1,0 +1,176 @@
+step "A project can now compile spdlog with `SPDLOG_FMT_PRINTF` to write log messages in printf style, such as `info(\"%d items\", n)`. The macro is off by default, so existing `{}` messages keep their behavior. The choice is global: with the macro, narrow messages with arguments no longer interpret `{}`. Wide-character messages do not follow the macro." {
+    step "`logger::log` with a `const char*` format and arguments now calls `fmt::printf` when the macro is defined. A bad format still throws inside the `try`, so the error handler gets the exception text and the log message is lost. A message without arguments uses a different overload, which writes `%%` unchanged. The `wchar_t` overload still calls `wWriter.write`, so a wide `%d` appears literally in the log." {
+        file "include/spdlog/details/logger_impl.h" {
+            wrap { log_msg.raw.write(fmt, args...); } => {
+                #if defined(SPDLOG_FMT_PRINTF)
+                fmt::printf(log_msg.raw, fmt, args...);
+                #else
+                …
+                #endif
+            }
+        }
+    }
+    step "`fmt.h` selects the formatting library, and it now also includes the printf header when the macro is defined. The bundled build takes the new `bundled/printf.h`. A build with `SPDLOG_FMT_EXTERNAL` takes `<fmt/printf.h>`, so the external copy must supply that file." {
+        file "include/spdlog/fmt/fmt.h" {
+            add {
+                #if defined(SPDLOG_FMT_PRINTF)
+                #include "spdlog/fmt/bundled/printf.h"
+                #endif
+            } after { #include "spdlog/fmt/bundled/format.h" }
+            add {
+                #if defined(SPDLOG_FMT_PRINTF)
+                #include <fmt/printf.h>
+                #endif
+            } after { #include <fmt/format.h> }
+        }
+    }
+    step "`tweakme.h`, the header with the compile-time options, documents the macro as a line to uncomment. The line stays commented out, so the `{}` style remains the default." {
+        file "include/spdlog/tweakme.h" changed {
+            insert "///////////////////////////////////////////////////////////////////////////////\n// Uncomment to use printf-style messages in your logs instead of the usual\n// format-style used by default.\n//\n// #define SPDLOG_FMT_PRINTF\n///////////////////////////////////////////////////////////////////////////////\n\n\n" before "///////////////////////////////////////////////////////////////////////////////\n// Uncomment to enable syslog (disabled by default)"
+        }
+    }
+}
+
+step "The bundled copy of the fmt library gains its printf formatter, which does the work of the new mode. It checks argument types at run time: a specifier that does not fit, such as `%d` for a `double`, throws `FormatError`. The code is third-party, and only bundled builds with `SPDLOG_FMT_PRINTF` include it." {
+    step "In `printf.h`, `PrintfFormatter` parses the format and `BasicPrintfArgFormatter` writes each argument. A missing argument, or a mix of indexed (`%1$d`) and sequential arguments, throws `FormatError`. Surplus arguments are ignored without an error. `ArgConverter` applies the length: `%hhd` truncates to `signed char`, but a plain `%d` keeps all bits of a 64-bit integer. `%s` accepts any argument type, and a null C string prints `(null)`. The header also adds `fmt::sprintf` and `fmt::fprintf`, but spdlog calls only `fmt::printf` for a narrow writer. Look twice at `visit_char`, which has no `return` after `write_int`. A `char` that keeps its type under a number specifier, as in `%Ld`, prints the number and then the character." {
+        add file "include/spdlog/fmt/bundled/printf.h"
+    }
+    step "`printf.cc` defines `fmt::fprintf` for a `FILE*`, which returns the number of bytes, or -1 after a short write. `printf.h` includes this file when `FMT_HEADER_ONLY` is defined, as `fmt.h` does for the bundled copy. The explicit instantiations at the end apply only to a separately compiled library." {
+        add file "include/spdlog/fmt/bundled/printf.cc"
+    }
+}
+
+step "The tests now build in either style and check the same results for both. Travis runs both builds through the test Makefile. The CMake test target has no switch for the printf style." {
+    step "`STYLE=printf make rebuild` compiles the tests with `-DSPDLOG_FMT_PRINTF`. Any other value of `STYLE` keeps the old flags. Object files do not depend on `STYLE`, so a change of style needs `rebuild`." {
+        file "tests/Makefile" changed {
+            insert "ifeq ($(STYLE),printf)\r\n    $(info *** PRINTF STYLE ***)\r\n    CXXFLAGS\t=  -DSPDLOG_FMT_PRINTF -Wall  -pedantic -std=c++11 -pthread -O2 -I../include\r\nelse\r\n    $(info *** FORMAT STYLE ***)\r\n    " before "CXXFLAGS\t=  -Wall"
+            insert "endif\r\n" before "LDPFALGS = -pthread"
+        }
+        file ".travis.yml" changed {
+            insert "  - cd $CHECKOUT_PATH/tests; STYLE=printf make rebuild; ./tests\r\n" before "\r\nnotifications:"
+        }
+    }
+    step "The file logger tests write `%d` messages in the printf build and expect the same file content, line counts, and size limits. The first loop of `rotating_file_logger2` still logs `\"Test message {}\"` in both builds. In the printf build it writes the braces literally, and the test passes because it counts only lines." {
+        file "tests/file_log.cpp" {
+            rewrite { logger->info("Test message {}", 1); logger->info("Test message {}", 2); } => {
+                #if !defined(SPDLOG_FMT_PRINTF)
+                logger->info("Test message {}", 1);
+                logger->info("Test message {}", 2);
+                #else
+                logger->info("Test message %d", 1);
+                logger->info("Test message %d", 2);
+                #endif
+            }
+            replace {
+                auto logger = spdlog::rotating_logger_mt($..args, 0);
+                for ($..head) $log:stmt
+            } => {
+                auto logger = spdlog::rotating_logger_mt($..args, 0);
+                for ($..head)
+                {
+                    #if !defined(SPDLOG_FMT_PRINTF)
+                    $log
+                    #else
+                    logger->info("Test message %d", i);
+                    #endif
+                }
+            }
+            replace {
+                for (int i = 0; i < 1000; i++) $log:stmt
+            } => {
+                for (int i = 0; i < 1000; i++)
+                {
+                    #if !defined(SPDLOG_FMT_PRINTF)
+                    $log
+                    #else
+                    logger->info("Test message %d", i);
+                    #endif
+                }
+            }
+            replace {
+                logger->flush_on($level);
+                for ($..head) $log:stmt
+            } => {
+                logger->flush_on($level);
+                for ($..head)
+                {
+                    #if !defined(SPDLOG_FMT_PRINTF)
+                    $log
+                    #else
+                    logger->info("Test message %d", i);
+                    #endif
+                }
+            }
+            rewrite {
+                auto logger = spdlog::create<sink_type>($..args);
+                for ($..head) $log:stmt
+            } => {
+                auto logger = spdlog::create<sink_type>($..args);
+                for ($..head)
+                {
+                    #if !defined(SPDLOG_FMT_PRINTF)
+                    $log
+                    #else
+                    logger->info("Test message %d", i);
+                    #endif
+                }
+            }
+        }
+    }
+    step "The error tests prove that a printf format with too few arguments reaches the error handler. The default handler drops the bad message and the next one is logged. A custom handler runs for a synchronous and for an asynchronous logger. No test covers a specifier that does not fit the argument type." {
+        file "tests/errors.cpp" {
+            wrap { logger->info("Test message {} {}", 1); logger->info("Test message {}", 2); } => {
+                #if !defined(SPDLOG_FMT_PRINTF)
+                …
+                #else
+                logger->info("Test message %d %d", 1);
+                logger->info("Test message %d", 2);
+                #endif
+            }
+            wrap { REQUIRE_THROWS_AS(logger->info("Bad format msg {} {}", "xxx"), custom_ex); } => {
+                #if !defined(SPDLOG_FMT_PRINTF)
+                …
+                #else
+                REQUIRE_THROWS_AS(logger->info("Bad format msg %s %s", "xxx"), custom_ex);
+                #endif
+            }
+            wrap { logger->info("Bad format msg {} {}", "xxx"); } => {
+                #if !defined(SPDLOG_FMT_PRINTF)
+                …
+                #else
+                logger->info("Bad format msg %s %s", "xxx");
+                #endif
+            }
+        }
+    }
+    step "`conditional_trace_varargs` checks `trace_if` to `critical_if` with `\"Hello %d\"`: a true flag logs the number, and a false flag logs nothing. Look twice at the `L\"Hello %d\"` checks under `SPDLOG_WCHAR_TO_UTF8_SUPPORT`. They expect the number, but the wide `log` overload still uses the `{}` style and leaves `%d` as it is. The Makefile does not define that macro, so CI does not show the mismatch." {
+        file "tests/cond_logging.cpp" {
+            wrap {
+                REQUIRE(conditional_log_varags(spdlog::level::trace, (i % 2 == 0), "Hello {}", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                …
+                #ifdef SPDLOG_WCHAR_TO_UTF8_SUPPORT
+                …
+                #endif
+            } => {
+                #if !defined(SPDLOG_FMT_PRINTF)
+                …
+                #else
+                REQUIRE(conditional_log_varags(spdlog::level::trace, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                REQUIRE(conditional_log_varags(spdlog::level::debug, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                REQUIRE(conditional_log_varags(spdlog::level::info, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                REQUIRE(conditional_log_varags(spdlog::level::warn, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                REQUIRE(conditional_log_varags(spdlog::level::err, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                REQUIRE(conditional_log_varags(spdlog::level::critical, (i % 2 == 0), "Hello %d", i) == (i % 2 == 0 ? "Hello " + std::to_string(i) : ""));
+                #ifdef SPDLOG_WCHAR_TO_UTF8_SUPPORT
+                REQUIRE(conditional_log_varags(spdlog::level::trace, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                REQUIRE(conditional_log_varags(spdlog::level::debug, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                REQUIRE(conditional_log_varags(spdlog::level::info, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                REQUIRE(conditional_log_varags(spdlog::level::warn, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                REQUIRE(conditional_log_varags(spdlog::level::err, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                REQUIRE(conditional_log_varags(spdlog::level::critical, (i % 2 == 0), L"Hello %d", i) == (i % 2 == 0 ? L"Hello " + std::to_wstring(i) : L""));
+                #endif // SPDLOG_WCHAR_TO_UTF8_SUPPORT
+                #endif // !defined(SPDLOG_FMT_PRINTF)
+            }
+        }
+    }
+}

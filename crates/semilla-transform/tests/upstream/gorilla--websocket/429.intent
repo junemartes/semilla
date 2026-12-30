@@ -1,0 +1,62 @@
+step "One table-driven test, `TestHost`, now checks how `Dialer` treats host names in the URL, the `Host` request header, and the TLS server name. It runs each case also through the `net/http` client and expects the same result. It replaces three narrower tests, but it does not cover all that they did. Only test code changes." {
+    step "`TestHost` runs ten cases against a plain and a TLS `httptest` server. `NetDial` records the requested address, then connects to the local server, so names such as `badhost.com` need no DNS. Each case checks the dialed address, where a URL with no port must get 80 or 443. Each successful case also checks the `Host` value that the server returns in `X-Test-Host`. One case must fail: `wss://badhost.com` with the header `example.com`, because the header does not change the name that TLS verifies. The same URL passes with `InsecureSkipVerify` or with the TLS `ServerName` `example.com`. The second pass sends the same URL and host through `http.Client` and applies the same checks. Look twice: the failing case accepts any error, not only a host name mismatch." {
+        file "client_server_test.go" {
+            add { "fmt" }
+            add fn TestHost before { func TestDialCompression(t *testing.T) { … } }
+        }
+    }
+    step "`testLogWriter` sends the error log of both `TestHost` servers to `t.Logf`. The expected TLS failure then adds no noise to the standard log." {
+        file "client_server_test.go" {
+            add { "log" }
+            add struct testLogWriter
+            add fn testLogWriter.Write
+        }
+    }
+    step "The table replaces `TestHostHeader`, for a custom `Host` header, and `TestDialTLSNoVerify`, for `InsecureSkipVerify`. Both also exchanged a message after the dial, which `TestHost` does not do. The third test, `xTestDialTLSBadCert`, never ran because of its `x` prefix. It expected an error for an untrusted root certificate, and no new case tests that." {
+        file "client_server_test.go" {
+            remove fn TestHostHeader
+            remove fn TestDialTLSNoVerify
+            remove fn xTestDialTLSBadCert
+        }
+    }
+}
+
+step "The new helper `rootCAs` builds the pool of root certificates that a client needs to trust a TLS test server. Three tests had their own copy of this code. They still trust the same certificates. The message says that `TestDialTLS` is replaced, but the test stays and uses the helper." {
+    step "The loop of `TestDialTLS` becomes the body of `rootCAs`, which returns the pool. A certificate that does not parse still stops the calling test with `t.Fatalf`. The helper takes an `*httptest.Server`, so `TestHost` can use it too." {
+        file "client_server_test.go" {
+            in fn TestDialTLS {
+                move { certs := x509.NewCertPool()
+                    for _, c := range s.TLS.Certificates { … } } => { } to fn rootCAs {
+                    add { return certs } after { for _, c := range s.TLS.Certificates { … } }
+                }
+            }
+        }
+    }
+    step "`TestTracingDialWithContext` and `TestEmptyTracingDialWithContext` drop their copies of the loop." {
+        file "client_server_test.go" {
+            rewrite { certs := x509.NewCertPool()
+                for _, c := range s.TLS.Certificates { … } } => { } except in fn TestDialTLS
+        }
+    }
+    step "All three tests pass the result of `rootCAs` for their server directly to the TLS configuration." {
+        file "client_server_test.go" {
+            rewrite { RootCAs: certs } => { RootCAs: rootCAs(t, s.Server) }
+        }
+    }
+}
+
+step "`TestHandshakeTimeoutInContext` now copies `cstDialer`, the shared test dialer, and sets `HandshakeTimeout` to 0. The separate `cstDialerWithoutHandshakeTimeout` had the same other values and is removed. The dialer still has no timeout of its own, so the test still proves that the context deadline reaches the connection." {
+    file "client_server_test.go" {
+        remove var cstDialerWithoutHandshakeTimeout
+        in fn TestHandshakeTimeoutInContext {
+            replace { d := cstDialerWithoutHandshakeTimeout } => { d := cstDialer }
+            add { d.HandshakeTimeout = 0 }
+        }
+    }
+}
+
+step "`cstServer`, the test server wrapper, gets a field `t` for the running test. No code sets or reads it: `newServer` and `newTLSServer` leave it nil, so a later use would panic." {
+    file "client_server_test.go" {
+        in struct cstServer { add { t *testing.T } }
+    }
+}

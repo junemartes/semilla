@@ -1,0 +1,20 @@
+step "The test helper `_XML_Parse_SINGLE_BYTES` is now `XML_Parse_SINGLE_BYTES`, because C99 reserves names that start with an underscore and a capital letter. The helper feeds a document to `XML_Parse` in chunks of at most `g_chunkSize` bytes, or in one call when `g_chunkSize` is 0. Its parameters, its parse logic, and the arguments of each call stay the same. Only files in `expat/tests` change, so the library and its public API are not affected." {
+    step "The prototype in `common.h`, the definition in `common.c`, and each call outside `acc_tests.c` take the new name. No alias for the old name remains, so a test that still calls it does not build." {
+        file "expat/tests/common.h", "expat/tests/common.c", "expat/tests/handlers.c", "expat/tests/alloc_tests.c", "expat/tests/basic_tests.c", "expat/tests/entities_tests.c", "expat/tests/misc_tests.c", "expat/tests/ns_tests.c", "expat/tests/nsalloc_tests.c", "expat/tests/props_tests.c" {
+            rename fn _XML_Parse_SINGLE_BYTES => XML_Parse_SINGLE_BYTES
+        }
+    }
+    step "The four calls in `acc_tests.c` take the same new name. These tests check the byte accounting and the amplification limit, and their expected results stay the same. In three calls the second line moves one column to the left to stay aligned." {
+        file "expat/tests/acc_tests.c" changed {
+            replace "_XML_Parse_SINGLE_BYTES(parser, cases[u].primaryText,\n                                  (int)" => "XML_Parse_SINGLE_BYTES(parser, cases[u].primaryText,\n                                 (int)"
+            replace "_XML_Parse_SINGLE_BYTES(ext_parser" => "XML_Parse_SINGLE_BYTES(ext_parser"
+            replace "_XML_Parse_SINGLE_BYTES(parser, doc, (int)strlen(doc),\n                                      /*isFinal" => "XML_Parse_SINGLE_BYTES(parser, doc, (int)strlen(doc),\n                                     /*isFinal" after "XML_PROP_ERROR_NONE);\n\n  assert_true("
+            replace "_XML_Parse_SINGLE_BYTES(parser, doc, (int)strlen(doc),\n                                      /*isFinal" => "XML_Parse_SINGLE_BYTES(parser, doc, (int)strlen(doc),\n                                     /*isFinal" after "XML_STATUS_OK);\n\n  assert_true("
+        }
+    }
+    step "Six comments and two failure messages give the new name. The messages appear when a parse suspends before the last chunk. `XML_ParseBuffer_SINGLE_BYTES` has the same message as `XML_Parse_SINGLE_BYTES`, so its text still names the wrong helper, as before." {
+        file "expat/tests/common.c", "expat/tests/basic_tests.c", "expat/tests/misc_tests.c" {
+            text "_XML_Parse_SINGLE_BYTES" => "XML_Parse_SINGLE_BYTES"
+        }
+    }
+}

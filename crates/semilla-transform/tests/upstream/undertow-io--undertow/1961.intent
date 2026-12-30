@@ -1,0 +1,420 @@
+step "The request cookie parser applies `$Path` and `$Domain` only to the cookie before them. Before, it applied them to every cookie of the header. After `$Version=1`, two cookies in one header with the same name and different paths now both survive. When name, path, and domain are all equal, the last value now wins; before, the first one won. Look twice at the cookie limit, at quoted values, and at empty attribute values: each of them behaves differently." {
+    file "core/src/main/java/io/undertow/util/Cookies.java" {
+        step "`CookieJar` holds the parse state of one `Cookie` header: the position, the open cookie, and the RFC 2109 version. The parser and its helpers share it, so `createCookie` no longer returns a count. Each header gets a new jar, so `$Version` in one header does not affect the next header." {
+            add class CookieJar
+            in fn parseCookie {
+                replace {
+                    int state = 0;
+                    String name = null;
+                    int start = 0;
+                    boolean containsEscapedQuotes = false;
+                    boolean inQuotes = false;
+                    int cookieCount = parsedCookies.size();
+                    final Map<String, String> cookies = new HashMap<>();
+                    final Map<String, String> additional = new HashMap<>();
+                } => {
+                    CookieJar cookieJar = new CookieJar();
+                    cookieJar.parsedCookies = parsedCookies;
+                    cookieJar.maxCookies = maxCookies;
+                }
+                rewrite { state } => { cookieJar.state }
+                rewrite { start } => { cookieJar.start }
+                rewrite { inQuotes } => { cookieJar.inQuotes }
+                rewrite { containsEscapedQuotes } => { cookieJar.containsEscapedQuotes }
+                replace { name = cookie.substring($from, $to); } => { cookieJar.name = cookie.substring($from, $to); }
+                replace { name != null } => { cookieJar.name != null }
+                rewrite { cookieCount = createCookie(name, $value, maxCookies, cookieCount, cookies, additional); } => { createCookie($value, cookieJar); }
+                replace { createCookie(name, cookie.substring(start), maxCookies, cookieCount, cookies, additional); } => { createCookie(cookie.substring(cookieJar.start), cookieJar); }
+            }
+            in fn createCookie {
+                replace { private static int createCookie(final String name, final String value, int maxCookies, int cookieCount, final Map<String, String> cookies, final Map<String, String> additional) { $..body } } => { private static void createCookie(final String value, final CookieJar cookieJar) { $..body } }
+                replace { if(name == null) { $trace return cookieCount; } } => { if(cookieJar.name == null) { $trace return; } }
+                replace { !name.isEmpty() && name.charAt(0) == '$' } => { !cookieJar.name.isEmpty() && cookieJar.name.charAt(0) == '$' }
+            }
+            remove { import java.util.HashMap; }
+        }
+        step "`parseCookie` is now package-private and writes into a `MultiValueHashListStorage`, the new multi-value map of this change. Its last parameter gets the name `rfc6265CookieValidationEnabled`, but the method never reads it. The callers still compute and pass a value that has no effect." {
+            in fn parseCookie {
+                replace { private static void parseCookie(final String cookie, final Set<Cookie> parsedCookies, $..limits, boolean allowHttpSepartorsV0, boolean rfc6265ParsingDisabled) { $..body } } => { static void parseCookie(final String cookie, final MultiValueHashListStorage<String,Cookie> parsedCookies, $..limits, boolean allowHttpSeparatorsV0, boolean rfc6265CookieValidationEnabled) { $..body } }
+                rewrite { !allowHttpSepartorsV0 } => { !allowHttpSeparatorsV0 }
+            }
+        }
+        step "The choice to keep the quotes of a value now depends on the position in the header. A quoted value with no escaped quote loses its quotes here only when a `$Version`, `$Path`, or `$Domain` was read since the last closing quote. Before, one such attribute anywhere in the header removed the quotes of all values on the server path. So in `$Version=1; a=\"x\"; b=\"y\"` the value of `a` is `x`, but `b` keeps its quotes." {
+            in fn parseCookie {
+                replace {
+                    if (!rfc6265ParsingDisabled && inQuotes) {
+                        // RFC 6265 requires quoted values to remain quoted
+                        start = start - 1;
+                        $..keep
+                    } else { $..other }
+                } => {
+                    if (cookieJar.inQuotes && !cookieJar.obsolete) {
+                        cookieJar.start = cookieJar.start - 1;
+                        $..keep
+                    } else { $..other }
+                }
+                add { cookieJar.obsolete = false; } before { if (i + 1 < cookie.length() && (cookie.charAt(i + 1) == ';' …) … ) { … } else { … } }
+            }
+        }
+        step "Text after a closing quote, as in `a=\"x\" junk`, still drops the cookie: the parser clears the open cookie. When the quoted value belongs to an attribute, as in `a=1; $Path=\"/\" junk`, this now drops the cookie `a` and keeps `$Path`. With trace logging on, the message reads the name of the open cookie. It throws a `NullPointerException` when there is none, as in `$Version=\"1\" junk`." {
+            in fn parseCookie {
+                replace { "Ignoring invalid cookies in header '" + cookie+"', cookie: '"+name+"'" } => { "Ignoring invalid cookies in header '" + cookie+"', cookie: '"+cookieJar.currentCookie.getName()+"'" }
+                replace {
+                    // this is enough, it wont be added in th end.
+                    cookies.remove(name);
+                    name = null;
+                } => {
+                    //this is enough, it wont be added in th end.
+                    cookieJar.currentCookie = null;
+                }
+                comment "seek next separator" => "//seek next separator"
+            }
+        }
+        step "`createCookie` stores the open cookie and opens the next one, or passes a `$` attribute to `applyAdditional`." {
+            step "The limit check now runs first, also for `$` attributes, which count when they are stored. It compares the number of stored entries with `>`, and the open cookie is not stored yet. So one header with `MAX_COOKIES` + 2 different plain cookies passes, where the old limit was exact." {
+                in fn createCookie {
+                    move { if (cookieCount == maxCookies) { … } } to before { if(name == null) { … } } {
+                        replace { cookieCount == maxCookies } => { cookieJar.parsedCookies.size() > cookieJar.maxCookies }
+                        replace { tooManyCookies(maxCookies) } => { tooManyCookies(cookieJar.maxCookies) }
+                    }
+                }
+            }
+            step "An attribute no longer waits in a map: `$Version` applies at once, and any other attribute only when a cookie is open. The parser ignores `$Path` and `$Domain` before the first cookie. The name is not cleared after an attribute, so `$Version=1; foo; a=1` reads `foo` as a second version. This throws a `NumberFormatException`; before, the parser ignored `foo`." {
+                in fn createCookie {
+                    replace {
+                        if(additional.containsKey(name)) {
+                            return cookieCount;
+                        }
+                        additional.put(name, value);
+                        return cookieCount;
+                    } => {
+                        final String noQuotesValue = stripQuotes(value);
+                        if (cookieJar.name.equals(VERSION)) {
+                            cookieJar.version = Integer.parseInt(noQuotesValue);
+                            //Theoretically this should happen only once at the start
+                            applyAdditional(cookieJar, cookieJar.name, noQuotesValue);
+                        } else if(cookieJar.currentCookie != null) {
+                            applyAdditional(cookieJar, cookieJar.name, noQuotesValue);
+                        }
+                    }
+                }
+            }
+            step "A plain name closes the open cookie and opens a new one, also when the name occurred before. The new cookie takes the version that the header gave so far. The fields `currentDomain` and `currentPath` always stay `null`, because `createCookie` skips `$Domain` and `$Path` when no cookie is open." {
+                in fn createCookie {
+                    replace {
+                        if(cookies.containsKey(name)) {
+                            return cookieCount;
+                        }
+                        cookies.put(name, value);
+                        return ++cookieCount;
+                    } => {
+                        storeCookie(cookieJar);
+                        cookieJar.currentCookie = new CookieImpl(cookieJar.name, value);
+                        cookieJar.name = null;
+                        if (cookieJar.version != -1) {
+                            cookieJar.currentCookie.setVersion(cookieJar.version);
+                        }
+                        if (cookieJar.currentDomain != null) {
+                            cookieJar.currentCookie.setDomain(cookieJar.currentDomain);
+                            cookieJar.currentDomain = null;
+                        }
+                        if (cookieJar.currentPath != null) {
+                            cookieJar.currentCookie.setPath(cookieJar.currentPath);
+                            cookieJar.currentPath = null;
+                        }
+                    }
+                }
+            }
+            step "`storeCookie` puts the open cookie into the result under its name and closes it. The parser calls it when a new cookie starts and at the end of the header. By then the cookie has its path and domain, which decide if it equals a stored one." {
+                add fn storeCookie
+                in fn parseCookie {
+                    add { storeCookie(cookieJar); } after { if (state == 2) { … } }
+                }
+            }
+            step "`stripQuotes` removes one pair of quotes around an attribute value. It reads the first character with no length check, so an empty value such as `$Path=` throws a `StringIndexOutOfBoundsException`. Before, an empty path was accepted. An empty cookie value before a quoted attribute, as in `$Version=1; a=; $Path=\"/\"`, fails in the same way." {
+                add fn stripQuotes
+            }
+        }
+        step "`applyAdditional` replaces the two loops at the end of `parseCookie` that copied the attributes to all cookies and stored them as cookies." {
+            step "It still stores each attribute as a separate cookie, for RFC 6265. The name test now ignores the case and accepts a longer name, so `$path` is stored too. The path and domain reach the open cookie only when `$Version=1` came earlier in the header; before, no version was necessary. When the attribute value is quoted, the method also strips the quotes of the open cookie." {
+                add fn applyAdditional unlike { ! name . isEmpty ( ) }: "a second check of the same prefix; the check in createCookie stays there and now reads cookieJar.name"
+            }
+            step "The old loops go away, with the maps `cookies` and `additional` that they read." {
+                in fn parseCookie {
+                    remove { for (final Map.Entry<String, String> entry : cookies.entrySet()) { … } }
+                    remove { for (final Map.Entry<String, String> entry : additional.entrySet()) { … } }
+                }
+            }
+        }
+    }
+}
+
+step "`HttpServerExchange` keeps request and response cookies in insertion order, as a list for each name. Before, a sorted set ordered them by name, path, and domain. `getRequestCookie(name)` therefore returns the first cookie in the list of the name, not the one with the lowest path. The `Set-Cookie` headers also leave in the order in which the application first set each name." {
+    step "`MultiValueHashListStorage` is a new public class: a linked map from a key to a list of values. `put` replaces an equal value and moves it to the end of the list of its key. Equality comes from `equals`, where the old set used `compareTo`; a custom `Cookie` with no `equals` is no longer replaced. `get` returns the live list, or an immutable empty list for a missing key. `remove(key, value)` throws a `NullPointerException` when the key is missing. The iterator returns `null` after the last value, not a `NoSuchElementException`. The class is not thread-safe." {
+        add file "core/src/main/java/io/undertow/server/MultiValueHashListStorage.java"
+    }
+    step "`DelegatingIterable`, the read-only view that the exchange returns, now wraps the storage and iterates over its values. `remove` on the iterator still throws an `UnsupportedOperationException`, now by the default of `Iterator`." {
+        file "core/src/main/java/io/undertow/server/DelegatingIterable.java" {
+            replace { final class DelegatingIterable<E> implements Iterable<E> { $..body } } => { final class DelegatingIterable<E,V> implements Iterable<V> { $..body } }
+            replace { private final Iterable<E> delegate; } => { private final MultiValueHashListStorage<E,V> delegate; }
+            replace { DelegatingIterable(final Iterable<E> delegate) { $..b } } => { DelegatingIterable(final MultiValueHashListStorage<E,V> delegate) { $..b } }
+            replace { Iterable<E> getDelegate() { $..b } } => { MultiValueHashListStorage<E,V> getDelegate() { $..b } }
+            replace {
+                public Iterator<E> iterator() { return new ReadOnlyIterator(delegate.iterator()); }
+            } => {
+                public Iterator<V> iterator() { return delegate.valuesIterator(); }
+            }
+        }
+    }
+    step "The exchange creates the storage for both directions. `setRequestCookie` and `setResponseCookie` put the cookie under its name: an equal name, path, and domain replaces the old cookie, and a different path or domain adds one." {
+        file "core/src/main/java/io/undertow/server/HttpServerExchange.java" {
+            replace { private DelegatingIterable<Cookie> requestCookies; } => { private DelegatingIterable<String, Cookie> requestCookies; }
+            replace { private DelegatingIterable<Cookie> responseCookies; } => { private DelegatingIterable<String, Cookie> responseCookies; }
+            replace { Set<Cookie> requestCookiesParam = new OverridableTreeSet<>(); } => { MultiValueHashListStorage<String,Cookie> requestCookiesParam = new MultiValueHashListStorage<String, Cookie>(); }
+            in fn responseCookies { replace { new OverridableTreeSet<>() } => { new MultiValueHashListStorage<String,Cookie>() } }
+            replace { ((Set<Cookie>)((DelegatingIterable<Cookie>)requestCookies()).getDelegate()).add(cookie); } => { ((DelegatingIterable<String,Cookie>)requestCookies()).getDelegate().put(cookie.getName(),cookie); }
+            replace { ((Set<Cookie>)((DelegatingIterable<Cookie>)responseCookies()).getDelegate()).add(cookie); } => { ((DelegatingIterable<String,Cookie>)responseCookies()).getDelegate().put(cookie.getName(),cookie); }
+            remove { import java.util.Set; }
+        }
+    }
+}
+
+step "The deprecated maps from `getRequestCookies()` and `getResponseCookies()` lose their iteration. `values()` now throws an `UnsupportedOperationException` and `entrySet()` a `RuntimeException`. Before, both returned a read-only collection. No code in this repository calls these methods, but an application can, and no test covers the change." {
+    step "`MapDelegatingToMultiValueStorage` is the new view of the storage as a map with one value for each name. `get` returns the first cookie of the name. `put` and `remove` drop all cookies of the name and return the first of them; before, they dropped only one. `size` counts all cookies, so it can be larger than the number of keys. `keySet` is now the live key set, and a removal from it removes the cookies. `put` with a `null` value now stores the `null`; before, it only removed the old cookie." {
+        add file "core/src/main/java/io/undertow/server/MapDelegatingToMultiValueStorage.java"
+    }
+    step "The two getters build the new view. The old classes `MapDelegatingToSet`, `OverridableTreeSet`, and `ReadOnlyIterator` stay in the tree with no user." {
+        file "core/src/main/java/io/undertow/server/HttpServerExchange.java" {
+            replace { new MapDelegatingToSet((Set<Cookie>)((DelegatingIterable<Cookie>)requestCookies()).getDelegate()) } => { new MapDelegatingToMultiValueStorage(((DelegatingIterable<String,Cookie>)requestCookies()).getDelegate()) }
+            replace { new MapDelegatingToSet((Set<Cookie>)((DelegatingIterable<Cookie>)responseCookies()).getDelegate()) } => { new MapDelegatingToMultiValueStorage(((DelegatingIterable<String,Cookie>)responseCookies()).getDelegate()) }
+        }
+    }
+}
+
+step "`Cookies.parseRequestCookies` gets a public overload that keeps several cookies for one name. The older overloads with a `Map` or a `Set` return only the first cookie of each name." {
+    file "core/src/main/java/io/undertow/util/Cookies.java" {
+        step "The new overload is a copy of the `Set` overload that fills a `MultiValueHashListStorage` from the caller. The public form takes the separator settings from the `LegacyCookieSupport` system properties, and `HttpServerExchange` uses it. The package-private form does the work. A `null` header list adds nothing." {
+            copy {
+                public static void parseRequestCookies(int maxCookies, boolean allowEqualInValue, List<String> cookies, Set<Cookie> parsedCookies) { … }
+            } to after {
+                static Map<String, Cookie> parseRequestCookies(int maxCookies, boolean allowEqualInValue, List<String> cookies, boolean commaIsSeperator) { … }
+            } {
+                replace { Set<Cookie> } => { MultiValueHashListStorage<String, Cookie> }
+            }
+            copy {
+                static void parseRequestCookies(int maxCookies, boolean allowEqualInValue, List<String> cookies, Set<Cookie> parsedCookies, boolean commaIsSeperator, boolean allowHttpSepartorsV0) { … }
+            } to before { private static void parseCookie(…) { … } } {
+                replace { Set<Cookie> } => { MultiValueHashListStorage<String, Cookie> }
+            }
+            add { import io.undertow.server.MultiValueHashListStorage; }
+        }
+        step "The `Map` overloads parse into the storage and take the first cookie of each name in header order. Before, the order of a hash set decided. The shorter overloads now pass `false` or `true` for the unused flag. The deprecated public form now keeps the quotes of `a=\"x\"`, because the parser ignores the flag. Before, it removed them." {
+            replace {
+                parseRequestCookies(maxCookies, allowEqualInValue, cookies, commaIsSeperator, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0)
+            } => {
+                parseRequestCookies(maxCookies, allowEqualInValue, cookies, commaIsSeperator, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false)
+            }
+            replace {
+                static Map<String, Cookie> parseRequestCookies(int maxCookies, boolean allowEqualInValue, List<String> cookies, boolean commaIsSeperator, boolean allowHttpSepartorsV0) {
+                    if (cookies == null) {
+                        return new TreeMap<>();
+                    }
+                    final Set<Cookie> parsedCookies = new HashSet<>();
+                    for (String cookie : cookies) {
+                        parseCookie(cookie, parsedCookies, maxCookies, allowEqualInValue, commaIsSeperator, allowHttpSepartorsV0, true);
+                    }
+
+                    final Map<String, Cookie> retVal = new TreeMap<>();
+                    for (Cookie cookie : parsedCookies) {
+                        retVal.put(cookie.getName(), cookie);
+                    }
+                    return retVal;
+                }
+            } => {
+                static Map<String, Cookie> parseRequestCookies(int maxCookies, boolean allowEqualInValue, List<String> cookies, boolean commaIsSeperator, boolean allowHttpSepartorsV0) {
+                    return parseRequestCookies(maxCookies, allowEqualInValue, cookies, commaIsSeperator, allowHttpSepartorsV0, true);
+                }
+            }
+            replace {
+                static Map<String, Cookie> parseRequestCookies($..head, boolean allowHttpSepartorsV0, boolean rfc6265ParsingDisabled) {
+                    if (cookies == null) { $..none }
+                    final Set<Cookie> parsedCookies = new HashSet<>();
+                    for (String cookie : cookies) {
+                        parseCookie($..args, allowHttpSepartorsV0, rfc6265ParsingDisabled);
+                    }
+                    $result
+                    for (Cookie cookie : parsedCookies) {
+                        $put
+                    }
+                    return retVal;
+                }
+            } => {
+                static Map<String, Cookie> parseRequestCookies($..head, boolean allowHttpSeparatorsV0, final boolean rfc6265CookieValidationEnabled) {
+                    if (cookies == null) { $..none }
+                    final MultiValueHashListStorage<String, Cookie> parsedCookies = new MultiValueHashListStorage<>();
+                    for (String cookie : cookies) {
+                        parseCookie($..args, allowHttpSeparatorsV0, rfc6265CookieValidationEnabled);
+                    }
+                    $result
+                    Iterator<Cookie> cookiesIterator = parsedCookies.valuesIterator();
+                    Cookie cookie = null;
+                    while (cookiesIterator.hasNext()) {
+                        cookie = cookiesIterator.next();
+                        //NOTE this does not support multiple entries and will essentially collapse content
+                        if(!retVal.containsKey(cookie.getName()))
+                            $put
+                    }
+                    return retVal;
+                }
+            }
+            replace { import java.util.HashSet; } => { import java.util.Iterator; }
+        }
+        step "The `Set` overload parses into its own storage and then adds the first cookie of each name to the set of the caller. Cookies that are already in this set no longer count toward `maxCookies`." {
+            replace {
+                static void parseRequestCookies($..head, Set<Cookie> parsedCookies, $..flags) {
+                    if (cookies != null) {
+                        for (String cookie : cookies) { $..b }
+                    }
+                }
+            } => {
+                static void parseRequestCookies($..head, Set<Cookie> retVal, $..flags) {
+                    if (cookies != null) {
+                        final MultiValueHashListStorage<String, Cookie> parsedCookies = new MultiValueHashListStorage<>();
+                        for (String cookie : cookies) { $..b }
+                        for(String key:parsedCookies.keySet()) {
+                            final Cookie c = parsedCookies.get(key).get(0);
+                            retVal.add(c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`toString` of `CookieImpl` and of `ServletCookieAdaptor` now includes the cookie value. A log line that prints a cookie can therefore show a session id or a different secret." {
+    file "core/src/main/java/io/undertow/server/handlers/CookieImpl.java" {
+        replace { "{CookieImpl@" + $id + " name=" + getName() + " path=" + getPath() + " domain=" + getDomain() + "}" } => { "{CookieImpl@" + $id + " name=" + getName() + " path=" + getPath() + " domain=" + getDomain() + " value=" + getValue()+"}" }
+    }
+    file "servlet/src/main/java/io/undertow/servlet/spec/ServletCookieAdaptor.java" {
+        replace { "{ServletCookieAdaptor@" + $id + " name=" + getName() + " path=" + getPath() + " domain=" + getDomain() + "}" } => { "{ServletCookieAdaptor@" + $id + " name=" + getName() + " path=" + getPath() + " domain=" + getDomain() + " value=" + getValue()+"}" }
+    }
+}
+
+step "The parser tests follow the new attribute, quote, and duplicate rules. No test covers the cookie limit, an empty attribute value, or the deprecated maps." {
+    file "core/src/test/java/io/undertow/util/CookiesTestCase.java" {
+        step "Two new tests check the storage overload. For `CUSTOMER=JOE; CUSTOMER=MONICA`, only `MONICA` stays. With `$Version=1` and a different `$Path` after each `CUSTOMER`, both cookies stay, each with its own path. The later cookie `NO` gets no path and no domain." {
+            add fn testMultipleRFC6265
+            add fn testMultipleRFC2109 unlike { Assert . assertEquals ( 1 , … ) }: "a new test with its own header; the equal checks go away in a different test"
+            add { import io.undertow.server.MultiValueHashListStorage; }
+            add { import java.util.List; }
+        }
+        step "Two new tests check one cookie with attributes. With `$Version=1` first, `$Domain` and `$Path` reach the cookie and are also separate cookies. `Domain` and `Path` with no `$` are only separate cookies, and `name1` keeps its quotes." {
+            add fn testRequestCookieDomainPathVersion2 unlike { Assert . assertEquals ( 1 , … ) }: "a new test with its own header; the equal check goes away in a different test"
+            add fn testRequestCookieDomainPathVersion3
+        }
+        step "The tests with attributes put `$Version=1` before `$Domain` and `$Path`, and put these two after the cookie that must receive them. The first cookie of a header with two cookies has no more checks for path, domain, or version. The limits go up to 4 or 5, because the attributes now count. A new `TODO` in the complex JSON test doubts its values." {
+            in fn testRequestCookieDomainPathVersion {
+                replace {
+                    Cookies.parseRequestCookies(1, false, Arrays.asList(
+                        "CUSTOMER=WILE_E_COYOTE; $Domain=LOONEY_TUNES; $Version=1; $Path=/"))
+                } => {
+                    Cookies.parseRequestCookies(4, false, Arrays.asList(
+                        "$Version=1; CUSTOMER=WILE_E_COYOTE; $Domain=LOONEY_TUNES; $Path=/"), LegacyCookieSupport.COMMA_IS_SEPARATOR, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false)
+                }
+            }
+            in fn testMultipleRequestCookies {
+                replace {
+                    Cookies.parseRequestCookies(2, false, Arrays.asList(
+                        "CUSTOMER=WILE_E_COYOTE; $Domain=LOONEY_TUNES; $Version=1; $Path=/; SHIPPING=FEDEX"))
+                } => {
+                    Cookies.parseRequestCookies(5, false, Arrays.asList(
+                        "CUSTOMER=WILE_E_COYOTE; $Version=1;SHIPPING=FEDEX; $Domain=LOONEY_TUNES; $Path=/"),
+                        LegacyCookieSupport.COMMA_IS_SEPARATOR, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, true)
+                }
+            }
+            rewrite {
+                Assert.assertEquals("LOONEY_TUNES", cookie.getDomain());
+                Assert.assertEquals(1, cookie.getVersion());
+                Assert.assertEquals("/", cookie.getPath());
+                cookie = cookies.get("SHIPPING");
+            } => {
+                cookie = cookies.get("SHIPPING");
+            }
+            in fn testSimpleJSONObjectInRequestCookies {
+                replace { Cookies.parseRequestCookies(2, true, Arrays.asList($json + " $Domain=LOONEY_TUNES; $Version=1; $Path=/; SHIPPING=FEDEX"), false, true) } => { Cookies.parseRequestCookies(5, true, Arrays.asList($json + " $Version=1; SHIPPING=FEDEX; $Domain=LOONEY_TUNES; $Path=/"), false, true, false) }
+            }
+            in fn testQuotedJSONObjectInRequestCookies {
+                replace { Cookies.parseRequestCookies(2, true, Arrays.asList($json + " $Domain=LOONEY_TUNES; $Version=1; $Path=/; SHIPPING=FEDEX"), false, true) } => { Cookies.parseRequestCookies(5, true, Arrays.asList($json + " $Version=1; SHIPPING=FEDEX; $Domain=LOONEY_TUNES; $Path=/"), false, true) }
+            }
+            in fn testComplexJSONObjectInRequestCookies {
+                replace { Cookies.parseRequestCookies(2, false, Arrays.asList($json + " $Domain=LOONEY_TUNES; $Version=1; $Path=/; SHIPPING=FEDEX"), false, true) } => { Cookies.parseRequestCookies(5, false, Arrays.asList($json + " $Version=1; SHIPPING=FEDEX; $Domain=LOONEY_TUNES; $Path=/"), false, true) }
+                text "needs to be set to false" => "needs to be set to false\n//TODO: this values dont seem correct"
+            }
+        }
+        step "`testQuotedEscapedStringInRequestCookie` moves `$Path` behind `SHIPPING`, and expects the path and version 1 there and not on `Customer`. The last cookie `foo` now keeps its quotes, although the header has attributes." {
+            in fn testQuotedEscapedStringInRequestCookie {
+                replace {
+                    Cookies.parseRequestCookies(3, false, Arrays.asList(
+                        "Customer=\"WILE_\\\"E_\\\"COYOTE\"; $Version=\"1\"; $Path=\"/acme\";"
+                        + " SHIPPING=\"FEDEX\\\\\"; foo=\"\\\""))
+                } => {
+                    Cookies.parseRequestCookies(5, true, Arrays.asList(
+                        "Customer=\"WILE_\\\"E_\\\"COYOTE\"; $Version=\"1\"; SHIPPING=\"FEDEX\\\\\"; $Path=\"/acme\";"
+                        + "foo=\"\\\""), LegacyCookieSupport.COMMA_IS_SEPARATOR, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false)
+                }
+                move { Assert.assertEquals("/acme", cookie.getPath()); } to after { Assert.assertEquals("FEDEX\\\\", cookie.getValue()); }
+                move { Assert.assertEquals(1, cookie.getVersion()); } to before { cookie = cookies.get("foo"); }
+                replace { Assert.assertEquals("\\", cookie.getValue()); } => { Assert.assertEquals("\"\\\"", cookie.getValue()); }
+            }
+        }
+        step "With no attribute in the header, the tests now expect quoted values to keep their quotes. They pass `false` for the flag that the parser ignores. `testCommaSeparatedCookiesLegacyMode` passes `true` and expects the same quotes, so the tests show no effect of the flag." {
+            step "`testEqualsInValueNotAllowedInQuotedValue` also changes `allowEqualInValue` to `true`. It now makes the same call as the test for allowed equals signs, so no test covers a quoted `=` with the option off." {
+                in fn testEqualsInValueAllowedInQuotedValue {
+                    replace { Cookies.parseRequestCookies(2, true, $list) } => { Cookies.parseRequestCookies(2, true, $list, LegacyCookieSupport.COMMA_IS_SEPARATOR, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false) }
+                    replace { "WILE_E_COYOTE=THE_COYOTE" } => { "\"WILE_E_COYOTE=THE_COYOTE\"" }
+                }
+                in fn testEqualsInValueNotAllowedInQuotedValue {
+                    replace { Cookies.parseRequestCookies(2, false, $list) } => { Cookies.parseRequestCookies(2, true, $list, LegacyCookieSupport.COMMA_IS_SEPARATOR, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false) }
+                    replace { "WILE_E_COYOTE=THE_COYOTE" } => { "\"WILE_E_COYOTE=THE_COYOTE\"" }
+                }
+            }
+            step "The tests with a comma as separator, and the test for a quote that never closes, expect `\"WILE_E_COYOTE\"` with its quotes. The comma test also names its invalid cookie `BAD_CUSTOMER` and still expects the parser to drop it." {
+                in fn testCommaSeparatedCookies {
+                    rewrite { Cookies.parseRequestCookies($max, false, $list, true) } => { Cookies.parseRequestCookies($max, false, $list, true, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false) }
+                    rewrite { "WILE_E_COYOTE" } => { "\"WILE_E_COYOTE\"" }
+                    replace { "CUSTOMER=\"WILE_E_COYOTE\", BAD=\"APPLE\"  IGNORED=PART, SHIPPING=FEDEX" } => { "CUSTOMER=\"WILE_E_COYOTE\", BAD_CUSTOMER=\"APPLE\"  IGNORED=PART, SHIPPING=FEDEX" }
+                }
+                in fn testCommaSeparatedCookiesLegacyMode {
+                    rewrite { LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false } => { LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, true }
+                }
+                in fn testNoDoubleQuoteTermination {
+                    replace { Cookies.parseRequestCookies(4, false, $list, true) } => { Cookies.parseRequestCookies(4, true, $list, true, LegacyCookieSupport.ALLOW_HTTP_SEPARATORS_IN_V0, false) }
+                    replace { "WILE_E_COYOTE" } => { "\"WILE_E_COYOTE\"" }
+                }
+            }
+        }
+        step "`testEmptyCookieNames` sends three cookies with an empty name and now expects the last value, `bar`, and not the first, `foo`. Its limit goes from 4 to 5." {
+            in fn testEmptyCookieNames {
+                replace { Cookies.parseRequestCookies(4, false, $list) } => { Cookies.parseRequestCookies(5, false, $list) }
+                replace { "foo" } => { "bar" }
+            }
+        }
+        step "The name `testHttpSeparaterInV0CookieValue` gets the correct spelling. Its checks stay the same." {
+            rename fn testHttpSeparaterInV0CookieValue => testHttpSeparatorInV0CookieValue
+        }
+    }
+}
+
+step "Two edits have no effect on the program or on the build result." {
+    step "`ServletCookieAdaptor.hashCode` gets a line that would add the value to the hash, but the line is a comment. The value still plays no part in the hash." {
+        file "servlet/src/main/java/io/undertow/servlet/spec/ServletCookieAdaptor.java" {
+            in fn hashCode { add comment "//result = 37 * result + (getValue() == null ? 0 : getValue().hashCode());" before { return result; } }
+        }
+    }
+    step "The SpotBugs filter ignores switch fall-through in a method `Cookies.parseCookies`. The class has no method of this name; the existing entry for `parseCookie` still covers the parser." {
+        file "spotbugs-exclude.xml" changed {
+            insert "            <And>\n                <Class name=\"io.undertow.util.Cookies\"/>\n                <Method name=\"parseCookies\"/>\n            </And>\n" after "<Class name=\"io.undertow.server.protocol.ajp.AjpRequestParser\"/>\n                <Method name=\"parse\"/>\n            </And>\n"
+        }
+    }
+}

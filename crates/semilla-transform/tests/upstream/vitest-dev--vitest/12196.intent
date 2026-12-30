@@ -1,0 +1,575 @@
+step "`random`, the seeded source of random values in a test, gets a method `string(length, alphabet?)` that returns random text. The length is a number, or `{ min, max, average }` for a random length. The random form shares its length rules and its item loop with `many`, so both now depend on the same private code." {
+    step "`string` checks the alphabet first and then the length. A number gives exactly that many characters. An object gives a random length, where each character is 1 item that the search for a smaller failing input can remove. A negative or fractional number throws a `RangeError`, and a missing length throws a `TypeError`." {
+        file "packages/utils/src/random-source.ts" {
+            in interface RandomSource { add { string: … } }
+            in class SeededRandom { add field string }
+        }
+    }
+    step "`getUnits` returns the characters to choose from. The default is the 95 printable ASCII characters, created once and kept in `asciiUnits`. A custom alphabet is split by code point, so an emoji of 2 code units stays whole. An empty alphabet throws a `RangeError`, and an alphabet that is not a string throws a `TypeError`." {
+        file "packages/utils/src/random-source.ts" {
+            add { let asciiUnits: string[] | undefined }
+            add fn getUnits
+        }
+    }
+    step "The checks of `min`, `max` and `average` leave `many` for `getLengthRange`, which `string` calls too. The defaults, the conditions and the message texts stay the same. The caller now passes the name that starts each message." {
+        file "packages/utils/src/random-source.ts" {
+            add interface LengthRange
+            in class SeededRandom {
+                move {
+                    const { min = 0, max = Number.POSITIVE_INFINITY } = options
+                    …
+                    const probability = getMoreProbability(average - min, max - min)
+                } => { const range = getLengthRange(name, options); } to fn getLengthRange {
+                    replace { `random.many("${label}") expects integers with 0 <= min <= max, received ${min} and ${max}.` } => { `${name} expects integers with 0 <= min <= max, received ${min} and ${max}.` }
+                    replace { `random.many("${label}") expects a finite average between ${min} and ${max}, received ${average}.` } => { `${name} expects a finite average between ${min} and ${max}, received ${average}.` }
+                    replace { const probability = $p } => { return { min, max, probability: $p } }
+                }
+            }
+        }
+    }
+    step "The loop of `many` that reads 1 value before each item moves to the private method `readItems`. `string` calls it without the outer span of `many`, which is the recorded group with the label of the array. A call of `many` without `unique` reads the same random values in the same order as before." {
+        file "packages/utils/src/random-source.ts" {
+            in class SeededRandom {
+                add { const name = `random.many("${label}")` }
+                add {
+                    private readItems<T>(
+                        name: string,
+                        { min, max, probability }: LengthRange,
+                        fn: (index: number) => T,
+                        unique: boolean | ((item: T) => unknown),
+                    ): T[] $body
+                } {
+                    move { {
+                        const items: T[] = []
+                        …
+                        return items
+                    } } to $body
+                }
+                replace { () => { const items: T[] = []; $..rest } } => { () => this.readItems(name, range, fn, unique) }
+                replace { `random.many("${label}")` } => { name }
+            }
+        }
+    }
+    step "`RandomLengthOptions` is a new public type with `min`, `max` and `average`. The 3 fields move out of `RandomManyOptions`, which now extends the new type. Their docs speak of a length in place of a count of items. `vitest` and `vitest/node` export the type." {
+        file "packages/utils/src/random-source.ts" {
+            add interface RandomLengthOptions
+            in interface RandomManyOptions {
+                move { min?: number } to interface RandomLengthOptions { text "count of items" => "length" }
+                move { max?: number } to interface RandomLengthOptions { text "count of items" => "length" }
+                move { average?: number } to interface RandomLengthOptions { text "count of items" => "length" }
+            }
+        }
+        file "packages/vitest/src/public/index.ts" { add { RandomLengthOptions } before { RandomManyOptions } }
+        file "packages/vitest/src/public/node.ts" { add { RandomLengthOptions } before { RandomManyOptions } }
+    }
+    step "The random source that records values for replay and shrinking must wrap each method by name. With this entry, a string of fixed length is 1 recorded call and not 1 call for each character." {
+        file "packages/utils/src/random-tape.ts" {
+            add { string: this.string }
+            add { this.string = (length, alphabet) => this.callMethod('string', base.string, length, alphabet) }
+        }
+    }
+}
+
+step "`many`, which returns an array of random length, gets the option `unique` against repeated items. Look twice at the average: a duplicate uses up a decision for 1 more item, so duplicates make unique arrays shorter on average than `average` says. No test covers this, and the API page still promises `average` items on average. `many` also rejects wrong arguments that it accepted or reported late before." {
+    step "`RandomManyOptions` becomes generic, so that the `unique` function gets the type of the items. The type parameter defaults to `unknown`, so existing uses of the type without an argument still compile." {
+        file "packages/utils/src/random-source.ts" {
+            replace { export interface RandomManyOptions { $..fields } } => { export interface RandomManyOptions<T = unknown> extends RandomLengthOptions {
+                /**
+                 * Returns only items that are different from each other. A function returns the value that
+                 * must be different, for example the id of an item.
+                 * @default false
+                 */
+                unique?: boolean | ((item: T) => unknown)
+            } }
+            rewrite { options?: RandomManyOptions } => { options?: RandomManyOptions<T> }
+            rewrite { options: RandomManyOptions = {} } => { options: RandomManyOptions<T> = {} }
+        }
+    }
+    step "With `true`, the loop compares the items as keys of a `Set`, so 2 objects with equal properties are different. With a function, it compares the results of the function. A duplicate is dropped, and the next call of `fn` gets the same index. When the duplicates exceed both 3 and 2 for each kept item, the loop returns the array, or throws an `Error` below `min` items." {
+        file "packages/utils/src/random-source.ts" {
+            in class SeededRandom {
+                replace { let more = true } => {
+                    const keys = unique ? new Set<unknown>() : undefined
+                    let duplicates = 0
+                    let more = true
+                }
+                replace { items.push($item) } => {
+                    const item = $item
+                    if (keys) {
+                        const key = typeof unique === 'function' ? unique(item) : item
+                        if (keys.has(key)) {
+                            // without a limit, a function with few different results never ends
+                            if (++duplicates <= Math.max(3, 2 * items.length)) {
+                                return true
+                            }
+                            if (items.length < min) {
+                                throw new Error(
+                                    `${name} needs ${min} unique items, but ${items.length + duplicates} calls of the function returned only ${items.length}.`,
+                                )
+                            }
+                            return false
+                        }
+                        keys.add(key)
+                    }
+                    items.push(item)
+                }
+            }
+        }
+    }
+    step "`many` throws a `TypeError` at once when the second argument is not a function, when the options are not an object, or when `unique` is neither a boolean nor a function. Before, a number as the options was ignored. A missing function failed only when the loop first called it." {
+        file "packages/utils/src/random-source.ts" {
+            in class SeededRandom {
+                add { if (typeof fn !== 'function') { … } }
+                add { if (typeof options !== 'object' || options === null) { … } } after { assertLabel(label, 'many') }
+                add { const unique = options.unique ?? false } before { const run = () => this.withSpan(label, () => { … return items }) }
+                add { if (typeof unique !== 'boolean' && typeof unique !== 'function') { … } } before { const run = () => this.withSpan(label, () => { … return items }) }
+            }
+        }
+    }
+}
+
+step "The new method `subset(items)` returns some items of an array in their original order. Each count from 0 to the full length has the same chance." {
+    step "`subset` reads 1 random rate and then decides for each item with this rate. A fair decision for each item would give about half of the items almost every time. Random values of 0 select nothing, so the simplest result is an empty array." {
+        file "packages/utils/src/random-source.ts" {
+            in interface RandomSource { add { subset: <T>(items: readonly T[]) => T[] } after { sample: <T>(items: readonly T[], count: number) => T[] } }
+            in class SeededRandom { add field subset }
+        }
+    }
+    step "The recording source wraps `subset`, so the rate and all decisions of a call are 1 recorded part." {
+        file "packages/utils/src/random-tape.ts" {
+            add { subset: this.subset }
+            add { this.subset = <T>(items: readonly T[]) => this.callMethod('subset', base.subset<T>, items) }
+        }
+    }
+}
+
+step "This breaks callers: `random.next()` is removed, and `random.float()` without arguments replaces it. Both read 2 raw values and give the same float in `[0, 1)` for the same seed. `float` reads its arguments, but `next` ignored them. Code that passes `random.float` as a callback must therefore call it without arguments." {
+    step "`min` defaults to 0 and `max` to 1. Before, `float()` threw a `RangeError`. A call with only `min` uses 1 as `max`, so `float(2)` still throws." {
+        file "packages/utils/src/random-source.ts" {
+            replace { float: (min: number, max: number, $options) => number } => { float: (min?: number, max?: number, $options) => number }
+            doc field float in interface RandomSource
+            replace { float = (min: number, max: number, $options): number => $body } => { float = (min = 0, max = 1, $options): number => $body }
+        }
+    }
+    step "`next` leaves the interface, the class and the recording source. `weighted` was its only caller in the class, so the calculation of the 53-bit float moves there. The results of `weighted` do not change." {
+        file "packages/utils/src/random-source.ts" {
+            in interface RandomSource { remove field next }
+            in class SeededRandom {
+                move { const high = this.uint32() >>> 5
+                    const low = this.uint32() >>> 6 } to before { let target = this.next() * total } {
+                    add comment "// 27 bits of the first raw value and 26 bits of the second one make a float in [0, 1) with\n// 53 bits, as many as a float can hold" before { const high = this.uint32() >>> 5 }
+                }
+                replace { let target = this.next() * total } => { let target = ($float) * total } {
+                    file "packages/utils/src/random-source.ts" {
+                        in class SeededRandom { move { (high * UINT26_RANGE + low) / UINT53_RANGE } to $float }
+                    }
+                }
+                remove field next
+            }
+            comment "the 2 raw values of `next`" => "// the 2 raw values of the float below"
+        }
+        file "packages/utils/src/random-tape.ts" {
+            remove { next: this.next }
+            remove { this.next = () => this.callMethod('next', base.next) }
+        }
+    }
+    step "The fake `Math.random` of `vi.useFakeRandom` reads from `float` in place of `next`. It passes no arguments, so a seed gives the same values as before." {
+        file "packages/vitest/src/integrations/mock/random.ts" {
+            replace { source.next } => { source.float }
+        }
+    }
+}
+
+step "The unit tests prove the new methods, the `unique` option, the defaults of `float`, and what the search for a smaller input does with them." {
+    step "`string` returns only characters of the alphabet, each with about the same chance, and keeps an emoji whole. A random length gives the same values as `many` with `pick`. Invalid lengths and alphabets throw the documented errors." {
+        file "test/unit/test/random-source.test.ts" {
+            add { test('string() returns characters of the alphabet', …) }
+            add { test('string() with a range returns a string of random length', …) }
+            add { test('string() rejects invalid arguments', …) }
+        }
+    }
+    step "`many` with `unique` returns no duplicates, calls the function again with the same index, and stops after 1 item and 4 duplicates. It throws when 5 calls cannot give 2 different items. Swapped, missing or wrong arguments throw a `TypeError`." {
+        file "test/unit/test/random-source.test.ts" {
+            add { test('many() with `unique` returns only different items', …) }
+            add { test('many() with `unique` reads 1 more item after a duplicate', …) }
+            add { test('many() with `unique` stops after too many duplicates', …) }
+            add { test('many() rejects arguments that are not the function and then the options', …) }
+        }
+    }
+    step "`subset` keeps the order of the items. In 55,000 calls on 10 items, each of the 11 counts occurs between 4,700 and 5,300 times." {
+        file "test/unit/test/random-source.test.ts" {
+            add { test('subset() returns items in their original order, and each count has the same chance', …) }
+        }
+    }
+    step "`float()` equals `float(0, 1)`, also when it is called without its object. The old assertion that `float()` throws is removed, and `float(2)` must throw instead." {
+        file "test/unit/test/random-source.test.ts" {
+            remove { expect(() => random.float()).toThrowErrorMatchingInlineSnapshot(…) }
+            add { test('float() returns a value in [0, 1) without arguments', …) }
+        }
+    }
+    step "The tests of `next()` now call `float()` and expect the same values. This covers the 53-bit formula, the value for a first raw 0, and the fake `Math.random`. The recorded part has the label `float` in place of `next`." {
+        file "test/unit/test/fake-random.test.ts" {
+            rewrite { expected.next() } => { expected.float() }
+        }
+        file "test/unit/test/random-source.test.ts" {
+            text "next() takes 53 bits" => "float() takes 53 bits"
+            rewrite { createRandomSource(RUN_SEED).next() } => { createRandomSource(RUN_SEED).float() }
+            rewrite { random().next() } => { random().float() }
+            text "high bits of next()" => "high bits of a float"
+        }
+        file "test/unit/test/random-tape.test.ts" {
+            rewrite { source.next() } => { source.float(0, 1) }
+            rewrite { random.next() } => { random.float(0, 1) }
+            text "\"label\": \"next\"" => "\"label\": \"float\""
+        }
+    }
+    step "The tape is the record of the random values that a test reads. On it, a fixed string and a subset are 1 part each. Each character of a string of random length is its own part. A dropped duplicate is a part too, so the search can remove it." {
+        file "test/unit/test/random-tape.test.ts" {
+            add { test('each character of a string of random length is 1 part', …) }
+            add { test('a subset is 1 part', …) }
+            add { test('a duplicate item of a unique array is 1 part', …) }
+        }
+    }
+    step "The search reduces a failing string of random length to 2 characters, but keeps all 8 characters of a fixed one. It reduces a subset to the 2 items that cause the failure. It reduces a unique array of 10 numbers to `[1, 0]`." {
+        file "test/unit/test/shrink.test.ts" {
+            add { test('removes any character of a string of random length', …) }
+            add { test('a string with a fixed length keeps its length', …) }
+            add { test('removes any item of a subset', …) }
+            add { test('removes the duplicates and the other items of a unique array', …) }
+        }
+    }
+}
+
+step "The Random API page documents the new methods and has a shorter introduction. It also loses details that are still true, such as the count of random numbers that each method reads. The guide `seeded-tests.md` still links to this page for the faker `randomizer`, but the page no longer shows it." {
+    step "The introduction starts with a complete JSON test, in place of an example with an undefined `Queue`. A table then shows where each of the 3 random sources is available. The page moves the `RandomSource` import up and drops the pointers to `vi.useFakeRandom` and to the `shrink` option." {
+        file "docs/api/random.md" changed {
+            delete " There are 3 ways to get a random source:
+
+- [`context.random`](/guide/test-context#random) in a test, its hooks and fixtures of test scope. Each test has its own seed.
+- [`vi.createRandom`](/api/vi#vi-createrandom) in code without a test context, such as suite hooks, fixtures of file or worker scope, and setup files.
+- [`project.createRandom`](/api/advanced/test-project#createrandom) in a [global setup file](/config/globalsetup).
+
+For code that calls `Math.random()` or `crypto.randomUUID()`, use [`vi.useFakeRandom`](/api/vi#vi-usefakerandom). To run a test with many seeds and replay a seed that failed, see [Seeded Tests](/guide/seeded-tests).
+
+If a test fails, the [search for a smaller input](/guide/seeded-tests#shrink-a-failure) can find simpler values that fail in the same way. The search is off by default. Turn it on with the [`shrink`](/config/shrink) option."
+            replace "test('the queue keeps the order of messages', async ({ random }) => {
+  const queue = new Queue()
+  const messages = random.sample(['create', 'update', 'delete', 'archive'], 3)
+
+  for (const message of messages) {
+    await queue.push(message, { delay: random.int(0, 50) })
+  }
+
+  expect(await queue.drain()).toEqual(messages)
+" => "test('JSON keeps every todo', ({ random }) => {
+  const todos = random.many('todos', () => ({
+    id: random.uuid(),
+    done: random.bool(),
+    priority: random.int(1, 5),
+  }))
+
+  expect(JSON.parse(JSON.stringify(todos))).toEqual(todos)
+"
+            insert "There are 3 ways to get a random source:
+
+| Where                                                                                    | API                                                               |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A test, its `beforeEach`, `afterEach` and `aroundEach` hooks, and fixtures of test scope | [`context.random`](/guide/test-context#random)                    |
+| Suite hooks, fixtures of file or worker scope, setup files                               | [`vi.createRandom`](/api/vi#vi-createrandom)                      |
+| A [global setup file](/config/globalsetup)                                               | [`project.createRandom`](/api/advanced/test-project#createrandom) |
+
+The type of a random source is `RandomSource`:
+
+```ts
+import type { RandomSource } from 'vitest'
+```
+
+" before "Each call reads the next numbers of the source"
+            replace "The type of a random source is `RandomSource`, which `vitest` exports:
+
+```ts
+import type { RandomSource } from 'vitest'
+```
+" => "See [Seeded Tests](/guide/seeded-tests) for repeats, the replay of a failed seed, and the search for a smaller input.
+"
+        }
+    }
+    step "The box about the algorithm loses the table of the numbers that each method reads, and the rules for extra reads and edge cases. It is now an open `info` box, so the link to `#algorithm` goes too." {
+        file "docs/api/random.md" changed {
+            delete " (see [Algorithm](#algorithm))"
+            replace "::: details Algorithm" => "::: info"
+            delete "
+| Method                     | Numbers that it reads                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `uint32()`                 | 1                                                                                    |
+| `bool()`                   | 1, sometimes more                                                                    |
+| `next()`, `weighted()`     | 2                                                                                    |
+| `int(min, max)`, `pick()`  | 1, sometimes more                                                                    |
+| `float(min, max)`          | 2, sometimes more. 0 if `min` equals `max`                                           |
+| `shuffle(items)`           | 1 for each item after the first, sometimes more                                      |
+| `sample(items, count)`     | `count`, sometimes more                                                              |
+| `bytes(length)`            | 1 for each 4 bytes, rounded up                                                       |
+| `uuid()`                   | 4                                                                                    |
+| `fork()`, `seed`           | 0                                                                                    |
+| `many(label, fn, options)` | 1 for each item, plus `fn`, and 1 at the end if the array has fewer than `max` items |
+| `span(label, fn)`          | the numbers of `fn`                                                                  |
+
+A method reads more numbers only in these cases:
+
+- `int`, `pick`, `shuffle` and `sample` divide all `2^32` numbers into groups of equal size, 1 group for each result. If a number is above the last full group, the method reads 1 more, so each result has the same chance. This is rare: for `int(1, 1000)`, it occurs about 1 time in 15 million calls.
+- `int` reads 2 numbers for a range with more than `2^32` integers.
+- `int` with `edgeCases: true` reads 1 more number before the others.
+- `bool` reads 1 more number while the numbers that it read do not decide the result, so each probability is exact. This occurs about 1 time in `2^32` calls.
+- `float` reads 2 more if rounding gives `max`. This occurs only if the range is very small compared to `min`, for example in about half of the calls to `float(1e16, 1e16 + 2)`.
+
+With `edgeCases: true`, `int` and `float` return an [edge case](#int) if their first number is `15 * 2^28` or more, which is 1 of 16 numbers. Without it, `float` takes 53 bits from 2 numbers, as [`next`](#next) does.
+
+A smaller number gives a result nearer to 0, so that the [search for a smaller input](/guide/seeded-tests#shrink-a-failure) finds simple values. The number 0 gives the integer nearest to 0, and larger numbers give integers further from 0. For `int(-2, 3)`, the order is 0, 1, -1, 2, -2, 3. If the range contains 0, `float` uses bit 6 of the second number for the sign, and the higher bits for the distance from 0. If `max` is 0 or less, `float` starts at the largest float below `max`, because `max` is not a possible result.
+
+A call that throws an error reads no numbers.
+"
+        }
+    }
+    step "The section of `next` is removed, and the `float` section shows optional arguments and the default range `[0, 1)`. The notes on `edgeCases` of `int` and `float` become warning boxes." {
+        file "docs/api/random.md" changed {
+            delete "## next
+
+```ts
+function next(): number
+```
+
+Returns a float in `[0, 1)` with 53 random bits, like `Math.random()`. Use it for code that accepts a function like `Math.random`:
+
+```ts [backoff.js]
+export function backoff(attempt, random = Math.random) {
+  return 2 ** attempt * 100 * (0.5 + random())
+}
+```
+
+```ts [backoff.test.js]
+import { expect, test } from 'vitest'
+import { backoff } from './backoff.js'
+
+test('the delay grows with each attempt', ({ random }) => {
+  expect(backoff(3, random.next)).toBeGreaterThan(backoff(1, random.next))
+})
+```
+
+"
+            insert "::: warning
+" before "With `edgeCases: true`, 1 of 16 calls"
+            insert ":::
+" after "For a seed of another library, use [`uint32`](#uint32).
+"
+            delete "`min` and `max` can be any safe integers.
+
+"
+            replace "function float(min: number, max: number," => "function float(min?: number, max?: number,"
+            replace "For a float in `[0, 1)`, use [`next`](#next)." => "By default, `float()` returns a float in `[0, 1)` with 53 random bits, like `Math.random()`."
+            insert "::: warning
+" before "With `edgeCases: true`, as for"
+            insert ":::
+" after "for example `0.9999999999999999` for `float(0, 1)`.
+"
+        }
+    }
+    step "The advice for seeding another library now says not to seed a shared instance such as the `faker` export. The example that lets faker read from the random source with a `randomizer` is removed. That example called `next`." {
+        file "docs/api/random.md" changed {
+            replace "Use it as a string seed for other libraries:" => "You can use it as a string seed for other libraries:"
+            replace "Use it as a numeric seed for other libraries:" => "Use it as a numeric seed for another library. Make a new instance of the library for each test, for example in a fixture:"
+            replace "Create a new instance of the library for each test." => "Do not seed a shared instance, such as the `faker` export of the package."
+            replace "share a global instance, so its values depend on the order of the tests." => "use the same instance, so its values depend on the order of the calls."
+            delete "
+
+With a numeric seed, the library uses its own generator, so the [search for a smaller input](/guide/seeded-tests#shrink-a-failure) cannot make its values smaller. faker can read its numbers from the random source with a `randomizer`:
+
+```ts
+import { base, en, Faker } from '@faker-js/faker'
+import { test as baseTest } from 'vitest'
+
+export const test = baseTest.extend('faker', ({ random }) => {
+  const source = random.fork('faker')
+  return new Faker({
+    locale: [en, base],
+    randomizer: { next: () => source.next(), seed: () => {} },
+  })
+})
+```"
+        }
+    }
+    step "New sections describe `subset` and `string`, with their defaults, their errors and what the search can remove. The `sample` section points to `subset` for a random count in the original order." {
+        file "docs/api/random.md" changed {
+            insert "For a random count of items in their original order, use [`subset`](#subset).
+
+" before "Throws a `RangeError` if `count` is not an integer"
+            insert "## subset
+
+```ts
+function subset<T>(items: readonly T[]): T[]
+```
+
+Returns some items of the array, in their original order. The count of items is random, and each count from `0` to the length of the array has the same chance. The original array does not change.
+
+```ts
+const offline = random.subset(['node-1', 'node-2', 'node-3', 'node-4'])
+```
+
+The [search for a smaller input](/guide/seeded-tests#shrink-a-failure) can remove any item from the result. The simplest result is an empty array.
+
+For an exact count of items in a random order, use [`sample`](#sample).
+
+" before "## bytes
+"
+            insert "## string
+
+```ts
+function string(length: number | RandomLengthOptions, alphabet?: string): string
+
+interface RandomLengthOptions {
+  min?: number // default: 0
+  max?: number // default: Infinity
+  average?: number // default: the larger of `min + 5` and `2 * min`, at most `(min + max) / 2`
+}
+```
+
+Returns a string of characters from the alphabet. Each character of the alphabet has the same chance. The default alphabet has the 95 printable ASCII characters, from the space to `~`.
+
+```ts
+const password = random.string(12)
+const code = random.string(6, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789')
+```
+
+With a number, the string has exactly this length. With `min`, `max` or `average`, the length is random, as the length of the array of [`many`](#many):
+
+```ts
+// from 1 to 20 lowercase letters
+const name = random.string({ min: 1, max: 20 }, 'abcdefghijklmnopqrstuvwxyz')
+```
+
+The [search for a smaller input](/guide/seeded-tests#shrink-a-failure) replaces characters with characters that come earlier in the alphabet. It can remove characters only from a string of random length:
+
+```ts
+// the search can remove any character
+const text = random.string({ max: 20 })
+
+// the search keeps the 20 characters
+const text = random.string(20)
+```
+
+The alphabet is split into Unicode code points. The function throws a `RangeError` if `length` is not an integer of `0` or more, if `min`, `max` or `average` is not valid for [`many`](#many), or if the alphabet is empty. Throws a `TypeError` if `length` is not a number or an object, or if `alphabet` is not a string.
+
+" before "## fork
+"
+        }
+    }
+    step "The `many` section explains `unique`: how items are compared, and when `many` stops after duplicates. The example with the queue now shows the code that it tests. That code drops jobs above 500, so the example test can fail, and the page does not say so. One general sentence replaces the list of the argument errors, so the page no longer says which argument throws which error." {
+        file "docs/api/random.md" changed {
+            replace "  options?: RandomManyOptions,
+" => "  options?: RandomManyOptions<T>,
+"
+            replace "interface RandomManyOptions {" => "interface RandomManyOptions<T> {"
+            insert "  unique?: boolean | ((item: T) => unknown) // default: false
+" after "  average?: number // default: the larger of `min + 5` and `2 * min`, at most `(min + max) / 2`
+"
+            replace "Returns an array with the results" => "Returns an array of random length with the results"
+            delete " Before each item, `many` reads 1 number that decides if the array gets 1 more item."
+            replace ", as the label of [`span`](#span) does:
+
+```ts
+" => " and in [`examples`](/api/test#examples):
+
+::: code-group
+
+```ts [src/queue.test.ts]
+"
+            insert "import { enqueue } from './queue.js'
+" before "
+test('the queue keeps every job'"
+            replace "() => ({ size: random.int(1, 1000) })" => "() => random.int(1, 1000)"
+            insert "
+```js [src/queue.js]
+export function enqueue(jobs) {
+  return jobs.filter(size => size <= 500)
+}
+```
+
+:::
+" after "  expect(enqueue(jobs)).toEqual(jobs)
+})
+```
+"
+            replace "When the number before an item is 0, the array ends, but never before it has `min` items. Thus the simplest array" => "The simplest array"
+            delete "Use `many` for arrays of random length. "
+            replace "the [search for a smaller input](/guide/seeded-tests#shrink-a-failure) can remove items only from the end" => "[the search](/guide/seeded-tests#shrink-a-failure) can remove items only from the end"
+            delete ". If it removes the numbers of the
+// 2nd job, the length stays the same, and the next jobs move 1 place forward."
+            insert "With `unique: true`, each item will appear only once in the array. If `fn` returns an item that the array already has, `many` does not add it and calls `fn` again with the same index:
+
+```ts
+const ports = random.many('ports', () => random.int(1024, 65535), { min: 3, unique: true })
+```
+
+Items are compared as the keys of a `Map`, so 2 objects with the same properties are different items. For objects, pass a function that returns the value that must be different:
+
+```ts
+const users = random.many(
+  'users',
+  () => ({ id: random.uuid(), name: random.pick(['Alice', 'Bob', 'Carol']) }),
+  { unique: user => user.name },
+)
+```
+
+`many` stops when `fn` returned more than 3 duplicates and more than 2 for each item of the array. It then returns the array, or throws an error if the array has fewer than `min` items.
+
+" before "In a test with [`examples`](/api/test#examples), `many`"
+            replace "Throws a `TypeError` if `label` is not a string. Throws a `RangeError` if `min` is not an integer of `0` or more, if `max` is not an integer or `Infinity`, if `min` is above `max`, or if `average` is not a finite number between `min` and `max`. Throws a `TypeError` if `fn` returns a promise, see [`span`](#span)." => "It can throw `TypeError`, `RangeError`, or an `Error` if the arguments are invalid."
+        }
+    }
+    step "The `fork` example uses plain data in place of a simulated cluster. The `fork` section keeps the rule of 1 use for each label, but no longer explains the harm of equal values. The `span` section drops 2 side notes." {
+        file "docs/api/random.md" changed {
+            replace "import { test } from 'vitest'
+
+test('the cluster elects one leader', async ({ random }) => {
+  const network = new SimulatedNetwork(random.fork('network'))
+  const faults = new FaultInjector(random.fork('faults'))
+  // a new call in `faults` does not change the delays of `network`
+  await runCluster({ network, faults })
+" => "import { expect, test } from 'vitest'
+
+test('JSON keeps users and orders', ({ random }) => {
+  const users = random.fork('users')
+  const orders = random.fork('orders')
+  const data = {
+    users: users.many('users', () => ({ id: users.uuid(), age: users.int(18, 99) })),
+    // a new call in `orders` does not change the values of `users`
+    orders: orders.many('orders', () => ({ items: orders.int(1, 5) })),
+  }
+  expect(JSON.parse(JSON.stringify(data))).toEqual(data)
+"
+            replace "Each label can be used one time on a random source." => "A label can only be used once as a random source."
+            replace "so Vitest throws an error instead:" => "so Vitest throws an error:"
+            delete "Without the error, `alice` and `bob` would get the same ID and the same age. Such copies are hard to find: the test can still pass, but it checks fewer cases than you expect. In a simulation, 2 parts with the same label get the same numbers, for example the network delays and the times of the faults, so the run explores fewer states.
+
+"
+            delete ". To use the same values again, keep the fork and use it again"
+            replace "If a library forks a random source, it should put its package name in the label, so that its labels do not conflict with the labels of the test. Vitest uses labels that start with `vitest:`, for example for [`vi.useFakeRandom`](/api/vi#vi-usefakerandom). [`vi.createRandom`](/api/vi#vi-createrandom) has no parent source, so it returns equal values for equal labels on purpose." => "A library that forks a random source should put its package name in the label. Vitest uses labels that start with `vitest:`."
+            replace "Then all values after it move 1 place: the number" => "Then the number"
+            delete "In a run that records no random values, for example a run that passes, `span` only calls `fn`.
+
+"
+        }
+    }
+    step "In the editor, the docs of 9 `RandomSource` members get a `@see` link to their section of this page. The descriptions above the links stay the same." {
+        file "packages/utils/src/random-source.ts" {
+            doc field seed in interface RandomSource
+            doc field uint32 in interface RandomSource
+            doc field bool in interface RandomSource
+            doc field pick in interface RandomSource
+            doc field weighted in interface RandomSource
+            doc field shuffle in interface RandomSource
+            doc field sample in interface RandomSource
+            doc field bytes in interface RandomSource
+            doc field uuid in interface RandomSource
+        }
+    }
+}

@@ -1,0 +1,196 @@
+step "The `urlize` filter uses new rules to find links in text. It now links `mailto:` addresses, and a domain without a scheme or `www.` can have a path or one of five more top-level domains. A URL without a scheme now gets an `https://` link. The filter also stops linking some `http://` URLs that it linked before." {
+    step "`_http_re` now decides whether a word is a web URL. A domain without a scheme or `www.` must end in one of eight listed top-level domains, and a port or path can follow it. Look twice at the lost links: `http://server1/`, `http://user@host/`, and `x.org` had a link before and are now plain text. The pattern checks only the shape of an IP address, so `http://999.999.999.999` is still a link." {
+        file "src/jinja2/utils.py" {
+            add const _http_re after { def pformat(obj): … }
+        }
+    }
+    step "The first branch that fits makes the link: web URL, `mailto:` address, plain email address, or extra scheme. A web URL without a scheme now links to `https://` instead of `http://`. The pattern ignores case but the scheme test does not, so `HTTP://example.com/a` gets the broken target `https://HTTP://example.com/a`. The text of an extra-scheme link ignores `trim_url_limit`." {
+        file "src/jinja2/utils.py" {
+            in fn urlize {
+                add {
+                    if _http_re.match(middle):
+                        if middle.startswith("https://") or middle.startswith("http://"):
+                            middle = $direct
+                        else:
+                            middle = $bare
+                    elif middle.startswith("mailto:") and _email_re.match(middle[7:]):
+                        middle = f'<a href="{middle}">{middle[7:]}</a>'
+                    elif ($is_mail):
+                        middle = $mail
+                    elif extra_schemes is not None:
+                        for scheme in extra_schemes:
+                            if middle != scheme and middle.startswith(scheme):
+                                middle = f'<a href="{middle}"{rel_attr}{target_attr}>{middle}</a>'
+                } after { if match: … } {
+                    move { (f'<a href="{middle}"{rel_attr}{target_attr}>{trim_url(middle)}</a>') } to $direct
+                    move { (f'<a href="http://{middle}"{rel_attr}{target_attr}>' f"{trim_url(middle)}</a>") } to $bare {
+                        text "http://" => "https://"
+                    }
+                    move { "@" in middle and not middle.startswith("www.") and ":" not in middle and _simple_email_re.match(middle) } to $is_mail {
+                        replace { _simple_email_re } => { _email_re }
+                    }
+                    move { f'<a href="mailto:{middle}">{middle}</a>' } to $mail
+                }
+                remove { if middle.startswith("www.") or (…): … }
+                remove { if middle.startswith("http://") or middle.startswith("https://"): … }
+                remove { if ("@" in middle and not middle.startswith("www.") and ":" not in middle and _simple_email_re.match(middle)): … }
+            }
+        }
+    }
+    step "`_email_re` replaces `_simple_email_re` and checks the address in a word with or without `mailto:`. The domain can now hold non-ASCII letters, but its last label cannot hold a hyphen. The new docstrings say that `mailto:address@example.com?cc=copy@example.com` is not recognized. The code does link it, because `\\S+` also takes the text up to the last `@`." {
+        file "src/jinja2/utils.py" {
+            move { _simple_email_re = re.compile(…) } to after { def pformat(obj): … } {
+                replace { _simple_email_re } => { _email_re }
+                replace { r"^\S+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9._-]+$" } => { r"^\S+@\w[\w.-]*\.\w+$" }
+            }
+        }
+    }
+}
+
+step "A closing bracket at the end of a URL now stays in the link when it closes a bracket inside that URL. Before, `http://example.com/a_(b)` lost its last `)`. A URL with more than one bracket pair can now take too many closing brackets." {
+    step "The loop splits each word into `head`, `middle`, and `tail` with two searches, and only `middle` is tested for a link. The tail search runs only when the word ends in one of the listed characters, to avoid backtracking. These searches replace one pattern that matched all three parts. The split at whitespace stays the same, with its pattern now inline." {
+        file "src/jinja2/utils.py" {
+            remove { _word_split_re = re.compile(…) }
+            remove { _lead_pattern = … }
+            remove { _trail_pattern = … }
+            remove { _punctuation_re = re.compile(…) }
+            in fn urlize {
+                replace { _word_split_re.split($t) } => { re.split(r"(\s+)", $t) }
+                add { head, middle, tail = "", word, "" } before { match = _punctuation_re.match(word) }
+                replace { _punctuation_re.match(word) } => { re.match(r"^([(<]|&lt;)+", middle) }
+                replace { lead, middle, trail = match.groups() } => {
+                    head = match.group()
+                    middle = middle[match.end() :]
+                }
+                add {
+                    if middle.endswith((")", ">", ".", ",", "\n", "&gt;")):
+                        match = re.search(r"([)>.,\n]|&gt;)+$", middle)
+                        if match:
+                            tail = match.group()
+                            middle = middle[: match.start()]
+                } after { if match: … }
+                remove { if lead + middle + trail != word: … }
+                add { words[i] = f"{head}{middle}{tail}" } after { if match: … }
+            }
+        }
+    }
+    step "For `()`, `<>`, and the escaped `&lt;` `&gt;`, the loop moves closing brackets from `tail` back to `middle` when `middle` has more opening ones. Other characters before the bracket move with it. The loop count uses all opening brackets and not only the unclosed ones, so it can move too many. For `(http://example.com/a_(b)_(c))`, the link wrongly takes the outer `)` too, and no test covers this." {
+        file "src/jinja2/utils.py" {
+            in fn urlize {
+                add { for start_char, end_char in ("(", ")"), ("<", ">"), ("&lt;", "&gt;"): … } after { if match: … }
+            }
+        }
+    }
+}
+
+step "Templates can link other URL schemes, such as `tel:` and `ftp:`, with the new `extra_schemes` argument of `urlize`. The policy `urlize.extra_schemes`, an environment-wide default, applies when the argument is `None`. The pull request text calls the name `extra_uri_schemes`, but the code uses `extra_schemes`." {
+    step "The new argument is last in the filter and in `utils.urlize`, so positional calls keep their meaning. The policy defaults to `None`, which means no extra schemes." {
+        file "src/jinja2/defaults.py" {
+            add { "urlize.extra_schemes": None }
+        }
+        file "src/jinja2/filters.py" {
+            in fn do_urlize {
+                add { extra_schemes=None } after { rel=None }
+                add { if extra_schemes is None: … }
+                in stmt { rv = urlize(…) } {
+                    replace { trim_url_limit } => { trim_url_limit=trim_url_limit }
+                    add { extra_schemes=extra_schemes } after { target=target }
+                }
+            }
+        }
+        file "src/jinja2/utils.py" {
+            in fn urlize { add { extra_schemes=None } after { target=None } }
+        }
+    }
+    step "The filter raises `FilterArgumentError` during the render when a scheme does not fit `_uri_scheme_re`. A scheme needs at least two characters, then a colon, then at most two slashes, so `ftp` fails and `ftp:` passes. The check also covers schemes from the policy. A direct call of `utils.urlize` has no such check, and no test covers the error." {
+        file "src/jinja2/filters.py" {
+            add const _uri_scheme_re
+            in fn do_urlize { add { for scheme in extra_schemes: … } }
+        }
+    }
+}
+
+step "`trim_url_limit` now adds `...` only when the link text is longer than the limit. Before, a text with exactly the limit length got `...` although nothing was cut. The message does not name this change, and no test covers it." {
+    file "src/jinja2/utils.py" {
+        in fn urlize {
+            replace {
+                def trim_url(x, limit=trim_url_limit):
+                    if limit is not None:
+                        return x[:limit] + ("..." if len(x) >= limit else "")
+                    return x
+            } => {
+                if trim_url_limit is not None:
+                    def trim_url(x):
+                        if len(x) > trim_url_limit:
+                            return f"{x[:trim_url_limit]}..."
+                        return x
+                else:
+                    def trim_url(x):
+                        return x
+            }
+        }
+    }
+}
+
+step "`do_urlize` collects the `rel` values in a new variable `rel_parts` instead of reusing `rel` for a set. The resulting `rel` attribute stays the same: the sorted values from the argument, `nofollow`, and the policy." {
+    step "`rel_parts` starts with the values of the `rel` argument and takes `nofollow` and the policy values. The dropped `or []` had no effect, because `split` already returns a list." {
+        file "src/jinja2/filters.py" {
+            in fn do_urlize {
+                replace { rel = set($values or []) } => { rel_parts = set($values) }
+                replace { rel.add("nofollow") } => { rel_parts.add("nofollow") }
+                replace { rel.update($p) } => { rel_parts.update($p) }
+            }
+        }
+    }
+    step "The join into the `rel` string now runs before the default for `target`. The order does not matter, because neither value depends on the other." {
+        file "src/jinja2/filters.py" {
+            in fn do_urlize {
+                move { rel = " ".join(sorted(rel)) or None } to before { if target is None: … } {
+                    replace { sorted(rel) } => { sorted(rel_parts) }
+                }
+            }
+        }
+    }
+}
+
+step "The tests prove the main new links, but not the URLs that lose their link." {
+    step "`test_urlize` checks that `example.org` links to `https://example.org`. It also checks that an email address gives the same link with and without `mailto:`." {
+        file "tests/test_filters.py" {
+            in fn test_urlize {
+                add {
+                    tmpl = env.from_string('{{ "foo example.org bar"|urlize }}')
+                    assert tmpl.render() == ('foo <a href="https://example.org" rel="noopener">' "example.org</a> bar")
+                } before { tmpl = env.from_string('{{ "foo http://www.example.com/ bar"|urlize }}') }
+                add {
+                    tmpl = env.from_string('{{ "foo mailto:email@example.com bar"|urlize }}')
+                    assert tmpl.render() == ('foo <a href="mailto:email@example.com">email@example.com</a> bar')
+                    tmpl = env.from_string('{{ "foo email@example.com bar"|urlize }}')
+                    assert tmpl.render() == ('foo <a href="mailto:email@example.com">email@example.com</a> bar')
+                }
+            }
+        }
+    }
+    step "`test_urlize_extra_schemes_parameter` passes `tel:` and `ftp:` as the argument and expects both links with `rel=\"noopener\"`. No test sets the policy." {
+        file "tests/test_filters.py" { add fn test_urlize_extra_schemes_parameter }
+    }
+    step "`test_urlize_filter_closing_punctuation` puts a URL that ends in `<desc.h>` inside parentheses. The link must keep the escaped `&gt;` and leave the outer `)` outside." {
+        file "tests/test_regression.py" { add fn test_urlize_filter_closing_punctuation }
+    }
+}
+
+step "The documents describe the new link rules, the `extra_schemes` argument, and its policy." {
+    step "The docstrings of the filter and of `utils.urlize` list the recognized forms, each parameter, and the changes for version 3.0. They say that IP addresses are validated, but the code checks only their shape." {
+        file "src/jinja2/filters.py" { doc fn do_urlize }
+        file "src/jinja2/utils.py" { doc fn urlize }
+    }
+    step "The API page says that the schemes in the policy `urlize.extra_schemes` add to the default `http://`, `https://`, and `mailto:`." {
+        file "docs/api.rst" changed {
+            insert "``urlize.extra_schemes``:\n    Recognize URLs that start with these schemes in addition to the\n    default ``http://``, ``https://``, and ``mailto:``.\n\n" before "``json.dumps_function``:\n"
+        }
+    }
+    step "The changelog announces the new rules and the switch from `http://` to `https://` for URLs without a scheme. It does not say that some URLs lose their link." {
+        file "CHANGES.rst" changed {
+            insert "-   The ``urlize`` filter recognizes ``mailto:`` links and takes\n    ``extra_schemes`` (or ``env.policies[\"urlize.extra_schemes\"]``) to\n    recognize other schemes. It tries to balance parentheses within a\n    URL instead of ignoring trailing characters. The parsing in general\n    has been updated to be more efficient and match more cases. URLs\n    without a scheme are linked as ``https://`` instead of ``http://``.\n    :issue:`522, 827, 1172`, :pr:`1195`\n" after "    built-in to the compiler. :issue:`1203`\n"
+        }
+    }
+}

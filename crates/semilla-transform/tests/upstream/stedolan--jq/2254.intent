@@ -1,0 +1,32 @@
+step "`.e0`, `.E1`, and each other `.e` or `.E` with digits after it now read an object field. Before, the lexer took the text as a number, and the program failed to compile with `Invalid numeric literal`. `.E-1` and `.E+1` now mean the field `E` minus or plus 1." {
+    step "A number must now start with a digit, or with a dot and a digit, and it can have only one dot. The old pattern also accepted a lone dot before an exponent. The lexer takes the longest match, and the earlier rule on a tie, so the number rule won on `.E-1` and `.e0`. `1.`, `.5`, and `1.e3` stay numbers. `1.2.3` still fails to compile, but now as the two adjacent numbers `1.2` and `.3`, not as one invalid number. `...foo` was an invalid number and now compiles as `..` and then the field `foo`." {
+        file "src/lexer.l" changed "[0-9.]+([eE]" => "([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE]"
+    }
+}
+
+step "`src/lexer.c`, the scanner that flex generates from `src/lexer.l`, carries the new number rule. A build without maintainer mode does not run flex and compiles this checked-in file. The fix reaches such a build only through these tables, so they must match `src/lexer.l`." {
+    step "The five state tables encode the new number pattern. The automaton has one more state, so the numbers of the later states move. The character classes and the rule actions stay the same." {
+        file "src/lexer.c" {
+            replace { yy_accept[157] } => { yy_accept[158] }
+            replace { 47, 47, 18, 28, 0, 31 } => { 47, 18, 28, 39, 39, 0, 31 }
+            replace { 47, 0, 39, 30, 39, 34 } => { 47, 30, 39, 0, 39, 34 }
+            replace var yy_base
+            replace var yy_def
+            replace var yy_nxt
+            replace var yy_chk
+        }
+    }
+    step "The scan loops use the limits of the new tables. Template states now start at 158, the jam state (no further match) is 157, and the base value that ends a match is 320." {
+        file "src/lexer.c" {
+            rewrite { yy_current_state >= 157 } => { yy_current_state >= 158 }
+            replace { yy_base[yy_current_state] != 321 } => { yy_base[yy_current_state] != 320 }
+            replace { yy_current_state == 156 } => { yy_current_state == 157 }
+        }
+    }
+}
+
+step "A new case in `tests/jq.test` proves that `.e0` and `.E1` return the fields `e0` and `E1`. It also proves that `.E-1` and `.E+1` return 2 and 4 when the field `E` is 3. No new case covers malformed numbers such as `1.2.3`." {
+    file "tests/jq.test" changed {
+        insert ".e0, .E1, .E-1, .E+1\n{\"e0\": 1, \"E1\": 2, \"E\": 3}\n1\n2\n2\n4\n\n" before "[.[]|.foo?]\n[1,[2]"
+    }
+}

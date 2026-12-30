@@ -1,0 +1,53 @@
+step "The benchmarks now measure the decoder and the encoder on all valid files of toml-test, the TOML test suite that is embedded in this repository. Before, one benchmark decoded one small document, and no benchmark measured the encoder. The library code does not change. The new file needs Go 1.16 or newer, so Go 1.13 to 1.15 now have no benchmark." {
+    step "The old `BenchmarkDecode` goes away. It decoded a fixed document into a typed struct on each supported Go version. The new benchmark has the same name but a different input, a different target type, and sub-benchmarks. Old and new results are not comparable." {
+        file "decode_test.go" { remove fn BenchmarkDecode }
+    }
+    step "The new test file is in the external package `toml_test`, so it uses only the public API. Its build tag limits it to Go 1.16 or newer, the first version with `io/fs` and embedded files. A commented-out copy of `duration.UnmarshalText` has no effect." {
+        add file "bench_test.go"
+    }
+    step "`BenchmarkDecode` runs one sub-benchmark for each directory below `valid/`. Files directly in `valid/` form the group `top`. One iteration decodes each file of the group into a new `map[string]interface{}`. The loop ignores decode errors, so a file that fails still counts in the time." {
+        file "bench_test.go" { add fn BenchmarkDecode }
+    }
+    step "`BenchmarkEncode` uses the same groups, but it decodes the files before the timer starts. A decode error there stops the benchmark. A file that the encoder refuses is logged and left out of the measurement. Look twice at the buffer: the loop never resets it, so the result includes the cost of its growth." {
+        file "bench_test.go" { add fn BenchmarkEncode }
+    }
+    step "`BenchmarkExample` measures `_example/example.toml` with a typed struct, in the sub-benchmarks `decode` and `encode`. It first decodes and encodes the file one time, and an error there stops it. The encode loop resets its buffer in each iteration." {
+        file "bench_test.go" {
+            add fn BenchmarkExample unlike { if err != nil { … } }: "the usual error check of a benchmark; the old one tested the decode of the fixed document"
+        }
+    }
+    step "The types and `fmtTime.String` are a second copy of code in `_example/example.go`, and nothing keeps the two equal. This `example` struct has no `Desc` and no `Floats` field, so the benchmark parses these two keys but does not store or encode them. The type `duration` is commented out here, because `example_test.go` in the same package already declares it." {
+        file "bench_test.go" {
+            add { type ( example struct { … } … ) }
+            add fn String
+        }
+    }
+}
+
+step "A new example program and document in `_example/` replace the ones in `_examples/`. The new document shows most features of TOML. The program prints the decoded fields, the type of each key, and the keys that no struct field takes. No test checks this output." {
+    step "The new document has integers in several bases, floats, five date and time forms, durations, inline tables, and arrays of tables. The table `[undecoded]` has no field in the program on purpose, to show `MetaData.Undecoded()`." {
+        add file "_example/example.toml"
+    }
+    step "The program reads `example.toml` in the current directory. If that file is not there, it reads `_example/example.toml`, so it also runs from the root of the repository. A read or decode error now goes to standard error with exit code 1. The old program printed it to standard output and ended with code 0. `duration` parses strings such as `4m49s`. `fmtTime` prints a datetime with hour 0 as only a date, so a datetime at 00:30 loses its clock part. It also prints a zone after local dates and times, which have no zone in the document." {
+        add file "_example/example.go"
+    }
+    step "The old program and its document go away. They showed the `owner`, `database`, `servers`, and `clients` tables of the TOML specification." {
+        remove file "_examples/example.go"
+        remove file "_examples/example.toml"
+    }
+}
+
+step "The other six documents in `_examples/` go away, because the author finds them not very useful. No Go code in the repository reads them. Two of them, `invalid.toml` and `invalid-apples.toml`, showed a deliberate error." {
+    step "These are the document with difficult strings and comments, the one with an implicit table, the two invalid ones, and the two short ones from the README." {
+        remove file "_examples/hard.toml"
+        remove file "_examples/implicit.toml"
+        remove file "_examples/invalid-apples.toml"
+        remove file "_examples/invalid.toml"
+        remove file "_examples/readme1.toml"
+        remove file "_examples/readme2.toml"
+    }
+}
+
+step "The README names the new directory `_example/`. Its sentence is no longer true: it promises a working example of the code above it. That code still shows the old `tomlConfig` types, and the new example does not contain them." {
+    file "README.md" changed "`_examples/example" => "`_example/example"
+}

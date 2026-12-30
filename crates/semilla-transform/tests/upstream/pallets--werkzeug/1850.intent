@@ -1,0 +1,67 @@
+step "The new public function `werkzeug.utils.send_file` builds a response that serves a file from a path or from a binary file-like object. It is adapted from Flask, and it takes the WSGI `environ` of the request as an optional argument. By default the response is publicly cacheable for 12 hours, and conditional and range handling is off. No test covers the ETag, the cache headers, `conditional`, or a range request." {
+    step "Without `mimetype`, the type is guessed from `attachment_filename` or the base name of the path, and a missing name raises `ValueError`. `as_attachment=True` adds `Content-Disposition` with that name, and raises `TypeError` when there is none. With `use_x_sendfile=True` and a path, the body is empty and the `X-Sendfile` header names the path. Otherwise `wrap_file` streams the file, and a text-mode object raises `ValueError`. Only a path gets an ETag, made from its mtime, its size, and a checksum of the path string. `Last-Modified` comes from `last_modified`, or from the mtime when `send_file` opens the path itself, so not with `X-Sendfile`. `conditional=True` can give 304, 412, or 206, and an invalid range closes the file and raises `RequestedRangeNotSatisfiable`. Look twice: `conditional=True` without `environ` raises `TypeError` only after a path is open, and that file is not closed." {
+        file "src/werkzeug/utils.py" {
+            add fn send_file
+        }
+    }
+    step "`utils` now imports `datastructures`, `exceptions`, `urls`, and `wsgi` when it loads. The `wrappers` package imports `utils`, so `send_file` imports the default `Response` class inside its body." {
+        file "src/werkzeug/utils.py" {
+            add { import io … import mimetypes }
+            add { import unicodedata }
+            add { from time import time … from zlib import adler32 }
+            add { from .datastructures import Headers … from .wsgi import wrap_file }
+        }
+    }
+}
+
+step "The new tests cover the source of the body, the MIME type, `X-Sendfile`, an explicit `last_modified`, and the attachment name." {
+    step "A `str` path and a `pathlib.Path` to the new `index.html` both give the type `text/html` and the exact bytes of the file." {
+        add file "tests/res/index.html"
+        file "tests/test_send_file.py" {
+            add fn test_path
+        }
+    }
+    step "With a path, `use_x_sendfile=True` sets the header to the path and leaves the body empty. With a file object, the same flag has no effect: the body is sent and the header is absent." {
+        file "tests/test_send_file.py" {
+            add fn test_x_sendfile
+            add fn test_object
+        }
+    }
+    step "A `datetime` passed as `last_modified` reaches the client in `Last-Modified`, although the docstring describes the argument as seconds." {
+        file "tests/test_send_file.py" {
+            add fn test_last_modified
+        }
+    }
+    step "A `BytesIO` with no name and no `mimetype` raises `ValueError`. With `attachment_filename=\"test.txt\"`, its type is `text/plain`." {
+        file "tests/test_send_file.py" {
+            add fn test_object_without_mimetype
+            add fn test_object_mimetype_from_attachment
+        }
+    }
+    step "A file opened in text mode and a `StringIO` raise `ValueError`. The test passes the path of the test file as the second argument, which is `environ`. The error comes before `environ` is used." {
+        file "tests/test_send_file.py" {
+            add fn test_text_mode_fails
+        }
+    }
+    step "An ASCII attachment name gives only `filename`. A non-ASCII name also gives a percent-encoded `filename*`, in which `:` and `/` are escaped too. Characters with no ASCII form are dropped from the fallback, so `те:/ст` becomes `:/`." {
+        file "tests/test_send_file.py" {
+            add fn test_non_ascii_filename
+        }
+    }
+    step "The rest of the test module is its imports and the paths of two resource files, resolved from the directory of the module. The tests send `index.html` by path and open the existing `test.txt` as a file object." {
+        add file "tests/test_send_file.py"
+    }
+}
+
+step "The documentation announces `send_file`." {
+    step "The changelog lists the function with issue 265 and pull request 1850." {
+        file "CHANGES.rst" changed {
+            insert "-   Add ``send_file`` to generate a response that serves a file, based\n    on Flask's implementation. :issue:`265`, :pr:`1850`\n" after "the order used when calling it. :pr:`1085`\n"
+        }
+    }
+    step "The page of general helpers shows the docstring of `send_file` after `append_slash_redirect`." {
+        file "docs/utils.rst" changed {
+            insert ".. autofunction:: send_file\n\n" before ".. autofunction:: import_string\n"
+        }
+    }
+}

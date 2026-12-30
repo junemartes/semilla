@@ -1,0 +1,167 @@
+step "Jdbi now creates generated SQL objects through a `GeneratedSqlObjectProvider` service, not through a reflective lookup of the generated class by name. The purpose is that a `@GenerateSqlObject` type works in a GraalVM native image without hand-written reflection metadata. A type that an older generator compiled has no provider. It now fails until it is recompiled." {
+    step "`GeneratedSqlObjectProvider` is a new public `@Alpha` interface that connects one extension type to its generated classes. An extension type is the DAO interface or abstract class that carries `@GenerateSqlObject`. The provider lists the methods that need handlers, and it creates the attached and the on-demand object. The generator writes the implementations, so application code does not implement it." {
+        add file "sqlobject/src/main/java/org/jdbi/v3/sqlobject/GeneratedSqlObjectProvider.java"
+    }
+    file "sqlobject/src/main/java/org/jdbi/v3/sqlobject/GeneratorSqlObjectFactory.java" {
+        step "`loadProvider` asks the `ServiceLoader` for providers through the class loader of the extension type. It returns the first one whose `extensionType()` is that exact class. With no match it throws `UnableToCreateSqlObjectException`, and the message asks for a compile with the current generator. A broken service entry before the match raises a `ServiceConfigurationError`, which is not wrapped as lookup errors were before." {
+            add { import java.util.ServiceLoader; }
+            add fn loadProvider
+        }
+        step "`findProvider` caches one provider for each extension type. This cache replaces the two caches of constructor handles for the attached and the on-demand class." {
+            replace { private final ConcurrentMap<Class<?>, MethodHandleHolder<?>> attachedTypeCache = new ConcurrentHashMap<>(); } => { private final ConcurrentMap<Class<?>, GeneratedSqlObjectProvider> providerCache = new ConcurrentHashMap<>(); }
+            remove field onDemandTypeCache
+            add fn findProvider
+        }
+        step "`attach` and `onDemand` call the provider, which runs a plain `new` in generated code. The arguments are the same as before." {
+            in fn attach {
+                replace { attachedTypeCache.computeIfAbsent(extensionType, GeneratorSqlObjectFactory::getGeneratedClass).invoke(handle -> handle.invokeExact(extensionMetaData, handleSupplier, instanceConfig)) } => { findProvider(extensionType).createInstance(extensionMetaData, handleSupplier, instanceConfig) }
+            }
+            in fn onDemand {
+                replace { onDemandTypeCache.computeIfAbsent(extensionType, GeneratorSqlObjectFactory::getOnDemandClass).invoke(handle -> handle.invokeExact(jdbi)) } => { findProvider(extensionType).createOnDemand(jdbi) }
+            }
+        }
+        step "The factory gives the methods of the provider to the metadata builder, so the builder does not call `getMethods()` on the type. The list holds only the methods that the type declares itself, plus `getHandle` and `withHandle`. The builder no longer finds handlers for other inherited methods or checks them for ambiguity. The message says that no reflection remains, but `super.buildExtensionMetadata` still searches the type for `@Definition` fields and methods by reflection." {
+            add fn buildExtensionMetadata
+        }
+        step "The lookup by class name goes away, with its constructor signatures and its imports. There is no fallback to it for classes without a provider." {
+            remove { import org.jdbi.v3.core.internal.JdbiClassUtils; }
+            remove { import org.jdbi.v3.core.internal.JdbiClassUtils.MethodHandleHolder; }
+            remove field EXTENSION_TYPES
+            remove field ON_DEMAND_TYPES
+            remove fn getGeneratedClass
+            remove fn getOnDemandClass
+            remove fn loadGeneratedClass
+            remove fn getGeneratedClassName
+            remove fn getOnDemandClassName
+        }
+        step "The class comment names the service as the way to find generated classes." {
+            doc class GeneratorSqlObjectFactory
+        }
+    }
+}
+
+step "The generator, an annotation processor, now writes a nested `Provider` class into `FooImpl`, the class that it generates for a type `Foo`. It registers each provider in `META-INF/services`. The registration merges with an existing service file. Look twice at that merge: it keeps the entries of deleted types, and no test covers it." {
+    file "generator/src/main/java/org/jdbi/v3/generator/GenerateSqlObjectProcessor.java" {
+        step "`buildProvider` writes the four methods of the provider. `extensionType` returns the class literal, and the two create methods call the constructors of `FooImpl` and `FooImpl.OnDemand`. `extensionMethods` returns the static `Method` fields of `FooImpl`, whose names `methodFields` collects. Those fields still get their values from `JdbiClassUtils.methodLookup`, a reflective lookup by method name." {
+            add field PROVIDER_CLASS_NAME
+            add field methodFields
+            in fn addImplementationMethod { add { methodFields.add(methodField); } }
+            add fn buildProvider
+            in fn writeFile { add { implementationBuilder.addType(buildProvider()); } }
+            add { import com.squareup.javapoet.ClassName; }
+            add { import com.squareup.javapoet.ParameterizedTypeName; }
+            add { import com.squareup.javapoet.WildcardTypeName; }
+            add { import java.util.ArrayList; }
+        }
+        step "The processor collects the binary name of each provider, such as `a.b.FooImpl$Provider`, and the source element that caused it. `writeFile` reports a failed write of `FooImpl` only as a warning, so the name is then registered without a class from this run." {
+            add field providerClassNames
+            add field providerOriginatingElements
+            in fn generateSourceFile {
+                add { providerClassNames.add(sqlObjectFile.getProviderClassName()); }
+                add { providerOriginatingElements.add(element); }
+            }
+            add fn getProviderClassName
+            add { import java.util.LinkedHashSet; }
+        }
+        step "In the last processing round, `writeProviderServiceFile` writes the old entries first and then the new ones, without duplicates. It does nothing when this run generated no class. A failed write is a compile error." {
+            add field PROVIDER_SERVICE_FILE
+            in fn process { add { if (roundEnv.processingOver()) { … } } }
+            add fn writeProviderServiceFile
+            add { import javax.tools.FileObject; }
+            add { import javax.tools.StandardLocation; }
+            add { import org.jdbi.v3.sqlobject.GeneratedSqlObjectProvider; }
+        }
+        step "`readExistingProviderServiceFile` keeps the entries of an earlier run, because an incremental build can compile only some of the types. The entry of a deleted or renamed type also stays. At run time such an entry can stop the `ServiceLoader` before it reaches a valid provider. A file that exists but cannot be opened counts as missing, so its entries are lost without a message." {
+            add fn readExistingProviderServiceFile
+            add { import java.io.BufferedReader; }
+            add { import java.io.InputStreamReader; }
+            add { import java.nio.charset.StandardCharsets; }
+            add { import java.util.Collection; }
+        }
+    }
+}
+
+step "`ExtensionMetadata.Builder` accepts the methods of an extension type from the caller. The builder collects the handlers for these methods. Without supplied methods it discovers them by reflection as before, but now in `build()` and not in the constructor. The ambiguity error therefore also comes later, for every extension type." {
+    file "core/src/main/java/org/jdbi/v3/core/extension/ExtensionMetadata.java" {
+        in class Builder {
+            step "The new `@Alpha` method `setExtensionTypeMethods` copies the given methods and replaces discovery completely. The field stays `null` until the caller or `build()` sets it." {
+                move { private final Collection<Method> extensionTypeMethods = new HashSet<>(); } to after { private final Optional<Method> finalizer; } {
+                    replace { private final Collection<Method> extensionTypeMethods = new HashSet<>(); } => { private Collection<Method> extensionTypeMethods; }
+                }
+                add fn setExtensionTypeMethods
+            }
+            step "The reflective discovery leaves the constructor and becomes `discoverExtensionTypeMethods`. It still joins `getMethods()` and `getDeclaredMethods()`." {
+                add {
+                    private Collection<Method> discoverExtensionTypeMethods() {
+                        Collection<Method> methods = new HashSet<>();
+                        $..calls
+                        return methods;
+                    }
+                } {
+                    move { this.extensionTypeMethods.addAll(Arrays.asList(extensionType.getMethods())); this.extensionTypeMethods.addAll(Arrays.asList(extensionType.getDeclaredMethods())); } to $calls {
+                        rewrite { this.extensionTypeMethods } => { methods }
+                    }
+                }
+            }
+            step "`build()` runs the discovery only when no methods were supplied. The check for two methods with the same signature moves here from the constructor. It now runs on supplied methods too, and it ignores ambiguous methods that the caller did not supply." {
+                in fn build { add { if (extensionTypeMethods == null) { … } extensionTypeMethods.stream()…; } }
+                move { this.extensionTypeMethods.stream()…; } to fn build {
+                    replace { this.extensionTypeMethods } => { extensionTypeMethods }
+                }
+            }
+        }
+    }
+}
+
+step "New tests cover the provider, its absence, and the supplied methods. No test covers an incremental compile or a stale service entry." {
+    step "`GeneratedProviderTest` runs with proxies disabled. It proves that the `ServiceLoader` finds providers for exactly the five generated types of the module. It also proves that the provider of `ProviderDao` reports its three methods plus `getHandle` and `withHandle`. `attach` returns a `ProviderDaoImpl`, and `onDemand` returns a `ProviderDaoImpl.OnDemand`. Both run SQL against H2." {
+        add file "generator/src/test/java/org/jdbi/v3/generator/GeneratedProviderTest.java"
+    }
+    step "`TestGeneratedSqlObjectProvider` uses a type that no generator processed. `attach` and `onDemand` must both throw `UnableToCreateSqlObjectException`. For `attach`, the message must name the provider interface, the type, and `jdbi3-generator`." {
+        add file "sqlobject/src/test/java/org/jdbi/v3/sqlobject/TestGeneratedSqlObjectProvider.java"
+    }
+    step "`TestExtensionMetadataBuilder` proves that discovery stays the default and that supplied methods replace it. Static methods get no handler, whether they are discovered or supplied. Ambiguous methods fail in both cases. An ambiguous type passes when the caller supplies only one of the two methods." {
+        add file "core/src/test/java/org/jdbi/v3/core/extension/TestExtensionMetadataBuilder.java"
+    }
+}
+
+step "The native-image test module now runs the generator tests, without metadata entries for the generated classes. This is the check that the new path works in an image." {
+    step "`native-tests` depends on the generator and on its test jar. The module scans every test jar on its class path, so the generator tests join the native run." {
+        file "native-tests/pom.xml" changed {
+            insert "        <dependency>\n            <groupId>org.jdbi</groupId>\n            <artifactId>jdbi3-generator</artifactId>\n            <scope>test</scope>\n        </dependency>\n" before "        <dependency>\n            <groupId>org.jdbi</groupId>\n            <artifactId>jdbi3-guava</artifactId>\n            <scope>test</scope>\n"
+            insert "        <dependency>\n            <groupId>org.jdbi</groupId>\n            <artifactId>jdbi3-generator</artifactId>\n            <version>${project.version}</version>\n            <type>test-jar</type>\n            <scope>test</scope>\n        </dependency>\n" before "        <dependency>\n            <groupId>org.jdbi</groupId>\n            <artifactId>jdbi3-guava</artifactId>\n            <version>${project.version}</version>\n"
+        }
+    }
+    step "The test metadata loses the five constructor entries for the DAO types and their generated classes. The entry for `GeneratorConfig`, a configuration class of the tests, stays because Jdbi still creates it by reflection." {
+        file "generator/src/test/resources/META-INF/native-image/org.jdbi/jdbi3-generator/reachability-metadata.json" changed {
+            delete "    {\"type\":\"org.jdbi.v3.generator.AbstractClassDaoImpl\",\"methods\":[{\"name\":\"<init>\",\"parameterTypes\":[\"org.jdbi.v3.core.extension.ExtensionMetadata\",\"org.jdbi.v3.core.extension.HandleSupplier\",\"org.jdbi.v3.core.config.ConfigRegistry\"]}]},\n    {\"type\":\"org.jdbi.v3.generator.BazDaoImpl\",\"methods\":[{\"name\":\"<init>\",\"parameterTypes\":[\"org.jdbi.v3.core.extension.ExtensionMetadata\",\"org.jdbi.v3.core.extension.HandleSupplier\",\"org.jdbi.v3.core.config.ConfigRegistry\"]}]},\n    {\"type\":\"org.jdbi.v3.generator.InterfaceDao\",\"methods\":[{\"name\":\"<init>\",\"parameterTypes\":[\"org.jdbi.v3.core.extension.ExtensionMetadata\",\"org.jdbi.v3.core.extension.HandleSupplier\",\"org.jdbi.v3.core.config.ConfigRegistry\"]}]},\n    {\"type\":\"org.jdbi.v3.generator.InterfaceDaoImpl\",\"methods\":[{\"name\":\"<init>\",\"parameterTypes\":[\"org.jdbi.v3.core.extension.ExtensionMetadata\",\"org.jdbi.v3.core.extension.HandleSupplier\",\"org.jdbi.v3.core.config.ConfigRegistry\"]}]},\n    {\"type\":\"org.jdbi.v3.generator.InterfaceDaoImpl$OnDemand\",\"methods\":[{\"name\":\"<init>\",\"parameterTypes\":[\"org.jdbi.v3.core.Jdbi\"]}]},\n"
+        }
+    }
+    step "`IsolatedClassLoaderTest` is disabled in a native image, because it defines classes at run time. Lookup through a separate class loader is therefore tested only on the JVM." {
+        file "generator/src/test/java/org/jdbi/v3/generator/IsolatedClassLoaderTest.java" {
+            add { import org.junit.jupiter.api.condition.DisabledInNativeImage; }
+            add { @DisabledInNativeImage }
+        }
+    }
+    step "The test helper `IsolatingClassLoader` now throws `UnsupportedOperationException` in a native image. Without this, the isolation would be silently absent and a test would fail on an unrelated assertion. `NativeImageDetector` recognizes the image by the system property `org.graalvm.nativeimage.imagecode`." {
+        add file "core/src/test/java/org/jdbi/v3/core/internal/NativeImageDetector.java"
+        file "core/src/test/java/org/jdbi/v3/core/internal/IsolatingClassLoader.java" {
+            doc class IsolatingClassLoader
+            in fn IsolatingClassLoader { add { if (NativeImageDetector.inNativeImage()) { … } } }
+        }
+    }
+}
+
+step "The documents announce native-image support for generated SQL objects and the need to recompile classes from versions before 3.55.0." {
+    step "The manual describes the provider in the generator section. The native-image section says that generated SQL objects need no reachability metadata. That is broader than the code: `@Definition` members of a type are still found by reflection." {
+        file "docs/src/adoc/index.adoc" changed {
+            insert "The generator also registers a link:{jdbidocs}/sqlobject/GeneratedSqlObjectProvider.html[GeneratedSqlObjectProvider^] for each generated class through the `ServiceLoader`.\nJdbi uses the provider to create instances and to find the extension methods without reflection.\nGenerated SQL objects therefore work in a <<GraalVM Native Image>> without reachability metadata.\nClasses generated by a Jdbi version before 3.55.0 have no provider. Recompile them with the current generator.\n\n" before "=== GraalVM Native Image\n"
+            insert "SQL objects that use the <<generator, code generator>> need no reachability metadata.\nThe generator registers each implementation with the `ServiceLoader`, which native-image supports without configuration.\n\n" before "Learn more about https://www.graalvm.org/reference-manual/native-image/"
+        }
+    }
+    step "The release note also announces `GeneratedSqlObjectProvider` and `ExtensionMetadata.Builder#setExtensionTypeMethods`." {
+        file "RELEASE_NOTES.md" changed {
+            insert "- generator: generated SQL objects work in a GraalVM native image without reachability metadata. The\n  generator now registers a `GeneratedSqlObjectProvider` (Alpha) for each generated class through the\n  `ServiceLoader`, and Jdbi uses it instead of a reflective lookup by class name. Classes generated by an\n  older Jdbi version must be recompiled. `ExtensionMetadata.Builder#setExtensionTypeMethods`\n  lets an extension factory supply the extension methods instead of discovering them by reflection. (#2474)\n" before "- Fix PreparedBatch NPE when rows bind different runtime types"
+        }
+    }
+}

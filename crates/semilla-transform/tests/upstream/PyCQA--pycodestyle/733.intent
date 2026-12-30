@@ -1,0 +1,110 @@
+step "The `blank_lines` check (E301 to E306) reads its two limits from the new module dict `BLANK_LINES_CONFIG`. Before, the numbers were fixed in the code. Python code that uses pycodestyle can now overwrite the limits, for example with 3 and 2. The defaults stay 2 for top-level code and 1 for methods, and no command-line or config-file option is added." {
+    step "`top_level` is the limit for top-level classes and functions. `method` is the limit for methods and nested definitions. The check reads the dict on each call, so a change at run time applies to the whole process." {
+        file "pycodestyle.py" {
+            add const BLANK_LINES_CONFIG
+            in fn blank_lines {
+                add {
+                    top_level_lines = BLANK_LINES_CONFIG['top_level']
+                    method_lines = BLANK_LINES_CONFIG['method']
+                } before { if line_number < 3 and not previous_logical: … }
+            }
+        }
+    }
+    step "The check still skips code at the start of a file, now up to line `top_level`. E303 reports more than `top_level` blank lines, or exactly `method + 1` before indented code. Look twice at the exact comparison: with limits 4 and 1, E303 misses 3 or 4 blank lines before indented code. The defaults leave no such gap." {
+        file "pycodestyle.py" {
+            in fn blank_lines {
+                replace { line_number < 3 } => { line_number < top_level_lines + 1 }
+                replace { blank_lines > 2 or (indent_level and blank_lines == 2) } => { (blank_lines > top_level_lines or (indent_level and blank_lines == method_lines + 1)) }
+            }
+        }
+    }
+    step "E302 and E305 compare the blank lines before top-level code with `top_level`, and their messages print that limit. With the default limit, the conditions and the messages are the same as before." {
+        file "pycodestyle.py" {
+            in fn blank_lines {
+                replace { elif blank_before != 2: $..body } => { elif blank_before != top_level_lines: $..body }
+                replace { "E302 expected 2 blank lines, found %d" % blank_before } => {
+                    "E302 expected %s blank lines, found %d" % (top_level_lines, blank_before)
+                }
+                replace { logical_line and not indent_level and blank_before != 2 and … } => { logical_line and not indent_level and blank_before != top_level_lines and … }
+                replace { "E305 expected 2 blank lines after " "class or function definition, found %d" % blank_before } => {
+                    "E305 expected %s blank lines after " "class or function definition, found %d" % (top_level_lines, blank_before)
+                }
+            }
+        }
+    }
+    step "E301 and E306 print the `method` limit, but the text `found 0` stays fixed. With a limit of 2 and one blank line, the E301 message is wrong: it says `expected 2 blank line, found 0`. With the default limit, both texts are the same as before." {
+        file "pycodestyle.py" {
+            in fn blank_lines {
+                replace { "E306 expected 1 blank line before a " "nested definition, found 0" } => {
+                    "E306 expected %s blank line before a " "nested definition, found 0" % (method_lines,)
+                }
+                replace { "E301 expected 1 blank line, found 0" } => { "E301 expected %s blank line, found 0" % (method_lines,) }
+            }
+        }
+    }
+    step "The backward search for an enclosing `def`, which selects E306 or E301, now starts at index `line_number - top_level`. The old 2 was an index offset to the line above, not a number of blank lines. With a limit of 4 or more, the search can skip the enclosing `def`, and the check then reports E301 in place of E306. No test covers this search with changed limits." {
+        file "pycodestyle.py" {
+            in fn blank_lines {
+                replace { line_number - 2 } => { line_number - top_level_lines }
+            }
+        }
+    }
+}
+
+step "The condition for E301 and E306 now accepts only exactly `method` blank lines before an indented definition, where it accepted any number above 0 before. The first definition in a block and a definition after a docstring stay exempt. This changes a result with the default limits, although the pull request says that it only extracts variables. When two blank lines and a comment stand between two methods, the second method now gets E301 with the wrong text `found 0`, and no test covers this." {
+    file "pycodestyle.py" {
+        in fn blank_lines {
+            replace { not (blank_before or …) } => { not (blank_before == method_lines or …) }
+        }
+    }
+}
+
+step "New unit tests run the check on source text in memory and compare the exact code, line, and column of each error. They cover the default limits and the limits 3 and 2 of the Twisted coding style." {
+    step "`InMemoryReport` is a report class that stores each error as `code:line:column` and prints nothing. It stores an error before the base class applies the ignore list, so an ignored code can be in the list too." {
+        file "testsuite/support.py" { add class InMemoryReport }
+    }
+    step "The new test file has a base class whose `check` method runs a default `StyleGuide` on a string and returns the stored errors." {
+        add file "testsuite/test_blank_lines.py"
+    }
+    step "`TestBlankLinesDefault` proves the results with the limits 2 and 1. At the start of a file, 0 to 2 blank lines pass and 3 give E303. Too few blank lines give E301 before a method, E302 before a top-level definition, and E305 after one. Too few before a nested function or class give E306. Too many give E303, and a blank line after a decorator gives E304. Comments do not replace the missing blank lines." {
+        file "testsuite/test_blank_lines.py" { add class TestBlankLinesDefault }
+    }
+    step "`TestBlankLinesTwisted` sets the limits to 3 and 2 in `setUp`, and `tearDown` restores them. It proves E302 for too few and E303 for too many blank lines at the top level. It also proves that 3 and 2 blank lines pass. It has no failing case for E301, E304, E305, or E306. `test_initial_lines_one_blanks` claims fewer than 3 initial blank lines, but its input has 3, the same as the next test." {
+        file "testsuite/test_blank_lines.py" { add class TestBlankLinesTwisted }
+    }
+    step "`suite()`, which `python setup.py test` runs, now includes the two new test classes." {
+        file "testsuite/test_all.py" {
+            in fn suite {
+                replace { from testsuite import test_api, test_parser, test_shell, test_util } => {
+                    from testsuite import (
+                        test_api,
+                        test_blank_lines,
+                        test_parser,
+                        test_shell,
+                        test_util,
+                    )
+                }
+                add { suite.addTest(unittest.makeSuite(test_blank_lines.TestBlankLinesDefault)) }
+                add { suite.addTest(unittest.makeSuite(test_blank_lines.TestBlankLinesTwisted)) }
+            }
+        }
+    }
+}
+
+step "The contributor guide now explains the two kinds of tests and how to run each one, also for a single test or file." {
+    step "It names the `unittest` tests and the functional tests that pycodestyle runs itself." {
+        file "CONTRIBUTING.rst" changed {
+            insert "The current tests are written in 2 styles:\n\n* standard xUnit based only on stdlib unittest\n  (can be executed with nose)\n* functional test using a custom framework and executed by the\n  pycodestyle itself when installed in dev mode.\n\n\n" before ".. _virtualenv: http"
+        }
+    }
+    step "The `unittest` tests run with `python setup.py test`, or with `nosetests` for one test or for coverage. One comment line in the example starts with `$ $` in place of `$ #`, so a reader who copies it gets an error." {
+        file "CONTRIBUTING.rst" changed {
+            insert "Running unittest\n~~~~~~~~~~~~~~~~\n\nWhile the tests are writted using stdlib `unittest` module, the existing\ntest include unit, integration and functional tests.\n\nThere are a couple of ways to run the tests::\n\n    $ python setup.py test\n    $ # Use nose to run specific test\n    $ nosetests \\\n    >    testsuite.test_blank_lines:TestBlankLinesDefault.test_initial_no_blank\n    $ # Use nose to run a subset and check coverage, and check the resulting\n    $ $ cover/pycodestyle_py.html in your browser\n    $ nosetests --with-coverage --cover-html -s testsuite.test_blank_lines\n\n\n" before ".. _virtualenv: http"
+        }
+    }
+    step "The functional tests run with `pycodestyle --testsuite` and a folder or a file, after `pip install -e .`." {
+        file "CONTRIBUTING.rst" changed {
+            insert "Running functional\n~~~~~~~~~~~~~~~~~~\n\nWhen installed in dev mode, pycodestyle will have the `--testsuite`\noption which can be used to run the tests::\n\n    $ pip install -e .\n    $ # Run all tests.\n    $ pycodestyle --testsuite testsuite\n    $ # Run a subset of the tests.\n    $ pycodestyle --testsuite testsuite/E30.py\n\n\n" before ".. _virtualenv: http"
+        }
+    }
+}

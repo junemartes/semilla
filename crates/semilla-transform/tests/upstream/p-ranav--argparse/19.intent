@@ -1,0 +1,171 @@
+step "Each argument now takes all its values from one unbroken run of tokens. Before, an option could stand between two values of one positional argument, and the parser collected the rest later. Unknown options and every repeated argument now throw, which the message does not say. The unchanged README still shows `./main 1 -abc 3.14 2.718 2 --files a.txt b.txt c.txt 3`, which now throws." {
+    step "With enough tokens left, the new `Argument::consume` stores exactly `mNumArgs` of them and throws if one starts with `-`. This rule also covers options: `--num -5` and `--file -` worked before and now throw, and no test covers this. With too few tokens left it throws, except that an argument with a default reads nothing and leaves the tokens to other arguments. Before, an option with a default kept the few values that it read. A second use of one argument throws `Duplicate argument`, also in a second `parse_args` call, because nothing resets `mIsUsed`." {
+        file "include/argparse.hpp" {
+            add fn consume before { void validate() const { … } }
+        }
+    }
+    step "`parse_args_internal` is now one function that walks the vector of tokens with an iterator, and `consume` returns the next position. The overload that turned the vector into a `char*` array is gone. The loop starts at `std::next(begin)`, so an empty vector or `argc == 0` is now undefined behavior. Before, the loop did not run for that input." {
+        file "include/argparse.hpp" {
+            remove { void parse_args_internal(const std::vector<std::string>& aArguments) { … } }
+            replace { void parse_args_internal(int argc, const char * const argv[]) { $..b } } => {
+                void parse_args_internal(const std::vector<std::string>& aArguments) {
+                    $..b
+                }
+            }
+            replace { if (mProgramName.empty() && argc > 0) mProgramName = argv[0]; } => {
+                if (mProgramName.empty() && !aArguments.empty()) {
+                    mProgramName = aArguments.front();
+                }
+                auto end = std::end(aArguments);
+            }
+            replace { for (int i = 1; i < argc; i++) { $..b } } => {
+                auto positionalArgumentIt = std::begin(mPositionalArguments);
+                for (auto it = std::next(std::begin(aArguments)); it != end;) {
+                    $..b
+                }
+            } unlike { std : : begin ( mPositionalArguments … ) }: "the start of the new iterator; the removed code validated the list"
+            replace { auto tCurrentArgument = std::string(argv[i]); } => { const auto& tCurrentArgument = *it; }
+        }
+    }
+    step "A token without a leading `-` now always goes to the next positional argument, even when it equals a registered name. A known option goes to `consume`, and a group such as `-abc` calls it for each letter in order. Any other token, or an unknown letter in a group, throws `Unknown argument`; before, it printed a warning and parsing went on. `-h` inside a group such as `-ah` no longer throws `help called`: it only sets `-h` to true." {
+        file "include/argparse.hpp" {
+            replace { auto tIterator = mArgumentMap.find(argv[i]); } => {
+                if (Argument::is_positional(tCurrentArgument)) {
+                    if (positionalArgumentIt == std::end(mPositionalArguments)) {
+                        throw std::runtime_error("Maximum number of positional arguments exceeded");
+                    }
+                    auto tArgument = *(positionalArgumentIt++);
+                    it = tArgument->consume(it, end);
+                }
+                else if (auto tIterator = mArgumentMap.find(tCurrentArgument); tIterator != mArgumentMap.end()) {
+                    $lookup
+                    it = tArgument->consume(std::next(it), end, tCurrentArgument);
+                }
+                else if (const auto& tCompoundArgument = tCurrentArgument;
+                         $long &&
+                         $dash &&
+                         $letter) {
+                    ++it;
+                    for (size_t j = 1; $more; j++) {
+                        auto tCurrentArgument = std::string{'-', tCompoundArgument[j]};
+                        if (auto tIterator = mArgumentMap.find(tCurrentArgument); tIterator != mArgumentMap.end()) {
+                            auto tArgument = tIterator->second;
+                            it = tArgument->consume(it, end, tCurrentArgument);
+                        }
+                        else {
+                            throw std::runtime_error("Unknown argument");
+                        }
+                    }
+                }
+                else {
+                    throw std::runtime_error("Unknown argument");
+                }
+            } {
+                file "include/argparse.hpp" {
+                    move { auto tArgument = tIterator->second; } to $lookup { comment "Start parsing optional argument" => "" }
+                    move { tCompoundArgument.size() > 1 } to $long
+                    move { tCompoundArgument[0] == '-' } to $dash
+                    move { tCompoundArgument[1] != '-' } to $letter
+                    move { j < tCompoundArgument.size() } to $more
+                }
+            } unlike { std : : end ( mPositionalArguments … ) }: "a new bounds check; the old one compared an index with the size of the list"
+            remove { if (tIterator != mArgumentMap.end()) { // Start parsing optional argument
+                … } else { … } }
+        }
+    }
+    step "The local iterator `positionalArgumentIt` replaces the member `mNextPositionalArgument`, so each `parse_args` call starts again at the first one. `is_positional` is the negation of `is_optional`. The member `mRawValues`, which counted the values read so far, stays in `Argument`, but no code uses it now." {
+        file "include/argparse.hpp" {
+            remove field mNextPositionalArgument
+            add fn is_positional before { template <typename T> enable_if_not_container<T> get() const { … } }
+        }
+    }
+}
+
+step "A positional argument with a default value can now be left out. Before, `validate` threw for it, because it compared the number of values with `nargs` and ignored the default. No test covers this case." {
+    file "include/argparse.hpp" {
+        in fn validate {
+            replace { (mValues.size() != mNumArgs) } => { (mValues.size() != mNumArgs && !mDefaultValue.has_value()) }
+        }
+    }
+}
+
+step "`parse_args_validate` now checks the arguments in `mArgumentMap`, the map from each name to its argument, instead of the positional list and then the optional list. With several bad arguments, the first error now follows the order of the names. An argument with two names is checked twice, with the same result. The removed `try` block only threw the caught error again." {
+    file "include/argparse.hpp" {
+        in fn parse_args_validate {
+            remove { try { … } catch (const std::runtime_error& err) { … } }
+            add { std::for_each(std::begin(mArgumentMap), …); }
+        }
+    }
+}
+
+step "`parse_args(argc, argv)` now copies `argv` into a vector and calls the vector overload. Both public entry points keep their signatures and now share one path for parsing and validation." {
+    file "include/argparse.hpp" {
+        replace { parse_args_internal(argc, argv); parse_args_validate(); } => {
+            std::vector<std::string> arguments;
+            std::copy(argv, argv + argc, std::back_inserter(arguments));
+            parse_args(arguments);
+        }
+    }
+}
+
+step "`is_optional` now tests the first character for `-` directly. The result is the same for every string, because each string that starts with `--` also starts with `-`. The helper `starts_with` has no other caller and is removed." {
+    file "include/argparse.hpp" {
+        in fn is_optional {
+            replace { (starts_with(aName, "--") || starts_with(aName, "-")) } => { (!aName.empty() && aName[0] == '-') }
+        }
+        remove fn starts_with
+    }
+}
+
+step "`get_length_of_longest_argument`, which sets the column width of `print_help`, now makes one pass over `mArgumentMap`. An argument with several names is measured once for each name, which does not change the maximum." {
+    step "One function without a parameter remains. Before, one overload measured a given list, and a second one took the maximum of the positional and the optional list." {
+        file "include/argparse.hpp" {
+            remove { size_t get_length_of_longest_argument() { … } }
+            replace { size_t get_length_of_longest_argument(const std::vector<std::shared_ptr<Argument>>& aArguments) { $..b } } => {
+                size_t get_length_of_longest_argument() {
+                    $..b
+                }
+            }
+        }
+    }
+    step "The function reads the size and the elements from the map, and takes the argument out of each pair of name and argument. The formula for the length of one argument stays the same." {
+        file "include/argparse.hpp" {
+            in fn get_length_of_longest_argument {
+                rewrite { aArguments } => { mArgumentMap }
+                replace { [](const auto& arg) { $..b } } => {
+                    [](const auto& argPair) {
+                        const auto& [key, arg] = argPair;
+                        $..b
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Three tests that parsed their command lines before now expect `parse_args` to throw. They accept any exception and do not check its text." {
+    step "Options between the values of one positional argument are now an error. `numbers` with `nargs(3)` meets `1 -abc 3.14`, and `output` with `nargs(2)` meets `thrust_profile.csv --num_iterations`. The checks of the parsed values are gone with the old behavior." {
+        file "test/test_compound_arguments.hpp" {
+            wrap { program.parse_args({ "./test.exe", "1", … }) } => { REQUIRE_THROWS(…) }
+            remove { REQUIRE(program.get<bool>("-a") == true); REQUIRE(program.get<bool>("-b") == true); auto c = program.get<std::vector<float>>("-c"); … REQUIRE(testutility::get_from_list(numbers_list, 2) == 3); }
+        }
+        file "test/test_positional_arguments.hpp" {
+            replace {
+                program.parse_args({ "test", "rocket.mesh", "thrust_profile.csv", $..rest });
+                REQUIRE(program.get<int>("--num_iterations") == 15);
+                REQUIRE(program.get("input") == "rocket.mesh");
+                auto outputs = program.get<std::vector<std::string>>("output");
+                REQUIRE(outputs.size() == 2);
+                REQUIRE(outputs[0] == "thrust_profile.csv");
+                REQUIRE(outputs[1] == "output.mesh");
+            } => {
+                REQUIRE_THROWS(program.parse_args({ "test", "rocket.mesh", "thrust_profile.csv", $..rest }));
+            }
+        }
+    }
+    step "The group `-om` has the unknown letter `o`. The test now expects an error; before, it passed when `parse_args` only printed a warning." {
+        file "test/test_invalid_arguments.hpp" {
+            wrap { bfm.parse_args({ "./test.exe", "-om" }) } => { REQUIRE_THROWS(…) }
+        }
+    }
+}

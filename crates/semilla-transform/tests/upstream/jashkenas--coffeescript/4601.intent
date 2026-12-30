@@ -1,0 +1,297 @@
+step "A call can now be the tag of a template literal: `f()'text'` compiles, where the parser rejected the string before (#4467). The grammar gets this by treating `Invocation`, its rule for a function call, as a kind of `Value`. A `Value` is what code can index, call, or use as a tag. In most places the syntax tree now holds a `Call` inside a `Value` node, so code that tests `instanceof Call` must unwrap first." {
+    step "The source grammar accepts `Invocation` under `Value` and wraps the call in a `Value` node. Three rules become redundant and go: a call as a direct `Expression`, a call with an accessor (`a().b`), and a call of a call (`a()()`). The general `Value` rules now parse these forms." {
+        file "src/grammar.coffee" changed {
+            delete "    o 'Invocation'\n"
+            delete "    o 'Invocation Accessor',                    -> new Value $1, [].concat $2\n"
+            insert "    o 'Invocation',                             -> new Value $1\n" after "    o 'Range',                                  -> new Value $1\n"
+            delete "    o 'Invocation OptFuncExist Arguments',      -> new Call $1, $3, $2\n"
+        }
+    }
+    step "The compiled grammar in `lib` has the same new rule and the same three removals." {
+        file "lib/coffeescript/grammar.js" {
+            remove { o('Invocation') }
+            remove { o('Invocation Accessor', function() { … }) }
+            add { o('Invocation', function() { … }) } after { o('Range', function() { … }) }
+            remove { o('Invocation OptFuncExist Arguments', function() { … }) }
+        }
+    }
+}
+
+step "A property of `super` can now take a further accessor: `super.a.b` compiles, where the compiler crashed before. Look twice at two other results, which the message does not name. `super.a?()` now stores the function in a temporary variable and calls it without `this`; before, it called `super.a()`. `new super.a()` no longer raises \"Unsupported reference to 'super'\"." {
+    step "The grammar wraps the `Super` node in a `Value`, which has the `add` method that the accessor rule calls. `Super` has no such method. `Call` still tests `@variable instanceof Super` without an unwrap, so its two special cases for `super` no longer match `super.a` or `super[a]`." {
+        file "src/grammar.coffee" changed {
+            insert ",                                  -> new Value $1" after "    o 'This'\n    o 'Super'"
+        }
+        file "lib/coffeescript/grammar.js" {
+            replace { o('This'), o('Super') } => { o('This'), o('Super', function() { return new Value($1); }) }
+        }
+    }
+}
+
+step "Three places in the node classes look through the new `Value` wrapper, so their output for calls stays as before. The author found them through failing tests, and the message says that other places could need the same change." {
+    step "`new f()` marks the inner call as a `new` call. The `Op` constructor, which builds operator nodes, now unwraps its operand before it tests for a `Call`. A call with properties, such as `f().b`, does not unwrap and takes the general path, as before." {
+        file "src/nodes.coffee" changed {
+            replace "      return first.newInstance() if first instanceof Call and not first.do and not first.isNew\n" => "      if (firstCall = first.unwrap()) instanceof Call and not firstCall.do and not firstCall.isNew\n        return firstCall.newInstance()\n"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in fn constructor in class Op {
+                add { var firstCall; }
+                replace { first instanceof Call && !first.do && !first.isNew } => { (firstCall = first.unwrap()) instanceof Call && !firstCall.do && !firstCall.isNew }
+                replace { first.newInstance() } => { firstCall.newInstance() }
+            }
+        }
+    }
+    step "`Parens` still drops redundant parentheses around a call, because it unwraps the inner expression before it tests for a `Call`." {
+        file "src/nodes.coffee" changed {
+            replace "expr instanceof Call or\n" => "expr.unwrap() instanceof Call or\n"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in class Parens { replace { expr instanceof Call } => { expr.unwrap() instanceof Call } }
+        }
+    }
+    step "`isNestedTag` decides if an interpolation in CSX (the JSX syntax of CoffeeScript) is a nested tag, which gets no braces. It now unwraps the only expression before it tests for a CSX call. It also drops the null check on `element`; its one caller always passes a node." {
+        file "src/nodes.coffee" changed {
+            replace "element?.body" => "element.body"
+            insert ".unwrap()" after "call = exprs?[0]"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in fn isNestedTag {
+                replace { element != null ? $body : void 0 } => { $body }
+                replace { exprs[0] } => { exprs[0].unwrap() }
+            }
+        }
+    }
+}
+
+step "The location of a `Value` with properties now covers the properties: `a.b.c` spans all five columns, where it spanned only `a` before. The old rule for `a().b` built the node with its property and so had the full range. The general rule adds the property later, which exposed the error." {
+    step "`Value.add` sets `forceUpdateLocation` when it attaches a property." {
+        file "src/nodes.coffee" changed {
+            insert "    @forceUpdateLocation = yes\n" after "    @properties = @properties.concat props\n"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in fn add in class Value { add { this.forceUpdateLocation = true; } }
+        }
+    }
+    step "`updateLocationDataIfMissing` replaces an existing location when that flag is set, then deletes the flag. The grammar action that adds the property then writes the wider range once. A node without the flag still keeps its first location." {
+        file "src/nodes.coffee" changed {
+            replace "    return this if @locationData\n" => "    return this if @locationData and not @forceUpdateLocation\n    delete @forceUpdateLocation\n"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in fn updateLocationDataIfMissing in class Base {
+                replace { if (this.locationData) { … } } => { if (this.locationData && !this.forceUpdateLocation) { … } }
+                add { delete this.forceUpdateLocation; }
+            }
+        }
+    }
+}
+
+step "`parser.js` is the parser that Jison generates from the grammar. The new tables have two rules fewer: three `Invocation` rules go and one comes. This shifts the numbers of 31 symbols and of most rules and states, so nearly every `case` label changes. Review the grammar, and rebuild this file to verify it." {
+    step "`Invocation` gets symbol number 48 instead of 18, because the grammar now names it later. The symbols that had the numbers 19 to 48 each move down by one, in the symbol table and in the terminal table." {
+        file "lib/coffeescript/parser.js" {
+            move { "Invocation":18 } to before { "REGEX_END":49 } { replace { 18 } => { 48 } }
+            replace { "Code":19 } => { "Code":18 }
+            replace { "Operation":20 } => { "Operation":19 }
+            replace { "Assign":21 } => { "Assign":20 }
+            replace { "If":22 } => { "If":21 }
+            replace { "Try":23 } => { "Try":22 }
+            replace { "While":24 } => { "While":23 }
+            replace { "For":25 } => { "For":24 }
+            replace { "Switch":26 } => { "Switch":25 }
+            replace { "Class":27 } => { "Class":26 }
+            replace { "Throw":28 } => { "Throw":27 }
+            replace { "Yield":29 } => { "Yield":28 }
+            replace { "YIELD":30 } => { "YIELD":29 }
+            replace { "FROM":31 } => { "FROM":30 }
+            replace { "Block":32 } => { "Block":31 }
+            replace { "INDENT":33 } => { "INDENT":32 }
+            replace { "OUTDENT":34 } => { "OUTDENT":33 }
+            replace { "Identifier":35 } => { "Identifier":34 }
+            replace { "IDENTIFIER":36 } => { "IDENTIFIER":35 }
+            replace { "CSX_TAG":37 } => { "CSX_TAG":36 }
+            replace { "Property":38 } => { "Property":37 }
+            replace { "PROPERTY":39 } => { "PROPERTY":38 }
+            replace { "AlphaNumeric":40 } => { "AlphaNumeric":39 }
+            replace { "NUMBER":41 } => { "NUMBER":40 }
+            replace { "String":42 } => { "String":41 }
+            replace { "STRING":43 } => { "STRING":42 }
+            replace { "STRING_START":44 } => { "STRING_START":43 }
+            replace { "STRING_END":45 } => { "STRING_END":44 }
+            replace { "Regex":46 } => { "Regex":45 }
+            replace { "REGEX":47 } => { "REGEX":46 }
+            replace { "REGEX_START":48 } => { "REGEX_START":47 }
+            replace { 30:"YIELD" } => { 29:"YIELD" }
+            replace { 31:"FROM" } => { 30:"FROM" }
+            replace { 33:"INDENT" } => { 32:"INDENT" }
+            replace { 34:"OUTDENT" } => { 33:"OUTDENT" }
+            replace { 36:"IDENTIFIER" } => { 35:"IDENTIFIER" }
+            replace { 37:"CSX_TAG" } => { 36:"CSX_TAG" }
+            replace { 39:"PROPERTY" } => { 38:"PROPERTY" }
+            replace { 41:"NUMBER" } => { 40:"NUMBER" }
+            replace { 43:"STRING" } => { 42:"STRING" }
+            replace { 44:"STRING_START" } => { 43:"STRING_START" }
+            replace { 45:"STRING_END" } => { 44:"STRING_END" }
+            replace { 47:"REGEX" } => { 46:"REGEX" }
+            replace { 48:"REGEX_START" } => { 47:"REGEX_START" }
+        }
+    }
+    step "The rule list holds one pair of symbol number and length for each rule. One `Expression` rule, one `SimpleAssignable` rule, and one `Invocation` rule go, and one `Value` rule comes. The other pairs only take the new symbol numbers." {
+        file "lib/coffeescript/parser.js" {
+            replace { [8,1],[7,1],[7,1] } => { [8,1],[7,1] }
+            replace { [93,2],[93,2],[93,1] } => { [93,2],[93,1] }
+            replace { [17,1],[70,3] } => { [17,1],[17,1],[70,3] }
+            replace { [18,3],[18,3],[18,3],[18,3] } => { [48,3],[48,3],[48,3] }
+            rewrite { [19,$n] } => { [18,$n] }
+            rewrite { [20,$n] } => { [19,$n] }
+            rewrite { [21,$n] } => { [20,$n] }
+            rewrite { [22,$n] } => { [21,$n] }
+            rewrite { [23,$n] } => { [22,$n] }
+            rewrite { [24,$n] } => { [23,$n] }
+            rewrite { [25,$n] } => { [24,$n] }
+            rewrite { [26,$n] } => { [25,$n] }
+            rewrite { [27,$n] } => { [26,$n] }
+            rewrite { [28,$n] } => { [27,$n] }
+            rewrite { [29,$n] } => { [28,$n] }
+            rewrite { [32,$n] } => { [31,$n] }
+            rewrite { [35,$n] } => { [34,$n] }
+            rewrite { [38,$n] } => { [37,$n] }
+            rewrite { [40,$n] } => { [39,$n] }
+            rewrite { [42,$n] } => { [41,$n] }
+            rewrite { [46,$n] } => { [45,$n] }
+        }
+    }
+    step "`performAction` runs the action of a rule by its number. The action of `Invocation Accessor` goes, and the two equal `Call` actions become one. The new `Invocation` rule and the `Super` rule use the action that wraps a node in a `Value`. All other actions keep their code. The `case` numbers from 29 up go down by one or two." {
+        file "lib/coffeescript/parser.js" {
+            in fn performAction {
+                remove { case 28: }
+                remove { case 107: … }
+                replace { case 115: } => { case 113: case 114: }
+                move { case 117: } to after { case 115: } { replace { 117 } => { 116 } }
+                replace { case 182: case 183: … break; } => { case 181: … break; }
+                replace { 29 } => { 28 }    replace { 30 } => { 29 }    replace { 31 } => { 30 }    replace { 32 } => { 31 }
+                replace { 33 } => { 32 }    replace { 34 } => { 33 }    replace { 35 } => { 34 }    replace { 36 } => { 35 }
+                replace { 37 } => { 36 }    replace { 38 } => { 37 }    replace { 39 } => { 38 }    replace { 40 } => { 39 }
+                replace { 41 } => { 40 }    replace { 42 } => { 41 }    replace { 43 } => { 42 }    replace { 44 } => { 43 }
+                replace { 45 } => { 44 }    replace { 46 } => { 45 }    replace { 47 } => { 46 }    replace { 48 } => { 47 }
+                replace { 49 } => { 48 }    replace { 50 } => { 49 }    replace { 51 } => { 50 }    replace { 52 } => { 51 }
+                replace { 53 } => { 52 }    replace { 54 } => { 53 }    replace { 55 } => { 54 }    replace { 56 } => { 55 }
+                replace { 57 } => { 56 }    replace { 58 } => { 57 }    replace { 59 } => { 58 }    replace { 60 } => { 59 }
+                replace { 61 } => { 60 }    replace { 62 } => { 61 }    replace { 63 } => { 62 }    replace { 64 } => { 63 }
+                replace { 65 } => { 64 }    replace { 66 } => { 65 }    replace { 67 } => { 66 }    replace { 68 } => { 67 }
+                replace { 69 } => { 68 }    replace { 70 } => { 69 }    replace { 71 } => { 70 }    replace { 72 } => { 71 }
+                replace { 73 } => { 72 }    replace { 74 } => { 73 }    replace { 75 } => { 74 }    replace { 76 } => { 75 }
+                replace { 77 } => { 76 }    replace { 78 } => { 77 }    replace { 79 } => { 78 }    replace { 80 } => { 79 }
+                replace { 81 } => { 80 }    replace { 82 } => { 81 }    replace { 83 } => { 82 }    replace { 84 } => { 83 }
+                replace { 85 } => { 84 }    replace { 86 } => { 85 }    replace { 87 } => { 86 }    replace { 88 } => { 87 }
+                replace { 89 } => { 88 }    replace { 90 } => { 89 }    replace { 91 } => { 90 }    replace { 92 } => { 91 }
+                replace { 93 } => { 92 }    replace { 94 } => { 93 }    replace { 95 } => { 94 }    replace { 96 } => { 95 }
+                replace { 97 } => { 96 }    replace { 98 } => { 97 }    replace { 99 } => { 98 }    replace { 100 } => { 99 }
+                replace { 101 } => { 100 }    replace { 102 } => { 101 }    replace { 103 } => { 102 }    replace { 104 } => { 103 }
+                replace { 105 } => { 104 }    replace { 106 } => { 105 }
+                replace { 108 } => { 106 }    replace { 109 } => { 107 }    replace { 110 } => { 108 }    replace { 111 } => { 109 }
+                replace { 112 } => { 110 }    replace { 113 } => { 111 }    replace { 114 } => { 112 }
+                replace { 116 } => { 115 }
+                replace { 118 } => { 117 }    replace { 119 } => { 118 }    replace { 120 } => { 119 }    replace { 121 } => { 120 }
+                replace { 122 } => { 121 }    replace { 123 } => { 122 }    replace { 124 } => { 123 }    replace { 125 } => { 124 }
+                replace { 126 } => { 125 }    replace { 127 } => { 126 }    replace { 128 } => { 127 }    replace { 129 } => { 128 }
+                replace { 130 } => { 129 }    replace { 131 } => { 130 }    replace { 132 } => { 131 }    replace { 133 } => { 132 }
+                replace { 134 } => { 133 }    replace { 135 } => { 134 }    replace { 136 } => { 135 }    replace { 137 } => { 136 }
+                replace { 138 } => { 137 }    replace { 139 } => { 138 }    replace { 140 } => { 139 }    replace { 141 } => { 140 }
+                replace { 142 } => { 141 }    replace { 143 } => { 142 }    replace { 144 } => { 143 }    replace { 145 } => { 144 }
+                replace { 146 } => { 145 }    replace { 147 } => { 146 }    replace { 148 } => { 147 }    replace { 149 } => { 148 }
+                replace { 150 } => { 149 }    replace { 151 } => { 150 }    replace { 152 } => { 151 }    replace { 153 } => { 152 }
+                replace { 154 } => { 153 }    replace { 155 } => { 154 }    replace { 156 } => { 155 }    replace { 157 } => { 156 }
+                replace { 158 } => { 157 }    replace { 159 } => { 158 }    replace { 160 } => { 159 }    replace { 161 } => { 160 }
+                replace { 162 } => { 161 }    replace { 163 } => { 162 }    replace { 164 } => { 163 }    replace { 165 } => { 164 }
+                replace { 166 } => { 165 }    replace { 167 } => { 166 }    replace { 168 } => { 167 }    replace { 169 } => { 168 }
+                replace { 170 } => { 169 }    replace { 171 } => { 170 }    replace { 172 } => { 171 }    replace { 173 } => { 172 }
+                replace { 174 } => { 173 }    replace { 175 } => { 174 }    replace { 176 } => { 175 }    replace { 177 } => { 176 }
+                replace { 178 } => { 177 }    replace { 179 } => { 178 }    replace { 180 } => { 179 }    replace { 181 } => { 180 }
+                replace { 184 } => { 182 }    replace { 185 } => { 183 }    replace { 186 } => { 184 }    replace { 187 } => { 185 }
+                replace { 188 } => { 186 }    replace { 189 } => { 187 }    replace { 190 } => { 188 }    replace { 191 } => { 189 }
+                replace { 192 } => { 190 }    replace { 193 } => { 191 }    replace { 194 } => { 192 }    replace { 195 } => { 193 }
+                replace { 196 } => { 194 }    replace { 197 } => { 195 }    replace { 198 } => { 196 }    replace { 199 } => { 197 }
+                replace { 200 } => { 198 }    replace { 201 } => { 199 }    replace { 202 } => { 200 }    replace { 203 } => { 201 }
+                replace { 204 } => { 202 }    replace { 205 } => { 203 }    replace { 206 } => { 204 }    replace { 207 } => { 205 }
+                replace { 208 } => { 206 }    replace { 209 } => { 207 }    replace { 210 } => { 208 }    replace { 211 } => { 209 }
+                replace { 212 } => { 210 }    replace { 213 } => { 211 }    replace { 214 } => { 212 }    replace { 215 } => { 213 }
+                replace { 216 } => { 214 }    replace { 217 } => { 215 }    replace { 218 } => { 216 }    replace { 219 } => { 217 }
+                replace { 220 } => { 218 }    replace { 221 } => { 219 }    replace { 222 } => { 220 }    replace { 223 } => { 221 }
+                replace { 224 } => { 222 }    replace { 225 } => { 223 }    replace { 226 } => { 224 }    replace { 227 } => { 225 }
+                replace { 228 } => { 226 }    replace { 229 } => { 227 }    replace { 230 } => { 228 }    replace { 231 } => { 229 }
+                replace { 232 } => { 230 }    replace { 233 } => { 231 }    replace { 234 } => { 232 }    replace { 235 } => { 233 }
+                replace { 236 } => { 234 }    replace { 237 } => { 235 }    replace { 238 } => { 236 }    replace { 239 } => { 237 }
+                replace { 240 } => { 238 }    replace { 241 } => { 239 }    replace { 242 } => { 240 }    replace { 243 } => { 241 }
+                replace { 244 } => { 242 }    replace { 245 } => { 243 }    replace { 246 } => { 244 }    replace { 247 } => { 245 }
+                replace { 248 } => { 246 }    replace { 249 } => { 247 }    replace { 250 } => { 248 }    replace { 251 } => { 249 }
+                replace { 252 } => { 250 }    replace { 253 } => { 251 }    replace { 254 } => { 252 }    replace { 255 } => { 253 }
+                replace { 256 } => { 254 }    replace { 257 } => { 255 }    replace { 258 } => { 256 }    replace { 259 } => { 257 }
+                replace { 260 } => { 258 }    replace { 261 } => { 259 }    replace { 262 } => { 260 }    replace { 263 } => { 261 }
+                replace { 264 } => { 262 }    replace { 265 } => { 263 }    replace { 266 } => { 264 }    replace { 267 } => { 265 }
+                replace { 268 } => { 266 }    replace { 269 } => { 267 }    replace { 270 } => { 268 }    replace { 271 } => { 269 }
+                replace { 272 } => { 270 }    replace { 273 } => { 271 }    replace { 274 } => { 272 }    replace { 275 } => { 273 }
+                replace { 276 } => { 274 }    replace { 277 } => { 275 }    replace { 278 } => { 276 }    replace { 279 } => { 277 }
+                replace { 280 } => { 278 }    replace { 281 } => { 279 }    replace { 282 } => { 280 }    replace { 283 } => { 281 }
+                replace { 284 } => { 282 }    replace { 285 } => { 283 }    replace { 286 } => { 284 }    replace { 287 } => { 285 }
+                replace { 288 } => { 286 }    replace { 289 } => { 287 }    replace { 290 } => { 288 }    replace { 291 } => { 289 }
+                replace { 292 } => { 290 }    replace { 293 } => { 291 }
+            }
+        }
+    }
+    step "The state table, its default actions, and the `$V…` variables that hold the shared parts of the table are generated anew. They use the new symbol, rule, and state numbers." {
+        file "lib/coffeescript/parser.js" {
+            replace {
+                var o=$f,$$V0=[1,22],$$V1=[1,52],…,$$V9=[1,60],$$Va=[1,62],$$Vb=[1,63],$$Vc=[1,64],$$Vd=[1,65],$$Ve=[1,66],$$Vf=[1,33],$$Vg=[1,53],$$Vh=[1,40],$$Vi=[1,54],$$Vj=[1,34],…,$$Vn=[1,50],$$Vo=[1,55],$$Vp=[1,56],…,$$Vs=[1,68],$$Vt=[1,45],$$Vu=[1,51],$$Vv=[1,67],…,$$VA=[1,49],…,$$VC=[1,36],$$VD=[1,37],$$VE=[1,38],$$VF=[1,39],$$VG=[1,41],$$VH=[1,42],…,$$VJ=[1,6,34,45,138],…,$$V_=[1,6,33,34,45,…],$name=[2,185],…,$$V71=[1,6,34,45,…],$$V81=[1,6,33,34,43,44,45,…],$$V91=[2,112],$$Va1=[1,125],$$Vb1=[1,126],$$Vc1=[2,91],$$Vd1=[1,130],$$Ve1=[1,135],$$Vf1=[1,136],$$Vg1=[1,138],$$Vh1=[1,142],$$Vi1=[1,140],$$Vj1=[1,6,33,34,43,44,45,…],$$Vk1=[2,109],$$Vl1=[1,6,34,45,…],$$Vm1=[2,29],$$Vn1=[1,167],$$Vo1=[2,79],$$Vp1=[1,175],$$Vq1=[1,187],$$Vr1=[1,189],$$Vs1=[1,184],$$Vt1=[1,191],$$Vu1=[1,6,33,34,43,44,45,…],$$Vv1=[2,131],$$Vw1=[1,225],$$Vx1=[1,6,33,34,43,44,45,…],$$Vy1=[1,6,31,33,34,43,44,45,…],$$Vz1=[1,6,33,34,43,44,45,…],$$VA1=[1,247],$$VB1=[43,44,121],$$VC1=[1,257],$$VD1=[1,256],$$VE1=[2,89],$$VF1=[1,267],$$VG1=[6,33,34,83,88],$$VH1=[6,33,34,58,65,83,88],$$VI1=[1,6,33,34,45,…],$$VJ1=[1,6,33,34,45,…],$$VK1=[43,44,74,…],$$VL1=[1,286],$$VM1=[1,6,33,34,45,…],$$VN1=[2,78],$$VO1=[1,298],$$VP1=[1,300],$$VQ1=[1,305],$$VR1=[1,307],$$VS1=[2,206],$$VT1=[1,6,33,34,43,44,45,…],$$VU1=[1,316],$$VV1=[6,33,34,88,122,127],$$VW1=[1,6,33,34,43,44,45,…],$$VX1=[1,6,33,34,45,…],$$VY1=[1,6,33,34,45,…],$$VZ1=[153,154,155],$$V_1=[88,153,154,155],$name1=[6,33,104],$$V02=[1,328],$$V12=[6,33,34,88,104],$$V22=[6,33,34,62,88,104],$$V32=[6,33,34,58,…],$$V42=[65,121],$$V52=[1,6,33,34,45,…],$$V62=[1,6,33,34,45,49,…],$$V72=[14,30,36,37,41,43,44,47,48,51,…],$$V82=[2,195],$$V92=[6,33,34],$$Va2=[2,90],$$Vb2=[1,350],$$Vc2=[1,351],$$Vd2=[1,6,33,34,45,…],$$Ve2=[34,158,160],$$Vf2=[1,6,34,45,…],$$Vg2=[1,377],$$Vh2=[1,383],$$Vi2=[1,6,34,45,138,163],$$Vj2=[2,104],$$Vk2=[1,394],$$Vl2=[1,395],$$Vm2=[1,6,33,34,45,…],$$Vn2=[1,6,33,34,45,…],$$Vo2=[1,407],$$Vp2=[1,408],$$Vq2=[6,33,34,104],$$Vr2=[6,33,34,88],$$Vs2=[1,6,33,34,45,…],$$Vt2=[33,88],$$Vu2=[1,437],$$Vv2=[1,438],$$Vw2=[1,444],$$Vx2=[1,445];
+            } => {
+                var o=$f,$$V0=[1,21],$$V1=[1,51],…,$$V9=[1,59],$$Va=[1,61],$$Vb=[1,62],$$Vc=[1,63],$$Vd=[1,64],$$Ve=[1,65],$$Vf=[1,68],$$Vg=[1,52],$$Vh=[1,39],$$Vi=[1,53],$$Vj=[1,33],…,$$Vn=[1,49],$$Vo=[1,54],$$Vp=[1,55],…,$$Vs=[1,67],$$Vt=[1,44],$$Vu=[1,50],$$Vv=[1,66],…,$$VA=[1,48],…,$$VC=[1,35],$$VD=[1,36],$$VE=[1,37],$$VF=[1,38],$$VG=[1,40],$$VH=[1,41],…,$$VJ=[1,6,33,44,138],…,$$V_=[1,6,32,33,44,…],$name=[2,183],…,$$V71=[1,6,33,44,…],$$V81=[1,6,32,33,42,43,44,…],$$V91=[2,110],$$Va1=[2,114],$$Vb1=[2,90],$$Vc1=[1,125],$$Vd1=[1,130],$$Ve1=[1,131],$$Vf1=[1,133],$$Vg1=[1,137],$$Vh1=[1,135],$$Vi1=[1,6,32,33,42,43,44,…],$$Vj1=[2,107],$$Vk1=[1,6,33,44,…],$$Vl1=[2,28],$$Vm1=[1,161],$$Vn1=[2,78],$$Vo1=[1,169],$$Vp1=[1,181],$$Vq1=[1,183],$$Vr1=[1,178],$$Vs1=[1,185],$$Vt1=[1,186],$$Vu1=[1,188],$$Vv1=[1,6,32,33,42,43,44,…],$$Vw1=[2,130],$$Vx1=[1,222],$$Vy1=[1,6,32,33,42,43,44,…],$$Vz1=[1,6,30,32,33,42,43,44,…],$$VA1=[1,6,32,33,42,43,44,…],$$VB1=[1,244],$$VC1=[42,43,121],$$VD1=[1,254],$$VE1=[1,253],$$VF1=[2,88],$$VG1=[1,260],$$VH1=[6,32,33,83,88],$$VI1=[6,32,33,58,65,83,88],$$VJ1=[1,6,32,33,44,…],$$VK1=[1,6,32,33,44,…],$$VL1=[42,43,74,…],$$VM1=[1,279],$$VN1=[1,6,32,33,44,…],$$VO1=[2,77],$$VP1=[1,291],$$VQ1=[1,293],$$VR1=[1,298],$$VS1=[1,300],$$VT1=[2,204],$$VU1=[1,6,32,33,42,43,44,…],$$VV1=[1,309],$$VW1=[6,32,33,88,122,127],$$VX1=[1,6,32,33,42,43,44,…],$$VY1=[1,6,32,33,44,…],$$VZ1=[1,6,32,33,44,…],$$V_1=[153,154,155],$name1=[88,153,154,155],$$V02=[6,32,104],$$V12=[1,324],$$V22=[6,32,33,88,104],$$V32=[6,32,33,62,88,104],$$V42=[6,32,33,58,…],$$V52=[65,121],$$V62=[1,6,32,33,44,…],$$V72=[1,6,32,33,42,43,44,49,…],$$V82=[14,29,35,36,40,42,43,46,47,51,…],$$V92=[2,193],$$Va2=[6,32,33],$$Vb2=[2,89],$$Vc2=[1,345],$$Vd2=[1,346],$$Ve2=[1,6,32,33,44,…],$$Vf2=[33,158,160],$$Vg2=[1,6,33,44,…],$$Vh2=[1,372],$$Vi2=[1,378],$$Vj2=[1,6,33,44,138,163],$$Vk2=[2,103],$$Vl2=[1,389],$$Vm2=[1,390],$$Vn2=[1,6,32,33,44,…],$$Vo2=[1,6,32,33,44,…],$$Vp2=[1,403],$$Vq2=[1,404],$$Vr2=[6,32,33,104],$$Vs2=[6,32,33,88],$$Vt2=[1,6,32,33,44,…],$$Vu2=[32,88],$$Vv2=[1,433],$$Vw2=[1,434],$$Vx2=[1,440],$$Vy2=[1,441];
+            }
+            remove { table: … }
+            add { table: … } unlike { o ( $ VJ , [ … ] ) }: "the generator writes a new table, and an equal row here belongs to a state with a new number"
+            remove { defaultActions: … }
+            add { defaultActions: … }
+        }
+    }
+}
+
+step "Three cleanups in `nodes.coffee` keep the compiled output the same." {
+    step "`compileRoot` splits leading comments from the program only when there are some. Without them, it no longer replaces `@expressions` with an equal copy." {
+        file "src/nodes.coffee" changed {
+            delete "      rest = @expressions[preludeExps.length...]\n      @expressions = preludeExps\n"
+            insert "        rest = @expressions[preludeExps.length...]\n        @expressions = preludeExps\n" after "      if preludeExps.length\n"
+            replace "      @expressions = rest\n" => "        @expressions = rest\n" after "        prelude.push @makeCode \"\\n\"\n"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in fn compileRoot {
+                move { rest = this.expressions.slice(preludeExps.length); this.expressions = preludeExps; } to before { prelude = this.compileNode(…); }
+                move { this.expressions = rest; } to after { prelude.push(…); }
+            }
+        }
+    }
+    step "`While.makeReturn` calls `jumps` with no argument. `While.jumps` declares no parameter and always passes `loop: yes` to its body, so the old argument had no effect." {
+        file "src/nodes.coffee" changed {
+            replace "not @jumps loop: yes" => "not @jumps()"
+        }
+        file "lib/coffeescript/nodes.js" {
+            in class While { replace { this.jumps({ loop: true }) } => { this.jumps() } }
+        }
+    }
+    step "The comment of `joinFragmentArrays` spells \"concatenated\" correctly, and its loop header gets a space." {
+        file "src/nodes.coffee" changed {
+            replace "concatonated" => "concatenated"
+            replace "for fragments,i in" => "for fragments, i in"
+        }
+    }
+}
+
+step "The tests prove the two main results. No new test covers `super.a.b`, `super.a?()`, or `new super.a()`." {
+    step "A method call works as a tag: `outerobj.obj.f()'dot notation'` passes the text to the function that `f` returns." {
+        file "test/tagged_template_literals.coffee" changed {
+            insert "    f: -> func\n" after "    func: func\n"
+            insert "\ntest '#4467: tagged template literal call recognized as a callable function', ->\n  eq 'text: [dot notation] expressions: []',\n  outerobj.obj.f()'dot notation'\n\n" at end
+        }
+    }
+    step "The first and last positions of `a.b`, `a.b.c`, `a['b']`, and `a[b.c()].d` cover the full expression, including the closing bracket and the last property." {
+        file "test/location.coffee" changed {
+            insert "\ntest 'Values with properties end up with a location that includes the properties', ->\n  source = '''\n    a.b\n    a.b.c\n    a['b']\n    a[b.c()].d\n  '''\n  block = CoffeeScript.nodes source\n  [\n    singleProperty\n    twoProperties\n    indexed\n    complexIndex\n  ] = block.expressions\n\n  eq singleProperty.locationData.first_line, 0\n  eq singleProperty.locationData.first_column, 0\n  eq singleProperty.locationData.last_line, 0\n  eq singleProperty.locationData.last_column, 2\n\n  eq twoProperties.locationData.first_line, 1\n  eq twoProperties.locationData.first_column, 0\n  eq twoProperties.locationData.last_line, 1\n  eq twoProperties.locationData.last_column, 4\n\n  eq indexed.locationData.first_line, 2\n  eq indexed.locationData.first_column, 0\n  eq indexed.locationData.last_line, 2\n  eq indexed.locationData.last_column, 5\n\n  eq complexIndex.locationData.first_line, 3\n  eq complexIndex.locationData.first_column, 0\n  eq complexIndex.locationData.last_line, 3\n  eq complexIndex.locationData.last_column, 9\n" at end
+        }
+    }
+}

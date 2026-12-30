@@ -1,0 +1,121 @@
+step "Mypy no longer crashes when it expands a `Parameters` type whose `*args` is an unpacked `TypeVarTuple`. `Parameters` is the argument list that a `ParamSpec` captures. Before, the replacement of `*Ts` by a tuple type reached `visit_type_var_tuple`, which raised `NotImplementedError`. Now the items of a fixed tuple become separate positional arguments, as they already do for `CallableType`." {
+    file "mypy/expandtype.py" {
+        step "`visit_parameters` sends an unpacked `*args` through `interpolate_args_for_unpack` and then normalizes the result. All other argument lists still go through `expand_types`. Look twice: `visit_callable_type` normalizes only when `self.normalize_callables` is true, but this code ignores that flag. A caller that passes `normalize_callables=False` still gets normalized `Parameters`." {
+            in fn visit_parameters {
+                replace { return t.copy_modified(arg_types=$plain) } => {
+                    # This mimics the logic in visit_callable_type().
+                    var_arg = t.var_arg()
+                    needs_normalization = False
+                    if var_arg is not None and isinstance(var_arg.typ, UnpackType):
+                        needs_normalization = True
+                        arg_types = self.interpolate_args_for_unpack(t, var_arg.typ)
+                    else:
+                        arg_types = $plain
+                    expanded = t.copy_modified(arg_types=arg_types)
+                    if needs_normalization:
+                        expanded = expanded.with_normalized_var_args()
+                    return expanded
+                }
+            }
+        }
+        step "`interpolate_args_for_unpack` accepts `Parameters` as well as `CallableType`. Its body does not change, because it reads only `arg_types` and `arg_kinds`." {
+            in fn interpolate_args_for_unpack {
+                replace { t: CallableType } => { t: CallableType | Parameters }
+            }
+        }
+    }
+}
+
+step "The new base class `ParametersBase` holds the argument lists and the helpers that `CallableType` and `Parameters` share. `Parameters` gains `with_normalized_var_args`, which the crash fix needs, without a second copy of the code. The logic of the shared helpers does not change." {
+    file "mypy/types.py" {
+        step "`ParametersBase` declares `arg_types`, `arg_kinds`, and `arg_names` with their slots. Its `copy_modified` takes only these three lists and raises `NotImplementedError`. `with_normalized_var_args` calls it to build the result, so both subclasses override it." {
+            add class ParametersBase
+        }
+        step "`Parameters` and `CallableType` inherit from `ParametersBase`. The three argument slots of `CallableType` move there with their comments, and `Parameters` drops its own. `CallableType` lists `ParametersBase` before `FunctionLike`. `ParametersBase` has no `__init__`, so `super().__init__` in `CallableType` still reaches `FunctionLike.__init__`, which sets `_can_be_false` to false." {
+            in class Parameters {
+                replace { (ProperType) } => { (ParametersBase) }
+                remove { "arg_types", "arg_kinds", "arg_names" }
+            }
+            in class CallableType {
+                replace { (FunctionLike) } => { (ParametersBase, FunctionLike) }
+                move { "arg_types", "arg_kinds", "arg_names" } to class ParametersBase
+            }
+        }
+        step "The lookup helpers move from `Parameters` to `ParametersBase` with the same code. They list the arguments, find one by name or by position, and find `*args` and `**kwargs`. The docstring of `formal_arguments` now says that it returns a list, as the `CallableType` copy did. The TODO about the duplicated code goes away." {
+            move fn var_arg in class Parameters to class ParametersBase
+            move fn kw_arg in class Parameters to class ParametersBase
+            move fn formal_arguments in class Parameters to class ParametersBase {
+                text "Yields the formal arguments corresponding to this callable" => "Return a list of the formal arguments of this callable"
+            }
+            move fn argument_by_name in class Parameters to class ParametersBase
+            move fn argument_by_position in class Parameters to class ParametersBase
+            move fn try_synthesizing_arg_from_kwarg in class Parameters to class ParametersBase
+            move fn try_synthesizing_arg_from_vararg in class Parameters to class ParametersBase
+            comment "TODO: here is a lot of code duplication" => ""
+        }
+        step "`with_normalized_var_args` moves from `CallableType` to `ParametersBase` with the same code. It turns a fixed tuple in `*args` into positional arguments. If the tuple has a variadic part, only the items before that part become positional arguments. `Parameters` did not have this method." {
+            move fn with_normalized_var_args in class CallableType to class ParametersBase
+        }
+        step "`CallableType` loses its own copies of the seven lookup helpers and inherits them from `ParametersBase`. The code of each copy was equal to the moved one, so these methods behave as before." {
+            remove fn var_arg in class CallableType unlike fn var_arg: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn kw_arg in class CallableType unlike fn kw_arg: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn argument_by_name in class CallableType unlike fn argument_by_name: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn argument_by_position in class CallableType unlike fn argument_by_position: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn try_synthesizing_arg_from_kwarg in class CallableType unlike fn try_synthesizing_arg_from_kwarg: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn try_synthesizing_arg_from_vararg in class CallableType unlike fn try_synthesizing_arg_from_vararg: "a duplicate; the equal method of Parameters is the one that moves"
+            remove fn formal_arguments in class CallableType unlike fn formal_arguments: "a duplicate; the equal code of Parameters is the one that moves"
+        }
+    }
+}
+
+step "`copy_modified` of `Parameters` and `CallableType` now uses `None`, not the `_dummy` marker, for an argument that the caller leaves out. This covers `arg_types`, `arg_kinds`, and `arg_names`, and also `ret_type` of `CallableType`. An explicit `None` for one of them now keeps the old value. The other parameters keep their old defaults, and `None` is a valid value for some of them, such as `name`." {
+    file "mypy/types.py" {
+        step "The defaults and the checks of the three argument lists change in both classes, so the signatures match `ParametersBase.copy_modified`." {
+            in fn copy_modified {
+                rewrite { arg_types: Bogus[Sequence[Type]] = _dummy } => { arg_types: Sequence[Type] | None = None }
+                rewrite { arg_kinds: Bogus[list[ArgKind]] = _dummy } => { arg_kinds: list[ArgKind] | None = None }
+                rewrite { arg_names: Bogus[Sequence[str | None]] = _dummy } => { arg_names: Sequence[str | None] | None = None }
+                rewrite { arg_types is not _dummy } => { arg_types is not None }
+                rewrite { arg_kinds is not _dummy } => { arg_kinds is not None }
+                rewrite { arg_names is not _dummy } => { arg_names is not None }
+            }
+        }
+        step "`ret_type` of `CallableType.copy_modified` changes in the same way." {
+            in fn copy_modified in class CallableType {
+                replace { ret_type: Bogus[Type] = _dummy } => { ret_type: Type | None = None }
+                replace { ret_type is not _dummy } => { ret_type is not None }
+            }
+        }
+        step "`CallableType.copy_modified` declares its result as `Self`, and the type variable `CT` goes away. The runtime result is still a plain `CallableType`." {
+            remove const CT
+            in fn copy_modified in class CallableType {
+                replace { self: CT } => { self }
+                replace { -> CT } => { -> Self }
+                replace { cast(CT, modified) } => { cast(Self, modified) }
+            }
+        }
+    }
+}
+
+step "`FunctionLike`, the abstract base of `CallableType` and `Overloaded`, becomes a mypyc trait. A compiled class can have only one base that is not a trait, and `CallableType` now has two bases. The new docstring gives the reason for this choice: `ParametersBase` has the attributes that are used more often." {
+    file "mypy/types.py" {
+        step "The class gets the `@trait` decorator from `mypy_extensions` and an empty `__slots__`. It still declares the type of `fallback`, but it no longer stores the attribute." {
+            add { from mypy_extensions import trait }
+            in class FunctionLike {
+                add { @trait }
+                replace { ("fallback",) } => { () }
+            }
+            doc class FunctionLike
+        }
+        step "`CallableType` and `Overloaded` each declare the `fallback` slot that `FunctionLike` had." {
+            in class CallableType { add { "fallback" } before { "ret_type", "name", "definition" } }
+            in class Overloaded { replace { ("_items",) } => { ("fallback", "_items") } }
+        }
+    }
+}
+
+step "A new test case captures `print_args[*Ts](*args: *Ts)` with a `ParamSpec` decorator class and calls the result. The call `print_args(2)` must give one positional parameter of type `Literal[2]?`, a literal value that a TODO in the test wants to erase. The call `print_args(2, *xs, 4)` must give one positional parameter and an unpacked `*args` tuple that ends with the type of `4`. The change adds no test for `Parameters` with `normalize_callables=False`." {
+    file "test-data/unit/check-python312.test" changed {
+        insert "\n[case testTypeVarTupleCapturedByParamSpec_no_verbose_reveal]\nfrom typing import Callable\n\nclass capture[**P, R]:\n    def __init__(self, func: Callable[P, R]): ...\n    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> C[P, R]: ...\n\nclass C[**P, R]: ...\n\n@capture\ndef print_args[*Ts](*args: *Ts) -> tuple[*Ts]: ...\n\nreveal_type(print_args(2))  # N: Revealed type is \"__main__.C[[Literal[2]?], tuple[Literal[2]?]]\"\n\ndef test[*Us](*xs: *Us) -> None:\n    # TODO: we should erase last_known_values from Parameters.\n    reveal_type(print_args(2, *xs, 4))  # N: Revealed type is \"__main__.C[[Literal[2]?, *args: *tuple[*Us, Literal[4]?]], tuple[Literal[2]?, *Us, Literal[4]?]]\"\n[builtins fixtures/paramspec.pyi]\n" at end
+    }
+}

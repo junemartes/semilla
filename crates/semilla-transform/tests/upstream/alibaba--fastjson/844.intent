@@ -1,0 +1,60 @@
+step "A Spring MVC application can now return a response as JSONP: `/**/callback({...});` instead of plain JSON. The application must register two new classes, a message converter and a response advice. For every controller that uses the new converter, a valid callback parameter in the request then changes the response to a script. Look twice: another site can then read the data of a GET request through a script tag. The existing `FastJsonHttpMessageConverter4` does not change." {
+    step "`FastJsonpResponseBodyAdvice` runs before the new converter or a subclass of it writes a body. It wraps a plain body, also `null`, in a `MappingFastJsonValue`. It reads the request parameters that its constructor names, in that order, and the first valid value becomes the function name. A valid value has only ASCII letters, digits, `_`, and `.`. If no value is valid, the advice gives no error and sets no function name. Look twice: the pattern also accepts an empty value, so `?callback=` gives `/**/({...});`. With a function name, the content type becomes `application/javascript` with no charset. The constructor throws an exception when it gets no names." {
+        add file "src/main/java/com/alibaba/fastjson/support/spring/FastJsonpResponseBodyAdvice.java"
+    }
+    step "`MappingFastJsonValue` carries the body and the JSONP function name from the advice to the converter. The name is `null` by default, and `null` means plain JSON. A controller can also return this object, and the advice does not wrap it again. A name that the controller sets gets no validation, and the advice does not change the content type for it." {
+        add file "src/main/java/com/alibaba/fastjson/support/spring/MappingFastJsonValue.java"
+    }
+    step "`FastJsonpHttpMessageConverter4` starts as a copy of `FastJsonHttpMessageConverter4`: configuration and reading stay the same. For a `MappingFastJsonValue`, it writes only the wrapped value. When a function name is set, `writePrefix` writes `/**/name(` before the JSON and `writeSuffix` writes `);` after it. `Content-Length` counts these bytes too. Look twice: the added text is always UTF-8, but the JSON uses the charset of `FastJsonConfig`. A charset such as UTF-16 gives a body with two encodings. Subclasses can override the two write methods. The class comment shows how to register the classes in XML and in Java, and its Java example has the typing error `@ean`." {
+        add file "src/main/java/com/alibaba/fastjson/support/spring/FastJsonpHttpMessageConverter4.java"
+        copy class FastJsonHttpMessageConverter4 in file "src/main/java/com/alibaba/fastjson/support/spring/FastJsonHttpMessageConverter4.java" to FastJsonpHttpMessageConverter4 in file "src/main/java/com/alibaba/fastjson/support/spring/FastJsonpHttpMessageConverter4.java" {
+            doc class FastJsonHttpMessageConverter4
+            // The member comments keep their words. Only their line ends change, from CRLF to LF.
+            text "\r\n" => "\n"
+            // The two heads also lose the empty `//` marks at their line ends.
+            replace {
+                FastJsonHttpMessageConverter4 //
+                    extends AbstractGenericHttpMessageConverter<Object>
+            } => {
+                FastJsonpHttpMessageConverter4 extends AbstractGenericHttpMessageConverter<Object>
+            }
+            rename fn FastJsonHttpMessageConverter4 => FastJsonpHttpMessageConverter4
+            replace {
+                protected void writeInternal(Object obj, //
+                    Type type, //
+                    HttpOutputMessage outputMessage //
+                ) throws IOException, HttpMessageNotWritableException { $..body }
+            } => {
+                protected void writeInternal(Object obj, Type type, HttpOutputMessage outputMessage) throws IOException, HttpMessageNotWritableException { $..body }
+            }
+            move { @Override protected Object readInternal(…) throws IOException, HttpMessageNotReadableException { … } } to after { @Override public Object read(…) throws IOException, HttpMessageNotReadableException { … } }
+            in fn writeInternal {
+                replace { int len = JSON.writeJSONString($..args); } => { len += JSON.writeJSONString($..args); }
+                in stmt { int len = JSON.writeJSONString(…) } { replace { obj } => { value } }
+                add { int len = writePrefix(outnew, obj); }
+                add { Object value = obj; }
+                add { if (obj instanceof MappingFastJsonValue) { … } }
+                add { len += writeSuffix(outnew, obj); }
+            }
+            add field JSONP_FUNCTION_PREFIX_BYTES
+            add field JSONP_FUNCTION_SUFFIX_BYTES
+            add fn writePrefix
+            add fn writeSuffix
+        }
+    }
+}
+
+step "The tests prove the exact JSONP text and content type for valid callback names, with the XML and with the Java configuration. No test sends an invalid or an empty callback, both parameters together, or a charset other than UTF-8." {
+    step "The unit test calls the converter with no Spring context. A plain object gives `{\"id\":123}`. A `MappingFastJsonValue` with the function `callback` gives `/**/callback({\"id\":123});`." {
+        add file "src/test/java/com/alibaba/json/bvt/support/spring/FastJsonpHttpMessageConverter4Test.java"
+    }
+    step "This test sends requests to the existing mock controller with the XML configuration. The `_2` tests pass `callback` or `jsonp`, and they check status 200, `application/javascript`, and the full body. A controller that returns a JSON string gets that string quoted again inside the call. The requests without a callback check less. `test1` and `test2` check only the status, `test3` checks only that a `Content-Length` header exists, and `test4` and `test5` check nothing. So no request test proves that the body stays plain JSON." {
+        add file "src/test/java/com/alibaba/json/bvt/support/spring/mock/testcase/FastJsonpHttpMessageConverter4Case1Test.java"
+    }
+    step "This XML file is the configuration for the test above. It registers the new converter for `application/json;charset=UTF-8` and the advice with the names `callback` and `jsonp`." {
+        add file "src/test/resources/config/applicationContext-mvc4.xml"
+    }
+    step "This test repeats the same requests and checks with a Java configuration. It puts the converter first in the converter list and declares the advice as a bean." {
+        add file "src/test/java/com/alibaba/json/bvt/support/spring/mock/testcase/FastJsonpHttpMessageConverter4Case2Test.java"
+    }
+}

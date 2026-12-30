@@ -1,0 +1,62 @@
+step "`isCreditCard` takes an optional second argument, and its `provider` key limits the check to one of seven card companies. An unknown provider throws an `Error`. A call with one argument gives the same result as before. The `mastercard` pattern is too loose and accepts some numbers with a wrong length." {
+    file "src/lib/isCreditCard.js" {
+        step "`cards` maps seven lowercase provider names to the patterns of their numbers, although the message names only AmEx. In `mastercard`, `^` and `$` each apply to only one side of the top-level `|`. The first side needs only a start from `51` to `55` and two more digits, so `5108` passes together with its Luhn checksum. The second side accepts extra digits before a number that starts with `2221` to `2720`." {
+            add const cards
+        }
+        step "`options` defaults to `{}`, so a call with one argument stays valid. An explicit `null` was ignored before, and now throws a `TypeError` when the code reads `provider`." {
+            in fn isCreditCard {
+                replace { function isCreditCard($first) { $..body } } => { function isCreditCard($first, options = {}) { $..body } }
+                add { const { provider } = options; } after { assertString(str); }
+            }
+        }
+        step "The provider name is matched without regard to case, and a number that does not fit its pattern returns `false`. An unknown provider throws, even when the card number is bad. A missing or empty provider uses the old pattern for all companies. The `in` operator also finds inherited names, so the provider `constructor` passes the lookup and fails with a `TypeError`." {
+            in fn isCreditCard {
+                replace { if (!$known) { $..reject } } => {
+                    if (provider && provider.toLowerCase() in cards) {
+                        // specific provider in the list
+                        if (!(cards[provider.toLowerCase()].test(sanitized))) {
+                            return false;
+                        }
+                    } else if (provider && !(provider.toLowerCase() in cards)) {
+                        /* specific provider not in the list */
+                        throw new Error(`${provider} is not a valid credit card provider.`);
+                    } else if (!($known)) {
+                        // no specific provider
+                        $..reject
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Two names in `isCreditCard.js` change with no effect on the result. The pattern for all companies becomes `allCards`, and its text stays the same. The parameter `str` becomes `card`." {
+    file "src/lib/isCreditCard.js" {
+        rename creditCard => allCards
+        in fn isCreditCard { rename local str => card }
+    }
+}
+
+step "The tests prove that an unknown provider throws and that each of the seven providers accepts its own numbers. They do not find the loose `mastercard` pattern. The old test with no provider stays as it is." {
+    file "test/validators.js" {
+        step "With the provider `Plorf`, each input throws, including valid card numbers." {
+            add { it('should validate credit cards without a proper provider', …); } after { it('should validate credit cards', …); }
+        }
+        step "Each provider accepts its own samples and returns `false` for samples of other companies. No other provider is tested against the Discover and JCB samples. Names such as `AmEx` and `DinersClub` also cover the lookup without regard to case. The Mastercard test has no number that starts with `51` to `55` and has a wrong length." {
+            add { it('should validate AmEx provided credit cards', …); }
+            add { it('should validate Diners Club provided credit cards', …); }
+            add { it('should validate Discover provided credit cards', …); }
+            add { it('should validate JCB provided credit cards', …); }
+            add { it('should validate Mastercard provided credit cards', …); }
+            add { it('should validate Union Pay provided credit cards', …); }
+            add { it('should validate Visa provided credit cards', …); }
+        }
+    }
+}
+
+step "The README documents the `provider` key and its seven values, and says that a blank value checks for any provider. It does not say that an unknown provider throws. The new signature has an extra comma: `isCreditCard(card, [, options])`." {
+    file "README.md" changed {
+        replace "**isCreditCard(str)**" => "**isCreditCard(card, [, options])**"
+        insert "<br/><br/>  options is an optional object that can be supplied with the following key(s): `provider` is an optional key whose value should be a string, and defines the company issuing the credit card.  Valid values include `amex` , `dinersclub` , `discover` , `jcb` , `mastercard` , `unionpay` , `visa` or blank will check for any provider. " after "check if the string is a credit card."
+    }
+}

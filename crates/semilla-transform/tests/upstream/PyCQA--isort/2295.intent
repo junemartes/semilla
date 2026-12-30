@@ -1,0 +1,64 @@
+step "isort now puts private modules of the standard library, such as `_collections_abc` and `_codecs`, in the `STDLIB` section. Before, most of them went to the default section, `THIRDPARTY`, so existing files can get a new import order. isort checks its lists of standard library modules before it looks for project modules in `src_paths`. A project module with a listed name, such as `_typing`, therefore changes from `FIRSTPARTY` to `STDLIB` unless the configuration names it." {
+    step "`mkstdlibs.py` generates the module lists. It now writes every name that the `stdlibs` package gives for a Python version. Before, it started each list with seven fixed names, such as `_ast` and `sre`, and added only the names without a leading `_`." {
+        file "scripts/mkstdlibs.py" {
+            remove { modules = {…} }
+            remove { modules.update(…) }
+            replace { sorted(modules) } => { sorted(version_module.module_names) }
+        }
+    }
+    step "The lists for Python 3.8 to 3.12 get 95 to 105 names each. They include `__future__`, modules of one platform such as `_winapi`, and test modules such as `_testcapi`. `__future__` stays in the `FUTURE` section, because isort compares a name with the `STDLIB` list after the lists of all other sections. If the `sections` setting has no `FUTURE`, `__future__` now goes to `STDLIB` and not to the default section." {
+        file "isort/stdlibs/py38.py" {
+            add { "__future__", … "_abc" }
+            add { "_asyncio", … "_xxtestfuzz" }
+        }
+        file "isort/stdlibs/py39.py", "isort/stdlibs/py310.py", "isort/stdlibs/py311.py", "isort/stdlibs/py312.py" {
+            add { "__future__", … "_aix_support" }
+            add { "_asyncio", … "_zoneinfo" }
+        }
+    }
+    step "The lists for Python 3.13 and 3.14 get 116 and 120 names. The default `py_version`, `3`, uses the union of the lists from 3.6 to 3.14. A name that only 3.14 has, such as `_zstd`, is therefore `STDLIB` by default. The lists for 2.7, 3.6, and 3.7 do not change, so `_codecs` still goes to the default section when `py_version` selects one of them." {
+        file "isort/stdlibs/py313.py", "isort/stdlibs/py314.py" {
+            add { "__future__", … "_apple_support" }
+        }
+        file "isort/stdlibs/py313.py" {
+            add { "_asyncio", … "_zoneinfo" }
+        }
+        file "isort/stdlibs/py314.py" {
+            add { "_ast_unparse", … "_zstd" }
+        }
+    }
+}
+
+step "`sre` is no longer a standard library module when `py_version` selects one version from 3.8 to 3.14. isort then puts `import sre` in the default section, unless it finds the module in `src_paths`. The default `py_version` still puts `sre` in `STDLIB`, because the lists for 3.6 and 3.7 keep it. The message does not name this removal, and no test covers it." {
+    file "isort/stdlibs/py38.py", "isort/stdlibs/py39.py", "isort/stdlibs/py310.py", "isort/stdlibs/py311.py", "isort/stdlibs/py312.py", "isort/stdlibs/py313.py", "isort/stdlibs/py314.py" {
+        rewrite { "sre" } => { }
+    }
+}
+
+step "`mkstdlibs.py` loses code that it did not use: the `objects.inv` URL and the two fake Sphinx classes. The message says that the script still downloads names with Sphinx and excludes `antigravity` and `this`. The code does neither: the names come from the `stdlibs` package, and both modules are in the lists." {
+    file "scripts/mkstdlibs.py" {
+        remove const URL
+        remove class FakeConfig
+        remove class FakeApp
+    }
+}
+
+step "The new unit test proves that `_codecs` and `_collections_abc` sort into one section with `nt` and `typing` under the default configuration. `python_none_objects` stays in a separate section below them. `nt` was in the lists before this change." {
+    file "tests/unit/test_isort.py" {
+        add fn test_builtin_modules
+    }
+}
+
+step "The integration test that runs isort on the pandas repository is now skipped. The skip reason calls this pull request a breaking change and says to enable the test again after pandas has updated. Until then, this test cannot find a regression on pandas." {
+    file "tests/integration/test_projects_using_isort.py" {
+        add { @pytest.mark.skip(…) } before { def test_pandas(tmpdir): … }
+    }
+}
+
+step "The lock file moves the development dependency `stdlibs`, the source of the module names, from 2024.12.3 to 2026.2.26. The minimum version in `pyproject.toml` stays at 2024.10.21.16." {
+    file "uv.lock" changed {
+        replace "version = \"2024.12.3\"" => "version = \"2026.2.26\""
+        replace "c4/19/1bafdce539149fbcae1d173164c297b7b7c9e59a43221555a0d359c132cc/stdlibs-2024.12.3.tar.gz\", hash = \"sha256:b88cf600ac0b80e3d0de0ad6f2be786786db063bccd14b897547fcd9bd7169be\", size = 19440, upload-time = \"2024-12-04T06:08:26.945Z\"" => "d5/cd/2710eaacaefc8be2f520b55c313498a50a295a8378e932c70d4ea34250aa/stdlibs-2026.2.26.tar.gz\", hash = \"sha256:10f911bdd8d3e45b452cc187b3527e6f9d288c8a943c5f973da94c71b2757d5b\", size = 20203, upload-time = \"2026-02-26T23:30:04.775Z\""
+        replace "7c/c9/fd5ba168c09b021b71590045c5a4d9fa6923a8e88d0f52721fdbd011ca2e/stdlibs-2024.12.3-py3-none-any.whl\", hash = \"sha256:51be16dce7cac80c836eb0413b9397093e68857fa13eb53893b0d8c042565f93\", size = 57125, upload-time = \"2024-12-04T06:08:25.057Z\"" => "90/ec/b6a5a568d584659e037c8f53fc25acc79950ac32796b8861b2015446b7b2/stdlibs-2026.2.26-py3-none-any.whl\", hash = \"sha256:3257486216eac5ac627a3a4c5665802aca72fe7fc9e4ab1f232b1fb47bfd3db6\", size = 59288, upload-time = \"2026-02-26T23:30:03.597Z\""
+    }
+}

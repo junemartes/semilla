@@ -1,0 +1,70 @@
+step "With `normalize` on, getter values of objects inside a response array now become plain fields before the response is checked and sent. Before, the response cleaner read only the getters of the top-level object. An array that contains `null` or `undefined` now makes the cleaner throw. When an array holds two instances of one class, only the first keeps its prototype getter values. An array schema in a status map still gets no cleaner, unless it sets `additionalProperties: false` itself." {
+    file "src/utils.ts" {
+        in const getResponseSchemaValidator {
+            step "The new recursive function visits each array element and each array-valued field, and `visited` stops circular references. The function maps an array to a new array. It deletes and reassigns array fields, so these keys move behind the other plain fields. It has no guard for empty elements: `Object.entries` throws a `TypeError` for a `null` or `undefined` element. It does not enter a field that holds a plain object, so getters below that field stay as they are." {
+                add { const visited = new Set<any>(); } after { let touched = false }
+                add {
+                    const retrieveAllFieldsOfObjectOrArray = (value: any): any => {
+                        …
+                        Object.assign(value, retrievedArrayFields)
+                        $fields:stmt $current:stmt $loop:stmt $assign:stmt return value
+                    }
+                }
+                {
+                    step "The old getter loop moves into the function unchanged, so it now runs for each visited object. It deletes a getter from the object that owns it, which can be the class prototype. A later instance of the same class then has no getter to read, and a required field fails the response check." {
+                        move { const retrievedFields: any = {} } to $fields
+                        move { let currentObj = value } to $current
+                        move { while (currentObj !== null) { … } } to $loop
+                    }
+                    step "The values that the loop read are now assigned to every visited object that is not an array, also when it has no getter." {
+                        move { Object.assign(value, retrievedFields) } to $assign
+                    }
+                }
+            }
+            step "The cleaner walks the value first, then removes the fields that the schema does not allow. If the walk read a getter, an array result stays an array, and an object result is still cloned into a plain object. The spread clone would turn an array into an object with index keys." {
+                replace {
+                    if (touched) {
+                        $assign
+                        // clone to create a serializable object from class instances
+                        return $clone
+                    }
+                    return $clean
+                } => {
+                    value = retrieveAllFieldsOfObjectOrArray(value)
+                    if (!touched) {
+                        return $clean
+                    }
+                    if (Array.isArray(value)) {
+                        value = Value.Clean(schema, value)
+                    } else {
+                        // clone to create a serializable object from class instances
+                        value = $clone
+                    }
+                    return value
+                }
+            }
+        }
+    }
+}
+step "Four new tests prove that getter values in arrays reach the JSON response, and that fields outside the schema do not. Every array in them has one element. No test covers `null` elements, two instances of one class in the same array, or an array schema in a status map." {
+    file "test/core/normalize.test.ts" {
+        step "A returned array with one class instance, or one object literal, gives `one` and `oneGet`. The response has no `two` and no `twoGet`." {
+            add { it('normalize response with getter fields on class array', …) }
+            add { it('normalize response with getter fields on simple object array', …) }
+        }
+        step "The returned element also has the array fields `three` and `four`, and the getters `threeGet` and `fourGet` that return them. The elements of `three` and `threeGet` keep `oneGet`. The class test has a second `MyTest` in `four`, but the schema drops `four`, so its lost getters stay hidden. In the object literal test, all four names give the same array, so the walk meets an array that it already visited." {
+            add { it('normalize response with getter fields on class array with nested arrays', …) }
+            add { it('normalize response with getter fields on simple object array with nested arrays', …) }
+        }
+    }
+}
+step "The early return for a value that is not an object gets braces, with the same behavior. The comment that disabled the ESLint rule `sonarjs/no-identical-functions` for `cleaner` is gone." {
+    file "src/utils.ts" {
+        in const getResponseSchemaValidator {
+            comment "Sonar being delulu" => ""
+            in stmt { if (!value || typeof value !== 'object') … } {
+                wrap { return Value.Clean(schema, value) } => { { … } }
+            }
+        }
+    }
+}

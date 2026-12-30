@@ -1,0 +1,364 @@
+step "Formatting a floating-point number with a given precision at run time now uses a new table-based algorithm instead of Grisu. It applies to types that are not larger than `double`, for formats such as `{:.3f}` or `{:.10e}`. Dragon4, the slow exact algorithm, remains the fallback when the precision needs more digits than the new code computes. This change adds no test for the text that the new branch writes." {
+    file "include/fmt/format.h" {
+        in fn format_float {
+            step "`format_float` keeps the Grisu branch only for constant evaluation, where Dragon4 always follows it, as before. At run time, the new `else` branch multiplies the normalized significand by a cached power of 10. The result is the first segment: the first 18 or 19 decimal digits, where a bogus zero extends 18 digits to 19. The branch prints the digits itself only when the total precision is lower than the number of real digits. Otherwise it sets `exp` for Dragon4, so a request for 19 digits always takes the slow path. For a positive precision, `print_subsegment` writes up to 9 digits from each of two subsegments, mostly in pairs. Look twice at the half-to-even conditions: they combine the printed fraction, the rest of the segment, and `has_more_segments`, the flag for a nonzero remainder after the segment. When a carry passes the first digit, the fixed format gets one more digit and the other formats get a higher `exp`." {
+                replace { else if (!is_constant_evaluated() && precision < 0) { $..a } else { $..b } } => {
+  else if (!is_constant_evaluated() && precision < 0) {
+    $..a
+  } else if (is_constant_evaluated()) {
+    $..b
+  } else {
+    // Extract significand bits and exponent bits.
+    using info = dragonbox::float_info<double>;
+    auto br = bit_cast<uint64_t>(static_cast<double>(value));
+
+    const uint64_t significand_mask =
+        (static_cast<uint64_t>(1) << num_significand_bits<double>()) - 1;
+    uint64_t significand = (br & significand_mask);
+    int exponent = static_cast<int>((br & exponent_mask<double>()) >>
+                                    num_significand_bits<double>());
+
+    if (exponent != 0) {  // Check if normal.
+      exponent -= exponent_bias<double>() + num_significand_bits<double>();
+      significand |=
+          (static_cast<uint64_t>(1) << num_significand_bits<double>());
+      significand <<= 1;
+    } else {
+      // Normalize subnormal inputs.
+      FMT_ASSERT(significand != 0, "zeros should not appear hear");
+      int shift = countl_zero(significand);
+      FMT_ASSERT(shift >= num_bits<uint64_t>() - num_significand_bits<double>(),
+                 "");
+      shift -= (num_bits<uint64_t>() - num_significand_bits<double>() - 2);
+      exponent = (std::numeric_limits<double>::min_exponent -
+                  num_significand_bits<double>()) -
+                 shift;
+      significand <<= shift;
+    }
+
+    // Compute the first several nonzero decimal significand digits.
+    // We call the number we get the first segment.
+    const int k = info::kappa - dragonbox::floor_log10_pow2(exponent);
+    exp = -k;
+    const int beta = exponent + dragonbox::floor_log2_pow10(k);
+    uint64_t first_segment;
+    bool has_more_segments;
+    int digits_in_the_first_segment;
+    {
+      const auto r = dragonbox::umul192_upper128(
+          significand << beta, dragonbox::get_cached_power(k));
+      first_segment = r.high();
+      has_more_segments = r.low() != 0;
+
+      // The first segment can have 18 ~ 19 digits.
+      if (first_segment >= 1000000000000000000ULL) {
+        digits_in_the_first_segment = 19;
+      } else {
+        // When it is of 18-digits, we align it to 19-digits by adding a bogus
+        // zero at the end.
+        digits_in_the_first_segment = 18;
+        first_segment *= 10;
+      }
+    }
+
+    // Compute the actual number of decimal digits to print
+    if (fixed) {
+      adjust_precision(precision, exp + digits_in_the_first_segment);
+    }
+
+    // Use Dragon4 only when there might be not enough digits in the first
+    // segment.
+    if (digits_in_the_first_segment > precision) {
+      use_dragon = false;
+
+      if (precision <= 0) {
+        exp += digits_in_the_first_segment;
+
+        if (precision < 0) {
+          // Nothing to do, since all we have are just leading zeros.
+          buf.try_resize(0);
+        } else {
+          // We may need to round-up.
+          buf.try_resize(1);
+          if ((first_segment | static_cast<uint64_t>(has_more_segments)) >
+              5000000000000000000ULL) {
+            buf[0] = '1';
+          } else {
+            buf[0] = '0';
+          }
+        }
+      }  // precision <= 0
+      else {
+        exp += digits_in_the_first_segment - precision;
+
+        // When precision > 0, we divide the first segment into three
+        // subsegments, each with 9, 9, and 0 ~ 1 digits so that each fits
+        // in 32-bits which usually allows faster calculation than in
+        // 64-bits. Since some compiler (e.g. MSVC) doesn't know how to optimize
+        // division-by-constant for large 64-bit divisors, we do it here
+        // manually. The magic number 7922816251426433760 below is equal to
+        // ceil(2^(64+32) / 10^10).
+        const uint32_t first_subsegment = static_cast<uint32_t>(
+            dragonbox::umul128_upper64(first_segment, 7922816251426433760ULL) >>
+            32);
+        const uint64_t second_third_subsegments =
+            first_segment - first_subsegment * 10000000000ULL;
+
+        uint64_t prod;
+        uint32_t digits;
+        bool should_round_up;
+        int number_of_digits_to_print = precision > 9 ? 9 : precision;
+
+        // Print a 9-digits subsegment, either the first or the second.
+        auto print_subsegment = [&](uint32_t subsegment, char* buffer) {
+          int number_of_digits_printed = 0;
+
+          // If we want to print an odd number of digits from the subsegment,
+          if ((number_of_digits_to_print & 1) != 0) {
+            // Convert to 64-bit fixed-point fractional form with 1-digit
+            // integer part. The magic number 720575941 is a good enough
+            // approximation of 2^(32 + 24) / 10^8; see
+            // https://jk-jeon.github.io/posts/2022/12/fixed-precision-formatting/#fixed-length-case
+            // for details.
+            prod = ((subsegment * static_cast<uint64_t>(720575941)) >> 24) + 1;
+            digits = static_cast<uint32_t>(prod >> 32);
+            *buffer = static_cast<char>('0' + digits);
+            number_of_digits_printed++;
+          }
+          // If we want to print an even number of digits from the
+          // first_subsegment,
+          else {
+            // Convert to 64-bit fixed-point fractional form with 2-digits
+            // integer part. The magic number 450359963 is a good enough
+            // approximation of 2^(32 + 20) / 10^7; see
+            // https://jk-jeon.github.io/posts/2022/12/fixed-precision-formatting/#fixed-length-case
+            // for details.
+            prod = ((subsegment * static_cast<uint64_t>(450359963)) >> 20) + 1;
+            digits = static_cast<uint32_t>(prod >> 32);
+            copy2(buffer, digits2(digits));
+            number_of_digits_printed += 2;
+          }
+
+          // Print all digit pairs.
+          while (number_of_digits_printed < number_of_digits_to_print) {
+            prod = static_cast<uint32_t>(prod) * static_cast<uint64_t>(100);
+            digits = static_cast<uint32_t>(prod >> 32);
+            copy2(buffer + number_of_digits_printed, digits2(digits));
+            number_of_digits_printed += 2;
+          }
+        };
+
+        // Print first subsegment.
+        print_subsegment(first_subsegment, buf.data());
+
+        // Perform rounding if the first subsegment is the last subsegment to
+        // print.
+        if (precision <= 9) {
+          // Rounding inside the subsegment.
+          // We round-up if:
+          //  - either the fractional part is strictly larger than 1/2, or
+          //  - the fractional part is exactly 1/2 and the last digit is odd.
+          // We rely on the following observations:
+          //  - If fractional_part >= threshold, then the fractional part is
+          //    strictly larger than 1/2.
+          //  - If the MSB of fractional_part is set, then the fractional part
+          //    must be at least 1/2.
+          //  - When the MSB of fractional_part is set, either
+          //    second_third_subsegments being nonzero or has_more_segments
+          //    being true means there are further digits not printed, so the
+          //    fractional part is strictly larger than 1/2.
+          if (precision < 9) {
+            uint32_t fractional_part = static_cast<uint32_t>(prod);
+            should_round_up = fractional_part >=
+                                  data::fractional_part_rounding_thresholds
+                                      [8 - number_of_digits_to_print] ||
+                              ((fractional_part >> 31) &
+                               ((digits & 1) | (second_third_subsegments != 0) |
+                                has_more_segments)) != 0;
+          }
+          // Rounding at the subsegment boundary.
+          // In this case, the fractional part is at least 1/2 if and only if
+          // second_third_subsegments >= 5000000000ULL, and is strictly larger
+          // than 1/2 if we further have either second_third_subsegments >
+          // 5000000000ULL or has_more_segments == true.
+          else {
+            should_round_up = second_third_subsegments > 5000000000ULL ||
+                              (second_third_subsegments == 5000000000ULL &&
+                               ((digits & 1) != 0 || has_more_segments));
+          }
+        }
+        // Otherwise, print the second subsegment.
+        else {
+          // Compilers are not aware of how to leverage the maximum value of
+          // second_third_subsegments to find out a better magic number which
+          // allows us to eliminate an additional shift. 1844674407370955162 =
+          // ceil(2^64/10) < ceil(2^64*(10^9/(10^10 - 1))).
+          const uint32_t second_subsegment =
+              static_cast<uint32_t>(dragonbox::umul128_upper64(
+                  second_third_subsegments, 1844674407370955162ULL));
+          const uint32_t third_subsegment =
+              static_cast<uint32_t>(second_third_subsegments) -
+              second_subsegment * 10;
+
+          number_of_digits_to_print = precision - 9;
+          print_subsegment(second_subsegment, buf.data() + 9);
+
+          // Rounding inside the subsegment.
+          if (precision < 18) {
+            // The condition third_subsegment != 0 implies that the segment was
+            // of 19 digits, so in this case the third segment should be
+            // consisting of a genuine digit from the input.
+            uint32_t fractional_part = static_cast<uint32_t>(prod);
+            should_round_up = fractional_part >=
+                                  data::fractional_part_rounding_thresholds
+                                      [8 - number_of_digits_to_print] ||
+                              ((fractional_part >> 31) &
+                               ((digits & 1) | (third_subsegment != 0) |
+                                has_more_segments)) != 0;
+          }
+          // Rounding at the subsegment boundary.
+          else {
+            // In this case, the segment must be of 19 digits, thus
+            // the third subsegment should be consisting of a genuine digit from
+            // the input.
+            should_round_up = third_subsegment > 5 ||
+                              (third_subsegment == 5 &&
+                               ((digits & 1) != 0 || has_more_segments));
+          }
+        }
+
+        // Round-up if necessary.
+        if (should_round_up) {
+          ++buf[precision - 1];
+          for (int i = precision - 1; i > 0 && buf[i] > '9'; --i) {
+            buf[i] = '0';
+            ++buf[i - 1];
+          }
+          if (buf[0] > '9') {
+            buf[0] = '1';
+            if (fixed)
+              buf[precision++] = '0';
+            else
+              ++exp;
+          }
+        }
+        buf.try_resize(to_unsigned(precision));
+      }
+    }  // if (digits_in_the_first_segment > precision)
+    else {
+      // Adjust the exponent for its use in Dragon4.
+      exp += digits_in_the_first_segment - 1;
+    }
+  }
+                }
+            }
+        }
+        step "`fractional_part_rounding_thresholds` holds the limits for rounding inside a 9-digit subsegment. The index is 8 minus the number of digits printed from that subsegment. A 32-bit fractional part at or above the limit is strictly more than one half, so the last digit goes up. Before C++17 the static member also needs the definition outside the class." {
+            in struct basic_data { add { static constexpr uint32_t fractional_part_rounding_thresholds[8] = { … }; } }
+            replace {
+                template <typename T> constexpr uint64_t basic_data<T>::power_of_10_64[];
+            } => {
+                template <typename T> constexpr uint64_t basic_data<T>::power_of_10_64[];
+                template <typename T>
+                constexpr uint32_t basic_data<T>::fractional_part_rounding_thresholds[];
+            }
+        }
+    }
+}
+
+step "The table of cached powers of 10 for `double` now reaches `k` = 341 instead of 326. The new algorithm normalizes subnormal inputs, so the smallest subnormal needs the power 341. The shortest-format algorithm Dragonbox shares this table." {
+    step "`max_k` is the upper limit that `cache_accessor<double>::get_cached_power` asserts. It must agree with the table size." {
+        file "include/fmt/format.h" {
+            replace { static const int max_k = 326; } => { static const int max_k = 341; }
+        }
+    }
+    step "The full table, which `FMT_USE_FULL_CACHE_DRAGONBOX` selects, gets 15 entries for `k` from 327 to 341. The compressed table has one entry for each 27 powers. It gets one entry, for `k` = 329, from which the code computes the powers up to 341." {
+        file "include/fmt/format-inl.h" {
+            replace { {0xf70867153aa2db38, 0xb8cbee4fc66d1ea8} #else } => {
+                {0xf70867153aa2db38, 0xb8cbee4fc66d1ea8},
+                {0x9a65406d44a5c903, 0x737f74f1dc043329},
+                {0xc0fe908895cf3b44, 0x505f522e53053ff3},
+                {0xf13e34aabb430a15, 0x647726b9e7c68ff0},
+                {0x96c6e0eab509e64d, 0x5eca783430dc19f6},
+                {0xbc789925624c5fe0, 0xb67d16413d132073},
+                {0xeb96bf6ebadf77d8, 0xe41c5bd18c57e890},
+                {0x933e37a534cbaae7, 0x8e91b962f7b6f15a},
+                {0xb80dc58e81fe95a1, 0x723627bbb5a4adb1},
+                {0xe61136f2227e3b09, 0xcec3b1aaa30dd91d},
+                {0x8fcac257558ee4e6, 0x213a4f0aa5e8a7b2},
+                {0xb3bd72ed2af29e1f, 0xa988e2cd4f62d19e},
+                {0xe0accfa875af45a7, 0x93eb1b80a33b8606},
+                {0x8c6c01c9498d8b88, 0xbc72f130660533c4},
+                {0xaf87023b9bf0ee6a, 0xeb8fad7c7f8680b5},
+                {0xdb68c2ca82ed2a05, 0xa67398db9f6820e2}
+                #else
+            }
+            replace { {0x95527a5202df0ccb, 0x0f37801e0c43ebc9} #endif } => { {0x95527a5202df0ccb, 0x0f37801e0c43ebc9}, {0xf13e34aabb430a15, 0x647726b9e7c68ff0} #endif }
+        }
+    }
+    step "The test `dragonbox_max_k` now expects the `max_k` of `double` for the exponent of the smallest normalized subnormal. It subtracts the 52 significand bits two times instead of one time. The expectation for `float` stays the same." {
+        file "test/format-impl-test.cc" {
+            in fn TEST { replace { $e - fmt::detail::num_significand_bits<double>() - 1 } => { $e - 2 * fmt::detail::num_significand_bits<double>() - 1 } }
+        }
+    }
+}
+
+step "`format.h` now has the helpers that the new branch of `format_float` calls. The moved functions keep their code, their namespaces, and their callers in `format-inl.h`." {
+    step "The new function `dragonbox::get_cached_power` gives `format.h` access to the table, which stays in `format-inl.h`. It only calls `cache_accessor<double>::get_cached_power`. It is declared with `FMT_API`, so a shared library exports one more symbol." {
+        file "include/fmt/format.h" {
+            replace {
+                // Type-specific information that Dragonbox uses.
+                template <typename T, typename Enable = void> struct float_info;
+            } => {
+                FMT_API uint128_fallback get_cached_power(int k) noexcept;
+
+                // Type-specific information that Dragonbox uses.
+                template <typename T, typename Enable = void> struct float_info;
+            }
+        }
+        file "include/fmt/format-inl.h" { add { FMT_FUNC uint128_fallback get_cached_power(int k) noexcept { … } } }
+    }
+    step "The 128-bit multiplications and the two integer logarithm functions move from `format-inl.h` to `format.h`, because `format_float` is a template in `format.h`." {
+        file "include/fmt/format-inl.h" {
+            move { inline uint128_fallback umul128(uint64_t x, uint64_t y) noexcept { … } } to file "include/fmt/format.h"
+            move { inline int floor_log10_pow2(int e) noexcept { … } } to file "include/fmt/format.h"
+            move { inline int floor_log2_pow10(int e) noexcept { … } } to file "include/fmt/format.h"
+            move comment "Various fast log computations." to before { inline int floor_log10_pow2_minus_log10_4_over_3(int e) noexcept { … } }
+            move { inline uint64_t umul128_upper64(uint64_t x, uint64_t y) noexcept { … } } to file "include/fmt/format.h"
+            move { inline uint128_fallback umul192_upper128(uint64_t x, uint128_fallback y) noexcept { … } } to file "include/fmt/format.h"
+        }
+    }
+    step "The new `uint64_t` overload of `countl_zero` counts the leading zero bits. `format_float` uses it to normalize a subnormal number. The input must not be 0: the loop does not end for 0, and the compiler builtin has no defined result. The existing `countl_zero` test covers only the `uint32_t` overload." {
+        file "include/fmt/format.h" {
+            replace {
+                FMT_CONSTEXPR20 inline auto countl_zero(uint32_t n) -> int { $..a }
+            } => {
+                FMT_CONSTEXPR20 inline auto countl_zero(uint32_t n) -> int {
+                  $..a
+                }
+
+                FMT_CONSTEXPR20 inline auto countl_zero(uint64_t n) -> int {
+                #ifdef FMT_BUILTIN_CLZLL
+                  if (!is_constant_evaluated()) return FMT_BUILTIN_CLZLL(n);
+                #endif
+                  int lz = 0;
+                  constexpr uint64_t msb_mask = 1ull << (num_bits<uint64_t>() - 1);
+                  for (; (n & msb_mask) == 0; n <<= 1) lz++;
+                  return lz;
+                }
+            }
+        }
+    }
+}
+
+step "Only the format of the source changes here: `group_digits_view` now has its member on a separate line. The type and its member stay the same. The macro `FMT_INC` in the same file also loses two spaces after `#`, with no effect on its value." {
+    file "include/fmt/format.h" {
+        replace {
+            template <typename T> struct group_digits_view { T value; };
+        } => {
+            template <typename T> struct group_digits_view {
+              T value;
+            };
+        }
+    }
+}

@@ -1,0 +1,12 @@
+step "New tests check the names that an editor offers at an empty string argument in a `db.deleteFrom` query. `DeleteQueryBuilder` is the typed builder that `db.deleteFrom` returns. No library code changes. When a type change alters the offered names of a tested call, the `test:completions` script now fails." {
+    step "Table arguments of `deleteFrom`, `using`, and the joins must offer every table of the database. After `person as p`, `using` and the joins must offer the alias `p` and also `person`. A common table expression from `with` must appear in `deleteFrom`. `returningAll` must offer only the tables of the query, by alias when there is one. Column arguments, for example in `where` and `returning`, must offer each column of the tables in scope, alone and with the table name or its alias. `output` must offer only names with the `deleted.` prefix. `orderBy` with one argument must also offer each column with `asc` and `desc`. These `asc` and `desc` names come from a deprecated `orderBy` overload that a TODO marks for removal." {
+        step "Look twice at the message, which claims array tests for the first element and after it. `output` and `returningAll` have no first-element test. Of the joins, only `innerJoin` has the subquery test and the after-join column test that the message claims for all four. Join callbacks, `outputAll`, and arrays in `orderBy` have no test." {
+            file "test/completions/delete-query-builder.test.ts" {
+                add { describe('DeleteQueryBuilder', …) }
+            }
+        }
+    }
+    step "The tests import the `Kysely` type from `dist`, so they check the built types and not `src`. The `test:completions` script builds first. The `Database` interface has three tables and supplies the expected names. Each of the 46 tests has a `@ts-expect-error` comment, because the empty string is not a valid name." {
+        add file "test/completions/delete-query-builder.test.ts"
+    }
+}

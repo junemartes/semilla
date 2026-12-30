@@ -1,0 +1,205 @@
+step "`fuse`, the low-level pass that merges tasks of a graph, no longer packs linear chains into one `SubgraphCallable` task. `SubgraphCallable` was a callable that held a small task graph. Chains that the main algorithm of `fuse` leaves separate now stay separate tasks. This packing was off by default, and in dask only the optimization of `Delayed` graphs turned it on." {
+    file "dask/optimization.py" {
+        step "The second pass over the graph goes away. It found chains with at least two executable tasks and replaced each chain with one `SubgraphCallable` task. `fuse` now goes from the main loop directly to the renaming of the fused keys." {
+            in fn fuse { remove { if fuse_subgraphs: _inplace_fuse_subgraphs(…) } }
+            remove fn _inplace_fuse_subgraphs
+        }
+        step "`fuse` loses its last parameter, `fuse_subgraphs`. A caller that still passes it gets a `TypeError`. `fuse` also stops reading the config key `optimization.fuse.subgraphs`, which gave the default." {
+            in fn fuse {
+                remove { fuse_subgraphs=_default }
+                remove { if fuse_subgraphs is _default: … }
+                remove { if fuse_subgraphs is None: … }
+            }
+            doc fn fuse
+        }
+        step "Look twice at the quick return for a graph with no reducible task, that is, no task that the main loop can merge into its only dependent. With `fuse_subgraphs` off, `fuse` always returned the input graph here. Now it returns early only when no key has exactly one distinct dependent. Otherwise it continues, finds nothing to fuse, and returns an equal copy of the graph." {
+            in fn fuse {
+                replace { not fuse_subgraphs or $every } => { $every }
+                text "`fuse`, or by `fuse_subgraphs` if enabled." => "`fuse`"
+            }
+        }
+    }
+}
+
+step "The public class `SubgraphCallable` is removed from `dask.optimization` with no deprecation period. External code that imports it now fails with an `ImportError`. The message names a sibling pull request in `dask/distributed`." {
+    file "dask/optimization.py" {
+        step "The class ran its inner graph with `core.get` and compared by name, output key, and input keys. No code in dask creates an instance any more." {
+            remove class SubgraphCallable
+        }
+        step "The imports that only this class used go away. `normalize_token` and `tokenize` were imported two times, from `dask.base` and from `dask.tokenize`." {
+            remove { from collections.abc import Iterable }
+            remove { from typing import Any }
+            in use dask { remove { core } }
+            remove { from dask.base import normalize_token, tokenize }
+            remove { from dask.tokenize import normalize_token, tokenize }
+            remove { from dask.typing import Graph, Key }
+        }
+    }
+}
+
+step "The optimization of `Delayed` graphs no longer asks for subgraph fusion. This matters only when `optimization.fuse.delayed` is true, and its default is false. `_fuse_delayed` turned an unset `optimization.fuse.subgraphs` into `True`, so a chain that the main algorithm of `fuse` left separate could become one task. The message says that the fusion is on by default for the legacy dataframe, but in the old tree only this function turns it on." {
+    file "dask/delayed.py" {
+        in fn _fuse_delayed {
+            remove { fuse_subgraphs = config.get("optimization.fuse.subgraphs") }
+            remove { if fuse_subgraphs is None: … }
+            remove { fuse_subgraphs=fuse_subgraphs }
+        }
+    }
+}
+
+step "The config option `optimization.fuse.subgraphs` no longer exists. A user who still sets it gets no error and no warning, and the value has no effect." {
+    step "The option leaves the default config, where it was `null`, and the schema that describes the options." {
+        file "dask/dask.yaml" changed {
+            delete "    subgraphs: null  # true for dask.dataframe, false for everything else\n"
+        }
+        file "dask/dask-schema.yaml" changed {
+            delete "          subgraphs:\n            type: [boolean, 'null']\n            description: |\n              Set to True to fuse multiple tasks into SubgraphCallable objects. Set to\n              None to let the default optimizer of individual dask collections decide.\n              If no collection-specific default exists, None defaults to False.\n\n"
+        }
+    }
+    step "The older name `fuse-subgraphs` leaves the table of deprecated keys. Before, its use gave a `FutureWarning` and set the new key. Now dask accepts it silently as an unknown key. The table can map a removed key to `None`, which raises a `ValueError`, but the change does not use this." {
+        file "dask/config.py" { remove { "fuse-subgraphs": "optimization.fuse.subgraphs" } }
+    }
+}
+
+step "`convert_legacy_task`, which turns an old tuple task into a `Task` object, has no special case for `SubgraphCallable`. Every tuple with a callable first element now takes the path that was the `else` branch. The result for all other callables stays the same." {
+    file "dask/_task_spec.py" {
+        in fn convert_legacy_task {
+            step "The function no longer imports `SubgraphCallable` on its first call to fill the global `SubgraphType`. The global stays in the module as `None`, and nothing reads it." {
+                remove { global SubgraphType }
+                remove { if SubgraphType is None: … }
+            }
+            step "The removed branch converted the inner graph and collected its explicit and implicit dependencies. The code that converts each argument and builds the `Task` moves out of the `else` unchanged. The class `_MultiContainer` stays, but this branch was its only user." {
+                replace {
+                    if isinstance(func, SubgraphType):
+                        subgraph = func
+                        all_keys_inner = _MultiContainer(
+                            subgraph.dsk, set(subgraph.inkeys), all_keys
+                        )
+                        sub_dsk = subgraph.dsk
+                        deps: set[KeyType] = set()
+                        converted_subgraph = convert_legacy_graph(sub_dsk, all_keys_inner)
+                        for v in converted_subgraph.values():
+                            if isinstance(v, GraphNode):
+                                deps.update(v.dependencies)
+
+                        # There is an explicit and implicit way to provide dependencies /
+                        # data to a SubgraphCallable. Since we're not recursing into any
+                        # containers any more we'll have to provide those arguments in a
+                        # more explicit way as a separate argument.
+
+                        # The explicit way are arguments to the subgraph callable. Those can
+                        # again be tasks.
+
+                        explicit_inkeys = dict()
+                        for k, target in zip(subgraph.inkeys, args):
+                            explicit_inkeys[k] = t = convert_legacy_task(None, target, all_keys)
+                            if isinstance(t, GraphNode):
+                                deps.update(t.dependencies)
+                        explicit_inkeys_wrapped = Dict(explicit_inkeys)
+                        deps.update(explicit_inkeys_wrapped.dependencies)
+
+                        # The implicit way is when the tasks inside of the subgraph are
+                        # referencing keys that are not part of the subgraph but are part of
+                        # the outer graph.
+
+                        deps -= set(subgraph.dsk)
+                        deps -= set(subgraph.inkeys)
+
+                        implicit_inkeys = dict()
+                        for k in deps - explicit_inkeys_wrapped.dependencies:
+                            assert k is not None
+                            implicit_inkeys[k] = Alias(k)
+                        return Task(
+                            key,
+                            _execute_subgraph,
+                            converted_subgraph,
+                            func.outkey,
+                            explicit_inkeys_wrapped,
+                            Dict(implicit_inkeys),
+                        )
+                    else:
+                        $..kept
+                } => {
+                    $..kept
+                }
+            }
+        }
+    }
+}
+
+step "`stringify`, which replaces the keys in `exclusive` with strings, has no special case for tuples that start with a callable. Look twice, because this removes more than the `SubgraphCallable` branch. Such a tuple is now first compared with `exclusive` as a whole, and becomes one string when it is a member. Otherwise each element is converted, now also the callable, which stays the same unless it is in `exclusive`." {
+    file "dask/utils.py" {
+        in fn stringify { remove { if typ is tuple and obj: … } }
+    }
+}
+
+step "The tests of `SubgraphCallable` and of subgraph fusion go away with the code. No new test covers the changed quick return of `fuse`, the silent config key, or the changed tuple path of `stringify`." {
+    step "The tests of `dask.optimization` no longer cover the call, equality, hash, pickle, and token of `SubgraphCallable`, or `fuse` with `fuse_subgraphs=True`. The fixture that compared callables without their names and the unused imports go too." {
+        file "dask/tests/test_optimization.py" {
+            remove fn test_SubgraphCallable
+            remove fn test_SubgraphCallable_with_numpy
+            remove fn test_SubgraphCallable_eq
+            remove fn test_fuse_subgraphs
+            remove fn test_fuse_subgraphs_linear_chains_of_duplicate_deps
+            remove fn _subgraph_callables_eq
+            remove fn compare_subgraph_callables
+            remove { import itertools }
+            remove { import pickle }
+            remove { from dask.base import tokenize }
+            remove { from dask.local import get_sync }
+            in use dask.optimization { remove { SubgraphCallable } }
+            remove { from dask.utils import apply, partial_by_order }
+        }
+    }
+    step "The tests of the task conversion no longer check the dependencies and the result of a converted `SubgraphCallable`. The check that a legacy subgraph releases its intermediate objects early goes too. `test_fused_dont_hold_in_memory_too_long` keeps that check for `Task.fuse`." {
+        file "dask/tests/test_task_spec.py" {
+            remove fn test_subgraph_callable
+            remove fn apply unlike fn apply: "a local helper that only the removed subgraph test used; `apply` in `dask/utils.py` does not change"
+            remove fn test_redirect_to_subgraph_callable
+            remove fn test_subgraph_dont_hold_in_memory_too_long_legacy
+            remove { from dask.optimization import SubgraphCallable }
+        }
+    }
+    step "`test_stringify` no longer checks that keys inside a `SubgraphCallable` and its arguments become strings. Its other cases still convert tuples that start with a callable." {
+        file "dask/tests/test_utils.py" {
+            remove { from dask.optimization import SubgraphCallable }
+            in fn test_stringify {
+                remove { dsk = {("y", 1): (SubgraphCallable(…), …)} }
+                remove { dsk = stringify(dsk, exclusive=set(dsk) | {("z", 1)}) }
+                remove { assert dsk[("y", 1)][0].dsk["x"] == "('y', 1)" }
+                remove { assert dsk[("y", 1)][1][0] == "('z', 1)" }
+            }
+        }
+    }
+    step "The two array slicing tests now run one time each, with the plain `getter` and `getitem` functions. Before, fixtures with these names ran them also with each function wrapped in a `SubgraphCallable`." {
+        file "dask/array/tests/test_optimization.py" {
+            replace { from dask.array.chunk import getitem as da_getitem } => { from dask.array.chunk import getitem }
+            replace { from dask.array.core import getter as da_getter } => { from dask.array.core import getter }
+            remove { from dask.array.core import getter_nofancy as da_getter_nofancy }
+            remove { from dask.optimization import SubgraphCallable }
+            remove fn _wrap_getter
+            remove fn getter
+            remove fn getitem
+            remove fn getter_nofancy
+            replace { def test_optimize_with_getitem_fusion(getter): $..body } => { def test_optimize_with_getitem_fusion(): $..body }
+            replace { def test_fuse_slices_with_alias(getter, getitem): $..body } => { def test_fuse_slices_with_alias(): $..body }
+        }
+    }
+    step "The helper `_check_get_task_eq` compares the callables of two tasks directly and no longer unwraps a `SubgraphCallable`. Its only outside caller, `_assert_getter_dsk_eq`, is removed, and no test called that function before. The helper stays without a user. Its docstring still describes the lax comparison." {
+        file "dask/array/tests/test_optimization.py" {
+            in fn _check_get_task_eq {
+                replace { a_callable = (list(a[0].dsk.values())[0][0] if isinstance(a[0], SubgraphCallable) else a[0]) } => { a_callable = a[0] }
+                replace { b_callable = (list(b[0].dsk.values())[0][0] if isinstance(b[0], SubgraphCallable) else b[0]) } => { b_callable = b[0] }
+            }
+            remove fn _assert_getter_dsk_eq
+        }
+    }
+}
+
+step "Three lines of the config schema lose their trailing spaces. The options and their descriptions keep their meaning." {
+    file "dask/dask-schema.yaml" changed {
+        replace "          \n          method:" => "\n          method:"
+        replace "          \n          threshold:" => "\n          threshold:"
+        replace "This can be useful to ensure \n" => "This can be useful to ensure\n"
+    }
+}

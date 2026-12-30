@@ -1,0 +1,209 @@
+step "The SQLite test now stores a timestamp in a new `create_time datetime` column and reads one back through the `Users` model. Before, `SQLite3Test` used no `datetime` column. The library code does not change: the pull request edits only the test and its model class." {
+    file "orm_lib/tests/db_test.cc" {
+        in fn DROGON_TEST {
+            step "The `users` table gets a nullable `create_time datetime` column. It is the last column, so the model finds it at offset 9." {
+                add { "    create_time datetime," } after { "    salt character varchar(20)," "    admin boolean DEFAULT false," }
+            }
+            step "Each raw SQL insert now binds `trantor::Date::now()` as a fifth parameter for `create_time`. This covers the streaming, asynchronous, synchronous, and future interfaces. The expected insert ids and affected row counts stay the same." {
+                replace { *clientPtr << "insert into users (user_id,user_name,password,org_name) " "values(?,?,?,?)" << $id << $name << $password << $org >> $ok } => { *clientPtr << "insert into users " "(user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?)" << $id << $name << $password << $org << trantor::Date::now() >> $ok }
+                replace { *clientPtr << "insert into users (user_id,user_name,password,org_name) " "values(?,?,?,?)" << $id << $name << $password << $org << $mode >> $ok } => { *clientPtr << "insert into users " "(user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?)" << $id << $name << $password << $org << trantor::Date::now() << $mode >> $ok } where $ok == { [TEST_CTX](const Result &r) { MANDATE(r.insertId() == 2ULL); } }
+                rewrite { clientPtr->execSqlAsync("insert into users " "(user_id,user_name,password,org_name) " "values(?,?,?,?)", $ok, $..args) } => { clientPtr->execSqlAsync("insert into users " "(user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?)", $ok, $..args, trantor::Date::now()) } where $ok in { [TEST_CTX](const Result &r) { MANDATE(r.insertId() == 1ULL); }, [TEST_CTX](const Result &r) { MANDATE(r.affectedRows() == 1UL); } }
+                rewrite { auto r = clientPtr->execSqlSync("insert into users  (user_id,user_name,password,org_name) " "values(?,?,?,?)", $..args); MANDATE(r.$count() == $one); } => { auto r = clientPtr->execSqlSync("insert into users  " "(user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?)", $..args, trantor::Date::now()); MANDATE(r.$count() == $one); } where $one in { 1ULL, 1UL }
+                replace { auto f = clientPtr->execSqlAsyncFuture("insert into users  (user_id,user_name,password,org_name) " "values(?,?,?,?) ", $..args); try { auto r = f.get(); MANDATE(r.insertId() == 1ULL); } catch (const DrogonDbException &e) { $..c }
+                    /// 4.2 insert
+                    f = clientPtr->execSqlAsyncFuture("insert into users  (user_id,user_name,password,org_name) " "values(?,?,?,?)", $..more); } => { auto f = clientPtr->execSqlAsyncFuture("insert into users  (user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?) ", $..args, trantor::Date::now()); try { auto r = f.get(); MANDATE(r.insertId() == 1ULL); } catch (const DrogonDbException &e) { $..c }
+                    /// 4.2 insert
+                    f = clientPtr->execSqlAsyncFuture("insert into users  (user_id,user_name,password,org_name,create_time) " "values(?,?,?,?,?)", $..more, trantor::Date::now()); }
+            }
+            step "A new blocking query reads row `pg1` and builds a `Users` object from it. It requires that `create_time` is at most one second older than the current time. A `create_time` in the future also passes. This is the only assertion on the value of `create_time`." {
+                add { *clientPtr << "select * from users where user_id=?;" << "pg1" << Mode::Blocking >> … ; } before { *clientPtr << "select * from users where 1 = 1" << Mode::NonBlocking >> [TEST_CTX](const Result &r) { MANDATE(r.size() == 2UL); } >> … ; }
+            }
+            step "The two asynchronous `Mapper` inserts now also send `create_time`, because they share this `user` object. Their callbacks still check only the primary key." {
+                add { user.setCreateTime(trantor::Date::now()); } before { mapper.insert(user, [TEST_CTX](Users ret) { MANDATE(ret.getPrimaryKey() == 1UL); }, …); }
+            }
+        }
+    }
+}
+
+step "The SQLite `Users` model gets the column `create_time` as a `trantor::Date`. `Users` is the test model that `drogon_ctl` generates. Code that passes a 9-column row or 9 column aliases to this model now fails, because the model expects 10." {
+    step "`createTime_` holds the value, and a null pointer means SQL NULL. `getValueOfCreateTime` returns a default `Date` for NULL. Both setters set `dirtyFlag_[9]`, which marks the column for the next insert or update." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            in struct Cols { add { static const std::string _create_time; } }
+            add { const ::trantor::Date &getValueOfCreateTime() const noexcept; … void setCreateTimeToNull() noexcept; }
+            add { std::shared_ptr<::trantor::Date> createTime_; }
+            replace { bool dirtyFlag_[9] = {false}; } => { bool dirtyFlag_[10] = {false}; }
+        }
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            add { const std::string Users::Cols::_create_time = "create_time"; }
+            add { {"create_time", "::trantor::Date", "datetime", 0, 0, 0, 0} }
+            add fn getValueOfCreateTime
+            add fn getCreateTime
+            add fn setCreateTime
+            add fn setCreateTimeToNull
+        }
+    }
+    step "The model now counts 10 columns. The row constructor logs `Invalid SQL result for this model` and stops when fewer than 10 columns remain after the offset. The masqueraded JSON functions, which take one alias for each column, reject a vector of 9 aliases. `toMasqueradedJson` then logs an error and uses the real column names." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            in fn getColumnNumber { replace { 9 } => { 10 } }
+        }
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            replace { offset + 9 > r.size() } => { offset + 10 > r.size() }
+            rewrite { pMasqueradingVector.size() != 9 } => { pMasqueradingVector.size() != 10 }
+            replace { pMasqueradingVector.size() == 9 } => { pMasqueradingVector.size() == 10 }
+        }
+    }
+    step "The row constructor parses `create_time` from text, by name or by offset. Text that does not start with `YYYY-MM-DD HH:MM:SS` leaves the field null with no error. Look twice at `mktime`: `tm_isdst` is 0, so a local time in daylight saving time is read one hour late. The new test does not detect this, because it accepts a future value." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            add { if (!r["create_time"].isNull()) { … } }
+            add { index = offset + 9; }
+            add { if (!r[index].isNull()) { auto timeStr = r[index].as<std::string>(); … } }
+        }
+    }
+    step "The two JSON constructors and the two JSON update functions parse `create_time` with the same code. A present key always sets `dirtyFlag_[9]`. If the text does not parse, a constructor leaves the field null, and an update function keeps the old value. A JSON `null` in an update also keeps the old value." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            in fn Users::Users {
+                add { if (!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9])) { … } } after { if (!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8])) { … } }
+                add { if (pJson.isMember("create_time")) { … } } after { if (pJson.isMember("admin")) { … } }
+            }
+            in fn updateByMasqueradedJson {
+                add { if (!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9])) { … } } after { if (!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8])) { … } }
+            }
+            in fn updateByJson {
+                add { if (pJson.isMember("create_time")) { … } } after { if (pJson.isMember("admin")) { … } }
+            }
+        }
+    }
+    step "Insert and update statements include `create_time` when `dirtyFlag_[9]` is set, and bind NULL when the field is null. The SQL binder writes a `Date` as local time text." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            in fn sqlForInserting {
+                add { if (dirtyFlag_[9]) { sql += "create_time,"; ++parametersCount; } }
+                add { if (dirtyFlag_[9]) { sql.append("?,"); } }
+            }
+        }
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            in fn insertColumns { add { "create_time" } }
+            in fn outputArgs { add { if (dirtyFlag_[9]) { … } } }
+            in fn updateArgs { add { if (dirtyFlag_[9]) { … } } }
+        }
+    }
+    step "The JSON output now has `create_time` as local time text, or `null` when the field is null. `toMasqueradedJson` writes it under the tenth alias and skips it when that alias is empty." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            add { if (getCreateTime()) { ret["create_time"] = getCreateTime()->toDbStringLocal(); } else { ret["create_time"] = Json::Value(); } }
+            add { if (!pMasqueradingVector[9].empty()) { if (getCreateTime()) { … } else { … } } }
+        }
+    }
+    step "The JSON validators accept `create_time` only as a string or `null`. Another type gives the error `Type error in the … field`. They do not check the date format, so a bad date passes validation." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            in fn validateJsonForCreation { add { if (pJson.isMember("create_time")) { … } } }
+            in fn validateJsonForUpdate { add { if (pJson.isMember("create_time")) { … } } }
+            in fn validJsonOfField { add { case 9: … } }
+        }
+    }
+}
+
+step "The two masqueraded JSON validators now return `false` with the exception text in `err` when JsonCpp throws `Json::LogicError`. Before, the exception went to the caller, as it still does in the validators without aliases. The checks of the first nine aliases stay the same inside the new `try`, and a check of the tenth alias follows them. No test covers the new `catch`." {
+    file "orm_lib/tests/sqlite3/Users.cc" {
+        in fn validateMasqueradedJsonForCreation {
+            wrap { if (!pMasqueradingVector[0].empty()) { … } … if (!pMasqueradingVector[8].empty()) { … } } => {
+                try
+                {
+                    …
+                    if (!pMasqueradingVector[9].empty())
+                    {
+                        if (pJson.isMember(pMasqueradingVector[9]))
+                        {
+                            if (!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, true))
+                                return false;
+                        }
+                    }
+                }
+                catch (const Json::LogicError &e)
+                {
+                    err = e.what();
+                    return false;
+                }
+            }
+        }
+        in fn validateMasqueradedJsonForUpdate {
+            wrap { if (!pMasqueradingVector[0].empty() && pJson.isMember(pMasqueradingVector[0])) { … } else { … } … if (!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8])) { … } } => {
+                try
+                {
+                    …
+                    if (!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+                    {
+                        if (!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, false))
+                            return false;
+                    }
+                }
+                catch (const Json::LogicError &e)
+                {
+                    err = e.what();
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+step "An insert through `Mapper` now reads the row back when `admin` is not set. `sqlForInserting` sets `needSelection`, so the returned object holds the database default of `admin`. Before, `needSelection` was always `false`, and `admin` stayed null in that object. The insert tests now run this second query, but they do not check `admin`." {
+    file "orm_lib/tests/sqlite3/Users.h" {
+        in fn sqlForInserting { add { if (!dirtyFlag_[8]) { needSelection = true; } } }
+    }
+}
+
+step "Callers can now set the primary key `id` of a `Users` object with a setter. An update now never lists `id` among its changed columns. No test calls the new setters." {
+    step "`setId` and `setIdToNull` change `id_` and set `dirtyFlag_[0]`. An insert still ignores this flag, so the database chooses the `id` of a new row." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            add { void setId(const uint64_t &pId) noexcept; void setIdToNull() noexcept; }
+        }
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            add fn setId
+            add fn setIdToNull
+        }
+    }
+    step "`updateColumns` now tests the flags 1 to 9 one by one and skips flag 0. Before, its loop also returned `id` when flag 0 was set, for example by a JSON constructor. `updateArgs` binds no value for `id`, so the column list and the bound values did not match." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            in fn updateColumns {
+                replace { for (size_t i = 0; i < sizeof(dirtyFlag_); i++) { if (dirtyFlag_[i]) { ret.push_back(getColumnName(i)); } } } => {
+                    if (dirtyFlag_[1]) { ret.push_back(getColumnName(1)); }
+                    if (dirtyFlag_[2]) { ret.push_back(getColumnName(2)); }
+                    if (dirtyFlag_[3]) { ret.push_back(getColumnName(3)); }
+                    if (dirtyFlag_[4]) { ret.push_back(getColumnName(4)); }
+                    if (dirtyFlag_[5]) { ret.push_back(getColumnName(5)); }
+                    if (dirtyFlag_[6]) { ret.push_back(getColumnName(6)); }
+                    if (dirtyFlag_[7]) { ret.push_back(getColumnName(7)); }
+                    if (dirtyFlag_[8]) { ret.push_back(getColumnName(8)); }
+                    if (dirtyFlag_[9]) { ret.push_back(getColumnName(9)); }
+                }
+            }
+        }
+    }
+}
+
+step "`Users.h` no longer puts all names of `drogon::orm` into each file that includes it. A file that relied on this must now have its own `using` directive or write the full names. `db_test.cc` already has one." {
+    step "The `using namespace drogon::orm` directive moves from the header to `Users.cc`." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            move { using namespace drogon::orm; } to file "orm_lib/tests/sqlite3/Users.cc"
+        }
+    }
+    step "The header now writes the full names of `Row`, `Mapper`, and `CoroMapper`. The types stay the same." {
+        file "orm_lib/tests/sqlite3/Users.h" {
+            replace { const Row &r } => { const drogon::orm::Row &r }
+            replace { friend Mapper<Users>; } => { friend drogon::orm::Mapper<Users>; }
+            replace { friend CoroMapper<Users>; } => { friend drogon::orm::CoroMapper<Users>; }
+        }
+    }
+}
+
+step "Two small edits in `Users.cc` do not change what the model reads or writes." {
+    step "The metadata of `salt` now gives the database type `character varchar(20)`, as in the `CREATE TABLE` text of the test. Before, it gave only `character`." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            replace { "character" } => { "character varchar(20)" }
+        }
+    }
+    step "The `default` case of `validJsonOfField` loses a `break` after `return false`. The program could never reach it." {
+        file "orm_lib/tests/sqlite3/Users.cc" {
+            in fn validJsonOfField { in arm { default } { remove { break; } } }
+        }
+    }
+}

@@ -1,0 +1,157 @@
+step "The command specs in nine test files can now run against a plain client or against an `AutoPipeliner`, the type that batches commands into pipelines. The environment variable `GOREDIS_TEST_SUBJECT` selects the subject. Without it, the specs run on the plain `*redis.Client` as before. No file outside the tests, the Makefile, and the CI configuration changes." {
+    step "`newUniversalSubject` returns the subject: `ap-blocking` selects the face where a call waits, `ap-async` the face where only reading the result waits. Any other value, also a misspelled one, silently gives the plain client. Both faces use `MaxBatchSize: 300`, although the async default is 200. The returned closer closes the autopipeliner, then the client, and returns the first error." {
+        file "main_test.go" { add fn newUniversalSubject }
+    }
+    step "The suites in these nine files, except the `FT.Config` suite in `search_test.go`, now hold three variables. `client` is the subject and has the interface type `redis.UniversalClient`. `rawClient` is always the plain client below it. `closeSubject` closes both." {
+        file "array_commands_test.go", "bitmap_commands_test.go", "commands_test.go", "iterator_test.go", "json_test.go", "probabilistic_test.go", "search_test.go", "timeseries_commands_test.go", "vectorset_commands_integration_test.go" {
+            rewrite { var client *redis.Client } => {
+                var client redis.UniversalClient
+                var rawClient *redis.Client
+                var closeSubject func() error
+            }
+        }
+    }
+    step "Each `BeforeEach` creates `rawClient` and then makes the subject from it. These suites send `FlushDB` and `FlushAll` through `rawClient`, so these commands never enter a batch. In `JSON Commands`, a loop registers two `BeforeEach` in one container, so the second overwrites the first subject. That first subject is never closed, as the first client was not before." {
+        file "array_commands_test.go", "iterator_test.go", "json_test.go", "probabilistic_test.go", "search_test.go", "timeseries_commands_test.go", "vectorset_commands_integration_test.go" {
+            rewrite { client = $c } => {
+                rawClient = $c
+                client, closeSubject = newUniversalSubject(rawClient)
+            }
+            rewrite { client.$m(ctx) } => { rawClient.$m(ctx) } where $m in { FlushDB, FlushAll }
+        }
+        file "bitmap_commands_test.go", "commands_test.go" {
+            rewrite {
+                client = $c
+                Expect(client.FlushDB($ctx).Err()).NotTo($failed)
+            } => {
+                rawClient = $c
+                Expect(rawClient.FlushDB($ctx).Err()).NotTo($failed)
+                client, closeSubject = newUniversalSubject(rawClient)
+            }
+        }
+    }
+    step "Each teardown calls `closeSubject` where it closed the client before. The suites that ignored the close error still ignore it." {
+        file "array_commands_test.go", "bitmap_commands_test.go", "commands_test.go", "iterator_test.go", "json_test.go", "probabilistic_test.go", "search_test.go", "timeseries_commands_test.go", "vectorset_commands_integration_test.go" {
+            rewrite { client.Close() } => { closeSubject() }
+        }
+    }
+    step "A comment in `commands_test.go` states the roles of `client` and `rawClient`. Its reason is wrong for most of its examples: `FlushDB`, `Config*`, `Ping`, and `PoolStats` are part of `UniversalClient`. Only `Conn` is not. The comment of `newUniversalSubject` makes the same mistake." {
+        file "commands_test.go" {
+            add comment "// client is the UniversalClient under test (the raw client or an\n// autopipeliner, per GOREDIS_TEST_SUBJECT — see newUniversalSubject).\n// rawClient is always the underlying *redis.Client, used for setup/teardown\n// and the admin/connection-only calls (FlushDB, Config*, Ping, PoolStats,\n// Conn, ...) that are not part of the UniversalClient interface." before { var client *redis.Client }
+        }
+    }
+}
+
+step "CI now replays the `Commands` suite of `commands_test.go` through both autopipeline faces on Redis 8.8. The other converted suites are not replayed there. The focus pattern `Commands` is case-sensitive and does not match the names of the search, time series, probabilistic, vector set, bitmap, and iterator suites. The skip list excludes the array, JSON, and hybrid search suites." {
+    step "`make test.autopipeline-subjects` runs the suite once with `ap-blocking` and once with `ap-async`, and stops at the first failure. `RE_CLUSTER=true` skips the ring, sentinel, and cluster setup. The comment says that a second full setup on the same server breaks replication. The comment also names `newCommandSubject` in `commands_test.go`, which does not exist: the function is `newUniversalSubject` in `main_test.go`." {
+        file "Makefile" changed {
+            insert "# Replay the command integration suite through the AutoPipeliner Cmdable faces
+# (blocking + async) to prove every command behaves identically when batched as
+# on a plain client. Selected via GOREDIS_TEST_SUBJECT (see newCommandSubject in
+# commands_test.go). Requires the docker env (make docker.start).
+test.autopipeline-subjects:
+\t# RE_CLUSTER=true forces the lightweight BeforeSuite (no sentinel/ring/cluster
+\t# setup): the command suite only needs the standalone Redis, and running the
+\t# full stateful BeforeSuite twice (once per subject) against the same server
+\t# corrupts replication state and fails the second run. Both faces then run
+\t# cleanly against the same env.
+\tset -e; for subj in ap-blocking ap-async; do \\
+\t  echo \"=== command suite via GOREDIS_TEST_SUBJECT=$$subj ===\"; \\
+\t  (export RE_CLUSTER=true && \\
+\t   export RCE_DOCKER=$(RCE_DOCKER) && \\
+\t   export REDIS_VERSION=$(REDIS_VERSION) && \\
+\t   export GOREDIS_TEST_SUBJECT=$$subj && \\
+\t   go test -v . -race -skip Example -run TestGinkgoSuite \\
+\t     -ginkgo.focus='Commands' \\
+\t     -ginkgo.skip='Array Commands|AutoPipeline Blocking Commands|DDL Commands|FT.HYBRID Commands|HotKeys Commands|JSON Commands'); \\
+\tdone
+
+" before "bench:\n"
+            insert "test.autopipeline-subjects " after "test.ci.skip-vectorsets "
+        }
+    }
+    step "The shared `run-tests` action takes a new optional input `make-target`. Its default is `test.ci`, the target that was fixed before, so the existing jobs run the same tests." {
+        file ".github/actions/run-tests/action.yml" changed {
+            insert "  make-target:\n    description: 'Makefile target to run for the test step'\n    required: false\n    default: 'test.ci'\n" before "runs:\n"
+            replace "test.ci" => "${{ inputs.make-target }}" after "make "
+        }
+    }
+    step "The new job `test-autopipeline-subjects` calls that action with the new target, on one Redis version and the stable Go version. It uploads no coverage." {
+        file ".github/workflows/build.yml" changed {
+            insert "  test-autopipeline-subjects:
+    name: test-autopipeline-subjects
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        redis-version:
+          - \"8.8.x\" # Redis CE 8.8
+        go-version:
+          - \"stable\"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Replay the command integration suite through the AutoPipeliner Cmdable
+      # faces (blocking + async) so every command is verified to behave the same
+      # batched as on a plain client.
+      - name: Run command suite through AutoPipeliner faces
+        uses: ./.github/actions/run-tests
+        with:
+          go-version: ${{ matrix.go-version }}
+          redis-version: ${{ matrix.redis-version }}
+          make-target: test.autopipeline-subjects
+
+" at end
+        }
+    }
+}
+
+step "Many specs still send their command through `rawClient`, whatever subject is selected. The replay therefore does not prove that every command behaves the same when batched, as the message claims. Also, the autopipeliner sends a lone queued command without a pipeline, so a spec that waits for each command tests no batch. Most of these `rawClient` methods exist on `redis.UniversalClient`, so the interface did not force the choice." {
+    step "The specs for connections and client management use the plain client. This covers `Ping`, `Conn`, `PoolStats`, and commands such as `ClientKill`, `ClientList`, and `ClientPause`. The `Auth` spec and the timeout specs of blocking list and sorted set commands check the pool counters. An autopipeliner would return the same counters, because its `PoolStats` calls the client." {
+        file "commands_test.go" {
+            rewrite { client.$m } => { rawClient.$m } where $m in { Ping, Conn, PoolStats, ClientKill, ClientKillByFilter, ClientList, ClientID, ClientUnblock, ClientUnblockWithError, ClientInfo, ClientPause }
+        }
+    }
+    step "The specs for server administration and introspection use the plain client. This covers configuration, persistence, replication, `INFO`, `COMMAND`, `WAIT`, `DEBUG OBJECT`, `MEMORY USAGE`, and `MODULE LOADEX`." {
+        file "commands_test.go" {
+            rewrite { client.$m } => { rawClient.$m } where $m in { ConfigGet, ConfigSet, ConfigResetStat, ConfigRewrite, DBSize, Info, InfoMap, LastSave, Save, BgSave, BgRewriteAOF, SlaveOf, ReplicaOf, Time, Command, CommandList, CommandGetKeys, CommandGetKeysAndFlags, DebugObject, MemoryUsage, ModuleLoadex, Wait, WaitAOF }
+        }
+    }
+    step "The slow log and latency specs read and reset the logs on the plain client, and they send `Do` there. The spec for a command that cannot be cloned calls `Process` there too. On the async face `Process` returns nil at once, so the expected error would not be its return value. The message says that this change relaxes the latency reset assertions, but only their client changes." {
+        file "commands_test.go" {
+            rewrite { client.$m } => { rawClient.$m } where $m in { Do, Process, SlowLogGet, SlowLogLen, SlowLogReset, Latency, LatencyReset }
+        }
+    }
+    step "The search specs pass `rawClient` to `WaitForIndexing`, a test helper that polls an index and accepts only a `*redis.Client`. They also read and set the server configuration through it. The index and document commands stay on the subject." {
+        file "search_test.go" {
+            rewrite { WaitForIndexing(client, $index) } => { WaitForIndexing(rawClient, $index) }
+            rewrite { client.$m } => { rawClient.$m } where $m in { ConfigGet, ConfigSet }
+        }
+    }
+    step "The time series specs read the protocol version from `rawClient.Options()`, because `UniversalClient` has no `Options` method. The expected reply for RESP2 and RESP3 does not change." {
+        file "timeseries_commands_test.go" {
+            rewrite { client.Options() } => { rawClient.Options() }
+        }
+    }
+}
+
+step "Two slow log specs now read the result of `Set` and require that it has no error. Before, they ignored the result. On the async face the `SET` could then still be pending when the spec read the slow log. The expected slow log lengths stay 2 and 1." {
+    file "commands_test.go" {
+        rewrite { client.Set(ctx, "test", "true", 0) } => { Expect(client.Set(ctx, "test", "true", 0).Err()).NotTo(HaveOccurred()) }
+        text "this is the second slowlog entry" => "this is the second slowlog entry.\n// Read the result so the command has actually executed before we count\n// (required on the deferred autopipeline face, harmless otherwise)."
+    }
+}
+
+step "The `FT.HYBRID Commands` specs now close their subject after each spec and require that the close succeeds. Before, each spec left its client open. If the index drop above it fails, the close does not run." {
+    file "search_test.go" {
+        replace {
+            err := client.FTDropIndex($..index).Err()
+            Expect(err).NotTo($failed)
+        } => {
+            err := client.FTDropIndex($..index).Err()
+            Expect(err).NotTo($failed)
+            Expect(closeSubject()).NotTo(HaveOccurred())
+        }
+    }
+}

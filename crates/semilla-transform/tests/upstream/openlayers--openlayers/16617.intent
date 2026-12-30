@@ -1,0 +1,90 @@
+step "`Snap`, the interaction that moves the pointer onto nearby features, can now snap to points where segments cross. The new option `intersection` enables this and is `false` by default, so existing callers keep their behavior. Vertices and intersections compete by distance, and either one within the tolerance wins over an edge. Look twice at `vertex: false`: with `intersection: true`, it no longer prevents a snap to a vertex while `edge` is on." {
+    step "The constructor stores the option in `intersection_`. `addFeature` reads it to index crossings, and `snapTo` reads it to accept them." {
+        file "src/ol/interaction/Snap.js" {
+            text "Snap to vertices." => "Snap to vertices.\n * @property {boolean} [intersection=false] Snap to intersections between segments."
+            in fn constructor { add { this.intersection_ = options.intersection !== undefined ? options.intersection : false; } }
+        }
+    }
+    step "The vertex search of `snapTo` now also runs when `vertex` is off and `intersection` is on. It remembers whether the nearest point is a crossing. A snap to a crossing reports `segment: null`, as a snap to a vertex does. This search still skips circle features, so a crossing that is stored for a circle is never a snap point." {
+        file "src/ol/interaction/Snap.js" {
+            in fn snapTo {
+                add { let isIntersection; }
+                replace { this.vertex_ } => { this.vertex_ || this.intersection_ }
+                add { isIntersection = segmentData.isIntersection; } after { closestVertex = vertex; minSquaredDistance = delta; closestFeature = segmentData.feature; }
+            }
+        }
+    }
+    step "`getResult` accepts a crossing when `intersection` is on, and any other point when `vertex` or `edge` is on. With `intersection: true, vertex: false, edge: true`, the pointer therefore still snaps to plain vertices. With both `vertex` and `edge` off, a plain vertex nearer than the crossing hides it, and nothing snaps. No test covers these two cases." {
+        file "src/ol/interaction/Snap.js" {
+            in fn snapTo {
+                replace { squaredPixelDistance <= squaredPixelTolerance } => {
+                    squaredPixelDistance <= squaredPixelTolerance &&
+                    ((isIntersection && this.intersection_) ||
+                        (!isIntersection && (this.vertex_ || this.edge_)))
+                }
+            }
+        }
+    }
+}
+
+step "`addFeature` computes the crossings when a feature enters `rBush_`, the spatial index that `snapTo` searches. A crossing of two features is stored for the one that was added last. If the other feature later moves or goes away, the crossing stays in the index, so the pointer still snaps to the old point. No test covers this." {
+    step "With `intersection` on, each segment is tested against the other segments of its feature and against the segments already in the index. The test within one feature compares all pairs, so its cost grows with the square of the segment count. It skips the previous and the next segment in the list. In a `MultiLineString`, it therefore misses a crossing between the last segment of one line and the first of the next. The test within one feature does not skip a point as the other segment. In a `GeometryCollection`, a point inside the extent of a line segment that is not its list neighbor therefore makes `addFeature` throw a `TypeError`." {
+        file "src/ol/interaction/Snap.js" {
+            in fn addFeature { add { if (this.intersection_) { … } } before { if (segments.length === 1) { … } } }
+            in use "../extent.js" { add { intersects as intersectsExtent } after { createEmpty } }
+        }
+    }
+    step "`isIntersection` marks the one-point entry of a crossing, so that `snapTo` can tell it from a vertex. A crossing inside one feature gets two entries, because the loop meets each pair twice. The start vertex of a polygon ring also gets such an entry. The first and the last segment meet there, and they are not neighbors in the list." {
+        file "src/ol/interaction/Snap.js" {
+            text "segment Segment." => "segment Segment.\n * @property {boolean} [isIntersection] Is intersection."
+        }
+    }
+    step "The segments and their extents now go into two arrays that all calls share. `addFeature` appends the crossings to these arrays before the insert. Each call sets their length to its own segment count, so no entry of an earlier feature remains. A feature with no segments now calls `load` with empty arrays; before, it called nothing." {
+        file "src/ol/interaction/Snap.js" {
+            add const tempExtents
+            add const tempSegmentData
+            in fn addFeature {
+                add { let segmentCount = segments.length; }
+                add { for (let i = 0; i < segmentCount; ++i) { … } }
+                add { tempExtents.length = segmentCount; }
+                add { tempSegmentData.length = segmentCount; }
+                replace { if (segments.length === 1) { $..one } else if (segments.length > 1) { $..many } } => { if (segmentCount === 1) { $..one } else { $..many } }
+                replace { insert(boundingExtent(segments[0]), { feature: feature, segment: segments[0] }) } => { insert(tempExtents[0], tempSegmentData[0]) }
+                remove { const extents = …; }
+                remove { const segmentsData = …; }
+                replace { load(extents, segmentsData) } => { load(tempExtents, tempSegmentData) }
+            }
+        }
+    }
+}
+
+step "The new function `getIntersectionPoint` returns the point where two segments cross, or `undefined`. Segments that only touch at an end also count. Parallel and collinear segments give `undefined`, also when they overlap, because the division by zero fails the range check. A one-point `segment2` throws a `TypeError`." {
+    file "src/ol/geom/flat/segments.js" { add fn getIntersectionPoint }
+    file "src/ol/interaction/Snap.js" { add { import {getIntersectionPoint} from '../geom/flat/segments.js'; } }
+}
+
+step "The tests prove the basic snap, the content of the index, and the results of the geometry function." {
+    step "With `vertex` and `edge` off, a pointer at [48, 48] snaps to the self-crossing of one line at [50, 50]. The event has that line as `feature` and `null` as `segment`." {
+        file "test/browser/spec/ol/interaction/snap.test.js" {
+            add { it('snaps to intersection only', …) }
+        }
+    }
+    step "For two lines that cross at [5, 5], the index holds an entry at that point only when `intersection` is `true`. The entry has `isIntersection: true`." {
+        file "test/browser/spec/ol/interaction/snap.test.js" {
+            add { describe('intersection', …) }
+        }
+    }
+    step "`getIntersectionPoint` returns [0.5, 0.5] for two crossing diagonals. It returns `undefined` for parallel segments and for overlapping collinear segments." {
+        file "test/node/ol/geom/flat/segments.test.js" {
+            in use "../../../../../src/ol/geom/flat/segments.js" { add { getIntersectionPoint } after { forEach as forEachSegment } }
+            add { describe('getIntersectionPoint()', …) }
+        }
+    }
+}
+
+step "The snap example turns on `intersection: true`, so a user who draws there also snaps to crossings. Its description names the defaults `edge: true` and `vertex: true` and the new option. The new text stands after the closing `</p>` tag." {
+    file "examples/snap.js" { add { intersection: true } }
+    file "examples/snap.html" changed {
+        insert " By default, the Snap interaction snaps to edges\n  (<code>edge: true</code>) and vertices (<code>vertex: true</code>).\n  It can also be configured to snap to intersections between edges, which is done here with the\n  <code>intersection: true</code> option." after "<code>pointermove</code> event.</p>"
+    }
+}

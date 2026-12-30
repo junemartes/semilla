@@ -1,0 +1,185 @@
+step "A program can now name its threads. `uv_thread_setname()` names the calling thread, and `uv_thread_getname()` copies the name of a given thread into a buffer of the caller. Both return 0 or a negative libuv error. A name that is too long for the platform or for the buffer is cut." {
+    step "The public header exports both functions. The caller passes `size`, the buffer length with the NUL, by value." {
+        file "include/uv.h" {
+            replace { UV_EXTERN int uv_thread_equal(const uv_thread_t* t1, const uv_thread_t* t2); } => {
+                UV_EXTERN int uv_thread_equal(const uv_thread_t* t1, const uv_thread_t* t2);
+                UV_EXTERN int uv_thread_setname(const char* name);
+                UV_EXTERN int uv_thread_getname(uv_thread_t* tid, char* name, size_t size);
+            }
+        }
+    }
+    step "On Unix, a NULL `name` gives `UV_EINVAL` in both functions, and so does a `size` of 0 in the getter. The getter does not check `tid`: the platform code dereferences it, so a NULL `tid` is undefined behavior there. The Windows version returns `UV_EINVAL` for it." {
+        file "src/unix/thread.c" {
+            add fn uv_thread_setname
+            add fn uv_thread_getname
+        }
+    }
+    step "The internal `uv__` functions hold the platform code. This header declares them, and the macOS process title code also calls the setter." {
+        file "src/unix/internal.h" {
+            add { int uv__thread_setname(const char* name); }
+            add { int uv__thread_getname(uv_thread_t* tid, char* name, size_t size); }
+        }
+    }
+}
+
+step "`UV_PTHREAD_MAX_NAMELEN_NP` is the new internal size of a name buffer, with the trailing NUL. It decides where a name is cut: Linux keeps 15 bytes, macOS 63, and Windows 32766. NetBSD and illumos use the system constant, and the other BSDs use `MAXCOMLEN + 1`. Each platform without its own branch gets 16." {
+    file "src/uv-common.h" {
+        add {
+            #if defined(_WIN32)
+            # define UV_PTHREAD_MAX_NAMELEN_NP 32767
+            …
+            #endif
+        }
+    }
+}
+
+step "Each supported Unix platform cuts the name to its limit and sets it on the calling thread through its own pthread function. AIX, z/OS, and IBM i are not supported. The cut counts bytes, so it can split a UTF-8 character. The macOS code comes from the process title code, which now calls the shared function." {
+    step "AIX, z/OS, and IBM i (`__PASE__`) have no implementation. The setter returns `UV_ENOSYS` there for each name that is not NULL." {
+        file "src/unix/thread.c" {
+            add {
+                #if defined(_AIX) || defined(__MVS__) || defined(__PASE__)
+                int uv__thread_setname(const char* name) {
+                  return UV_ENOSYS;
+                }
+                #elif defined(__APPLE__)
+            }
+        }
+    }
+    step "The macOS helper moves here from `darwin-proctitle.c` and is no longer static. Its limit is still 64 bytes. On a failure it now returns the code in `errno`; before, it returned the result of `pthread_setname_np`." {
+        file "src/unix/darwin-proctitle.c" {
+            move { static int uv__pthread_setname_np(const char* name) { … } } to file "src/unix/thread.c" {
+                remove { static }
+                rename uv__pthread_setname_np => uv__thread_setname
+                replace { char namebuf[64]; } => { char namebuf[UV_PTHREAD_MAX_NAMELEN_NP]; }
+                comment "MAXTHREADNAMESIZE" => ""
+                remove { int err; }
+                replace { err = pthread_setname_np(namebuf); } => { int err = pthread_setname_np(namebuf); }
+                replace { UV__ERR(err) } => { UV__ERR(errno) }
+            }
+        }
+    }
+    step "`uv__set_process_title` still gives the process title to the calling thread as its name. On iOS it returns the result, but its caller `uv_set_process_title` ignores it. On macOS it still ignores a failure." {
+        file "src/unix/darwin-proctitle.c" {
+            in fn uv__set_process_title {
+                rename uv__pthread_setname_np => uv__thread_setname
+            }
+        }
+    }
+    step "The NetBSD call takes a format string. The code passes the name as the argument of `\"%s\"`, so a `%` in a name is plain text." {
+        file "src/unix/thread.c" {
+            add {
+                #elif defined(__NetBSD__)
+                int uv__thread_setname(const char* name) { … }
+            }
+        }
+    }
+    step "The OpenBSD call, from the header `pthread_np.h`, has no result. The setter thus always returns 0 there." {
+        file "src/unix/thread.c" {
+            add {
+                #ifdef __OpenBSD__
+                #include <pthread_np.h>
+                #endif
+            } after { #include <pthread.h> }
+            add {
+                #elif defined(__OpenBSD__)
+                int uv__thread_setname(const char* name) { … }
+            }
+        }
+    }
+    step "Linux and all other platforms use the two-argument `pthread_setname_np` and return its error." {
+        file "src/unix/thread.c" {
+            add {
+                #else
+                int uv__thread_setname(const char* name) { … }
+                #endif
+            }
+        }
+    }
+}
+
+step "The Unix getter reads the name into a buffer of the platform size. It then copies at most `size - 1` bytes to the caller and always writes a NUL. A name that does not fit is cut, and the result is still 0." {
+    step "AIX, z/OS, IBM i, and Android below API 26 return `UV_ENOSYS`. The setter has no such branch for Android, so a program there can set a name that it cannot read." {
+        file "src/unix/thread.c" {
+            add {
+                #if (defined(__ANDROID_API__) && __ANDROID_API__ < 26) || \
+                    defined(_AIX) || \
+                    defined(__MVS__) || \
+                    defined(__PASE__)
+                int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) { … }
+            }
+        }
+    }
+    step "The OpenBSD call has no result, so the getter always returns 0 there." {
+        file "src/unix/thread.c" {
+            add {
+                #elif defined(__OpenBSD__)
+                int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) { … }
+            }
+        }
+    }
+    step "On a failure, macOS returns the code in `errno` and drops the result of `pthread_getname_np`. If that call does not set `errno`, the caller gets a wrong code or 0." {
+        file "src/unix/thread.c" {
+            add {
+                #elif defined(__APPLE__)
+                int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) { … }
+            }
+        }
+    }
+    step "Linux and all other platforms return the result of `pthread_getname_np` as the libuv error." {
+        file "src/unix/thread.c" {
+            add {
+                #else
+                int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) { … }
+                #endif
+            }
+        }
+    }
+}
+
+step "Windows stores the name as the thread description, with a conversion between UTF-8 and UTF-16. MinGW builds have no implementation and return `UV_ENOSYS` before any argument check. Look twice at the minimum version: the code calls `SetThreadDescription` and `GetThreadDescription` directly, and Windows has them only since Windows 10. `SUPPORTED_PLATFORMS.md` still names Windows 8." {
+    step "The setter returns `UV_EINVAL` for a NULL name. It cuts the name to 32766 bytes in a buffer of 32 KB on the stack, which matters for a thread with a small stack. If the cut splits a UTF-8 character, the conversion fails and the setter returns `UV_EINVAL`. A failed system call gives its translated error." {
+        file "src/win/thread.c" { add fn uv_thread_setname }
+    }
+    step "The getter returns `UV_EINVAL` for a NULL `name`, a `size` of 0, or a NULL thread. A thread that has ended, or an invalid handle, gives `UV_ENOENT`. If the name does not fit, the getter converts it again into a heap buffer. It then copies the part that fits, with a NUL, and returns 0." {
+        file "src/win/thread.c" { add fn uv_thread_getname }
+    }
+}
+
+step "The new test `thread_name` proves the set, the read, and the cut of a name. It skips MinGW, AIX, z/OS, IBM i, and Android below API 26. No test covers the `UV_EINVAL` cases, the `UV_ENOSYS` results, or a thread that has ended." {
+    step "The main thread sets a name one byte over the limit and reads back the cut name. A name of exactly the limit comes back whole. A buffer of 3 bytes gets 2 characters and a NUL. A non-ASCII name also comes back equal, except on illumos, where the test leaves this out. A worker thread then names itself `worker-thread` and reads that name. Semaphores keep the worker alive while the main thread reads the same name through the worker's `uv_thread_t`." {
+        add file "test/test-thread-name.c"
+    }
+    step "The test runner declares and lists `thread_name`." {
+        file "test/test-list.h" {
+            replace { TEST_DECLARE (thread_priority) } => {
+                TEST_DECLARE (thread_priority)
+                TEST_DECLARE (thread_name)
+            }
+            replace { TEST_ENTRY (thread_priority) } => {
+                TEST_ENTRY (thread_priority)
+                TEST_ENTRY (thread_name)
+            }
+        }
+    }
+    step "The CMake and Automake builds compile the new test file." {
+        file "CMakeLists.txt" changed {
+            insert "       test/test-thread-name.c\n" before "       test/test-thread-priority.c\n"
+        }
+        file "Makefile.am" changed {
+            insert "                         test/test-thread-name.c \\\n" before "                         test/test-thread-priority.c \\\n"
+        }
+    }
+}
+
+step "The threading page documents both functions as new in 1.50.0. Three statements there do not agree with the code." {
+    step "The text of the setter gives the limits and says that a longer name is cut. It lists IBM i with a limit of 16, but the function returns `UV_ENOSYS` on IBM i. The limits count bytes with the NUL, not characters." {
+        file "docs/src/threading.rst" changed {
+            insert ".. c:function:: int uv_thread_setname(const char* name)\n\n    Sets the name of the current thread. Different platforms define different limits on the max number of characters\n    a thread name can be: Linux, IBM i (16), macOS (64), Windows (32767), and NetBSD (32), etc. `uv_thread_setname()`\n    will truncate it in case `name` is larger than the limit of the platform.\n\n    .. versionadded:: 1.50.0\n\n" before ".. c:function:: int uv_thread_setpriority(uv_thread_t tid, int priority)\n"
+        }
+    }
+    step "The text of the getter says that a small buffer gets a cut name with a NUL. Its signature shows `size_t* size`, but the header declares `size_t size`." {
+        file "docs/src/threading.rst" changed {
+            insert ".. c:function:: int uv_thread_getname(uv_thread_t* tid, char* name, size_t* size)\n\n    Gets the name of the thread specified by `tid`. The thread name is copied, with the trailing NUL, into the buffer\n    pointed to by `name`. The `size` parameter specifies the size of the buffer pointed to by `name`.\n    The buffer should be large enough to hold the name of the thread plus the trailing NUL, or it will be truncated to fit\n    with the trailing NUL.\n\n    .. versionadded:: 1.50.0\n\n" before ".. c:function:: int uv_thread_setpriority(uv_thread_t tid, int priority)\n"
+        }
+    }
+}

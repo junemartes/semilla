@@ -1,0 +1,582 @@
+step "`diffChildren` now works in three phases: match all new children, remove the unmatched old children, then diff and place the new ones. Before, one loop matched, diffed, and placed child by child, and a second loop then removed most old nodes. `componentWillUnmount` of a removed child now runs before a new sibling renders. If that sibling throws and nothing catches the error, the old DOM is already gone." {
+    step "Two bits in `_flags`, a new number on each VNode, carry the result of the matching to the later phases. `MATCHED` marks an old VNode that a new one reuses. `INSERT_VNODE` marks a new VNode whose DOM must be placed." {
+        file "src/constants.js" { add const INSERT_VNODE; add const MATCHED }
+        file "src/diff/children.js" { in use "../constants" { add { INSERT_VNODE } after { EMPTY_ARR }; add { MATCHED } } }
+    }
+    step "Phase 1 is the new function `constructNewChildrenArray`. It keeps the normalization of the children and the skew arithmetic, but it diffs nothing. It stores the index of the matched old child in `_index` for a short time, so `_index` is not the position until phase 3. A matched old child stays in `oldChildren` with the flag `MATCHED`; before, its slot became `undefined`. The skew is the running offset between new and old positions. A child gets `INSERT_VNODE` when its match is not at its position plus the updated skew, or when it is a mounting DOM or text VNode." {
+        file "src/diff/children.js" {
+            in fn diffChildren {
+                move {
+                    let oldChildrenLength = oldChildren.length, remainingOldChildren = oldChildrenLength, newChildrenLength = renderResult.length;
+                    …
+                    for (i = 0; i < newChildrenLength; i++) { … }
+                } => {
+                    constructNewChildrenArray(newParentVNode, renderResult, oldChildren);
+                } to fn constructNewChildrenArray {
+                    replace {
+                        let oldChildrenLength = oldChildren.length, remainingOldChildren = oldChildrenLength, newChildrenLength = renderResult.length;
+                    } => {
+                        let oldChildrenLength = oldChildren.length, remainingOldChildren = oldChildrenLength;
+                    }
+                    add {
+                        /** @type {number} */
+                        let i;
+                        /** @type {VNode} */
+                        let childVNode;
+                        /** @type {VNode} */
+                        let oldVNode;
+                        const newChildrenLength = renderResult.length;
+                    } before { let oldChildrenLength = oldChildren.length, …; }
+                    add { let skew = 0; } after { let oldChildrenLength = oldChildren.length, …; }
+                    replace { let skewedIndex = i + skew; } => { const skewedIndex = i + skew; }
+                    add {
+                        childVNode._index = matchingIndex;
+                        if (matchingIndex !== -1) {
+                            remainingOldChildren--;
+                            if (oldChildren[matchingIndex]) {
+                                oldChildren[matchingIndex]._flags |= MATCHED;
+                            }
+                        }
+                    } after { const matchingIndex = …; }
+                    replace {
+                        let isMounting = oldVNode === EMPTY_OBJ || oldVNode._original === null;
+                    } => {
+                        // Here, we define isMounting for the purposes of the skew diffing
+                        // algorithm. Nodes that are unsuspending are considered mounting and we detect
+                        // this by checking if oldVNode._original === null
+                        const isMounting = matchingIndex === -1 || oldChildren[matchingIndex] == null || oldChildren[matchingIndex]._original === null;
+                    }
+                    remove { skewedIndex = i + skew; }
+                    add { if (matchingIndex !== i + skew || (typeof childVNode.type != 'function' && isMounting)) { … } } after { if (isMounting) { … } else if (matchingIndex !== skewedIndex) { … } }
+                }
+            }
+        }
+    }
+    step "An old unkeyed child with DOM whose position is now `null` still unmounts during the matching. The DOM cursor, the node before which the next child goes, is now in `newParentVNode._nextDom` for each type of parent. This unmount now also lowers `remainingOldChildren`, the count of old children that a search can still match. The new comment speaks of a field `_match`, but the code has only the flag `MATCHED`." {
+        file "src/diff/children.js" {
+            in fn diffChildren {
+                comment "Terser removes the `continue` here" => "// Handle unmounting null placeholders, i.e. VNode => null in unkeyed children"
+                replace {
+                    if (oldVNode._dom == oldDom) {
+                        oldDom = getDomSibling(oldVNode);
+                        if (typeof newParentVNode.type == 'function') {
+                            // If the parent VNode is a component/fragment, make sure its diff
+                            // continues with a DOM node that is still mounted in case this loop
+                            // exits here because the rest of the new children are `null`.
+                            newParentVNode._nextDom = oldDom;
+                        }
+                    }
+                } => {
+                    if (oldVNode._dom == newParentVNode._nextDom) {
+                        newParentVNode._nextDom = getDomSibling(oldVNode);
+                    }
+                }
+                replace { oldChildren[i] = null; } => {
+                    // Explicitly nullify this position in oldChildren instead of just
+                    // setting `_match=true` to prevent other routines (e.g.
+                    // `findMatchingIndex` or `getDomSibling`) from thinking VNodes or DOM
+                    // nodes in this position are still available to be used in diffing when
+                    // they have actually already been unmounted. For example, by only
+                    // setting `_match=true` here, the unmounting loop later would attempt
+                    // to unmount this VNode again seeing `_match==true`.  Further,
+                    // getDomSibling doesn't know about _match and so would incorrectly
+                    // assume DOM nodes in this subtree are mounted and usable.
+                    oldChildren[i] = null;
+                    remainingOldChildren--;
+                }
+            }
+        }
+    }
+    step "Phase 2 unmounts each old child without `MATCHED`, before any new child is diffed. The loop now runs from first to last, so siblings unmount in document order; before, it ran backwards. When the DOM cursor points to a node that goes, it moves to the next old DOM node that `getDomSibling` finds." {
+        file "src/diff/children.js" {
+            in fn diffChildren {
+                move { for (i = oldChildrenLength; i--; ) { … } } to after { for (i = 0; i < newChildrenLength; i++) { … } } {
+                    comment "Remove remaining oldChildren if there are any." => "// Remove remaining oldChildren if there are any. Loop forwards so that as we\n// unmount DOM from the beginning of the oldChildren, we can adjust oldDom to\n// point to the next child, which needs to be the first DOM node that won't be\n// unmounted."
+                    replace { for (i = oldChildrenLength; i--; ) { $..b } } => { for (i = 0; i < oldChildrenLength; i++) { oldVNode = oldChildren[i]; $..b } }
+                    replace { oldChildren[i] != null } => { oldVNode != null && (oldVNode._flags & MATCHED) === 0 }
+                    replace {
+                        if (typeof newParentVNode.type == 'function' && oldChildren[i]._dom != null && oldChildren[i]._dom == oldDom) {
+                            // If oldDom points to a dom node that is about to be unmounted, then
+                            // get the next sibling of that vnode and set _nextDom to it, so the
+                            // parent's diff continues diffing an existing DOM node
+                            newParentVNode._nextDom = oldChildren[i]._dom.nextSibling;
+                        }
+                    } => {
+                        if (oldVNode._dom == newParentVNode._nextDom) {
+                            newParentVNode._nextDom = getDomSibling(oldVNode);
+                        }
+                    }
+                    replace { unmount(oldChildren[i], oldChildren[i]) } => { unmount(oldVNode, oldVNode) }
+                }
+            }
+        }
+    }
+    step "Phase 3 is the loop that stays in `diffChildren`. It reads the old VNode through `_index`, sets `_index` to the final position, and diffs the child with the code of the old loop. It places the DOM when `INSERT_VNODE` is set or when both VNodes share `_children`, as after `shouldComponentUpdate` returns false. The second condition now also applies to DOM and text VNodes." {
+        file "src/diff/children.js" {
+            in fn diffChildren {
+                replace {
+                    let i, j,
+                        /** @type {VNode} */
+                        oldVNode,
+                        /** @type {VNode} */
+                        childVNode,
+                        /** @type {PreactElement} */
+                        newDom,
+                        /** @type {PreactElement} */
+                        firstChildDom,
+                        skew = 0;
+                } => {
+                    let i,
+                        /** @type {VNode} */
+                        oldVNode,
+                        /** @type {VNode} */
+                        childVNode,
+                        /** @type {PreactElement} */
+                        newDom,
+                        /** @type {PreactElement} */
+                        firstChildDom;
+                }
+                add { let newChildrenLength = renderResult.length; newParentVNode._nextDom = oldDom; } after { let oldChildren = …; }
+                add {
+                    oldDom = newParentVNode._nextDom;
+                    for (i = 0; i < newChildrenLength; i++) {
+                        childVNode = newParentVNode._children[i];
+                        if (childVNode == null || typeof childVNode == 'boolean' || typeof childVNode == 'function') {
+                            continue;
+                        }
+                        $pick:stmt $index:stmt $diff:stmt $dom:stmt $refs:stmt $first:stmt $place:stmt $clear:stmt childVNode._flags &=~(INSERT_VNODE | MATCHED);
+                    }
+                    newParentVNode._nextDom = oldDom;
+                } before { newParentVNode._dom = firstChildDom; } {
+                    move { if (matchingIndex === -1) { oldVNode = EMPTY_OBJ; } else { … } } to $pick {
+                        replace { matchingIndex === -1 } => { childVNode._index === -1 }
+                        replace { oldChildren[matchingIndex] || EMPTY_OBJ } => { oldChildren[childVNode._index] || EMPTY_OBJ }
+                        add comment "// At this point, constructNewChildrenArray has assigned _index to be the\n// matchingIndex for this VNode's oldVNode (or -1 if there is no oldVNode)." before { if (matchingIndex === -1) { … } else { … } }
+                        remove { oldChildren[matchingIndex] = undefined; }
+                        remove { remainingOldChildren--; }
+                    }
+                    move { childVNode._index = i; } to $index {
+                        add comment "// Update childVNode._index to its final index" before { childVNode._index = i; }
+                    }
+                    move { diff(…); } to $diff
+                    move { newDom = childVNode._dom; } to $dom {
+                        add comment "// Adjust DOM nodes" before { newDom = childVNode._dom; }
+                    }
+                    move { if ((j = childVNode.ref) && oldVNode.ref != j) { … } } to $refs {
+                        replace { (j = childVNode.ref) && oldVNode.ref != j } => { childVNode.ref && oldVNode.ref != childVNode.ref }
+                        replace { refQueue.push(j, …) } => { refQueue.push(childVNode.ref, …) }
+                    }
+                    move { if (firstChildDom == null && newDom != null) { … } } to $first
+                    move { if (matchingIndex !== skewedIndex || oldVNode._children === childVNode._children) { … } else if (childVNode._nextDom !== undefined) { … } else if (newDom) { … } } to $place {
+                        replace { matchingIndex !== skewedIndex } => { childVNode._flags & INSERT_VNODE }
+                        replace { childVNode._nextDom !== undefined } => { typeof childVNode.type == 'function' && childVNode._nextDom !== undefined } unlike { typeof childVNode . type = = }: "the old test chose the branch for the whole placement; the new one guards only the use of `_nextDom`"
+                        comment "Only Fragments or components" => "// Since Fragments or components that return Fragment like VNodes can\n// contain multiple DOM nodes as the same level, continue the diff from\n// the sibling of last DOM child of this child VNode"
+                    }
+                    move { childVNode._nextDom = undefined; } to $clear {
+                        comment "Eagerly cleanup _nextDom" => "// Eagerly cleanup _nextDom. We don't need to persist the value because it\n// is only used by `diffChildren` to determine where to resume the diff\n// after diffing Components and Fragments. Once we store it the nextDOM\n// local var, we can clean up the property. Also prevents us hanging on to\n// DOM nodes that may have been unmounted."
+                    }
+                }
+                remove { if (typeof childVNode.type == 'function') { … } else if (newDom) { … } }
+                remove {
+                    if (typeof newParentVNode.type == 'function') {
+                        // Because the newParentVNode is Fragment-like, we need to set it's
+                        // _nextDom property to the nextSibling of its last child DOM node.
+                        //
+                        // `oldDom` contains the correct value here because if the last child
+                        // is a Fragment-like, then oldDom has already been set to that child's _nextDom.
+                        // If the last child is a DOM VNode, then oldDom will be set to that DOM
+                        // node's nextSibling.
+                        newParentVNode._nextDom = oldDom;
+                    }
+                }
+            }
+        }
+    }
+    step "`insert` replaces `reorderChildren` and `placeChild`. For a component or a Fragment it walks the children and places each DOM node. For a DOM or text VNode it calls `insertBefore` only when the node is not already at the cursor. It returns the next cursor position." {
+        file "src/diff/children.js" {
+            rename fn reorderChildren => insert
+            in fn reorderChildren {
+                rename local childVNode => parentVNode
+                wrap { let c = childVNode._children; … return oldDom; } => {
+                    if (typeof parentVNode.type == 'function') {
+                        …
+                    } else if (parentVNode._dom != oldDom) {
+                        parentDom.insertBefore(parentVNode._dom, oldDom || null);
+                        oldDom = parentVNode._dom;
+                    }
+                    return oldDom && oldDom.nextSibling;
+                }
+                replace { c = childVNode._children } => { children = parentVNode._children }
+                remove { let tmp = 0; }
+                replace {
+                    for (; c && tmp < c.length; tmp++) {
+                        let vnode = c[tmp];
+                        if (vnode) {
+                            // We typically enter this code path on sCU bailout, where we copy
+                            // oldVNode._children to newVNode._children. If that is the case, we need
+                            // to update the old children's _parent pointer to point to the newVNode
+                            // (childVNode here).
+                            vnode._parent = childVNode;
+                            if (typeof vnode.type == 'function') {
+                                oldDom = reorderChildren(vnode, oldDom, parentDom);
+                            } else {
+                                oldDom = placeChild(parentDom, vnode._dom, oldDom);
+                            }
+                        }
+                    }
+                } => {
+                    for (let i = 0; children && i < children.length; i++) {
+                        if (children[i]) {
+                            // If we enter this code path on sCU bailout, where we copy
+                            // oldVNode._children to newVNode._children, we need to update the old
+                            // children's _parent pointer to point to the newVNode (parentVNode
+                            // here).
+                            children[i]._parent = parentVNode;
+                            oldDom = insert(children[i], oldDom, parentDom);
+                        }
+                    }
+                }
+            }
+            doc fn reorderChildren
+            remove fn placeChild
+        }
+    }
+    step "`findMatchingIndex` skips old children with `MATCHED` in its search to the left and to the right. It does not count a matched child at the skewed index as one that remains. Look twice at the first check: it does not test `MATCHED`. A child at the skewed index with the same key and type can match two times; before, its slot was `undefined`." {
+        file "src/diff/children.js" {
+            in fn findMatchingIndex {
+                add { let shouldSearch = remainingOldChildren > (oldVNode != null && (oldVNode._flags & MATCHED) === 0 ? 1 : 0); }
+                replace { remainingOldChildren > (oldVNode != null ? 1 : 0) } => { shouldSearch }
+                rewrite { if (oldVNode && key == oldVNode.key && type === oldVNode.type) { $..b } } => { if (oldVNode && (oldVNode._flags & MATCHED) === 0 && key == oldVNode.key && type === oldVNode.type) { $..b } }
+            }
+        }
+    }
+}
+step "The VNode field `_hydrating` becomes two bits in `_flags`: `MODE_HYDRATE` and `MODE_SUSPENDED`. A VNode that suspends during hydration still resumes on its old DOM. The message calls this a fold, but the old state `false` is not kept, and behavior changes. `false` marked a stop without hydration: a component threw or suspended over existing DOM, for example in `render` into a container that has children." {
+    step "`diff` sets both mode bits on a VNode whose component throws or suspends during hydration. `RESET_MODE` is the mask that clears both and keeps all other bits." {
+        file "src/constants.js" { add const MODE_HYDRATE; add const MODE_SUSPENDED; add const RESET_MODE }
+    }
+    step "Each new VNode starts with `_flags: 0`, from `createElement` and from the JSX runtime. In a build, the mangled name of the field is `__u`, and `__h` for `_hydrating` goes. The JSX runtime also gets a type comment on the VNode in place of a typedef." {
+        file "src/create-element.js" {
+            in fn createVNode { remove { _hydrating: null }; add { _flags: 0 } }
+        }
+        file "jsx-runtime/src/index.js" {
+            replace {
+                /** @typedef {import('preact').VNode} VNode */
+                let vnodeId = 0;
+            } => { let vnodeId = 0; }
+            in fn createVNode {
+                remove { _hydrating: null }
+                add { _flags: 0 }
+                add comment "/** @type {VNode & { __source: any; __self: any }} */" before { const vnode = { … }; }
+            }
+        }
+        file "src/internal.d.ts" {
+            in interface VNode { remove { _hydrating: boolean | null; }; add { _flags: number; } }
+        }
+        file "mangle.json" changed {
+            delete "      \"$_hydrating\": \"__h\",\n"
+            insert "      \"$_flags\": \"__u\",\n" after "      \"$_index\": \"__i\",\n"
+        }
+    }
+    step "`diff` resumes on the old DOM only when `MODE_SUSPENDED` is set, and a successful render clears both bits. Look twice at the `catch` block: a stop without hydration sets `MODE_HYDRATE` alone. A later diff from the parent then does not resume on the kept DOM; before, the value `false` made it resume." {
+        file "src/diff/index.js" {
+            in use "../constants" { add { MODE_HYDRATE }; add { MODE_SUSPENDED }; add { RESET_MODE } }
+            in fn diff {
+                replace { oldVNode._hydrating != null } => { oldVNode._flags & MODE_SUSPENDED }
+                replace { isHydrating = oldVNode._hydrating; } => { isHydrating = !!(oldVNode._flags & MODE_HYDRATE); }
+                in stmt { if (oldVNode._hydrating != null) { … } } { remove { newVNode._hydrating = null; } }
+                replace {
+                    // We successfully rendered this VNode, unset any stored hydration/bailout state:
+                    newVNode._hydrating = null;
+                } => {
+                    // We successfully rendered this VNode, unset any stored hydration/bailout state:
+                    newVNode._flags &= RESET_MODE;
+                }
+                replace { newVNode._hydrating = !!isHydrating; } => { newVNode._flags |= isHydrating ? MODE_HYDRATE | MODE_SUSPENDED : MODE_HYDRATE; }
+            }
+        }
+    }
+    step "`renderComponent` re-renders a component after `setState` or `forceUpdate`. It now reads `MODE_HYDRATE` for the DOM to reuse and for `isHydrating`. After a stop without hydration, `isHydrating` is now `true`, so `diff` does not update the attributes of the reused DOM; before, it was `false`. The two queues are now created before the check for a parent DOM, with no effect." {
+        file "src/component.js" {
+            add { import { MODE_HYDRATE } from './constants'; }
+            in fn renderComponent {
+                replace {
+                    let oldVNode = component._vnode, oldDom = oldVNode._dom, parentDom = component._parentDom;
+                } => {
+                    let oldVNode = component._vnode, oldDom = oldVNode._dom, parentDom = component._parentDom, commitQueue = [], refQueue = [];
+                }
+                remove { let commitQueue = [], refQueue = []; }
+                replace { oldVNode._hydrating != null } => { oldVNode._flags & MODE_HYDRATE }
+                replace { diff($..a, oldVNode._hydrating, refQueue) } => { diff($..a, !!(oldVNode._flags & MODE_HYDRATE), refQueue) }
+            }
+        }
+    }
+    step "`Suspense` in `preact/compat` tests `MODE_HYDRATE` where it tested `_hydrating === true`, so during hydration it still shows no fallback. A suspension without hydration over existing DOM now also has this bit, so it shows no fallback either. Look twice at the import: `preact/src/constants` is not in `exports` of `package.json`, and the JSX runtime uses a relative path." {
+        file "compat/src/suspense.js" {
+            add { import { MODE_HYDRATE } from 'preact/src/constants'; }
+            replace { vnode._hydrating === true } => { vnode._flags & MODE_HYDRATE }
+            replace {
+                /**
+                 * We do not set `suspended: true` during hydration because we want the actual markup
+                 * to remain on screen and hydrate it when the suspense actually gets resolved.
+                 * While in non-hydration cases the usual fallback -> component flow would occour.
+                 */
+                const wasHydrating = suspendingVNode._hydrating === true;
+                if (!c._pendingSuspensionCount++ && !wasHydrating) { $..b }
+            } => {
+                /**
+                 * We do not set `suspended: true` during hydration because we want the actual markup
+                 * to remain on screen and hydrate it when the suspense actually gets resolved.
+                 * While in non-hydration cases the usual fallback -> component flow would occour.
+                 */
+                if (!c._pendingSuspensionCount++ && !(suspendingVNode._flags & MODE_HYDRATE)) { $..b }
+            }
+            replace { fallback._hydrating = null } => { fallback._flags &= ~MODE_HYDRATE }
+        }
+    }
+}
+step "The tests now expect removals before insertions, and unmounts from first to last. New tests cover keyed moves and the hydration of a memoized component that suspends. Four Fragment tests are deleted, and no new test covers a suspension without hydration over existing DOM." {
+    step "The expected DOM logs of the Fragment tests start with each `remove()`. The parent text in the later log lines no longer holds the removed nodes. A new node goes before the next node that stays, or `appendChild` adds it when none stays after it. The final HTML of each test is the same." {
+        file "test/browser/fragments.test.js" {
+            replace { expectDomLogToBe(['<div>.appendChild(#text)', '<div>122.insertBefore(<div>1, <span>1)', '<span>1.remove()']) } => { expectDomLogToBe(['<span>1.remove()', '<div>.appendChild(#text)', '<div>22.insertBefore(<div>1, <span>2)']) }
+            in stmt { it('should not preserve state in non-top-level fragment nesting', …) } {
+                replace {
+                    expectDomLogToBe(['<div>.appendChild(#text)', '<div>Hello.insertBefore(<div>Hello, <div>Hello)', '<div>Hello.remove()']);
+                    clearLog();
+                } => {
+                    expectDomLogToBe(['<div>Hello.remove()', '<div>.appendChild(#text)', '<div>.appendChild(<div>Hello)']);
+                    clearLog();
+                }
+            }
+            in stmt { it('should not preserve state of children if nested 2 levels without siblings', …) } {
+                rewrite { expectDomLogToBe(['<div>.appendChild(#text)', '<div>Hello.insertBefore(<div>Hello, <div>Hello)', '<div>Hello.remove()']) } => { expectDomLogToBe(['<div>Hello.remove()', '<div>.appendChild(#text)', '<div>.appendChild(<div>Hello)']) }
+            }
+            rewrite { expectDomLogToBe(['<span>.appendChild(#text)', '<div>1Hello2.insertBefore(<span>1, <span>1)', '<div>.appendChild(#text)', '<div>11Hello2.insertBefore(<div>Hello, <span>1)', '<span>1.remove()', '<div>Hello.remove()']) } => { expectDomLogToBe(['<span>1.remove()', '<div>Hello.remove()', '<span>.appendChild(#text)', '<div>2.insertBefore(<span>1, <span>2)', '<div>.appendChild(#text)', '<div>12.insertBefore(<div>Hello, <span>2)']) }
+            replace { expectDomLogToBe(['<div>spamfoobar.insertBefore(#text, #text)', '#text.remove()', '#text.remove()']) } => { expectDomLogToBe(['#text.remove()', '#text.remove()', '<div>foo.appendChild(#text)']) }
+            replace {
+                expectDomLogToBe([
+                    // Insert 0 and 1
+                    '<li>.appendChild(#text)',
+                    '<ol>2234.insertBefore(<li>0, <li>2)',
+                    '<li>.appendChild(#text)',
+                    '<ol>02234.insertBefore(<li>1, <li>2)',
+                    // Remove 3 & 4 (replaced by null)
+                    '<li>3.remove()',
+                    '<li>4.remove()'
+                ])
+            } => {
+                expectDomLogToBe([
+                    // Remove 3 & 4 (replaced by null)
+                    '<li>3.remove()',
+                    '<li>4.remove()',
+                    // Insert 0 and 1
+                    '<li>.appendChild(#text)',
+                    '<ol>22.insertBefore(<li>0, <li>2)',
+                    '<li>.appendChild(#text)',
+                    '<ol>022.insertBefore(<li>1, <li>2)'
+                ])
+            }
+            replace {
+                expectDomLogToBe([
+                    // Insert 0 and 1 back into the DOM
+                    '<li>.appendChild(#text)',
+                    '<ol>2345.insertBefore(<li>0, <li>2)',
+                    '<li>.appendChild(#text)',
+                    '<ol>02345.insertBefore(<li>1, <li>2)',
+                    // Remove 4 & 5 (replaced by null)
+                    '<li>4.remove()',
+                    '<li>5.remove()'
+                ])
+            } => {
+                expectDomLogToBe([
+                    // Remove 4 & 5 (replaced by null)
+                    '<li>4.remove()',
+                    '<li>5.remove()',
+                    // Insert 0 and 1 back into the DOM
+                    '<li>.appendChild(#text)',
+                    '<ol>23.insertBefore(<li>0, <li>2)',
+                    '<li>.appendChild(#text)',
+                    '<ol>023.insertBefore(<li>1, <li>2)'
+                ])
+            }
+            replace {
+                expectDomLogToBe([
+                    '<div>.appendChild(#text)',
+                    // Re-append the Stateful DOM since it has been re-parented
+                    '<div>Hello.insertBefore(<div>Hello, <div>Hello)',
+                    '<div>Hello.remove()'
+                ])
+            } => {
+                expectDomLogToBe([
+                    '<div>Hello.remove()',
+                    '<div>.appendChild(#text)',
+                    // Re-append the Stateful DOM since it has been re-parented
+                    '<div>.appendChild(<div>Hello)'
+                ])
+            }
+            replace { ['<div>barHellobeepboop.insertBefore(<div>bar, <div>beep)', '<div>Hellobarbeepboop.insertBefore(<div>Hello, <div>boop)', '<div>barbeepHelloboop.insertBefore(<div>bar, <div>boop)', '<div>boop.remove()'] } => { ['<div>boop.remove()', '<div>barHellobeep.insertBefore(<div>bar, <div>beep)', '<div>Hellobarbeep.appendChild(<div>Hello)', '<div>barbeepHello.appendChild(<div>bar)'] }
+            replace { ['<div>.appendChild(#text)', '<div>1.insertBefore(<div>3, #text)', '<div>.appendChild(#text)', '<div>31.insertBefore(<div>4, #text)', '#text.remove()', '<div>2.remove()'] } => { ['<div>2.remove()', '#text.remove()', '<div>.appendChild(#text)', '<div>.appendChild(<div>3)', '<div>.appendChild(#text)', '<div>3.appendChild(<div>4)'] }
+            replace { ['<div>34.insertBefore(#text, <div>3)', '<div>4.remove()', '<div>3.remove()', '<div>.appendChild(#text)', '<div>1.appendChild(<div>2)'] } => { ['<div>3.remove()', '<div>4.remove()', '<div>.appendChild(#text)', '<div>.appendChild(#text)', '<div>1.appendChild(<div>2)'] }
+            replace { ['<section>.appendChild(#text)', '<div>AB1C.insertBefore(<section>B2, <div>B1)', '<div>B1.remove()'] } => { ['<div>B1.remove()', '<section>.appendChild(#text)', '<div>AC.insertBefore(<section>B2, <div>C)'] }
+            replace { ['<section>.appendChild(#text)', '<div>AB1B2C.insertBefore(<section>B3, <div>B1)', '<section>.appendChild(#text)', '<div>AB3B1B2C.insertBefore(<section>B4, <div>B1)', '<div>B2.remove()', '<div>B1.remove()'] } => { ['<div>B1.remove()', '<div>B2.remove()', '<section>.appendChild(#text)', '<div>AC.insertBefore(<section>B3, <div>C)', '<section>.appendChild(#text)', '<div>AB3C.insertBefore(<section>B4, <div>C)'] }
+            replace { ['<span>.appendChild(#text)', '<div>AC.insertBefore(<span>A2, <div>A)', '<div>A.remove()'] } => { ['<div>A.remove()', '<span>.appendChild(#text)', '<div>C.insertBefore(<span>A2, <div>C)'] }
+            replace { ['<span>.appendChild(#text)', '<div>A1A2C.insertBefore(<span>A3, <div>A1)', '<span>.appendChild(#text)', '<div>A3A1A2C.insertBefore(<span>A4, <div>A1)', '<div>A2.remove()', '<div>A1.remove()'] } => { ['<div>A1.remove()', '<div>A2.remove()', '<span>.appendChild(#text)', '<div>C.insertBefore(<span>A3, <div>C)', '<span>.appendChild(#text)', '<div>A3C.insertBefore(<span>A4, <div>C)'] }
+            replace { ['<span>.appendChild(#text)', '<div>ABC.insertBefore(<span>A2, <div>A)', '<div>A.remove()'] } => { ['<div>A.remove()', '<span>.appendChild(#text)', '<div>BC.insertBefore(<span>A2, <div>B)'] }
+            replace { ['<span>.appendChild(#text)', '<div>A1A2.insertBefore(<span>A3, <div>A1)', '<span>.appendChild(#text)', '<div>A3A1A2.insertBefore(<span>A4, <div>A1)', '<div>A2.remove()', '<div>A1.remove()'] } => { ['<div>A1.remove()', '<div>A2.remove()', '<span>.appendChild(#text)', '<div>.appendChild(<span>A3)', '<span>.appendChild(#text)', '<div>A3.appendChild(<span>A4)'] }
+            rewrite { ['<div>.appendChild(#text)', '<div>NavigationContentbottom panel.insertBefore(<div>top panel, <div>Navigation)', '<div>bottom panel.remove()'] } => { ['<div>bottom panel.remove()', '<div>.appendChild(#text)', '<div>NavigationContent.insertBefore(<div>top panel, <div>Navigation)'] }
+            replace { ['<div>.appendChild(#text)', '<div>123AB.insertBefore(<div>4, <div>2)', '<div>2.remove()', '<div>3.remove()'] } => { ['<div>2.remove()', '<div>3.remove()', '<div>.appendChild(#text)', '<div>1AB.insertBefore(<div>4, <div>A)'] }
+            replace { ['<span>.appendChild(#text)', '<div>123AB.insertBefore(<span>1, <div>1)', '<div>2.remove()', '<div>3.remove()', '<div>1.remove()'] } => { ['<div>1.remove()', '<div>2.remove()', '<div>3.remove()', '<span>.appendChild(#text)', '<div>AB.insertBefore(<span>1, <div>A)'] }
+        }
+    }
+    step "Sibling components now unmount from first to last, `Stateful1` before `Stateful2`, and keyed `li` nodes go in the order x, y, z. When the key of a context consumer's child changes, `unmount 0` now comes before `render 1`." {
+        file "test/browser/keys.test.js" {
+            rewrite {
+                'Unmount Stateful2',
+                'Unmount Stateful1'
+            } => {
+                'Unmount Stateful1',
+                'Unmount Stateful2'
+            }
+            replace {
+                '<li>z.remove()',
+                '<li>y.remove()',
+                '<li>x.remove()'
+            } => {
+                '<li>x.remove()',
+                '<li>y.remove()',
+                '<li>z.remove()'
+            }
+        }
+        file "test/browser/createContext.test.js" {
+            replace { ['render 0', 'mount 0', 'render 1', 'unmount 0', 'mount 1'] } => { ['render 0', 'mount 0', 'unmount 0', 'render 1', 'mount 1'] }
+        }
+    }
+    step "A new keyed test changes the text of each list item and checks only the final HTML, not that the nodes stay. A move of one child to the front, or inside a list of six, takes one `insertBefore`; a move of two children takes two." {
+        file "test/browser/keys.test.js" {
+            add { it('should update in-place keyed DOM nodes', …); } before { it('should remove orphaned keyed nodes', …); }
+            replace {
+                it('should swap keyed children efficiently', $..swap);
+            } => {
+                it('should move keyed children to the beginning', () => {
+                    const values = ['b', 'c', 'd', 'a'];
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('bcda');
+
+                    move(values, values.length - 1, 0);
+                    clearLog();
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('abcd');
+                    expect(getLog()).to.deep.equal(['<ol>bcda.insertBefore(<li>a, <li>b)']);
+                });
+
+                it('should move multiple keyed children to the beginning', () => {
+                    const values = ['c', 'd', 'e', 'a', 'b'];
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('cdeab');
+
+                    move(values, values.length - 1, 0);
+                    move(values, values.length - 1, 0);
+                    clearLog();
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('abcde');
+                    expect(getLog()).to.deep.equal([
+                        '<ol>cdeab.insertBefore(<li>a, <li>c)',
+                        '<ol>acdeb.insertBefore(<li>b, <li>c)'
+                    ]);
+                });
+
+                it('should swap keyed children efficiently', $..swap);
+            }
+            replace {
+                it('should move keyed children to the end of the list', $..end);
+            } => {
+                it('should move keyed children to the end of the list', $..end);
+
+                it('should move keyed children to the beginning on longer list', () => {
+                    // Preact v10 worst case
+                    const values = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('abcdef');
+
+                    move(values, 4, 1);
+                    clearLog();
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('aebcdf');
+                    expect(getLog()).to.deep.equal(['<ol>abcdef.insertBefore(<li>e, <li>b)']);
+                });
+
+                it('should move keyed children to the end on longer list', () => {
+                    const values = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('abcdef');
+
+                    move(values, 1, values.length - 2);
+                    clearLog();
+
+                    render(<List values={values} />, scratch);
+                    expect(scratch.textContent).to.equal('acdebf');
+                    expect(getLog()).to.deep.equal(['<ol>abcdef.insertBefore(<li>b, <li>f)']);
+                });
+            }
+        }
+    }
+    step "A memoized component that suspends during hydration keeps the server HTML `Count: 5` while it waits and after it resolves. A later state update then changes the text to `Count: 6`. The new helper `createSuspenseLoader` gives a hook that throws a promise until data arrives, with functions to resolve or reject it." {
+        file "compat/test/browser/suspense-utils.js" { add fn createSuspenseLoader }
+        file "compat/test/browser/suspense-hydration.test.js" {
+            in use "preact/compat" { add { memo } after { Suspense } }
+            in use "./suspense-utils" { add { createSuspenseLoader } }
+            add { it('should correctly hydrate and rerender a memoized lazy data loader', …); }
+        }
+    }
+    step "Four Fragment tests go, and the message does not say why. Two checked the order when a loading node changes to content beside a sibling node or a sibling component. Two checked the exact DOM operations when a component starts to return `null` and a new node takes its place." {
+        file "test/browser/fragments.test.js" {
+            remove { it('should preserve order for fragment switching with sibling DOM', …); }
+            remove { it('should preserve order for fragment switching with sibling Components', …); }
+            remove { it('should efficiently unmount & mount components that conditionally return null', …); }
+            remove { it('should efficiently unmount & mount components that conditionally return null with null first child', …); }
+            in use "../_util/dom" { remove { p } }
+        }
+    }
+    step "Small edits keep what the tests check. The focus test of `hydrate` uses `equalNode`, which compares the same node with a clearer message. In the keys tests, `setupRerender` runs after `setupScratch`, and the spy `Foo` is a named function. One `set` becomes `toggle`, type comments change, and the reverse test gets a length check that is commented out." {
+        file "compat/test/browser/hydrate.test.js" {
+            rewrite { $e.to.equal(input) } => { $e.to.equalNode(input) }
+        }
+        file "test/browser/keys.test.js" {
+            move { import { setupRerender } from 'preact/test-utils'; } to after { import { createElement, Component, render, createRef } from 'preact'; }
+            replace {
+                rerender = setupRerender();
+                scratch = setupScratch();
+            } => {
+                scratch = setupScratch();
+                rerender = setupRerender();
+            }
+            in stmt { it('should not pass key in props', …) } {
+                replace { () => null } => {
+                    function Foo() {
+                        return null;
+                    }
+                }
+            }
+            add comment "// expect(getLog()).to.have.lengthOf(9);" before { expect(getLog()).to.deep.equal(['<ol>abcdefghij.insertBefore(<li>j, <li>a)', …]); }
+        }
+        file "test/browser/fragments.test.js" {
+            in stmt { it('should preserve order for fragment switching', …) } {
+                replace {
+                    /** @type {(newState: { isLoading: boolean; data: number | null }) => void} */
+                    let set;
+                } => { let set; }
+            }
+            in stmt { it('should properly place conditional elements around strictly equal vnodes', …) } {
+                rename local set => toggle
+                add comment "/** @type {() => void} */" before { let set; }
+            }
+        }
+    }
+}

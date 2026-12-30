@@ -1,0 +1,37 @@
+step "The eight `subscribe()` tests now run against the vanilla store from `createStore`, not against the React hook from `create`. The pull request asks for more detailed subscription tests in `zustand/vanilla`. The React test file keeps only a check that `subscribe` exists. No library code changes." {
+    step "The new file `tests/vanilla/subscribe.test.tsx` takes all eight tests, with the same names, inputs, and assertions. Only the store factory changes, from `create` to `createStore`. Two tests cover plain `subscribe`: no call for the identical state object, and a call for a new one. The other six cover `subscribeWithSelector`, the middleware that lets `subscribe` take a selector and an `equalityFn`. They check slice changes, custom equality, and unsubscription." {
+        file "tests/subscribe.test.tsx" {
+            move { import { subscribeWithSelector } from 'zustand/middleware' } to file "tests/vanilla/subscribe.test.tsx"
+        }
+        file "tests/vanilla/subscribe.test.tsx" {
+            add { import { describe, expect, it, vi } from 'vitest' }
+            add { import { createStore } from 'zustand/vanilla' }
+            add { describe('subscribe()', () => { $..tests }) } {
+                file "tests/subscribe.test.tsx" {
+                    move {
+                        it('should not be called if new state identity is the same', …)
+                        …
+                        it('should keep consistent behavior with equality check', …)
+                    } to $tests {
+                        rewrite { create($..args) } => { createStore($..args) }
+                    }
+                }
+            }
+        }
+    }
+    step "For a store from `create`, `tests/subscribe.test.tsx` now checks only that `subscribe` is a function. It no longer subscribes a listener or changes the state. This file therefore no longer detects a hook whose `subscribe` exists but does not notify." {
+        file "tests/subscribe.test.tsx" {
+            add { it('should correctly have access to subscribe', …) }
+            in use "vitest" { remove { vi } }
+        }
+    }
+}
+
+step "Two `useBoundStore` tests in `tests/shallow.test.tsx` pass `shallow` as an equality function to the bound hook, which is deprecated for a hook from `create`. They now build the hook with `createWithEqualityFn` from `zustand/traditional`, which supports that argument. Both tests still never render `Component`, so neither the selector nor `shallow` runs. The title says that tests of deprecated features stop, but `tests/basic.test.tsx` still tests the deprecated `destroy` method." {
+    file "tests/shallow.test.tsx" {
+        add { import { createWithEqualityFn } from 'zustand/traditional' }
+        in stmt { describe('types', …) } {
+            rewrite { create($..args) } => { createWithEqualityFn($..args) }
+        }
+    }
+}

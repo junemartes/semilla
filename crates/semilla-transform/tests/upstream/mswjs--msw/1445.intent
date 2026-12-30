@@ -1,0 +1,235 @@
+step "Libraries can now extend `SetupApi`, a new abstract class that `msw` exports, to build their own mock setup. `setupServer` and `setupWorker` now each return an instance of a subclass of it. No test extends `SetupApi` directly." {
+    step "`SetupApi` keeps the request handlers, the two event emitters, and the public `events` object. It implements `use`, `restoreHandlers`, `resetHandlers`, and `listHandlers`, and a subclass must implement `printHandlers`. The constructor takes only the handlers. The example in the message also passes interceptors and calls `super.apply()`, which this class does not support. An array in the place of a handler makes the constructor throw. That error names the class through `this.constructor.name`, so minified code can show a different name. Each instance creates its own emitters. The protected `dispose` removes the listeners of both." {
+        add file "src/SetupApi.ts" unlike fn listHandlers: "this is the shared method with a body; the declarations in the two interfaces stay" unlike fn printHandlers: "this is a new abstract declaration; the declarations in the two interfaces stay"
+    }
+    step "The `events` object with `on`, `removeListener`, and `removeAllListeners` comes from the server code. The worker had an equal copy, which is removed. The three functions still act only on the public emitter, so a user cannot remove internal listeners." {
+        file "src/node/createSetupServer.ts" {
+            move { return publicEmitter.on(...args) } to fn createLifeCycleEvents in class SetupApi in file "src/SetupApi.ts" { replace { publicEmitter } => { this.publicEmitter } }
+            move { return publicEmitter.removeListener(...args) } to fn createLifeCycleEvents in class SetupApi in file "src/SetupApi.ts" { replace { publicEmitter } => { this.publicEmitter } }
+            move { return publicEmitter.removeAllListeners(...args) } to fn createLifeCycleEvents in class SetupApi in file "src/SetupApi.ts" { replace { publicEmitter } => { this.publicEmitter } }
+        }
+    }
+    step "The main entry point exports `SetupApi` as a value, so that a consumer can extend it." {
+        file "src/index.ts" { add { export { SetupApi } from './SetupApi' } }
+    }
+}
+
+step "`setupServer` now returns an instance of the new class `SetupServerApi`, in Node.js and in React Native. Two servers no longer share their event emitters. Before, `close()` on one server also removed the event listeners of the others. `setupServer` also no longer throws in a browser." {
+    step "`SetupServerApi` replaces the factory `createSetupServer`, and its file is removed. The constructor takes a list of interceptor classes and the handlers. It creates one `BatchInterceptor`, which joins the interceptors, and then subscribes to its events. The check for a Node.js process is gone, with its hint to use `setupWorker`. The default for unhandled requests stays `warn`. The methods now read `this`, so a call such as `const { listen } = server; listen()` fails." {
+        add file "src/node/SetupServerApi.ts" unlike file "src/node/createSetupServer.ts": "the code that stays has its own moves in this step; the rest is the new class around it"
+        remove file "src/node/createSetupServer.ts"
+        file "src/node/createSetupServer.ts" {
+            move { const DEFAULT_LISTEN_OPTIONS: RequiredDeep<SharedOptions> = … } to file "src/node/SetupServerApi.ts"
+            move { { new (): Interceptor<HttpRequestEventMap> } } to fn constructor in class SetupServerApi in file "src/node/SetupServerApi.ts"
+            move { new BatchInterceptor({ … }) } to fn constructor in class SetupServerApi in file "src/node/SetupServerApi.ts"
+        }
+    }
+    step "The private method `init` takes over the request and response listeners. Their logic stays the same. They now read the handlers, the options, and the emitter from the instance, not from variables of the factory." {
+        file "src/node/createSetupServer.ts" {
+            move { interceptor.on('request', …) } to fn init in class SetupServerApi in file "src/node/SetupServerApi.ts" {
+                replace { interceptor.on('request', $f) } => { this.interceptor.on('request', $f) }
+                replace { async function setupServerListener(request) $b } => { async (request) => $b }
+                replace { (mockedRequest, currentHandlers, resolvedOptions, emitter, $o) } => { (mockedRequest, this.currentHandlers, this.resolvedOptions, this.emitter, $o,) }
+            }
+            move { interceptor.on('response', …) } to fn init in class SetupServerApi in file "src/node/SetupServerApi.ts" {
+                replace { interceptor.on('response', $f) } => { this.interceptor.on('response', $f) }
+                rewrite { emitter.emit($..a) } => { this.emitter.emit($..a) }
+            }
+        }
+    }
+    step "`listen` now throws when the interceptor is neither applying nor applied after `apply()`. Before, `listen` did not check the state of the interceptor. No test covers this error." {
+        file "src/node/createSetupServer.ts" {
+            move fn listen to class SetupServerApi in file "src/node/SetupServerApi.ts" {
+                replace { listen(options) { $..b } } => { public listen(options: Partial<SharedOptions> = {}): void { $..b } }
+                replace { resolvedOptions = mergeRight(DEFAULT_LISTEN_OPTIONS, options || {}) as $t } => { this.resolvedOptions = mergeRight(DEFAULT_LISTEN_OPTIONS, options) as $t }
+                replace { interceptor.apply() } => {
+                    // Apply the interceptor when starting the server.
+                    this.interceptor.apply()
+
+                    // Assert that the interceptor has been applied successfully.
+                    // Also guards us from forgetting to call "interceptor.apply()"
+                    // as a part of the "listen" method.
+                    invariant(
+                      [InterceptorReadyState.APPLYING, InterceptorReadyState.APPLIED].includes(
+                        this.interceptor.readyState,
+                      ),
+                      devUtils.formatMessage(
+                        'Failed to start "setupServer": the interceptor failed to apply. This is likely an issue with the library and you should report it at "%s".',
+                      ),
+                      'https://github.com/mswjs/msw/issues/new/choose',
+                    )
+                }
+            }
+        }
+    }
+    step "`close` removes the listeners through `dispose` of the base class, and then disposes the interceptor. The order stays the same." {
+        file "src/node/createSetupServer.ts" {
+            move fn close to class SetupServerApi in file "src/node/SetupServerApi.ts" {
+                replace { close() { $..b } } => { public close(): void { $..b } }
+                replace { emitter.removeAllListeners(); publicEmitter.removeAllListeners(); interceptor.dispose() } => { super.dispose(); this.interceptor.dispose() }
+            }
+        }
+    }
+    step "`printHandlers` of the server moves into the class and prints the same text." {
+        file "src/node/createSetupServer.ts" {
+            move fn printHandlers to class SetupServerApi in file "src/node/SetupServerApi.ts" {
+                replace { printHandlers() { $..b } } => { public printHandlers(): void { $..b } }
+            }
+        }
+    }
+    step "In Node.js, `setupServer` creates a `SetupServerApi` with the same two interceptors as before, for `ClientRequest` and `XMLHttpRequest`. The comment that explains why the interceptors are listed separately is gone." {
+        file "src/node/setupServer.ts" {
+            replace { import { createSetupServer } from './createSetupServer' } => { import { SetupServerApi } from './SetupServerApi' }
+            add { import { RequestHandler } from '../handlers/RequestHandler' }
+            text "requestHandlers List" => "handlers List"
+            replace {
+                createSetupServer(
+                  // List each interceptor separately instead of using the "node" preset
+                  // so that MSW wouldn't bundle the unnecessary classes (i.e. "SocketPolyfill").
+                  ClientRequestInterceptor,
+                  XMLHttpRequestInterceptor,
+                )
+            } => {
+                (...handlers: Array<RequestHandler>): SetupServerApi => {
+                  return new SetupServerApi([ClientRequestInterceptor, XMLHttpRequestInterceptor], handlers)
+                }
+            }
+        }
+    }
+    step "In React Native, `setupServer` becomes a documented function. It still intercepts only `XMLHttpRequest`." {
+        file "src/native/index.ts" {
+            replace { import { createSetupServer } from '../node/createSetupServer' } => { import { SetupServerApi } from '../node/SetupServerApi' }
+            add { import { RequestHandler } from '../handlers/RequestHandler' }
+            replace {
+                // Provision request interception via patching the `XMLHttpRequest` class only
+                // in React Native. There is no `http`/`https` modules in that environment.
+                export const setupServer = createSetupServer(XMLHttpRequestInterceptor)
+            } => {
+                /**
+                 * Sets up a requests interception in React Native with the given request handlers.
+                 * @param {RequestHandler[]} handlers List of request handlers.
+                 * @see {@link https://mswjs.io/docs/api/setup-server `setupServer`}
+                 */
+                export function setupServer(...handlers: Array<RequestHandler>): SetupServerApi {
+                  // Provision request interception via patching the `XMLHttpRequest` class only
+                  // in React Native. There is no `http`/`https` modules in that environment.
+                  return new SetupServerApi([XMLHttpRequestInterceptor], handlers)
+                }
+            }
+        }
+    }
+    step "`msw/node` now exports `ServerLifecycleEventsMap`, the type of the server events. The exported type `SetupServerApi` is still the old interface from `glossary.ts`, not the new class." {
+        file "src/node/index.ts" { add { export { ServerLifecycleEventsMap } from './SetupServerApi' } }
+    }
+}
+
+step "`setupWorker` now returns an instance of the new class `SetupWorkerApi`. Each instance tracks its own browser listeners, so `start` or `stop` on one instance no longer removes the listeners of another. The methods now read `this`, so `const { start } = worker; start()` fails." {
+    step "The constructor of `SetupWorkerApi` still throws in Node.js with the same message. The base class now does the check for an array, the emitters, and the handler methods, so their imports go. No code imports `requestHandlerUtils` now, but its file stays. The function `setupWorker` only creates the class. The package still exports the interface `SetupWorkerApi` from `glossary.ts`, not this class." {
+        file "src/setupWorker/setupWorker.ts" {
+            add class SetupWorkerApi
+            replace fn setupWorker
+            in fn setupWorker {
+                move { devUtils.formatMessage('Failed to execute `setupWorker` in a non-browser environment. Consider using `setupServer` for Node.js environment instead.') } to fn constructor in class SetupWorkerApi
+            }
+            add { import { invariant } from 'outvariant' }
+            add { import { SetupApi } from '../SetupApi' }
+            remove { import { StrictEventEmitter } from 'strict-event-emitter' }
+            remove { import * as requestHandlerUtils from '../utils/internal/requestHandlerUtils' }
+            remove { import { pipeEvents } from '../utils/internal/pipeEvents' }
+            remove { import { toReadonlyArray } from '../utils/internal/toReadonlyArray' }
+            in use "./glossary" { remove { SetupWorkerApi } }
+        }
+    }
+    step "`createWorkerContext` builds the internal context, the state that the start and stop code shares. The message channel and the event helpers keep their logic, but read the context from the instance. `requestHandlers` becomes a getter for the current handlers, because `use` and `resetHandlers` now change the list on the instance. It has no setter, so an assignment to it throws. The method also sets the start and stop handlers, with the same choice of the fallback mode." {
+        file "src/setupWorker/setupWorker.ts" {
+            in fn setupWorker {
+                move { const context: SetupWorkerInternalContext = … } to fn createWorkerContext in class SetupWorkerApi {
+                    replace { const context: SetupWorkerInternalContext = $v } => { const context = $v }
+                    replace { startOptions: undefined } => { startOptions: null as any }
+                    replace { requestHandlers: [...requestHandlers] } => { requestHandlers: this.currentHandlers }
+                    replace { emitter, } => { emitter: this.emitter, }
+                    replace { on(eventType, callback) $b } => {
+                        on: <EventType extends keyof ServiceWorkerIncomingEventsMap>(
+                          eventType: EventType,
+                          callback: (
+                            event: MessageEvent,
+                            message: ServiceWorkerMessage<EventType, ServiceWorkerIncomingEventsMap[EventType]>,
+                          ) => void,
+                        ) => $b
+                    }
+                    replace { send(type) $b } => { send: (type: any) => $b }
+                    replace { addListener($..p,) $b } => { addListener: ($..p,) => $b }
+                    replace { removeAllListeners() $b } => { removeAllListeners: () => $b }
+                    replace { once(eventType) $b } => { once: <EventType extends keyof ServiceWorkerIncomingEventsMap>(eventType: EventType,) => $b }
+                    rewrite { context.events } => { this.context.events }
+                    rewrite { context.worker } => { this.context.worker }
+                    rewrite { listeners } => { this.listeners }
+                }
+                move { context.useFallbackMode ? createFallbackStart(context) : createStartHandler(context) } to fn createWorkerContext in class SetupWorkerApi
+                move { context.useFallbackMode ? createFallbackStop(context) : createStop(context) } to fn createWorkerContext in class SetupWorkerApi
+            }
+        }
+    }
+    step "The module variable `listeners` becomes a field of the instance. The old comment says that it was global so that it persists between Fast Refreshes. Now `start()` on a new instance cannot remove the listeners that an old instance left, so both can handle one worker message. Look twice here: no test in this change covers it." {
+        file "src/setupWorker/setupWorker.ts" {
+            remove { let listeners: Listener[] = [] }
+        }
+    }
+    step "`stop` first calls `dispose` of the base class, which clears both emitters. Then it removes the browser listeners and runs the stop handler. The second clear of `context.emitter` is redundant, because it is the same emitter." {
+        file "src/setupWorker/setupWorker.ts" {
+            in fn setupWorker {
+                move { context.events.removeAllListeners() } to fn stop in class SetupWorkerApi { replace { context } => { this.context } }
+                move { context.emitter.removeAllListeners() } to fn stop in class SetupWorkerApi { replace { context } => { this.context } }
+                move { stopHandler() } to fn stop in class SetupWorkerApi { replace { stopHandler } => { this.stopHandler } }
+            }
+        }
+    }
+    step "`start` merges the given options into `DEFAULT_START_OPTIONS` itself, as `prepareStartHandler` did before. Only a unit test still calls `prepareStartHandler`. The type now says that `startOptions` is always set, but it is `null` until `start` runs." {
+        file "src/setupWorker/setupWorker.ts" {
+            replace { import { prepareStartHandler } from './start/utils/prepareStartHandler' } => { import { DEFAULT_START_OPTIONS } from './start/utils/prepareStartHandler' }
+            add { import { mergeRight } from '../utils/internal/mergeRight' } unlike { import { mergeRight } from '../utils/internal/mergeRight' }: "the worker now merges the options itself; the server has its own import"
+            in use "./glossary" { add { StartReturnType } add { StopHandler } add { StartHandler } add { StartOptions } }
+        }
+        file "src/setupWorker/glossary.ts" {
+            replace { startOptions?: RequiredDeep<StartOptions> } => { startOptions: RequiredDeep<StartOptions> }
+        }
+    }
+}
+
+step "`worker.printHandlers()` no longer prints the `Match:` line with a link to `mswjs.io/repl` for a REST handler. The message does not mention this loss." {
+    step "The method moves into `SetupWorkerApi` without the branch for `RestHandler`. The group title, the declaration, and the handler are still printed." {
+        file "src/setupWorker/setupWorker.ts" {
+            in fn setupWorker {
+                move fn printHandlers to class SetupWorkerApi {
+                    replace { printHandlers() { $..b } } => { public printHandlers(): void { $..b } }
+                    remove { if (handler instanceof RestHandler) { … } }
+                }
+            }
+            remove { import { RestHandler } from '../handlers/RestHandler' }
+        }
+    }
+    step "The two browser tests drop their checks of the `Match:` lines. They still check the group titles." {
+        file "test/msw-api/setup-worker/printHandlers.test.ts" {
+            rewrite { const log = consoleSpy.get('log') } => { }
+            rewrite { const matchSuggestions = log.filter((message) => message.startsWith('Match:')) } => { }
+            rewrite { expect(matchSuggestions).$m($..a) } => { }
+        }
+    }
+}
+
+step "The tests expect the new error for an array of handlers. It names the class, `SetupServerApi` or `SetupWorkerApi`, and no longer shows the correct call." {
+    file "test/msw-api/setup-server/input-validation.test.ts" {
+        text "Failed to call \"setupServer\" given an Array of request handlers (setupServer([a, b])), expected to receive each handler individually: setupServer(a, b)." => "Failed to construct \"SetupServerApi\" given an Array of request handlers. Make sure you spread the request handlers when calling the respective setup function."
+    }
+    file "test/msw-api/setup-worker/input-validation.test.ts" {
+        text "Failed to call \"setupWorker\" given an Array of request handlers (setupWorker([a, b])), expected to receive each handler individually: setupWorker(a, b)." => "Failed to construct \"SetupWorkerApi\" given an Array of request handlers. Make sure you spread the request handlers when calling the respective setup function."
+    }
+}
+
+step "A leftover review comment in the server test for `printHandlers` says that the test failed. It moves the code below it down one line, so two expected declaration positions grow by one. The tested behavior stays the same." {
+    file "test/msw-api/setup-server/printHandlers.test.ts" {
+        add comment "// Test failed here, commenting so it shows up in the PR" before { expect(console.log).toBeCalledTimes(6) }
+        text ":75:13" => ":76:13"
+        text ":74:10" => ":75:10"
+    }
+}

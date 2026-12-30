@@ -1,0 +1,220 @@
+step "`Client` accepts a new option `h2Options` that groups the HTTP/2 settings. A value in `h2Options` wins over the old top-level option, and the old option wins over the default. Two parts need a second look: `h2Options.settings` has no effect on the session, and the dispatch limit loses its initial value." {
+    file "lib/dispatcher/client.js" {
+        step "The constructor takes `h2Options`. The built-in connector uses `h2Options.useH2c` before the top-level `useH2c`. `Pool`, which `Agent` uses by default, builds its own connector from the top-level `useH2c` only. There, `h2Options.useH2c` has no effect." {
+            in fn constructor in class Client {
+                replace { pingInterval, webSocket } => { pingInterval, webSocket, h2Options }
+                replace { useH2c, socketPath, timeout: connectTimeout } => { socketPath, useH2c: h2Options?.useH2c ?? useH2c, timeout: connectTimeout }
+            }
+        }
+        step "One object under `kHTTP2Options` holds the four HTTP/2 values and replaces three separate properties of the client. The defaults stay: 60 seconds, 524288, 100, and 262144. The window size comes from `h2Options.initialWindowSize`, but the checks and the types use `h2Options.settings.initialWindowSize`. A caller who sets the typed option gets the top-level value or 262144, with no error." {
+            in fn constructor in class Client {
+                comment "Default ping interval for h2 - 1 minute" => ""
+                replace {
+                    // HTTP/2 window sizes are set to higher defaults than Node.js core for better performance:
+                    // - initialWindowSize: 262144 (256KB) vs Node.js default 65535 (64KB - 1)
+                    //   Allows more data to be sent before requiring acknowledgment, improving throughput
+                    //   especially on high-latency networks. This matches common production HTTP/2 servers.
+                    // - connectionWindowSize: 524288 (512KB) vs Node.js default (none set)
+                    //   Provides better flow control for the entire connection across multiple streams.
+                    this[kHTTP2InitialWindowSize] = initialWindowSize != null ? initialWindowSize : 262144
+                    this[kHTTP2ConnectionWindowSize] = connectionWindowSize != null ? connectionWindowSize : 524288
+                    this[kPingInterval] = pingInterval != null ? pingInterval : 60e3
+                } => {
+                    this[kHTTP2Options] = {
+                      pingInterval: h2Options?.pingInterval ?? pingInterval ?? 60e3,
+                      connectionWindowSize: h2Options?.connectionWindowSize ?? connectionWindowSize ?? 524288,
+                      maxConcurrentStreams: h2Options?.maxConcurrentStreams ?? maxConcurrentStreams ?? 100, // Max peerConcurrentStreams for a Node h2 server
+                      sessionOptions: {
+                        // HTTP/2 window sizes are set to higher defaults than Node.js core for better performance:
+                        // - initialWindowSize: 262144 (256KB) vs Node.js default 65535 (64KB - 1)
+                        //   Allows more data to be sent before requiring acknowledgment, improving throughput
+                        //   especially on high-latency networks. This matches common production HTTP/2 servers.
+                        // - connectionWindowSize: 524288 (512KB) vs Node.js default (none set)
+                        //   Provides better flow control for the entire connection across multiple streams.
+                        initialWindowSize: h2Options?.initialWindowSize ?? initialWindowSize ?? 262144
+                      }
+                    }
+                }
+            }
+        }
+        step "The constructor no longer sets `kMaxConcurrentStreams`, the limit of requests that run at once over HTTP/2. `Client` still reads it and uses 1 when it is missing. Before, it started at `maxConcurrentStreams` or 100. Now the limit is 1 until a SETTINGS frame of the server gives a value. The `busy` check in `client-h2.js` already allowed only one running request before that frame." {
+            in fn constructor in class Client {
+                remove { this[kMaxConcurrentStreams] = maxConcurrentStreams != null ? maxConcurrentStreams : 100 } keep comment
+            }
+        }
+    }
+}
+
+step "The constructor checks the HTTP/2 options only when `allowH2` is not `false`, and it checks only one of the two groups. Before, an invalid value always threw. A valid `h2Options.maxConcurrentStreams` without `connectionWindowSize` now throws, because its check reads the wrong option." {
+    file "lib/dispatcher/client.js" {
+        step "With `h2Options`, only its own values are checked. The old options are then unchecked, but they still fill the gaps in `h2Options`. The check of `h2Options.maxConcurrentStreams` tests whether `h2Options.connectionWindowSize` is an integer. So `{ maxConcurrentStreams: 50 }` throws, and 1.5 passes when the window size is valid." {
+            in fn constructor in class Client {
+                add {
+                    if (allowH2 !== false) {
+                      if (h2Options != null) {
+                        …
+                      } else { $..old }
+                    }
+                } {
+                    move {
+                        if (maxConcurrentStreams != null && …) { … }
+                        …
+                        if (pingInterval != null && …) { … }
+                    } to $old
+                }
+            }
+        }
+        step "Among the old options, the check of `useH2c` now comes before the check of `maxConcurrentStreams`. When both are invalid, the error names `useH2c`." {
+            in fn constructor in class Client {
+                move { if (useH2c != null && typeof useH2c !== 'boolean') { … } } to before { if (maxConcurrentStreams != null && …) { … } }
+            }
+        }
+    }
+}
+
+step "A process warning with the code `UNDICI-H2-OPTIONS` names the `h2Options` form of an old option. It appears only when the value of the old option is invalid, just before the constructor throws. A caller with valid old options gets no warning. No test covers the warning." {
+    file "lib/dispatcher/client.js" {
+        step "`emitH2OptionsNamespaceWarning` emits the warning for the first invalid option only. The flag `h2NamespaceOptsWarning` then blocks all later warnings in the process, also for other options." {
+            add { let h2NamespaceOptsWarning = false }
+            add fn emitH2OptionsNamespaceWarning
+        }
+        step "Each of the five checks of an old option calls the function before its `throw`. The conditions and the error messages stay the same." {
+            in fn constructor in class Client {
+                add { emitH2OptionsNamespaceWarning('useH2c') }
+                add { emitH2OptionsNamespaceWarning('maxConcurrentStreams') }
+                add { emitH2OptionsNamespaceWarning('initialWindowSize') }
+                add { emitH2OptionsNamespaceWarning('connectionWindowSize') }
+                add { emitH2OptionsNamespaceWarning('pingInterval') }
+            }
+        }
+    }
+}
+
+step "`connectH2`, which opens the HTTP/2 session on a socket, reads its settings from `client[kHTTP2Options]`. A client object without this property now makes `connectH2` throw." {
+    step "The window sizes, the stream limit, and the ping interval come from the new object. A ping interval of 0 still disables the PING timer. The session still sends only `enablePush` and the window size of the new object as settings. No key of `h2Options.settings` reaches it." {
+        file "lib/dispatcher/client-h2.js" {
+            in fn connectH2 {
+                replace { client[kHTTP2InitialWindowSize] } => { client[kHTTP2Options].sessionOptions?.initialWindowSize }
+                replace { client[kHTTP2ConnectionWindowSize] } => { client[kHTTP2Options].connectionWindowSize }
+                replace { peerMaxConcurrentStreams: client[kMaxConcurrentStreams] } => { peerMaxConcurrentStreams: client[kHTTP2Options].maxConcurrentStreams }
+                rewrite { client[kPingInterval] } => { client[kHTTP2Options].pingInterval }
+            }
+        }
+    }
+    step "The new symbol `kHTTP2Options` is the key of the object. `client.js` and `client-h2.js` import it and drop the symbols for the window sizes and the ping interval. `symbols.js` still exports the old symbols." {
+        file "lib/core/symbols.js" {
+            add { kHTTP2Options: Symbol('http2 options') }
+        }
+        file "lib/dispatcher/client.js" {
+            replace { kHTTP2InitialWindowSize, kHTTP2ConnectionWindowSize, kResume, kPingInterval } => { kResume, kHTTP2Options }
+        }
+        file "lib/dispatcher/client-h2.js" {
+            replace { kPingInterval, kHTTP2Session, kHTTP2InitialWindowSize, kHTTP2ConnectionWindowSize, kHostAuthority } => { kHTTP2Session, kHostAuthority }
+            replace { kHTTP2Stream, kHTTP2SessionState } => { kHTTP2Stream, kHTTP2SessionState, kHTTP2Options }
+        }
+    }
+}
+
+step "The TypeScript types describe `h2Options` and mark four old options as deprecated." {
+    file "types/client.d.ts" {
+        step "`H2Options` extends the session options of `node:http2`, without the keys that the connector options already have. It adds four undici options and narrows `settings`. The type of `settings` excludes `enablePush`, `maxConcurrentStreams`, and `enableConnectProtocol`. The types accept `settings` and the inherited session options, but `Client` does not use them." {
+            add { import { SessionOptions } from 'node:http2' }
+            add interface H2Options
+            in interface Options { add { h2Options?: Client.H2Options; } after { pingInterval?: number; } }
+        }
+        step "The deprecation notes point to the new option. The note of `pingInterval` is wrong: it names `h2Options.connectionWindowSize`." {
+            in interface Options {
+                doc field maxConcurrentStreams
+                doc field initialWindowSize
+                doc field connectionWindowSize
+                doc field pingInterval
+            }
+        }
+        step "A comment lists open work: use the new options in `Client` and in its HTTP/2 code. This change already does both, except for `settings`." {
+            add comment "// TODO: Pendings\n// 1. Reflect this on Client instantiation\n// 2. Client H2 should use this namespaced options instead." before { export class Client extends Dispatcher { … } }
+        }
+    }
+}
+
+step "The tests prove that invalid values in `h2Options` throw and that `connectH2` reads the new object. No test creates a `Client` with valid `h2Options` and looks at the session." {
+    step "Each invalid value throws `InvalidArgumentError` with a message that starts with `h2Options.`. The cases use strings, zero, negative numbers, and fractions. The four `maxConcurrentStreams` cases set no `connectionWindowSize`, so a valid number would throw the same error. They hide the wrong check." {
+        file "test/node-test/client-errors.js" {
+            add {
+                try {
+                  new Client(new URL('http://localhost:200'), { h2Options: { settings: { initialWindowSize: 'foo' } } })
+                  …
+                } catch (err) { … }
+                …
+                try {
+                  new Client(new URL('http://localhost:200'), { h2Options: { maxConcurrentStreams: 1.5 } })
+                  assert.ok(0)
+                } catch (err) {
+                  assert.ok(err instanceof errors.InvalidArgumentError)
+                  assert.strictEqual(err.message, 'h2Options.maxConcurrentStreams must be a positive integer, greater than 0')
+                }
+            }
+        }
+    }
+    step "The window size test passes 12345 and 77777 through `kHTTP2Options`. It still expects them in the session settings and in `setLocalWindowSize`. It builds a fake client, so it does not see that `Client` drops `h2Options.settings.initialWindowSize`." {
+        file "test/http2-window-size.js" {
+            replace { kSocket, kMaxConcurrentStreams, kHTTP2Session, kHTTP2InitialWindowSize, kHTTP2ConnectionWindowSize } => { kSocket, kHTTP2Session, kHTTP2Options }
+            remove { [kMaxConcurrentStreams]: 100 }
+            remove { [kHTTP2InitialWindowSize]: initialWindowSize }
+            remove { [kHTTP2ConnectionWindowSize]: connectionWindowSize }
+            add { [kHTTP2Options]: { … } }
+        }
+    }
+    step "The fake clients of three other tests get the new object, because `connectH2` needs it. Their expectations do not change. The ping failure test now pings each 5 ms instead of 1 ms. The late-data and late-response tests now start a 60-second PING timer, which they disabled before." {
+        file "test/http2-late-data.js" {
+            rewrite { emit () {} } => {
+                [kHTTP2Options]: {
+                  pingInterval: 60e3,
+                  connectionWindowSize: 524288,
+                  maxConcurrentStreams: 100,
+                  sessionOptions: { initialWindowSize: 262144 }
+                },
+                emit () {}
+            } except in stmt { test('Should remove request-owned http2 stream listeners after completion', …) }
+            in stmt { test('Should remove request-owned http2 stream listeners after completion', …) } {
+                add { [kHTTP2Options]: { … } } before { [kResume] () {} }
+            }
+        }
+        file "test/http2-late-data.js", "test/http2-response-after-completion.js" {
+            rewrite { kRunning, kPingInterval } => { kRunning, kPingInterval, kHTTP2Options }
+        }
+        file "test/http2-response-after-completion.js" {
+            add { [kHTTP2Options]: { … } } after { [kResume] () {} }
+        }
+        file "test/http2-ping-errors.js" {
+            add { [kHTTP2Options]: { … } } after { [kUrl]: new URL('https://localhost') }
+            replace { kSocket, kUrl } => { kSocket, kUrl, kHTTP2Options }
+        }
+    }
+    step "The type test proves that `Client` accepts `h2Options` with the four undici options and `settings.initialWindowSize`. A comment marks the tests of the old options for removal in a later major version." {
+        file "test/types/client.test-d.ts" {
+            add { expectAssignable<Client>(new Client('', { h2Options: { … } })) }
+            add comment "// TODO: (@metcoder95) - remove in further major" before { expectAssignable<Client>(new Client('', { allowH2: true })) }
+        }
+    }
+}
+
+step "The `Client` page documents `h2Options` and marks four old options as deprecated." {
+    step "The notes point to the new options. The note of `maxConcurrentStreams` is wrong: it names `h2Options.useH2c`." {
+        file "docs/docs/api/Client.md" changed {
+            replace "{boolean} Enforces h2c (HTTP/2 cleartext) for non-HTTPS\n    connections." => "{boolean} _Deprecated: use h2Options.useH2c instead_ Enforces h2c (HTTP/2 cleartext) for non-HTTPS\n  connections."
+            insert "_Deprecated: use h2Options.useH2c instead_ " before "The maximum number of concurrent HTTP/2"
+            insert "_Deprecated: use h2Options.connectionWindowSize instead_ " before "The HTTP/2 connection-level flow-control"
+            insert "_Deprecated: use h2Options.pingInterval instead_ " before "The time interval, in milliseconds, between HTTP/2"
+        }
+    }
+    step "The page no longer lists the top-level `initialWindowSize`, but `Client` still accepts it." {
+        file "docs/docs/api/Client.md" changed {
+            delete "  * `initialWindowSize` {number} The HTTP/2 stream-level flow-control window\n    size (`SETTINGS_INITIAL_WINDOW_SIZE`). Must be a positive integer.\n    **Default:** `262144`.\n"
+        }
+    }
+    step "The new entry lists four options with their defaults, and `settings` with a link to the Node.js documentation. It does not say that `Client` ignores `settings`." {
+        file "docs/docs/api/Client.md" changed {
+            insert "  * `h2Options` {object} Set of options for HTTP/2 sessions\n    * `useH2c` {boolean} Enforces h2c (HTTP/2 cleartext) for non-HTTPS\n    connections. **Default:** `false`.\n    * `maxConcurrentStreams` {number} The maximum number of concurrent HTTP/2\n      streams for a single session. Once h2 is negotiated this — not `pipelining`,\n      which is HTTP/1.1 only — is the ceiling used to dispatch in-flight requests.\n      It may be overridden by the server's `SETTINGS_MAX_CONCURRENT_STREAMS`\n      frame. **Default:** `100`.\n    * `connectionWindowSize` {number} The HTTP/2 connection-level flow-control\n      window size set via `ClientHttp2Session.setLocalWindowSize()`. Must be a\n      positive integer. **Default:** `524288`.\n    * `pingInterval` {number} The time interval, in milliseconds, between HTTP/2\n      PING frames. Set to `0` to disable PING frames. Applies only to HTTP/2\n      connections and emits a `ping` event on the client. **Default:** `60e3`.\n    * `settings` {object} `SETTINGS` frame options. For full reference, take a\n      look to [HTTP/2#Settings Object](https://nodejs.org/api/http2.html#settings-object)\n" before "  * `webSocket` {Object} (optional) WebSocket-specific configuration."
+        }
+    }
+}

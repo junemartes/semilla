@@ -1,0 +1,48 @@
+step "`pip install`, `download`, `wheel` and `lock` accept `--requirements-from-script FILE`. They read the dependencies from the PEP 723 metadata of the script, which is TOML in a comment block. If the script sets `requires-python`, pip compares it with the target Python first. Look twice at `wheel` and `lock`: this comparison crashes there, and no test covers it." {
+    step "The option collects its values in a list, so that pip can detect a second use. The help text has no space between its two strings, so it shows `script fileas defined by PEP 723`." {
+        file "src/pip/_internal/cli/cmdoptions.py" {
+            add fn requirements_from_scripts
+        }
+    }
+    step "The four commands that call `get_requirements` register the option. No other command gets it." {
+        file "src/pip/_internal/commands/download.py", "src/pip/_internal/commands/install.py", "src/pip/_internal/commands/lock.py", "src/pip/_internal/commands/wheel.py" {
+            add { self.cmd_opts.add_option(cmdoptions.requirements_from_scripts()) }
+        }
+    }
+    step "`get_requirements` adds each entry of `dependencies` as a requirement of the user, after the `-r` files. A script with no `dependencies` key adds nothing. A second use of the option raises `CommandError` before pip reads a script. A `PEP723Exception` from `pep723_metadata` becomes a `CommandError` with the same message." {
+        file "src/pip/_internal/cli/req_command.py" {
+            in fn get_requirements {
+                add { if options.requirements_from_scripts: … }
+            }
+            add { from pip._internal.req.pep723 import PEP723Exception, pep723_metadata }
+        }
+    }
+    step "These imports serve the version check, which runs in `get_requirements` before pip adds the dependencies. A Python outside `requires-python` raises `UnsupportedPythonVersion`, unless the user gives `--ignore-requires-python`. `make_target_python` reads `options.platforms` and `options.python_version`, but `wheel` and `lock` do not define these options. There, a script that sets `requires-python` ends in an `AttributeError` traceback, unless the user gives the same flag." {
+        file "src/pip/_internal/cli/req_command.py" {
+            add { from pip._internal.cli.cmdoptions import make_target_python }
+            replace { from pip._internal.exceptions import $a, $b } => { from pip._internal.exceptions import ($a, $b, UnsupportedPythonVersion,) }
+            add { from pip._internal.utils.packaging import check_requires_python }
+        }
+    }
+    step "The option alone is enough input for a command. Without this condition, pip would stop with `You must give at least one requirement`." {
+        file "src/pip/_internal/cli/req_command.py" {
+            in fn get_requirements {
+                in stmt { if not (…) } {
+                    add { or options.requirements_from_scripts } after { options.dependency_groups }
+                }
+            }
+        }
+    }
+}
+
+step "The new function `pep723_metadata` finds the one `# /// script` block of a file, removes the comment prefixes, and returns the parsed TOML. It raises `PEP723Exception` for no block, for more than one block, and for invalid TOML. The TOML message names the file but not the position of the error. `open` gets no encoding, so an undecodable file gives a traceback. A missing file gives a traceback in `download`, `wheel` and `lock`, but a short error in `install`." {
+    add file "src/pip/_internal/req/pep723.py"
+}
+
+step "The functional tests run `pip install` with the new option. One test proves that the two pinned dependencies of a script are installed. The others expect an error for two options, an excluded Python version, invalid TOML, and two `script` blocks. No test covers `download`, `wheel`, `lock`, `--ignore-requires-python`, or a script with no metadata." {
+    add file "tests/functional/test_install_script.py"
+}
+
+step "The release note announces the installation of dependencies from inline script metadata with `--requirements-from-script`." {
+    add file "news/12891.feature.rst"
+}

@@ -1,0 +1,337 @@
+step "`StripHTML`, the function behind `plainify`, `.Plain`, and the word counts, now strips a string in one pass over a tag scanner. Text in adjacent block elements gets a space between it: `<li>a</li><li>b</li>` gives `a b`, not `ab`. This can raise the word count and the reading time of a page. Look twice at a string with `>` but no `<`: it now returns unchanged." {
+    step "The shortcut now tests only for `<`. Before, a string with only `>` still had its newlines replaced and its repeated whitespace collapsed. Now `a  >  b` keeps both double spaces. No test covers this case." {
+        file "tpl/template.go" {
+            in fn StripHTML {
+                replace { !strings.ContainsAny(s, "<>") } => { strings.IndexByte(s, '<') == -1 }
+                comment "Shortcut strings with no tags in them" => ""
+            }
+        }
+    }
+    step "The loop writes only the text between the tokens of the scanner. `<br>` and `</p>` give a newline, now also as `<br/>`, `<BR>`, `<br class=\"x\">`, and `</P>`, unless whitespace comes just before. Every other tag of a block element requests a space before the next text. The content of `script` and `style` is dropped, up to the end of the string when no end tag follows. A self-closing `<script … />` now drops only itself; before, the text after it was dropped too." {
+        file "tpl/template.go" {
+            in fn StripHTML {
+                add {
+                    w := stripHTMLWriter{}
+                    …
+                    for { … }
+                } after { if !strings.ContainsAny(s, "<>") { … } }
+                replace {
+                    if b.Len() > 0 { s = b.String() }
+                    return s
+                } => { return w.b.String() }
+            }
+            doc fn StripHTML
+        }
+    }
+    step "The old passes are gone: a placeholder for each paragraph end and line break, then `StripTags`, then the collapse of whitespace. The placeholder pass matched only the exact forms `</p>`, `<br>`, and `<br />`. `StripTags` left tags inside `textarea`, doctypes, and CDATA sections in the text; these are now removed. It also kept an unclosed `<b` at the end of a string with no other tag; this is now removed too." {
+        file "tpl/template.go" {
+            in fn StripHTML {
+                remove { pre := stripHTMLReplacerPre.Replace(s) }
+                remove { preReplaced := pre != s }
+                remove { s = htmltemplate.StripTags(pre) }
+                remove { if preReplaced { … } }
+                remove { var wasSpace bool }
+                remove { b := bp.GetBuffer() }
+                remove { defer bp.PutBuffer(b) }
+                remove { for _, r := range s { … } }
+            }
+            remove const hugoNewLinePlaceholder
+            remove var stripHTMLReplacerPre
+        }
+    }
+    step "`stripHTMLWriter` keeps only the first character of each whitespace run, and a newline in the text becomes a space. A requested space is written only between two texts with no whitespace between them. In a string with `<`, invalid UTF-8 bytes now stay as they are; the old loop replaced them with U+FFFD. No test covers this difference." {
+        file "tpl/template.go" {
+            add struct stripHTMLWriter
+            add fn writeText
+            add fn writeNonSpace unlike { b . Len ( ) > }: "the old test chose between the buffer and the input; this one prevents a space at the start of the output"
+            add fn writeSpace
+            add fn isASCIISpace
+        }
+    }
+    step "The file `tpl/template.go` now imports the scanner package `hhtml` and `unicode/utf8`. It no longer needs the shared buffer pool or Hugo's copy of Go's `html/template`." {
+        file "tpl/template.go" {
+            add { "unicode/utf8" }
+            add { "github.com/gohugoio/hugo/common/hhtml" }
+            remove { bp "github.com/gohugoio/hugo/bufferpool" }
+            replace {
+                import (
+                    $..before
+                    htmltemplate "github.com/gohugoio/hugo/tpl/internal/go_templates/htmltemplate"
+                    $..after
+                )
+            } => {
+                import (
+                    $..before
+                    $..after
+                )
+            }
+        }
+    }
+}
+
+step "The automatic page summary no longer loses a tag after a self-closing tag such as `<br/>`. The code that extends a summary until its open elements are closed keeps a stack of tag names. The old scanner read past the `>` of `<br/>` and swallowed the next tag, so this stack could be wrong. No summary test covers the fix." {
+    step "The two loops read `hhtml` tokens and give the scanner and the current limit to `pushOrPopHTMLStack`." {
+        file "resources/page/page_markup.go" {
+            add { "github.com/gohugoio/hugo/common/hhtml" }
+            in fn expandSummaryHighToBalancedHTML {
+                replace { htmlTagScanner{s: input, pos: low} } => { hhtml.NewScanner(input, low) }
+                replace {
+                    name, end, ok := sc.next(high)
+                    $guard
+                    stack = pushOrPopHTMLStack(stack, name, end)
+                } => {
+                    t, ok := sc.Next(high)
+                    $guard
+                    stack = pushOrPopHTMLStack(&sc, stack, t, high)
+                }
+                replace {
+                    name, end, ok := sc.next(maxHigh)
+                    $guard
+                    stack = pushOrPopHTMLStack(stack, name, end)
+                } => {
+                    t, ok := sc.Next(maxHigh)
+                    $guard
+                    stack = pushOrPopHTMLStack(&sc, stack, t, maxHigh)
+                }
+                replace { return sc.pos } => { return sc.Pos() }
+            }
+        }
+    }
+    step "`pushOrPopHTMLStack` does not push a start tag that ends in `/>`, as for a void element. This also applies to a non-void element such as `<div/>`. The function now skips the content of raw text elements such as `script`; the scanner did that itself before. A comment or other markup leaves the stack as it is." {
+        file "resources/page/page_markup.go" {
+            in fn pushOrPopHTMLStack {
+                replace { (stack []string, name string, end bool) } => { (sc *hhtml.Scanner, stack []string, t hhtml.Token, limit int) }
+                replace {
+                    if end {
+                        $loop
+                        return stack
+                    }
+                    if isVoidHTMLElement(name) {
+                        return stack
+                    }
+                    return append(stack, name)
+                } => {
+                    switch t.Type {
+                    case hhtml.EndTag:
+                        $loop
+                    case hhtml.StartTag:
+                        if t.SelfClosing || hhtml.IsVoidElement(t.Name) {
+                            return stack
+                        }
+                        if hhtml.IsRawTextElement(t.Name) {
+                            sc.SkipRawText(limit, t.Name)
+                        }
+                        return append(stack, t.Name)
+                    }
+                    return stack
+                }
+                replace { stack[i] == name } => { stack[i] == t.Name }
+            }
+        }
+    }
+}
+
+step "The tag scanner moves from `resources/page` to the new package `common/hhtml`, so that `StripHTML` and the summary code share it. Its rules for tags also change, so the summary code can see other tags than before. The message calls the scanner allocation-free and claims at most one allocation for `StripHTML`. This does not hold for a tag with uppercase letters: `strings.ToLower` allocates the lowercase name." {
+    step "The new package has a `Token` type with the tag name, the start position, and a self-closing flag. `NewScanner` starts at a given position, and `Pos` returns the position after the last token. A caller can thus cut the text between two tokens." {
+        add file "common/hhtml/scanner.go"
+        file "resources/page/page_markup.go" {
+            move { type htmlTagScanner struct { … } } to file "common/hhtml/scanner.go" {
+                rename htmlTagScanner => Scanner
+                doc struct Scanner
+            }
+        }
+    }
+    step "`Next` returns the next token that starts before `limit`, or `false` when there is none. Comments, doctypes, CDATA sections, and processing instructions are now `Markup` tokens; the old `next` skipped them. `/>` now ends the tag, which is the fix for `<br/>`. A CDATA section now ends at `]]>`, not at the first `>`. A tag name must start with a letter, so `<3` is text and no longer a tag named `3`. A quote starts a quoted value only after `=`. An unclosed tag ends at `limit`, so `StripHTML` drops it, but a final `<` stays as text. Look twice at `<!-->`: it no longer closes itself, but runs to the next `-->` or to `limit`, and no test covers it." {
+        file "resources/page/page_markup.go" {
+        move { func (sc *htmlTagScanner) next(…) (…) { … } } to file "common/hhtml/scanner.go" {
+            rename htmlTagScanner => Scanner
+            rename next => Next
+            doc fn Next
+            replace { (name string, end, ok bool) } => { (t Token, ok bool) }
+            replace {
+                if i == -1 {
+                    sc.pos = limit
+                    return "", false, false
+                }
+                sc.pos += i + 1
+                if sc.pos >= limit {
+                    return "", false, false
+                }
+                end = false
+            } => {
+                if i == -1 || sc.pos+i+1 >= limit {
+                    sc.pos = limit
+                    return Token{}, false
+                }
+                t = Token{Start: sc.pos + i}
+                sc.pos = t.Start + 1
+            }
+            replace {
+                switch c := sc.s[sc.pos]; c {
+                case '!', '?':
+                    if strings.HasPrefix(sc.s[sc.pos:limit], "!--") {
+                        sc.skipPast(limit, "-->")
+                    } else {
+                        sc.skipPast(limit, ">")
+                    }
+                    continue
+                case '/':
+                    end = true
+                    sc.pos++
+                }
+            } => {
+                switch c := sc.s[sc.pos]; {
+                case c == '!' || c == '?':
+                    rest := sc.s[sc.pos:limit]
+                    switch {
+                    case strings.HasPrefix(rest, "!--"):
+                        sc.pos += 3
+                        sc.skipPast(limit, "-->")
+                    case strings.HasPrefix(rest, "![CDATA["):
+                        sc.skipPast(limit, "]]>")
+                    default:
+                        sc.skipPast(limit, ">")
+                    }
+                    t.Type = Markup
+                    return t, true
+                case c == '/':
+                    sc.pos++
+                    if sc.pos < limit && !isASCIILetter(sc.s[sc.pos]) {
+                        // A bogus comment, e.g. "</ x>".
+                        sc.skipPast(limit, ">")
+                        t.Type = Markup
+                        return t, true
+                    }
+                    t.Type = EndTag
+                case isASCIILetter(c):
+                    t.Type = StartTag
+                default:
+                    continue
+                }
+            }
+            replace { isHTMLTagNameByte(sc.s[sc.pos]) } => { !isTagNameEnd(sc.s[sc.pos]) }
+            remove { if sc.pos == start { continue } }
+            replace { name = strings.ToLower(sc.s[start:sc.pos]) } => { t.Name = strings.ToLower(sc.s[start:sc.pos]) }
+            remove { selfClosing := false }
+            replace {
+                switch c {
+                case '"', '\'':
+                    sc.skipPast(limit, string(c))
+                case '/':
+                    selfClosing = true
+                case '>':
+                    if selfClosing {
+                        continue
+                    }
+                    if !end && isRawTextHTMLElement(name) {
+                        sc.skipPastEndTag(limit, name)
+                    }
+                    return name, end, true
+                default:
+                    selfClosing = false
+                }
+            } => {
+                switch c {
+                case '>':
+                    return t, true
+                case '/':
+                    t.SelfClosing = t.Type == StartTag && sc.pos < limit && sc.s[sc.pos] == '>'
+                case '=':
+                    for sc.pos < limit && isSpace(sc.s[sc.pos]) {
+                        sc.pos++
+                    }
+                    if sc.pos < limit && (sc.s[sc.pos] == '"' || sc.s[sc.pos] == '\'') {
+                        q := sc.s[sc.pos]
+                        sc.pos++
+                        if j := strings.IndexByte(sc.s[sc.pos:limit], q); j == -1 {
+                            sc.pos = limit
+                        } else {
+                            sc.pos += j + 1
+                        }
+                    }
+                }
+            }
+            replace {
+                for sc.pos < limit { $..rest }
+                return name, end, true
+            } => {
+                for sc.pos < limit { $..rest }
+                return t, true
+            }
+        }
+        }
+    }
+    step "`SkipRawText` is the old `skipPastEndTag`, now public. `Next` no longer calls it: a caller that wants to skip raw text calls it after the start tag. It stops before the matching end tag, or at `limit` when there is none. Neither caller uses it for a self-closing tag." {
+        file "resources/page/page_markup.go" {
+            move { func (sc *htmlTagScanner) skipPastEndTag(…) { … } } to file "common/hhtml/scanner.go" {
+                rename htmlTagScanner => Scanner
+                rename skipPastEndTag => SkipRawText
+                doc fn SkipRawText
+                replace { !isHTMLTagNameByte(rest[len(name)]) } => { isTagNameEnd(rest[len(name)]) }
+            }
+            move { func (sc *htmlTagScanner) skipPast(…) { … } } to file "common/hhtml/scanner.go" {
+                rename htmlTagScanner => Scanner
+            }
+        }
+    }
+    step "`IsBlockElement` is new. It lists the elements whose tags keep text apart in `StripHTML`, including list items and table cells. An element that is not in the list, such as `option` or `button`, still joins its text to the text around it." {
+        file "common/hhtml/scanner.go" { add fn IsBlockElement }
+    }
+    step "A tag name now ends only at whitespace, `/`, or `>`. Before, it ended at the first byte that is not an ASCII letter, a digit, or `-`. So `<o:p>` now has the name `o:p`, not `o`. The old byte test keeps only its letters and becomes `isASCIILetter`, the test for the first byte of a name." {
+        file "common/hhtml/scanner.go" {
+            add { func isASCIILetter(c byte) bool { return $letters } } {
+                file "resources/page/page_markup.go" {
+                    in fn isHTMLTagNameByte { move { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' } to $letters }
+                }
+            }
+            add fn isSpace
+            add fn isTagNameEnd
+        }
+        file "resources/page/page_markup.go" { remove fn isHTMLTagNameByte }
+    }
+    step "The lists of raw text elements and of void elements move with no change to their names, and their functions become public." {
+        file "resources/page/page_markup.go" {
+            move { func isRawTextHTMLElement(…) bool { … } } to file "common/hhtml/scanner.go" {
+                rename isRawTextHTMLElement => IsRawTextElement
+                doc fn IsRawTextElement
+            }
+            move { func isVoidHTMLElement(…) bool { … } } to file "common/hhtml/scanner.go" {
+                rename isVoidHTMLElement => IsVoidElement
+                doc fn IsVoidElement
+            }
+        }
+    }
+}
+
+step "The exported function `StripTags` is removed from Hugo's copy of `html/template`. `StripHTML` was its only caller. The private `stripTags` stays, because the HTML escapers of that package use it." {
+    file "tpl/internal/go_templates/htmltemplate/hugo_template.go" { remove fn StripTags }
+}
+
+step "The tests prove the new results of `StripHTML` and the tokens of the scanner. They do not cover the summary with a self-closing tag." {
+    step "The new cases of `TestStripHTML` cover the `<br>` and `</p>` forms, `script` and `style`, markup, unclosed tags, a literal `<`, whitespace, and adjacent block elements." {
+        file "tpl/template_test.go" {
+            in fn TestStripHTML {
+                add {
+                    // Issue 15462
+                    {"<textarea><b>x</b></textarea>", "x"}, … {"<svg><path d=\"M0 0\"/></svg>x", "x"}
+                }
+            }
+        }
+    }
+    step "The first case now closes its `h1`, and it expects no space at the end. This is not a change of behavior: the old input still gives the old result." {
+        file "tpl/template_test.go" {
+            in fn TestStripHTML {
+                replace { {"<h1>strip h1 tag <h1>", "strip h1 tag "} } => { {"<h1>strip h1 tag</h1>", "strip h1 tag"} }
+            }
+        }
+    }
+    step "`TestScanner` checks the type, the lowercase name, and the start position of each token. It proves that `<img>` and `<p>` after `<br/>` are found, and that a `>` in a quoted value does not end a tag. It also covers `<3` as text, each kind of markup, raw text in `script`, and an unclosed tag." {
+        add file "common/hhtml/scanner_test.go"
+    }
+    step "`BenchmarkStripHTML` measures a short string with one link, a string with no tags, and a page of 20 repeated blocks. It checks no result." {
+        file "tpl/template_test.go" {
+            add { "strings" }
+            add fn BenchmarkStripHTML
+        }
+    }
+}

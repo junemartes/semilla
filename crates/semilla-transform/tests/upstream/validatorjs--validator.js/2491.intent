@@ -1,0 +1,82 @@
+step "`isBase64` gets the option `padding`, so it can check the standard and the URL-safe alphabet with or without `=` padding. Before, standard strings always needed padding, and URL-safe strings never could have it. Calls that do not set `padding` keep their old results." {
+    step "The default of `padding` is the opposite of `urlSafe`: true for standard Base64, false for URL-safe Base64. `merge` writes missing defaults into the object of the caller, so that object now also gets `padding`. If the caller then changes `urlSafe` on the same object, the stored `padding` stays and can change the result of the next call." {
+        file "src/lib/isBase64.js" {
+            remove const defaultBase64Options
+            in fn isBase64 {
+                replace { merge(options, defaultBase64Options) } => { merge(options, { urlSafe: false, padding: !options?.urlSafe }) }
+            }
+        }
+    }
+    step "Four patterns replace the two old ones, one for each pair of alphabet and padding. The patterns with padding accept only full groups of four, and `=` or `==` can only complete the last group. The patterns without padding accept one or more characters of the alphabet and refuse each `=`." {
+        file "src/lib/isBase64.js" {
+            remove const notBase64
+            add const base64WithPadding
+            add const base64WithoutPadding
+            add const base64UrlWithPadding
+            replace { const urlSafeBase64 = /^[A-Z0-9_\-]*$/i; } => { const base64UrlWithoutPadding = /^[A-Za-z0-9_-]+$/; }
+        }
+    }
+    step "`urlSafe` and `padding` select the one pattern that decides the result, in place of the search for the first `=`. The empty string stays valid for all options through an early return. With padding, the separate check for a multiple of 4 repeats what the pattern already requires. Without padding, no length check runs: `A` and `12345` pass, although Base64 text cannot have these lengths, and no test covers this." {
+        file "src/lib/isBase64.js" {
+            in fn isBase64 {
+                remove { const len = str.length; }
+                add { if (str === '') return true; } after { options = merge(options, defaultBase64Options); }
+                add { let regex; } before { if (options.urlSafe) { … } }
+                replace {
+                    if (options.urlSafe) {
+                        return urlSafeBase64.test(str);
+                    }
+                } => {
+                    if (options.urlSafe) {
+                        regex = options.padding ? base64UrlWithPadding : base64UrlWithoutPadding;
+                    } else {
+                        regex = options.padding ? base64WithPadding : base64WithoutPadding;
+                    }
+                }
+                remove { if (len % 4 !== 0 || notBase64.test(str)) { return false; } }
+                remove { const firstPaddingChar = str.indexOf('='); }
+                replace {
+                    return firstPaddingChar === -1 ||
+                        firstPaddingChar === len - 1 ||
+                        (firstPaddingChar === len - 2 && str[len - 1] === '=');
+                } => {
+                    return (!options.padding || str.length % 4 === 0) && regex.test(str);
+                }
+            }
+        }
+    }
+}
+
+step "The `isBase64` tests now have their own file, `test/validators/isBase64.test.js`, with new cases for each pair of `urlSafe` and `padding`. One old case is lost: no `isBase64` test now checks that `{ urlSafe: true }` alone refuses a string only because of its `=`." {
+    step "The old test moves here with all its cases and gets the title `should validate base64 strings with default options`. It covers calls with no options, calls with only `urlSafe: true`, and 1,000 encoded random strings. The five new tests set both options, in all four pairs. With `padding: true`, `SGVsbG8=` passes and `SGVsbG8===` fails. With `padding: false`, `SGVsbG8` passes, and a correctly padded string fails: `TWE=` for standard Base64, `SGVsbG8=` for URL-safe Base64. For the URL-safe alphabet with padding, no case checks that a string with missing padding fails. The last test uses two of the same pairs again and adds the invalid strings `TWE`, `TQ=`, and `TQ===` for standard Base64 with padding." {
+        file "test/validators/isBase64.test.js" {
+            add { describe('isBase64', () => { $old:stmt … }); } {
+                file "test/validators.test.js" {
+                    move { it('should validate base64 strings', …); } to $old {
+                        replace { 'should validate base64 strings' } => { 'should validate base64 strings with default options' }
+                    }
+                }
+            }
+        }
+    }
+    step "The imports of `format` and `validator` go with the old test, because no other test in `test/validators.test.js` uses them. The path of `validator` changes from `../src/index` to `../../src`, which is the same module. The new file also imports `test`, the shared helper that runs the lists of valid, invalid, and error inputs." {
+        file "test/validators/isBase64.test.js" { add { import test from '../testFunctions'; } }
+        file "test/validators.test.js" {
+            move { import { format } from 'util'; } to file "test/validators/isBase64.test.js"
+            move { import validator from '../src/index'; } to file "test/validators/isBase64.test.js" {
+                replace { '../src/index' } => { '../../src' }
+            }
+        }
+    }
+    step "The test `should validate base64URL` goes away. The moved test has all its cases for `{ urlSafe: true }` except the invalid string `123=`." {
+        file "test/validators.test.js" {
+            remove { it('should validate base64URL', …); }
+        }
+    }
+}
+
+step "The README names the option `padding` and its default: true, or false when `urlSafe` is true." {
+    file "README.md" changed {
+        replace "{ urlSafe: false }`<br/> when `urlSafe` is true it tests" => "{ urlSafe: false, padding: true }`<br/> when `urlSafe` is true default value for `padding` is false and it tests"
+    }
+}

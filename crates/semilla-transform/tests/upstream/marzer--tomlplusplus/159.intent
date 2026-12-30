@@ -1,0 +1,259 @@
+step "Assigning an index or a key to a `path_component`, one element of a parsed `toml::path`, now sets its value and its type together. Before, a caller wrote the public fields `value` and `type` separately, and a forgotten write left a component that `at_path` could not resolve. This breaks source code that uses the two fields or the aggregate form `path_component{ value, type }`." {
+    step "The fields become the private members `value_` and `type_`, so outside code cannot write one without the other. `path` is a friend and can still access them directly. The struct now has `TOML_EXPORTED_CLASS`, the macro that exports a class from a shared library." {
+        file "include/toml++/impl/path.h" {
+            replace { struct path_component { $..body } } => { struct TOML_EXPORTED_CLASS path_component { $..body } }
+            in struct path_component {
+                add { friend class path; }
+                move { path_component_value value; } to before { TOML_PURE_GETTER TOML_EXPORTED_STATIC_FUNCTION static bool TOML_CALLCONV equal(…) noexcept; } { rename value => value_ }
+                move { path_component_type type; } to before { TOML_PURE_GETTER TOML_EXPORTED_STATIC_FUNCTION static bool TOML_CALLCONV equal(…) noexcept; } { rename type => type_ }
+                move comment "\\cond" to before { path_component_value value; }
+            }
+        }
+    }
+    step "`operator=` takes a `size_t` index or a `std::string_view` key, and replaces the old value and type whatever they were. An integer of another type converts to `size_t`, so a negative `int` becomes a very large index. With `TOML_ENABLE_WINDOWS_COMPAT` it also takes a `std::wstring_view` key. No test covers the wide overload." {
+        file "include/toml++/impl/path.h" {
+            in struct path_component {
+                replace {
+                    friend bool $..head { return !equal(lhs, rhs); }
+                } => {
+                    friend bool $..head { return !equal(lhs, rhs); }
+
+                    /// \brief Assigns an array index to this path component. Index must castable to size_t
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(size_t index) noexcept;
+
+                    /// \brief Assigns a path key to this path component. Key must be a string type
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(std::string_view key);
+
+                    #if TOML_ENABLE_WINDOWS_COMPAT
+
+                    /// \brief Assigns a path key to this path component using window wide char strings. Key must be a wide char string type
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(std::wstring_view key);
+
+                    #endif
+                }
+            }
+        }
+    }
+    step "The new constructors take the same index and key types, and the argument selects `array_index` or `key`. They are not `explicit`, so these types now convert to a `path_component` implicitly. The defaulted constructor has no initializer for `type_`: `path_component c;` leaves the type indeterminate, and `path_component{}` gives `invalid`." {
+        file "include/toml++/impl/path.h" {
+            in struct path_component {
+                add {
+                    TOML_NODISCARD_CTOR
+                    path_component() noexcept = default;
+                    …
+                    path_component(std::wstring_view key);
+                    #endif
+                } before { TOML_PURE_INLINE_GETTER friend bool … { return equal(lhs, rhs); } }
+            }
+        }
+    }
+    step "Callers read a component through `value()` and `type()`. `value()` returns a const reference, so it gives no way to change the value alone." {
+        file "include/toml++/impl/path.h" {
+            in struct path_component {
+                add {
+                    TOML_PURE_INLINE_GETTER
+                    const path_component_value& value() const noexcept { return value_; }
+                    …
+                    path_component_type type() const noexcept { return type_; }
+                } before { TOML_PURE_INLINE_GETTER friend bool … { return equal(lhs, rhs); } }
+            }
+        }
+    }
+    step "Each constructor and each `operator=` defined here writes the type that belongs to the value. A key is stored as a `std::string` copy. `impl::narrow` converts a wide key to a narrow string first. The definitions stand around `path_component::equal`, whose head does not change." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite {
+                TOML_EXTERNAL_LINKAGE
+                bool TOML_CALLCONV path_component::equal($..params) noexcept
+                {
+                    $..body
+                }
+            } => {
+                TOML_EXTERNAL_LINKAGE
+                path_component::path_component(size_t index) noexcept : value_(index), type_(path_component_type::array_index)
+                { }
+
+                TOML_EXTERNAL_LINKAGE
+                path_component::path_component(std::string_view key) : value_(std::string(key)), type_(path_component_type::key)
+                { }
+
+                #if TOML_ENABLE_WINDOWS_COMPAT
+
+                TOML_EXTERNAL_LINKAGE
+                path_component::path_component(std::wstring_view key) : value_(impl::narrow(key)), type_(path_component_type::key)
+                { }
+
+                #endif
+
+                TOML_EXTERNAL_LINKAGE
+                bool TOML_CALLCONV path_component::equal($..params) noexcept
+                {
+                    $..body
+                }
+
+                TOML_EXTERNAL_LINKAGE
+                path_component& path_component::operator= (size_t index) noexcept
+                {
+                    value_ = static_cast<size_t>(index);
+                    type_ = path_component_type::array_index;
+                    return *this;
+                }
+
+                TOML_EXTERNAL_LINKAGE
+                path_component& path_component::operator= (std::string_view key)
+                {
+                    value_ = std::string(key);
+                    type_ = path_component_type::key;
+                    return *this;
+                }
+
+                #if TOML_ENABLE_WINDOWS_COMPAT
+
+                TOML_EXTERNAL_LINKAGE
+                path_component& path_component::operator= (std::wstring_view key)
+                {
+                    value_ = std::string(impl::narrow(key));
+                    type_ = path_component_type::key;
+                    return *this;
+                }
+
+                #endif
+            }
+        }
+    }
+    step "`toml.hpp`, the generated single-header form of the library, declares the same members in the same order as `path.h`. It leaves out the documentation comments." {
+        file "toml.hpp" {
+            replace {
+                struct path_component
+                {
+                    path_component_value value;
+                    path_component_type type;
+
+                    private:
+
+                    $..equal
+
+                    public:
+
+                    $..compare
+                }
+            } => {
+                struct TOML_EXPORTED_CLASS path_component
+                {
+                    friend class path;
+
+                    private:
+
+                    path_component_value value_;
+                    path_component_type type_;
+
+                    $..equal
+
+                    public:
+
+                    TOML_NODISCARD_CTOR
+                    path_component() noexcept = default;
+
+                    TOML_NODISCARD_CTOR
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component(size_t index) noexcept;
+
+                    TOML_NODISCARD_CTOR
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component(std::string_view key);
+
+                    #if TOML_ENABLE_WINDOWS_COMPAT
+
+                    TOML_NODISCARD_CTOR
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component(std::wstring_view key);
+
+                    #endif
+
+                    TOML_PURE_INLINE_GETTER
+                    const path_component_value& value() const noexcept
+                    {
+                        return value_;
+                    }
+
+                    TOML_PURE_INLINE_GETTER
+                    path_component_type type() const noexcept
+                    {
+                        return type_;
+                    }
+
+                    $..compare
+
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(size_t index) noexcept;
+
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(std::string_view key);
+
+                    #if TOML_ENABLE_WINDOWS_COMPAT
+
+                    TOML_EXPORTED_MEMBER_FUNCTION
+                    path_component& operator=(std::wstring_view key);
+
+                    #endif
+                }
+            }
+        }
+    }
+}
+step "The library code uses the new members. Parsing, printing, comparison, and lookup of a parsed path give the same results as before." {
+    step "The parser callbacks pass the key or the index to `emplace_back`, and the matching constructor sets the type." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { comps.emplace_back(path_component{ std::string(key), path_component_type::key }); } => { comps.emplace_back(key); }
+            rewrite { comps.emplace_back(path_component{ index, path_component_type::array_index }); } => { comps.emplace_back(index); }
+        }
+    }
+    step "Equality and `path::print_to`, which writes a path as text, read the private members directly." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            in fn path_component::equal {
+                rewrite { lhs.type == rhs.type && lhs.value == rhs.value } => { lhs.type_ == rhs.type_ && lhs.value_ == rhs.value_ }
+            }
+            in fn path::print_to {
+                rewrite { component.type } => { component.type_ }
+                rewrite { component.value } => { component.value_ }
+            }
+        }
+    }
+    step "`at_path`, which finds the node for a path, is no friend and calls the accessors. It keeps its checks that the type fits the value, and still returns an empty view for a component of type `invalid`." {
+        file "include/toml++/impl/path.inl", "toml.hpp" {
+            rewrite { component.type } => { component.type() } except in fn path::print_to
+            rewrite { component.value } => { component.value() } except in fn path::print_to
+        }
+    }
+}
+step "The path tests prove that one assignment changes both the value and the type. They lose the mismatch case, which callers can no longer write." {
+    file "tests/path.cpp" {
+        step "One assignment now changes a key to an index with `2u`, and an index to a key with `\"newkey\"`. The test also replaces an index with an index, and assigns a plain `int` (`10`). The expected strings change because the assignments run in a new order and include the new index `10`." {
+            replace {
+                p0[3].value = std::size_t{ 13 };
+            } => {
+                p0[3] = std::size_t{ 13 };
+            }
+            replace {
+                p0[3].type = path_component_type::key;
+                p0[3].value = "newkey";
+                CHECK(p0.str() == "start.mid[1].newkey.end");
+                p0[0].value = std::size_t{ 2 };
+                p0[0].type = path_component_type::array_index;
+                CHECK(p0.str() == "[2].mid[1].newkey.end");
+            } => {
+                p0[0] = 2u;
+                CHECK(p0.str() == "[2].mid[1][13].end");
+                p0[0] = 10;
+                CHECK(p0.str() == "[10].mid[1][13].end");
+                p0[3] = "newkey";
+                CHECK(p0.str() == "[10].mid[1].newkey.end");
+            }
+        }
+        step "The section \"std::variant mismatches\" is gone. It set only `value` to a wrong kind and expected an empty result from `at_path`; that code does not compile now. No test reaches the branch of `at_path` for an invalid component any more." {
+            remove { SECTION("std::variant mismatches") { … } }
+        }
+    }
+}

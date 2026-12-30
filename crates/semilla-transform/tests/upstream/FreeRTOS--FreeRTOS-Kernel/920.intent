@@ -1,0 +1,84 @@
+step "The core kernel sources and headers lose their PC-lint suppression comments, because the project now uses Coverity for MISRA and static analysis. Only comments change in this step, so the behavior stays the same. A PC-lint run on these files no longer has these suppressions. Lint comments in some ports under `portable/` stay." {
+    step "Error 971 flagged plain `char` in names and strings. Its suppression goes from the declarations and definitions of the task, queue, and timer code." {
+        file "include/queue.h", "include/task.h", "include/timers.h", "queue.c", "tasks.c", "timers.c" {
+            comment "lint !e971 Unqualified char types" => ""
+        }
+    }
+    step "Errors 826, 740, and 9087 flagged the cast of the mini list item at the end of a list to a full `ListItem_t`. The removed comments also held the reason for the cast: the smaller end item saves RAM. The loop in `vListInsert` also loses its suppression of error 440." {
+        file "event_groups.c", "list.c" {
+            comment "The mini list structure is used as the list end" => ""
+        }
+        file "list.c" { comment "lint !e440 The iterator moves" => "" }
+    }
+    step "Error 818 asked for a pointer to const where the parameter is a handle typedef. The suppression goes from the closing brace of each affected function." {
+        file "event_groups.c", "queue.c", "tasks.c", "timers.c" {
+            comment "lint !e818" => ""
+        }
+    }
+    step "These comments suppressed findings about casts, mostly error 961 for casts that are redundant on some ports only. All the casts stay. The comments at the `memcpy` calls in `queue.c` also explained why a null pointer is safe there: the copy size is then 0. That explanation is gone." {
+        file "queue.c", "tasks.c", "timers.c" {
+            comment "!e961 MISRA exception" => ""
+            comment "!e961 Casting" => ""
+            comment "!e961 Explicit casting" => ""
+            comment "!e961. " => ""
+            comment "!e961 !e418 !e9087" => ""
+            comment "!e961 !e9087 !e418" => ""
+            comment "lint !e923 !e9033 !e9078" => ""
+        }
+        file "stream_buffer.c" { comment "lint !e9087" => "" }
+    }
+    step "These comments suppressed error 9016 for arithmetic on `char` pointers and error 946 for relational comparisons of pointers. They stood in the queue code that creates, resets, and copies, and in the functions that write task lists and run-time statistics as text." {
+        file "queue.c", "tasks.c" {
+            comment "lint !e9016" => ""
+            comment "lint !e946" => ""
+        }
+    }
+    step "These pairs of `-save` and `-restore` comments switched a Lint rule off for a region. The regions covered the inner `return` statements of four queue functions, the file-scope variables of `tasks.c` and `timers.c`, the notification macros, and the include of `task.h` in `timers.h`." {
+        file "include/timers.h", "queue.c", "stream_buffer.c", "tasks.c", "timers.c" {
+            comment "lint -save" => ""
+            comment "lint -restore" => ""
+        }
+    }
+    step "The remaining suppressions each cover one line. They concern preprocessor conditions, unusual indentation, the tick overflow check, the `xSize` size checks, application callbacks, static variables, volatile reads, and single style rules. One of them, in `prvAddCurrentTaskToDelayedList`, also explained why `pxCurrentTCB` and the priorities cannot change during the call. The note in `list.h` about two separate definitions for Lint also goes." {
+        file "tasks.c" {
+            comment "Macro has been consolidated for readability reasons" => ""
+            comment "lint !e525" => ""
+            comment "lint !e774" => ""
+            comment "lint !e9011" => ""
+            comment "lint !e931" => ""
+        }
+        file "event_groups.c", "stream_buffer.c" { comment "lint !e529" => "" }
+        file "include/portable.h", "include/task.h" { comment "lint !e526" => "" }
+        file "event_groups.c" { comment "lint !e9063" => "" }
+        file "stream_buffer.c" { comment "lint !e9058" => "" }
+        file "timers.c" { comment "lint !e956" => "" }
+        file "include/list.h" { comment "For some reason lint wants this" => "" }
+    }
+    step "Six source files undefine `MPU_WRAPPERS_INCLUDED_FROM_API_FILE` after their includes. The `#undef` lines lose the suppression of errors 961, 750, and 9021." {
+        file "event_groups.c", "list.c", "queue.c", "stream_buffer.c", "tasks.c", "timers.c" {
+            comment "!e750" => ""
+        }
+    }
+}
+
+step "The default `sbRECEIVE_COMPLETED` macro, which wakes a task that waits to send to a stream buffer, now expands to one statement. Before, it expanded to several statements, so an unbraced `if` before the macro guarded only the first one. The pull request message does not mention this code change." {
+    step "A `do { … } while( 0 )` now encloses the same calls in the same order. The kernel uses the macro only inside braces, so its behavior there stays the same. The matching `sbSEND_COMPLETED` macro keeps the old form with several statements." {
+        file "stream_buffer.c" {
+            in macro sbRECEIVE_COMPLETED {
+                replace { vTaskSuspendAll(); { $..body } ( void ) xTaskResumeAll() } => { do { vTaskSuspendAll(); { $..body } ( void ) xTaskResumeAll(); } while( 0 ) }
+            }
+        }
+    }
+}
+
+step "Comments that named Lint but still explain the code get new words. No code changes here." {
+    step "The comment above each `#undef MPU_WRAPPERS_INCLUDED_FROM_API_FILE` no longer speaks of suppressed Lint errors. It keeps the reason for the `#undef`: the MPU ports need the macro for the headers but not for the source file." {
+        file "event_groups.c" { text "Lint e961, e750 and e9021 are suppressed as a MISRA exception justified\nbecause the MPU" => "The MPU" }
+        file "list.c", "queue.c", "tasks.c", "timers.c" { text "Lint e9021, e961 and e750 are suppressed as a MISRA exception justified\nbecause the MPU" => "The MPU" }
+        file "stream_buffer.c" { text "Lint e961, e9021 and e750 are suppressed as a MISRA exception justified\nbecause the MPU" => "The MPU" }
+    }
+    step "The comment at `( void ) xSize;` now says that the line prevents an unused variable warning when `configASSERT()` has no definition or use. Before, it named Lint as the reason for the line." {
+        file "queue.c", "timers.c" { text "Keeps lint quiet" => "Prevent unused variable warning" }
+        file "tasks.c" { text "Prevent lint warning" => "Prevent unused variable warning" }
+    }
+}

@@ -1,0 +1,326 @@
+step "`--reload` now uses the `watchfiles` package when it is installed, and `uvicorn[standard]` installs it in place of `watchgod`. The new reloader applies `--reload-include` and `--reload-exclude`, but it does not keep all the limits of the `watchgod` reloader. With it, `--reload-dir` no longer limits the watch inside the current directory, and `--reload-delay` has no effect." {
+    step "`ChangeReload` is the reloader class that `--reload` starts. The import tries `WatchFilesReload` first, then `WatchGodReload`, then `StatReload`. An installation that has only `watchgod` keeps its reloader, and `StatReload` remains the fallback without both packages." {
+        file "uvicorn/supervisors/__init__.py" {
+            replace { from uvicorn.supervisors.watchgodreload import WatchGodReload as ChangeReload } => { from uvicorn.supervisors.watchfilesreload import (WatchFilesReload as ChangeReload,) }
+            wrap { from uvicorn.supervisors.statreload import StatReload as ChangeReload } => {
+                try:
+                    from uvicorn.supervisors.watchgodreload import (WatchGodReload as ChangeReload,)
+                except ImportError:
+                    …
+            }
+        }
+    }
+    step "`WatchFilesReload` always watches the whole current directory, and also each reload directory outside it. With `--reload-dir app`, a change to `main.py` beside `app` now causes a reload, which the `watchgod` reloader prevented. `should_restart` blocks until files change, then returns the changed paths that pass the filter, or `None` after a timeout. A set `should_exit` ends the generator of `watch`, and its `StopIteration` stops the reload loop." {
+        add file "uvicorn/supervisors/watchfilesreload.py"
+    }
+    step "`FileFilter` accepts a path that matches an include pattern, matches no exclude pattern, and is not below an excluded directory. The patterns see only the changed file, so the default `.*` no longer excludes `.venv/lib/x.py`. An excluded directory must be an absolute path: `--reload-exclude app/sub` stays relative and never matches the absolute paths of the changes. The `watchgod` reloader excluded both cases, and no test covers them here." {
+        file "uvicorn/supervisors/watchfilesreload.py" {
+            add class FileFilter
+        }
+    }
+    step "The `standard` extra now requires `watchfiles>=0.13` and no longer installs `watchgod`." {
+        file "setup.py" {
+            replace { "watchgod>=0.6" } => { "watchfiles>=0.13" }
+        }
+    }
+}
+
+step "`should_restart` now returns the list of changed files instead of a `bool`, and `BaseReload` writes the reload message for all reloaders. The delay between two checks moves from the loop into `StatReload` and `WatchGodReload`. A subclass outside this project must follow: a returned `True` now fails in the log call, and a `should_restart` without `pause()` runs with no delay. Such a subclass also does not stop at Ctrl+C, because the loop itself no longer checks `should_exit`." {
+    step "`run` iterates over the reloader itself, and each iteration calls `should_restart`. An empty list or `None` causes no restart. A `StopIteration` ends the loop, and `shutdown` runs as before." {
+        file "uvicorn/supervisors/basereload.py" {
+            in fn run {
+                replace {
+                    while not self.should_exit.wait(self.config.reload_delay):
+                        if self.should_restart():
+                            $..keep1
+                } => {
+                    for changes in self:
+                        if changes:
+                            logger.warning(
+                                "%s detected changes in %s. Reloading...",
+                                self.reloader_name,
+                                ", ".join(map(_display_path, changes)),
+                            )
+                            $..keep1
+                }
+            }
+            add fn __iter__
+            add fn __next__
+            in fn should_restart { replace { bool } => { Optional[List[Path]] } }
+        }
+    }
+    step "`pause` waits for `reload_delay` seconds. It raises `StopIteration` when a signal sets `should_exit`, so the wait ends early at Ctrl+C." {
+        file "uvicorn/supervisors/basereload.py" {
+            add {
+                def pause(self) -> None:
+                    if $wait:
+                        raise StopIteration()
+            } { move { self.should_exit.wait(self.config.reload_delay) } to $wait }
+        }
+    }
+    step "The message is now `<name> detected changes in 'a.py', 'b.py'. Reloading...` for each reloader. `_display_path` shows a path relative to the current directory, or the full path when the file is outside it. Before, only `StatReload` did this, and `WatchGodReload` printed a list of full paths." {
+        file "uvicorn/supervisors/basereload.py" {
+            add fn _display_path
+            add { from pathlib import Path }
+            in use typing { add { Iterator } }
+        }
+    }
+    step "`StatReload` compares modification times. It calls `pause` first, then returns a list with only the first changed file. Its own message and path code go away." {
+        file "uvicorn/supervisors/statreload.py" {
+            in fn should_restart {
+                replace { bool } => { Optional[List[Path]] }
+                add { self.pause() } before { for file in self.iter_py_files(): … }
+                replace {
+                    display_path = str(file)
+                    try:
+                        display_path = str(file.relative_to(Path.cwd()))
+                    except ValueError:
+                        pass
+                    message = "StatReload detected file change in '%s'. Reloading..."
+                    logger.warning(message, display_path)
+                    return True
+                } => { return [file] }
+                replace { return False } => { return None }
+            }
+        }
+    }
+    step "`WatchGodReload` calls `pause` first, then returns the unique paths from the first watcher that reports a change. It no longer logs the change itself." {
+        file "uvicorn/supervisors/watchgodreload.py" {
+            in fn should_restart {
+                replace { bool } => { Optional[List[Path]] }
+                add { self.pause() } before { for watcher in self.watchers: … }
+                replace {
+                    message = "WatchGodReload detected file change in '%s'. Reloading..."
+                    logger.warning(message, [c[1] for c in change])
+                    return True
+                } => { return list({Path(c[1]) for c in change}) }
+                replace { return False } => { return None }
+            }
+        }
+    }
+    step "The names in the start message change from `statreload` and `watchgod` to `StatReload` and `WatchGod`. The common reload message uses the same new names. A tool that searches the log for the old text finds nothing." {
+        file "uvicorn/supervisors/statreload.py" {
+            replace { "statreload" } => { "StatReload" }
+        }
+        file "uvicorn/supervisors/watchgodreload.py" {
+            replace { "watchgod" } => { "WatchGod" }
+        }
+    }
+}
+
+step "`WatchGodReload` now gives a `DeprecationWarning` that tells the user to install `watchfiles`. The warning has no `stacklevel`, so it points at this module. The default filters of Python hide such a warning outside `__main__`, so most users of the command line do not see it." {
+    file "uvicorn/supervisors/watchgodreload.py" {
+        add { import warnings }
+        in fn __init__ in class WatchGodReload {
+            add { warnings.warn(…) } before { super().__init__(config, target, sockets) }
+        }
+    }
+}
+
+step "The help of `--reload-include` and `--reload-exclude`, and the warning of `StatReload`, now say that the options need `watchfiles`. The options also still work with only `watchgod` installed, which the texts do not say." {
+    file "uvicorn/main.py" {
+        text "watchgod" => "watchfiles"
+    }
+    file "uvicorn/supervisors/statreload.py" {
+        text "unless watchgod " => "unless "
+        text "is installed." => "watchfiles is installed."
+    }
+}
+
+step "The reload tests now also run against `WatchFilesReload`. They prove that it reloads for matching files and ignores excluded files, dot files, and absolute excluded directories. The subdirectory test and the test for new directories now prove less than before." {
+    step "`WatchFilesReload` blocks until a change comes or its timeout ends, so a file must change while the reloader waits. The new fixture `touch_soon` touches the files from a thread after 0.1 seconds, and joins the threads at the end of the test." {
+        file "tests/conftest.py" {
+            add { from threading import Thread }
+            add { from time import sleep }
+            add fn sleep_touch
+            add fn touch_soon
+        }
+    }
+    step "`_reload_tester` now calls `next(reloader)` and accepts more than one file. For `StatReload` and `WatchGodReload` it still checks first that nothing changed. For `WatchFilesReload` it omits this check and uses `touch_soon`." {
+        file "tests/supervisors/test_reload.py" {
+            in fn _reload_tester {
+                add { touch_soon } after { self }
+                replace { file: Path } => { *files: Path }
+                replace {
+                    assert not reloader.should_restart()
+                    $keep1
+                    $keep2
+                } => {
+                    if isinstance(reloader, WatchFilesReload):
+                        touch_soon(*files)
+                    else:
+                        assert not next(reloader)
+                        $keep1
+                        for file in files:
+                            $keep2
+                }
+                replace { return reloader.should_restart() } => { return next(reloader) }
+            }
+        }
+    }
+    step "`_setup_reloader` sets `reload_delay` to 0 to save time. It no longer calls the signal handler first: a set `should_exit` would now raise `StopIteration` at the first check. It requires the deprecation warning when the class is `WatchGodReload`. The empty target `run` becomes a module function, so the new tests outside the class can use it." {
+        file "tests/supervisors/test_reload.py" {
+            in fn _setup_reloader {
+                add { config.reload_delay = 0 } before { reloader = self.reloader_class(…) }
+                wrap { reloader = self.reloader_class(config, target=self.run, sockets=[]) } => {
+                    if self.reloader_class is WatchGodReload:
+                        with pytest.deprecated_call():
+                            reloader = self.reloader_class(config, target=run, sockets=[])
+                    else:
+                        …
+                }
+                replace { self.run } => { run }
+                remove { reloader.signal_handler(sig=signal.SIGINT, frame=None) }
+            }
+            move { def run(self, sockets): … } to before { class TestBaseReload: … } { remove { self } }
+            in fn setup { replace { BaseReload } => { Type[BaseReload] } }
+            add { from typing import Type }
+        }
+    }
+    step "Six tests that ran for `StatReload` and `WatchGodReload` now also run for `WatchFilesReload`. Three tests of exclusion and of changed defaults, which ran only for `WatchGodReload`, now run for both packages. Each test that changes a file passes `touch_soon` to the helper." {
+        file "tests/supervisors/test_reload.py" {
+            add { from uvicorn.supervisors.watchfilesreload import WatchFilesReload }
+            rewrite { [StatReload, WatchGodReload] } => { [StatReload, WatchGodReload, WatchFilesReload] }
+            rewrite { [WatchGodReload] } => { [WatchFilesReload, WatchGodReload] } except in fn test_should_detect_new_reload_dirs
+            rewrite { (self) } => { (self, touch_soon) } except in fn test_reloader_should_initialize
+            rewrite { self._reload_tester(reloader, $file) } => { self._reload_tester(touch_soon, reloader, $file) } where $file != { root_file } except in fn test_reload_when_python_file_is_changed, in fn test_reload_when_pattern_matched_file_is_changed
+        }
+    }
+    step "The test of `main.py` now checks that the result is exactly the list with this file." {
+        file "tests/supervisors/test_reload.py" {
+            in fn test_reload_when_python_file_is_changed {
+                replace { assert self._reload_tester(reloader, file) } => {
+                    changes = self._reload_tester(touch_soon, reloader, file)
+                    assert changes == [file]
+                }
+            }
+        }
+    }
+    step "The test of `--reload-include *.js` runs for `WatchFilesReload` in place of `WatchGodReload`. It converts the list or `None` to a `bool` before the comparison." {
+        file "tests/supervisors/test_reload.py" {
+            in fn test_reload_when_pattern_matched_file_is_changed {
+                replace { (WatchGodReload, True) } => { (WatchFilesReload, True) }
+                add { touch_soon } after { result: bool }
+                replace { self._reload_tester(reloader, file) == result } => { bool(self._reload_tester(touch_soon, reloader, file)) == result }
+            }
+        }
+    }
+    step "The subdirectory test no longer changes the current directory to the parent of the watched `app`. The root `main.py` is thus outside every directory that `WatchFilesReload` watches. The test does not show that this reloader reloads for this file when a user starts it in the parent directory. A second file, `~ignored`, also causes no reload, because it does not match the include pattern `*.py`." {
+        file "tests/supervisors/test_reload.py" {
+            in fn test_should_not_reload_when_only_subdirectory_is_watched {
+                replace {
+                    with as_cwd(self.reload_path):
+                        $..body
+                } => { $..body }
+                replace { self._reload_tester(reloader, root_file) } => { self._reload_tester(touch_soon, reloader, root_file, app_dir / "~ignored") }
+            }
+        }
+    }
+    step "The test for new directories of `WatchGodReload` now expects the new-directory message in the last record, because `should_restart` no longer logs the change. The level check still reads the record before it, so it does not check the level of this message." {
+        file "tests/supervisors/test_reload.py" {
+            in fn test_should_detect_new_reload_dirs {
+                add { touch_soon } after { self }
+                replace { caplog.records[-2].message } => { caplog.records[-1].message }
+                replace { INFO } => { logging.INFO }
+            }
+            remove { from logging import DEBUG, INFO, WARNING }
+            add { import logging } before { import signal }
+        }
+    }
+}
+
+step "New tests cover the watched directories, the timeout, the message paths, and the loop of `BaseReload`." {
+    step "Two tests replace `watch` with a mock and check its directories. Reload directories below the current directory give only the current directory. Directories outside it are watched together with the current directory." {
+        file "tests/supervisors/test_reload.py" {
+            add fn test_should_watch_one_dir_cwd unlike { config = Config ( app = … ) }: "the same setup of two directories; the new test checks the arguments of a mock of the watchfiles function"
+            add fn test_should_watch_separate_dirs_outside_cwd unlike { config = Config ( app = … ) }: "the same setup of two directories; the new test checks the arguments of a mock of the watchfiles function"
+        }
+    }
+    step "With a timeout of 100 ms and no change, `should_restart` of `WatchFilesReload` returns `None`." {
+        file "tests/supervisors/test_reload.py" {
+            add fn test_watchfiles_no_changes unlike fn test_should_parse_dir_from_includes: "only the common setup of a reload test is equal; the new test checks the timeout without a change"
+        }
+    }
+    step "`_display_path` gives a relative path below the current directory, and the full path outside it." {
+        file "tests/supervisors/test_reload.py" {
+            in use uvicorn.supervisors.basereload { add { _display_path } }
+            add fn test_display_path_relative
+            add fn test_display_path_non_relative
+        }
+    }
+    step "`run` starts once, restarts only for a list with a file, and shuts down after `StopIteration`. `pause` returns normally at first, and raises `StopIteration` after a signal." {
+        file "tests/supervisors/test_reload.py" {
+            add fn test_base_reloader_run
+            add fn test_base_reloader_should_exit
+        }
+    }
+}
+
+step "Five tests go away, and some behavior that remains in the code loses its test." {
+    step "No test now checks that a directory in `--reload-include` limits the watch. `StatReload` and `WatchGodReload` still do this, but `WatchFilesReload` always watches the whole current directory too." {
+        file "tests/supervisors/test_reload.py" {
+            remove fn test_should_parse_dir_from_includes
+        }
+    }
+    step "No test now checks which directories `WatchGodReload` gives to its watchers, or its debug message for a new excluded directory. Both remain in the code." {
+        file "tests/supervisors/test_reload.py" {
+            remove fn test_should_start_one_watcher_for_dirs_inside_cwd
+            remove fn test_should_start_separate_watchers_for_dirs_outside_cwd
+            remove fn test_should_detect_new_exclude_dirs
+        }
+    }
+    step "The test of the full path in the message of `StatReload` goes away with that message. The tests of `_display_path` check the path format now." {
+        file "tests/supervisors/test_reload.py" {
+            remove fn test_should_print_full_path_for_non_relative
+        }
+    }
+}
+
+step "The development setup now handles both packages. The tests install `watchgod` separately, because the `standard` extra no longer brings it." {
+    step "The tests use `watchgod` 0.8.2." {
+        file "requirements.txt" changed {
+            insert "watchgod==0.8.2\n" after "httpx==1.0.0b0\n"
+        }
+    }
+    step "Pytest turns warnings into errors, so a filter ignores the new deprecation warning. Mypy now checks the new module, and isort knows `watchfiles` as a third-party package. The coverage report no longer counts lines with `raise NotImplementedError`." {
+        file "setup.cfg" changed {
+            insert "    uvicorn/supervisors/watchfilesreload.py,\n" before "    uvicorn/supervisors/watchgodreload.py,\n"
+            insert "watchfiles," before "websockets,wsproto"
+            insert "    ignore: \\\"watchgod\\\" is depreciated\\, you should switch to watchfiles \\(`pip install watchfiles`\\)\\.:DeprecationWarning\n" after "    # Turn warnings that aren't filtered into exceptions\n    error\n"
+            insert "    raise NotImplementedError\n" after "    if TYPE_CHECKING:\n"
+        }
+    }
+}
+
+step "The documents name `watchfiles` in place of `watchgod` as the package that enables the include and exclude options. They do not say that `watchgod` still works, or that `--reload-delay` has no effect with `watchfiles`." {
+    step "The lists of optional extras in the README and on the index page say that `--reload` uses `watchfiles`." {
+        file "README.md" changed "`watchgod`" => "`watchfiles`"
+        file "docs/index.md" changed "`watchgod`" => "`watchfiles`"
+    }
+    step "The copies of the command help on the index and deployment pages follow the new help text." {
+        file "docs/index.md" changed {
+            replace "watchgod" => "watchfiles" before " is installed"
+            replace "watchgod" => "watchfiles" before " is\n"
+        }
+        file "docs/deployment.md" changed {
+            replace "watchgod" => "watchfiles" before " is installed"
+            replace "watchgod" => "watchfiles" before " is\n"
+        }
+    }
+    step "The settings page changes the package name and its links in the two sections about reloading. It also corrects the spelling `Unvicorn`." {
+        file "docs/settings.md" changed {
+            replace "without watchgod" => "without watchfiles"
+            replace "[watchgod](https://pypi.org/project/watchgod/) at" => "[watchfiles](https://pypi.org/project/watchfiles/) at"
+            replace "unless watchgod" => "unless watchfiles"
+            replace "with watchgod" => "with watchfiles"
+            replace "includes watchgod" => "includes watchfiles"
+            replace "[watchgod](https://pypi.org/project/watchgod/) where Unvicorn" => "[watchfiles](https://pypi.org/project/watchfiles/) where Uvicorn"
+        }
+    }
+}
+
+step "In the `watchgod` module, the `logger` definition moves below the `TYPE_CHECKING` block. This changes no behavior." {
+    file "uvicorn/supervisors/watchgodreload.py" {
+        move { logger = logging.getLogger("uvicorn.error") } to after { if TYPE_CHECKING: … }
+    }
+}

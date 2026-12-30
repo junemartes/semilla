@@ -1,0 +1,307 @@
+step "Unity now prints through a new macro, `UNITY_OUTPUT_CHAR_W`, that a test build can point at a spy. A spy is a function that captures or drops the output. Before, a spy had to replace `UNITY_OUTPUT_CHAR`, so it could not run together with a custom output function. A build that does not define the new macro prints as before." {
+    step "`UNITY_OUTPUT_CHAR_W(a)` expands to `UNITY_OUTPUT_CHAR(a)` unless the build defines it. With `UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION`, the build names the replacement function and its parameters, and the header declares it as `extern void`. The configuration guide does not document the two names." {
+        file "src/unity_internals.h" {
+            add {
+                #ifdef UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION
+                extern void UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION;
+                #endif
+                #ifndef UNITY_OUTPUT_CHAR_W
+                #define UNITY_OUTPUT_CHAR_W(a)  UNITY_OUTPUT_CHAR(a)
+                #endif
+            } before {
+                #ifndef UNITY_OUTPUT_FLUSH
+                #ifdef UNITY_USE_FLUSH_STDOUT
+            }
+        }
+    }
+    step "Every character that `unity.c` prints now goes through `UNITY_OUTPUT_CHAR_W`, with the same arguments and in the same order. The fixture add-on still calls `UNITY_OUTPUT_CHAR` directly for its `.` and `!` progress marks. A spy does not see these marks." {
+        file "src/unity.c" {
+            rewrite { UNITY_OUTPUT_CHAR($..a); } => { UNITY_OUTPUT_CHAR_W($..a); }
+        }
+    }
+    step "The default `UNITY_PRINT_EOL` also uses the new macro, so a spy sees line ends too. A custom `UNITY_PRINT_EOL` that calls `UNITY_OUTPUT_CHAR`, as in the configuration guide, bypasses the spy." {
+        file "src/unity_internals.h" {
+            in macro UNITY_PRINT_EOL { replace { UNITY_OUTPUT_CHAR } => { UNITY_OUTPUT_CHAR_W } }
+        }
+    }
+}
+
+step "`unity.c` no longer reads `UNITY_OMIT_OUTPUT_CHAR_HEADER_DECLARATION`. Before, this define made `unity.c` declare `void UNITY_OUTPUT_CHAR(int)` itself. A build that relies on it now gets no prototype from Unity. It can use `UNITY_OUTPUT_CHAR_HEADER_DECLARATION` instead. The pull request text does not mention this removal." {
+    file "src/unity.c" {
+        remove {
+            #ifdef UNITY_OMIT_OUTPUT_CHAR_HEADER_DECLARATION
+            void UNITY_OUTPUT_CHAR(int);
+            #endif
+        }
+    }
+}
+
+step "The spy of Unity's own tests, in `self_assessment_utils.h`, now has three modes: pass through, capture, and discard. It replaces `UNITY_OUTPUT_CHAR_W` and passes output on to `UNITY_OUTPUT_CHAR`, so it also works with a custom output function. No test build in the repository sets both macros, so nothing tests this combination." {
+    step "`spyMode` replaces the on/off flag `putcharSpyEnabled` and starts as `SPY_PASSTHROUGH`. `startPutcharSpy` still clears the buffer index and captures. `endPutcharSpy` returns to pass-through." {
+        file "test/tests/self_assessment_utils.h" {
+            add type SpyMode
+            replace { static UNITY_COUNTER_TYPE putcharSpyEnabled; } => { static SpyMode spyMode = SPY_PASSTHROUGH; }
+            replace { putcharSpyEnabled = 1; } => { spyMode = SPY_CAPTURE; }
+            replace { putcharSpyEnabled = 0; } => { spyMode = SPY_PASSTHROUGH; }
+        }
+    }
+    step "`putcharSpy` becomes `UnityOutputCharSpy`. It stores a character only in capture mode, with the same limit of 39 characters. In pass-through mode it calls `UNITY_OUTPUT_CHAR` instead of `putchar`. In discard mode it drops the character." {
+        file "test/tests/self_assessment_utils.h" {
+            rename fn putcharSpy => UnityOutputCharSpy
+            in fn putcharSpy {
+                replace {
+                    #ifdef USING_OUTPUT_SPY
+                    if (putcharSpyEnabled) $b else putchar((char)c);
+                    #else
+                    (void)c;
+                    #endif
+                } => {
+                    if (spyMode == SPY_CAPTURE) $b
+                    else if (spyMode == SPY_PASSTHROUGH) { UNITY_OUTPUT_CHAR(c); }
+                    /* SPY_DISCARD: drop silently */
+                }
+            }
+        }
+    }
+    step "`EXPECT_ABORT_BEGIN` opens a block in which an assertion must fail or be ignored. It now discards the output instead of capturing it. The buffer keeps its earlier content, so a test cannot read the failure message of such a block from it." {
+        file "test/tests/self_assessment_utils.h" {
+            add fn discardPutcharSpy
+            in macro EXPECT_ABORT_BEGIN { replace { startPutcharSpy } => { discardPutcharSpy } }
+        }
+    }
+    step "The header now always defines `USING_OUTPUT_SPY`, the switch that enables the print tests. Before, macros set it only when `UNITY_OUTPUT_CHAR` was `putcharSpy`. The header does not check that the build sets `UNITY_OUTPUT_CHAR_W`. Without that define, the print tests now run with an empty buffer and fail instead of being ignored." {
+        file "test/tests/self_assessment_utils.h" {
+            remove {
+                #define USING_SPY_AS(a)           EXPAND_AND_USE_2ND(ASSIGN_VALUE(a), 0)
+                #define ASSIGN_VALUE(a)           VAL_##a
+                #define VAL_putcharSpy            0, 1
+                #define EXPAND_AND_USE_2ND(a, b)  SECOND_PARAM(a, b, throwaway)
+                #define SECOND_PARAM(a, b, ...)   b
+                #if USING_SPY_AS(UNITY_OUTPUT_CHAR)
+            }
+            comment "true only if UNITY_OUTPUT_CHAR = putcharSpy" => ""
+            add comment "/* The spy infrastructure is always available in test builds that include\n * this header. USING_OUTPUT_SPY guards in test files are always satisfied. */" before { #define USING_OUTPUT_SPY }
+            remove {
+                #endif
+                #ifdef USING_OUTPUT_SPY
+            }
+            replace {
+                static char putcharSpyBuffer[SPY_BUFFER_MAX];
+                #endif
+            } => {
+                static char putcharSpyBuffer[SPY_BUFFER_MAX];
+            }
+            in fn getBufferPutcharSpy {
+                replace {
+                    #ifdef USING_OUTPUT_SPY
+                    $a
+                    $b
+                    #else
+                    return NULL;
+                    #endif
+                } => {
+                    $a
+                    $b
+                }
+            }
+        }
+    }
+}
+
+step "The rake and make builds of Unity's tests now set `UNITY_OUTPUT_CHAR_W` to `UnityOutputCharSpy` and leave `UNITY_OUTPUT_CHAR` alone. Under rake, the spy was off before, so the print tests and five memory tests were ignored. The memory tests now run there, and so does each print test that no other condition ignores. The rake defines escape the parentheses for a Unix shell and have no Windows form, unlike the Makefile of the memory add-on." {
+    step "`test/Makefile` moves its spy from `UNITY_OUTPUT_CHAR=putcharSpy` to the new macro and declares it with the new header define. The print tests already ran in this build." {
+        file "test/Makefile" changed {
+            replace "UNITY_OUTPUT_CHAR=putcharSpy" => "UNITY_OUTPUT_CHAR_W=UnityOutputCharSpy"
+            replace "UNITY_OUTPUT_CHAR_HEADER_DECLARATION=putcharSpy" => "UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy"
+        }
+    }
+    step "The rake task for the system tests passes the spy defines to each file. Before, it passed none. Output inside `EXPECT_ABORT_BEGIN` blocks of `self_assessment_utils.h` is therefore discarded. Look twice: `run_tests` also checks the format of `Expected … Was …` lines, and it no longer sees the lines from these blocks." {
+        file "test/rakefile_helper.rb" changed {
+            replace "test_defines = []" => "test_defines = [\n        'UNITY_OUTPUT_CHAR_W=UnityOutputCharSpy',\n        'UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy\\(int\\)'\n      ]"
+        }
+    }
+    step "The rake task for the memory add-on compiles each file with the spy defines, for both malloc variants. It also adds `extras/memory/test`, the folder of the spy header, to the include paths." {
+        file "test/rakefile_helper.rb" changed {
+            insert "    spy_defines = [\n      'UNITY_OUTPUT_CHAR_W=UnityOutputCharSpy',\n      'UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy\\(int\\)'\n    ]\n" after "  def test_memory()\n"
+            insert ", File.join('..','extras','memory','test')" after "      $extra_paths = [File.join('..','extras','memory','src')"
+            replace "compile(f, defs)" => "compile(f, spy_defines + defs)"
+        }
+    }
+    step "The rake task for the fixture add-on compiles with the same defines. Its spy is only a pass-through to `putchar`, so the output stays the same." {
+        file "test/rakefile_helper.rb" changed {
+            insert "    spy_defines = [\n      'UNITY_OUTPUT_CHAR_W=UnityOutputCharSpy',\n      'UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy\\(int\\)'\n    ]\n" before "    $extra_paths = [File.join('..','extras','fixture','src')"
+            insert "spy_defines + " before "['UNITY_SKIP_DEFAULT_RUNNER'"
+        }
+    }
+}
+
+step "The memory add-on has its own spy, which now also replaces `UNITY_OUTPUT_CHAR_W`. Its five leak and overrun tests always run, because `USING_OUTPUT_SPY` no longer depends on the defines of the build." {
+    step "`UnityOutputCharSpy_OutputChar` is now `UnityOutputCharSpy`, the name that all spy builds share. When the spy is off, it calls `UNITY_OUTPUT_CHAR` instead of `putchar`, so a custom output function still receives the text." {
+        file "extras/memory/test/unity_output_Spy.c", "extras/memory/test/unity_output_Spy.h" {
+            rename UnityOutputCharSpy_OutputChar => UnityOutputCharSpy
+        }
+        file "extras/memory/test/unity_output_Spy.c" {
+            replace { putchar(c); } => { UNITY_OUTPUT_CHAR(c); }
+        }
+    }
+    step "The add-on's Makefile points the new macro and its declaration at this function, in the Windows form and in the escaped form for other systems." {
+        file "extras/memory/test/Makefile" changed {
+            replace "UNITY_OUTPUT_CHAR=UnityOutputCharSpy_OutputChar" => "UNITY_OUTPUT_CHAR_W=UnityOutputCharSpy"
+            replace "UNITY_OUTPUT_CHAR_HEADER_DECLARATION=UnityOutputCharSpy_OutputChar(int)" => "UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy(int)"
+            replace "UNITY_OUTPUT_CHAR_HEADER_DECLARATION=UnityOutputCharSpy_OutputChar\\(int\\)" => "UNITY_OUTPUT_CHAR_W_HEADER_DECLARATION=UnityOutputCharSpy\\(int\\)"
+        }
+    }
+    step "A plain `#define USING_OUTPUT_SPY` replaces the macros that detected the spy, for compilers with and without `__STDC_VERSION__`. A build without the spy define now fails these five tests, where it ignored them before." {
+        file "extras/memory/test/unity_memory_Test.c" {
+            remove {
+                #ifdef __STDC_VERSION__
+                #ifdef UNITY_SUPPORT_VARIADIC_MACROS
+            }
+            remove {
+                #define USING_SPY_AS(a)                    EXPAND_AND_USE_2ND(ASSIGN_VALUE(a), 0)
+                #define ASSIGN_VALUE(a)                    VAL_##a
+                #define VAL_UnityOutputCharSpy_OutputChar  0, 1
+                #define EXPAND_AND_USE_2ND(a, b)           SECOND_PARAM(a, b, throwaway)
+                #define SECOND_PARAM(a, b, ...)            b
+                #if USING_SPY_AS(UNITY_OUTPUT_CHAR)
+            }
+            comment "UNITY_OUTPUT_CHAR = UnityOutputCharSpy_OutputChar" => ""
+            add comment "/* The spy is always wired in via UNITY_OUTPUT_CHAR_W in test builds */" before {
+                #define USING_OUTPUT_SPY
+                #endif
+                #endif
+                #else
+            }
+            remove {
+                #endif
+                #endif
+                #else
+                #define UnityOutputCharSpy_OutputChar 42
+                #if UNITY_OUTPUT_CHAR == UnityOutputCharSpy_OutputChar
+                #define USING_OUTPUT_SPY
+                #endif
+                #undef UnityOutputCharSpy_OutputChar
+                #endif
+            }
+        }
+    }
+}
+
+step "Test programs without a real spy get a `UnityOutputCharSpy` that only calls `putchar`, so they link when the build sets the new macro. These functions ignore a custom `UNITY_OUTPUT_CHAR`." {
+    step "In `test_unity_parameterized.c` and three input files of the runner generator tests, the existing `putcharSpy` pass-through takes the new name. Its body stays the same." {
+        file "test/tests/test_unity_parameterized.c", "test/testdata/testRunnerGenerator.c", "test/testdata/testRunnerGeneratorSmall.c", "test/testdata/testRunnerGeneratorWithMocks.c" {
+            rename fn putcharSpy => UnityOutputCharSpy
+        }
+    }
+    step "Three more generator input files and `test_unity_parameterizedDemo.c` had no pass-through and gain one. The generator tests themselves compile with no spy define, so the function is unused there." {
+        file "test/testdata/testRunnerGeneratorEmpty.c", "test/testdata/testRunnerGeneratorParameterizedArgs.c", "test/testdata/testRunnerGeneratorWithSameNamedMocks.c", "test/tests/test_unity_parameterizedDemo.c" {
+            add fn UnityOutputCharSpy
+        }
+    }
+    step "The main file of the fixture tests gains the function with its own prototype. The rake build needs it to link. The fixture Makefile does not set the new macro, so the function is unused there." {
+        file "extras/fixture/test/main/AllTests.c" {
+            add { #include <stdio.h> }
+            add { void UnityOutputCharSpy(int c); } unlike fn UNITY_OUTPUT_CHAR: "a prototype for the new pass-through of this test program; the removed one declared the output function of the user"
+            add fn UnityOutputCharSpy
+        }
+    }
+}
+
+step "`test_unity_parameterized.c` prints its own failure lines through `UNITY_OUTPUT_CHAR_W`, the same path as `UnityPrint`. This covers the messages for a test that should have failed or been ignored but was not. Its `tearDown` still uses `UNITY_OUTPUT_CHAR`." {
+    file "test/tests/test_unity_parameterized.c" {
+        in macro VERIFY_FAILS_END { rewrite { UNITY_OUTPUT_CHAR } => { UNITY_OUTPUT_CHAR_W } }
+        in macro VERIFY_IGNORES_END { rewrite { UNITY_OUTPUT_CHAR } => { UNITY_OUTPUT_CHAR_W } }
+    }
+}
+
+step "`test_FloatArrayMatrices` compares its unsigned counters with `0u` instead of casting them to `float` first. The counters stay below 6, so the result is the same. This edit has no link to the spy." {
+    file "test/tests/test_unity_parameterized.c" {
+        in fn test_FloatArrayMatrices {
+            replace { (float)char_idx == 0.0f } => { char_idx == 0u }
+            replace { (float)float_idx == 0.0f } => { float_idx == 0u }
+        }
+    }
+}
+
+step "An ignored float or double print test now reports why it is ignored. Before, one combined condition led to a bare `TEST_IGNORE()`. The conditions that ignore a test stay the same. The branch for a missing spy can no longer run, because the shared header always defines `USING_OUTPUT_SPY`." {
+    step "The three double print tests name disabled float printing, disabled doubles, or a missing spy, in this order." {
+        file "test/tests/test_unity_doubles.c" {
+            rewrite {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT) || defined(UNITY_EXCLUDE_DOUBLE) || !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE();
+                #else
+                $..b
+                #endif
+            } => {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT)
+                TEST_IGNORE_MESSAGE("Floating Point Printing Disabled");
+                #elif defined(UNITY_EXCLUDE_DOUBLE)
+                TEST_IGNORE_MESSAGE("Doubles Disabled");
+                #elif !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE_MESSAGE("No Spy Enabled for Print Formatting Tests");
+                #else
+                $..b
+                #endif
+            }
+        }
+    }
+    step "`testFloatPrinting` and `testFloatPrintingRoundTiesToEven` say that single-precision tests are ignored when double precision is enabled." {
+        file "test/tests/test_unity_floats.c" {
+            rewrite {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT) || defined(UNITY_INCLUDE_DOUBLE) || !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE();
+                #else
+                $..b
+                #endif
+            } => {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT)
+                TEST_IGNORE_MESSAGE("Floating Point Printing Disabled");
+                #elif defined(UNITY_INCLUDE_DOUBLE)
+                TEST_IGNORE_MESSAGE("Ignore Single-Precision Tests when Double-Precision Enabled");
+                #elif !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE_MESSAGE("No Spy Enabled for Print Formatting Tests");
+                #else
+                $..b
+                #endif
+            }
+        }
+    }
+    step "`testFloatPrintingInfinityAndNaN` has no condition on doubles, so it names only disabled float printing or a missing spy." {
+        file "test/tests/test_unity_floats.c" {
+            replace {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT) || !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE();
+                #else
+                $..b
+                #endif
+            } => {
+                #if defined(UNITY_EXCLUDE_FLOAT_PRINT)
+                TEST_IGNORE_MESSAGE("Floating Point Printing Disabled");
+                #elif !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE_MESSAGE("No Spy Enabled for Print Formatting Tests");
+                #else
+                $..b
+                #endif
+            }
+        }
+    }
+    step "`testFloatPrintingRandomSamples` says that the exhaustive float tests are off, unless the build defines `UNITY_TEST_ALL_FLOATS_PRINT_OK`." {
+        file "test/tests/test_unity_floats.c" {
+            replace {
+                #if !defined(UNITY_TEST_ALL_FLOATS_PRINT_OK) || !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE();
+                #else
+                $..b
+                #endif
+            } => {
+                #if !defined(UNITY_TEST_ALL_FLOATS_PRINT_OK)
+                TEST_IGNORE_MESSAGE("Exhaustive Float Printing Tests Not Enabled");
+                #elif !defined(USING_OUTPUT_SPY)
+                TEST_IGNORE_MESSAGE("No Spy Enabled for Print Formatting Tests");
+                #else
+                $..b
+                #endif
+            }
+        }
+    }
+}

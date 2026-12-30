@@ -1,0 +1,146 @@
+step "The cache now holds the end of an origin 304 until it has replayed the cached body to the client. Before, an async store let the 304 end before the store lookup finished, so the response end could come before the start and the cached data. With a synchronous store, the end could come before the rest of the cached data when the replay waited for a full write stream. Look twice for a replay path that never releases the hold, because that response then never ends." {
+    file "lib/handler/cache-handler.js" {
+        step "`CacheHandler`, the handler that writes responses to the store, pauses the origin controller for each 304 that reaches the store lookup, async or synchronous. Such a 304 answers a conditional request of the client or a background revalidation, because `CacheRevalidationHandler` keeps the 304 of a foreground revalidation. `block`, a method of the new controller wrapper, stops a `resume` from the client side from ending this pause early. A 304 that an earlier check rejects, for example for `no-store`, is not paused." {
+            in fn onResponseStart {
+                add {
+                    // A 304 ends before the cached body is replayed. Keep the origin
+                    // response paused until replay is complete.
+                    this.#downstreamController.block()
+                }
+                add { controller.pause() } after { const result = this.#store.get(this.#cacheKey) }
+            }
+        }
+        step "`finish304` ends the hold one time, and `done` makes each later call do nothing. Four cases skip the replay and call it immediately: a lookup miss, no write stream, no cached body, and a body with neither a `values` nor an `on` method. The client then gets the 304 with no cached data." {
+            in fn onResponseStart {
+                add { let done = false } before { const handle304 = … }
+                add { const finish304 = … } before { const handle304 = … }
+                in let handle304 {
+                    replace { return downstreamOnHeaders() } => {
+                        downstreamOnHeaders()
+                        finish304()
+                        return
+                    }
+                    in stmt { if (!this.#writeStream || !cachedValue?.body) } { add { finish304() } before { return } }
+                    replace { if (typeof cachedValue.body.on === 'function') { $..b } } => { if (typeof cachedValue.body.on === 'function') { $..b } else { finish304() } }
+                }
+            }
+        }
+        step "The replay of an array body releases the 304 after the last chunk. When the write stream is full, the loop returns, so the release waits for `drain`. When the write stream fails or closes early, the replay continues to the client without the store. Look twice at `onResponseError` during a replay that waits for `drain`: it destroys the write stream, and the `error` listener then sends the remaining chunks after the error. No test covers that order." {
+            in fn onResponseStart {
+                in let streamCachedBody {
+                    add { if (done) { return } } before { for (const chunk of bodyIterator) { … } }
+                    replace { this.#writeStream.write(chunk) } => { this.#writeStream?.write(chunk) }
+                    replace { break } => { return }
+                    add { finish304() } after { for (const chunk of bodyIterator) { … } }
+                }
+                replace {
+                    this.#writeStream
+                        .on('error', function () { $..drop })
+                        .on('drain', $drain)
+                        .on('close', function () { if ($current) { $..clear } })
+                } => {
+                    this.#writeStream
+                        .on('error', function () {
+                            $..drop;
+                            // Keep replaying downstream without the store
+                            streamCachedBody()
+                        })
+                        .on('drain', $drain)
+                        .on('close', function () {
+                            if ($current) {
+                                $..clear;
+                                // Keep replaying downstream without the store
+                                streamCachedBody()
+                            }
+                        })
+                }
+            }
+        }
+        step "The replay of a `Readable` body releases the 304 on `end` or `error`. After a body error the client gets a normal end, so it can receive a truncated body with no error. When the write stream fails, the remaining chunks still reach the client. Before, the next write threw a `TypeError`. A body stream that closes with neither `end` nor `error` never releases the 304, and no test covers this case." {
+            in fn onResponseStart {
+                in let handle304 {
+                    replace { (chunk) => { this.#writeStream.write(chunk); $..rest } } => { (chunk) => { this.#writeStream?.write(chunk); $..rest } }
+                    replace { () => { this.#writeStream.end() } } => { () => { this.#writeStream?.end(); finish304() } }
+                    add { finish304() } after { this.#store.delete(this.#cacheKey) }
+                }
+            }
+        }
+    }
+}
+
+step "A failed async lookup after a 304 now counts as a cache miss, so the client gets the plain 304. An exception while the cache handles an async 304 aborts the request with that error. Before, both became unhandled promise rejections. The tests cover the exception, but no test makes the lookup itself reject." {
+    file "lib/handler/cache-handler.js" {
+        replace { result.then(handle304) } => {
+            result.then(handle304, () => handle304(undefined)).catch((err) => {
+                controller.abort(err)
+            })
+        }
+    }
+}
+
+step "Downstream handlers now receive a `CacheController` in place of the origin controller. This wrapper separates the pause of the client side from the pause of the cache. Look twice at `paused`: it now reports only a downstream pause, so a pause that the cache makes is no longer visible there." {
+    file "lib/handler/cache-handler.js" {
+        step "`CacheController` tracks two states: the 304 hold of the cache and the pause of downstream. A downstream `resume` has no effect on the origin while the cache blocks it. `release` does not resume the origin while downstream is paused. `abort`, `aborted`, `reason`, and the raw headers and trailers go directly to the origin controller." {
+            add class CacheController
+        }
+        step "`onRequestStart` makes one wrapper for each request start and keeps it in `#downstreamController`. A retry that starts the request again gets a new wrapper with no pause state." {
+            add field #downstreamController
+            in fn onRequestStart {
+                add { this.#downstreamController = new CacheController(controller) }
+                replace { this.#handler.onRequestStart?.(controller, context) } => { this.#handler.onRequestStart?.(this.#downstreamController, context) }
+            }
+        }
+        step "All later callbacks pass the same wrapper: upgrade, response start, data, end, and error. The replayed chunks of a 304 pass it too. The cache itself still pauses the origin controller directly. Look twice at a revalidation that fails before a response or gets an upgrade: `CacheRevalidationHandler` forwards no request start, so downstream now gets `undefined` as the controller." {
+            in fn onRequestUpgrade {
+                replace { (controller, statusCode, headers, socket) { $..body } } => { (_controller, statusCode, headers, socket) { $..body } }
+                replace { this.#handler.onRequestUpgrade?.(controller, statusCode, headers, socket) } => { this.#handler.onRequestUpgrade?.(this.#downstreamController, statusCode, headers, socket) }
+            }
+            in let downstreamOnHeaders { replace { controller } => { this.#downstreamController } }
+            rewrite { this.#handler.onResponseData?.(controller, chunk) } => { this.#handler.onResponseData?.(this.#downstreamController, chunk) }
+            replace { this.#handler.onResponseEnd?.(controller, trailers) } => { this.#handler.onResponseEnd?.(this.#downstreamController, trailers) }
+            replace { this.#handler.onResponseError?.(controller, err) } => { this.#handler.onResponseError?.(this.#downstreamController, err) }
+        }
+    }
+}
+
+step "New tests prove the order of the 304 start, the cached body, and the end, for hits, misses, and failures. They use a fake origin and a fake store, not a real server." {
+    file "test/interceptors/cache-async-store.js" {
+        step "`SyncDispatcher` is a fake origin that sends its events synchronously. It answers `if-none-match: \"abc\"` with a 304, and holds the rest of that response while its controller is paused. Options add data or an error after the 304, or replace its headers." {
+            add class SyncDispatcher
+            in let { { strictEqual, notStrictEqual } } { add { rejects } }
+            in let { { once } } { add { EventEmitter } }
+            in let { { Readable } } { add { Writable } }
+            in let { { request, Client, interceptors } } { add { Dispatcher } }
+        }
+        step "`MissThenHitStore` misses on the first lookup of the interceptor and hits on the lookup after the 304. This sequence makes the handler replay a cached body. Its options select a synchronous or async lookup, and the type or failure of the body. `writeStream` selects a write stream that is slow, fails, closes, is absent, or throws." {
+            add class MissThenHitStore
+        }
+        step "With no cached entry, the client gets a 304 with an empty body. An abort from `onResponseStart` reaches `onResponseError` with the same error, before any data or end. An origin error after the 304 arrives after the response start. An upgrade gets the same controller as `onRequestStart`." {
+            add { test('a 304 to a conditional request that missed the cache reaches the client intact', …) }
+            add { test('a downstream handler can abort a pending 304', …) }
+            add { test('an upgrade receives the downstream controller', …) }
+            add { test('an error from the origin after a pending 304 is delivered after the start', …) }
+        }
+        step "A 304 with `no-store` deletes the cache entry. A rejected async `delete` there does not disturb the response. This path returns before the new pause, so the test does not exercise the new code of the replay." {
+            add { test('a rejected asynchronous delete does not interrupt a 304 response', …) }
+        }
+        step "The client gets the full cached body before the end, for an array body and for a `Readable` body. This also holds when an array replay waits for `drain`, with an async or a synchronous store. Data that the origin sends after the 304 comes after the cached body." {
+            add { for (const [name, asStream] of [['an array of Buffers', false], ['a Readable', true]]) { test(`a 304 resolved against an async store replays a cached body that is ${name} before the end`, …) } }
+            add { test('the replay of an array body waits for the write stream to drain', …) }
+            add { test('a synchronous store pauses the 304 until cached body replay completes', …) }
+            add { test('data from the origin after a pending 304 is delivered after the cached body', …) }
+        }
+        step "A downstream `pause` during the replay holds the end until downstream calls `resume`. The replay itself does not stop, so downstream gets all cached chunks during its pause. Before the downstream `pause`, `paused` is false although the cache holds the origin." {
+            add { test('a downstream pause during replay holds the 304 end until it resumes', …) }
+        }
+        step "The response still ends when the write stream closes, fails, or is absent, and when the cached body fails or has an unsupported type. A failed write stream or body also deletes the store entry one time. The test of a `Readable` body that fails during the replay does not check which data the client got. When `createWriteStream` throws, the body read rejects with that error." {
+            add { test('the replay of an array body continues if the write stream closes while full', …) }
+            add { test('a 304 without a cache write stream ends after the lookup', …) }
+            add { test('a 304 with an unsupported cached body ends after the lookup', …) }
+            add { test('a cached body error followed by end releases a 304 once', …) }
+            add { test('an error while handling an async 304 aborts the request', …) }
+            add { for (const [name, asStream] of [['an array of Buffers', false], ['a Readable', true]]) { test(`a failing write stream during the replay of ${name} drops the entry and still ends the response`, …) } }
+            add { test('a cached body stream that errors during the replay drops the entry and still ends the response', …) }
+        }
+    }
+}

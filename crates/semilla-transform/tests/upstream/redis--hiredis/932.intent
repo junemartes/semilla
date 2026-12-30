@@ -1,0 +1,95 @@
+step "A program with no event loop can now drive a `redisAsyncContext`, the handle of the asynchronous API, by regular calls to `redisPollTick`. The new header `adapters/poll.h` supplies this function and `redisPollAttach`, with no extra library. The library sources do not change. The main risks are the lifetime of the adapter state and timeouts that only a tick can detect." {
+    step "The header holds the whole adapter as `static` functions, so each source file that includes it gets its own copy. The three `REDIS_POLL_HANDLED_*` bits tell the caller of a tick whether it handled a read, a write, or a timeout." {
+        add file "adapters/poll.h"
+    }
+    step "`redisPollEvents` is the state of one attached context. `reading` and `writing` hold the events that hiredis asked for. `deadline` is an absolute time in seconds, and 0 means no timeout. No code reads `context`." {
+        file "adapters/poll.h" { add type redisPollEvents }
+    }
+    step "`redisPollAttach` allocates the state and installs the event hooks of the context. It returns `REDIS_ERR` when `ev.data` is already set or when the allocation fails. The caller must attach before it sets the connect callback. In the other order, the write request that `redisAsyncSetConnectCallback` makes to detect the connection is lost." {
+        file "adapters/poll.h" { add fn redisPollAttach }
+    }
+    step "`redisPollTick` waits for at most `timeout` seconds, or with no limit when the value is negative, and then runs the handlers. It returns a mask of the handled events, or the negative result of `poll` for an error other than `EINTR`. With no requested event it returns 0 at once, without a wait or a deadline check. `POLLERR` counts only as a write event, and no code checks `POLLHUP`." {
+        file "adapters/poll.h" { add fn redisPollTick }
+    }
+    step "When hiredis disconnects or frees the context, `redisPollCleanup` frees the state at once, but during a tick it only sets `deleted`. The tick then skips its remaining handlers and frees the state at its end. A nested tick from a callback breaks this: it clears `in_tick` or frees the state that the outer tick still uses. The hook does not clear `ev.data`, so a tick after a disconnect with `REDIS_NO_AUTO_FREE` reads freed memory." {
+        file "adapters/poll.h" { add fn redisPollCleanup }
+    }
+    step "hiredis calls `redisPollScheduleTimer` with a configured connect or command timeout when it requests an event. The hook replaces the previous deadline with the current time plus that timeout. Only a tick checks the deadline, after its wait, so a long or negative `timeout` makes a Redis timeout fire late. The time comes from the system clock, so a clock change also moves the moment of the timeout." {
+        file "adapters/poll.h" {
+            add fn redisPollScheduleTimer
+            add fn redisPollGetNow
+            add fn redisPollTimevalToDouble
+        }
+    }
+    step "These four hooks only set or clear the `reading` and `writing` flags. A change takes effect at the next tick, because a tick copies both flags before it polls." {
+        file "adapters/poll.h" {
+            add fn redisPollAddRead
+            add fn redisPollDelRead
+            add fn redisPollAddWrite
+            add fn redisPollDelWrite
+        }
+    }
+}
+
+step "A new example program shows the adapter in a plain loop, and the Makefile builds it with the other default examples." {
+    step "The program sets `key` to its last argument, reads it back, prints it, and disconnects. It calls `redisPollTick` with a wait of up to 0.1 seconds until `exit_loop` is set. The disconnect callback sets this flag, and so does the connect callback after a failure. This stops the loop before it uses the freed context." {
+        add file "examples/example-poll.c"
+    }
+    step "`hiredis-example-poll` is a new Makefile target and a member of `EXAMPLES`. It needs no event library. `examples/CMakeLists.txt` has no entry for it, so a CMake build does not build this example." {
+        file "Makefile" changed {
+            insert " hiredis-example-poll" after "hiredis-example-glib hiredis-example-push"
+            insert "hiredis-example-poll: examples/example-poll.c adapters/poll.h $(STLIBNAME)\n\t$(CC) -o examples/$@ $(REAL_CFLAGS) -I. $< $(STLIBNAME) $(REAL_LDFLAGS)\n\n" before "ifndef AE_DIR\n"
+        }
+    }
+}
+
+step "The test program now always tests the asynchronous API through the polling adapter. Before, tests that send asynchronous commands ran only in a build with `HIREDIS_TEST_ASYNC`, which needs libevent. The new tests depend on the network and on short times, and a failed `assert` stops the whole test program." {
+    step "`main` runs the polling tests against TCP, and also against the Unix socket when its path exists. They run after the libevent tests and outside their `#ifdef`." {
+        file "test.c" {
+            add { #include "adapters/poll.h" }
+            in fn main {
+                add {
+                    cfg.type = CONN_TCP;
+                    printf("\nTesting asynchronous API using polling_adapter TCP (%s:%d):\n", cfg.tcp.host, cfg.tcp.port);
+                    test_async_polling(cfg);
+                    if (test_unix_socket) { … }
+                } before { if (test_inherit_fd) { … } }
+            }
+        }
+    }
+    step "`test_async_polling` proves that a connect succeeds, that `redisAsyncFree` reports a clean disconnect, and that `PING` gets `PONG`. On TCP, a connect to 192.168.254.254 with a limit of 0.1 seconds must report `REDIS_ERR` and free the context. That case does not check for a timeout error, so a different connect failure can also pass. The `PING` cases do not check the connect result, so a failed connect makes them use a freed context." {
+        file "test.c" {
+            add fn test_async_polling before { int main(int argc, char **argv) { … } }
+            add comment "/* End of Async polling_adapter driven tests */" before { int main(int argc, char **argv) { … } }
+        }
+    }
+    step "`asSleep` lets the old connect deadline of 10 ms expire before the last TCP case sends two `PING` commands. Both must succeed, because hiredis must ignore a late connect timeout on a live connection. The sleep is 10 ms, although the comment at the call says 0.1 s." {
+        file "test.c" { add fn asSleep before { int main(int argc, char **argv) { … } } }
+    }
+    step "`do_aconnect` resets the shared record `astest`, connects with the options of the test configuration, and attaches the adapter. It also has branches for SSL and for an inherited descriptor, but `main` uses neither. The SSL branch does no TLS handshake." {
+        file "test.c" { add fn do_aconnect before { int main(int argc, char **argv) { … } } }
+    }
+    step "The callbacks store each result in `astest`, and the test loops read it from there. `asCleanup` sets `astest.ac` to NULL when hiredis frees the context, which ends the `PING` loops. The connect and disconnect callbacks assert that each runs at most once per connection. `commandCallback` frees the context inside a tick after the last `PONG`, so the tests also run the delayed release in `redisPollTick`." {
+        file "test.c" {
+            add comment "/* tests for async api using polling adapter, requires no extra libraries*/" before { int main(int argc, char **argv) { … } }
+            add type astest_no before { int main(int argc, char **argv) { … } }
+            add struct _astest before { int main(int argc, char **argv) { … } }
+            add var astest before { int main(int argc, char **argv) { … } }
+            add fn asCleanup before { int main(int argc, char **argv) { … } }
+            add fn connectCallback before { int main(int argc, char **argv) { … } }
+            add fn disconnectCallback before { int main(int argc, char **argv) { … } }
+            add fn commandCallback before { int main(int argc, char **argv) { … } }
+        }
+    }
+    step "When its condition is false, `ASASSERT` prints the stored asynchronous error before the assert stops the program. Only the check of the first connect status uses it." {
+        file "test.c" {
+            add fn as_printerr before { int main(int argc, char **argv) { … } }
+            add macro ASASSERT before { int main(int argc, char **argv) { … } }
+        }
+    }
+    step "The libevent test block sets `cfg.type` to `CONN_TCP` one more time. This has no effect, because the same assignment already follows the `printf`." {
+        file "test.c" {
+            in fn main { add { cfg.type = CONN_TCP; } before { printf("\nTesting asynchronous API against TCP connection (%s:%d):\n", …); } }
+        }
+    }
+}

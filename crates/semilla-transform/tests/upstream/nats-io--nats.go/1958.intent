@@ -1,0 +1,136 @@
+step "An application can now choose the server and the delay of each reconnect attempt with the `ReconnectToServer` option. Without the option, the client selects servers and waits as before. The callback runs while the client holds the connection lock `nc.mu`, so a call to a locking `Conn` method from it deadlocks." {
+    step "`ReconnectToServer` stores the callback in `Options.ReconnectToServerCB`. The callback receives copies of the pool entries and the last `ServerInfo`, and returns a server and a delay. Its documentation does not warn about the held lock. The documentation of the option promises usage examples in `ReconnectToServerHandler`, but that text has none." {
+        file "nats.go" {
+            add type ReconnectToServerHandler
+            in struct Options { add field ReconnectToServerCB }
+            add fn ReconnectToServer
+        }
+    }
+    step "Before each attempt, `doReconnect` removes every server that reached a non-negative `MaxReconnect`, then calls the callback. If no server remains, the connection closes with `ErrNoServers`, so `MaxReconnect` 0 allows no attempt. The client finds the returned server by its URL text, not by its pointer. A returned server with a nil `URL` causes a panic." {
+        file "nats.go" {
+            in fn doReconnect {
+                add {
+                    var err error
+                    var cur *Server
+                    var callbackDelay time.Duration
+                    var useCallbackDelay bool
+                    if nc.Opts.ReconnectToServerCB != nil { … }
+                } before { forceReconnect = false }
+            }
+        }
+    }
+    step "A nil server or a server outside the pool falls back to `selectNextServer`, the default selection, and the returned delay is ignored. For a server outside the pool, `ReconnectErrCB` also receives the new error `ErrServerNotInPool`. Look twice here: the `MaxReconnect` filter can remove `nc.current`, the last server tried, from the pool. `selectNextServer` then returns `ErrNoServers`, and the connection closes although other servers remain." {
+        file "nats.go" {
+            add { ErrServerNotInPool = errors.New("nats: selected server is not in the pool") }
+            in fn doReconnect {
+                add {
+                    var doSleep bool
+                    if cur == nil {
+                        $..select
+                    }
+                } before { forceReconnect = false } {
+                    move { cur, err := nc.selectNextServer() … doSleep := i+1 >= len(nc.srvPool) && !forceReconnect } to $select {
+                        replace { cur, err := $next } => { cur, err = $next }
+                        replace { doSleep := $last } => { doSleep = $last }
+                    }
+                }
+            }
+        }
+    }
+    step "When the client uses the selected server, the callback delay replaces `ReconnectWait`, the jitter, and `CustomReconnectDelayCB`. The delay also applies to the first attempt after `ForceReconnect`. A `ForceReconnect` during the wait ends it early, although the documentation says the client sleeps for exactly that duration. The loop keeps the closed signal channel `rqch`, so it also skips each later wait until the client reconnects. A zero or negative delay starts the attempt immediately, so a callback that always returns zero has no backoff." {
+        file "nats.go" {
+            in fn doReconnect {
+                replace { if !doSleep { $..a } else { $..b } } => {
+                    if useCallbackDelay {
+                        if callbackDelay > 0 {
+                            i = 0
+                            if rt == nil {
+                                rt = time.NewTimer(callbackDelay)
+                            } else {
+                                rt.Reset(callbackDelay)
+                            }
+                            select {
+                            case <-rqch:
+                                rt.Stop()
+                                nc.mu.Lock()
+                                nc.rqch = make(chan struct{})
+                                nc.mu.Unlock()
+                            case <-rt.C:
+                            }
+                        } else {
+                            runtime.Gosched()
+                        }
+                    } else if !doSleep { $..a } else { $..b }
+                }
+            }
+        }
+    }
+}
+
+step "An application can now read the server pool and replace it while the connection is open. A replacement does not reconnect, and the client uses the new pool at the next reconnect attempt. If the new pool lacks the current server, `ConnectedUrl` reports the first new server while the client is still connected to the old one. With two or more new servers, the next default selection then skips that first server and tries the second." {
+    step "`ServerPool` returns a copy of each pool entry, with its own URL value. A change to the result does not change the pool." {
+        file "nats.go" { add fn ServerPool }
+    }
+    step "`SetServerPool` checks all URLs first, so an invalid URL or a wrong websocket scheme returns an error and leaves the pool unchanged. A server with an equal URL text keeps its reconnect count, but a discovered server loses its saved TLS host name. An empty list returns no error, and a later disconnect can then close the connection with `ErrNoServers`. Without `IgnoreDiscoveredServers`, a later INFO message from a server can add discovered servers to the new pool. Unlike the initial setup, a `tls://` or `wss://` URL does not set `Opts.Secure`, which requires TLS." {
+        file "nats.go" { add fn SetServerPool }
+    }
+    step "`parseServerURL` takes the URL parsing out of `addURLToPool`, so that `SetServerPool` can parse without a change to the pool. The default scheme, the default ports, and the data for discovered servers stay the same. The websocket check stays in `addURLToPool`, after the call. The new comment says that the function also returns a websocket flag, but it returns a server and an error." {
+        file "nats.go" {
+            in fn addURLToPool {
+                move { if !strings.Contains(sURL, "://") { … } … s := &srv{url: u, isImplicit: implicit, tlsName: tlsName} } => {
+                    s, err := nc.parseServerURL(sURL, implicit, saveTLSName)
+                    if err != nil {
+                        return err
+                    };
+                } to fn parseServerURL {
+                    replace { return err } => { return nil, err }
+                    add { return s, nil } after { s := &srv{url: u, isImplicit: implicit, tlsName: tlsName} }
+                }
+                move { isWS := isWebsocketScheme(u) … if len(nc.srvPool) == 0 { … } else if … { … } } to before { nc.srvPool = append(nc.srvPool, s) } {
+                    replace { isWebsocketScheme(u) } => { isWebsocketScheme(s.URL) }
+                    move comment "mix and match of websocket" to before { isWS := isWebsocketScheme(u) }
+                }
+                replace { nc.urls[u.Host] } => { nc.urls[s.URL.Host] }
+            }
+        }
+    }
+}
+
+step "A mix of websocket and other URLs now returns the exported error `ErrMixingWebsocketSchemes`, so a caller can test for it with `errors.Is`. The error text gains the prefix `nats: `. The condition `isWS != nc.ws` is equal to the old one." {
+    file "nats.go" {
+        add { ErrMixingWebsocketSchemes = errors.New("nats: mixing of websocket and non websocket URLs is not allowed") }
+        in fn addURLToPool {
+            replace { isWS && !nc.ws || !isWS && nc.ws } => { isWS != nc.ws }
+            replace { errors.New("mixing of websocket and non websocket URLs is not allowed") } => { ErrMixingWebsocketSchemes }
+        }
+    }
+}
+
+step "The types of a pool entry and of the server INFO message become public, because the new callback and `ServerPool` expose them. The type `srv` becomes `Server`, with the public fields `URL` and `Reconnects`. The type `serverInfo` becomes `ServerInfo`. The use of these types in the existing code does not change." {
+    step "The new names apply to the declarations and to each use in the client and its internal tests. `Reconnects` counts the attempts since the last successful connection and moves up beside `URL`. The other fields of `Server` stay private." {
+        file "nats.go", "nats_test.go" {
+            rename serverInfo => ServerInfo
+            rename field url => URL
+            rename field reconnects => Reconnects
+        }
+        file "ws_test.go" { in fn TestWSTlsNoConfig { rename field url => URL } }
+        file "nats.go" {
+            rename struct srv => Server
+            in struct srv { move { reconnects int } to after { url *url.URL } }
+            doc struct srv
+            doc struct serverInfo
+        }
+    }
+    step "`clone` copies a server and its URL value, so that a caller cannot change the internal pool through the copy. The callback receives such copies, and `ServerPool` returns them." {
+        file "nats.go" { add fn clone }
+    }
+}
+
+step "New tests with real servers prove the main paths of the two features. No test reaches the `MaxReconnect` limit with the callback. No test covers an empty new pool or `ConnectedUrl` directly after `SetServerPool`." {
+    step "`TestReconnectToServerCallback` forces five reconnects and expects one callback call and the selected server each time. A returned delay of 500 ms must replace a `ReconnectWait` of 2 s. A server outside the pool must report `ErrServerNotInPool` and connect to the default next server. A nil server must also connect to the default next server." {
+        file "test/reconnect_test.go" { add fn TestReconnectToServerCallback }
+    }
+    step "`TestSetServerPool` expects a reconnect to a server of the new pool after the old server stops. An invalid URL and a `ws://` URL must return an error and leave the pool size unchanged. A server that stays in the pool must keep its reconnect count of 1. A changed URL in the result of `ServerPool` must not reach the internal pool." {
+        file "test/reconnect_test.go" { add fn TestSetServerPool }
+    }
+}

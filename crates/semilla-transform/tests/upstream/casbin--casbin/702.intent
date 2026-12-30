@@ -1,0 +1,194 @@
+step "`HasLink` now gives the same answer for both orders of the two links in the new test when the role manager has a matching function. Before, each query built a temporary graph, and its pattern links depended on the iteration order of a map. Now `AddLink` stores the pattern links, and `HasLink` also matches patterns during the search. Look twice at `AddLink`: some links that it stores grant roles that no rule gives." {
+    file "rbac/default-role-manager/role_manager.go" {
+        step "`AddLink` writes the link into the given domain and into each stored domain whose pattern matches it. With a domain function and a stored domain `*`, a link for `domain3` also goes into `*`. Each other domain that matches `*` then sees this link, which is new. `DeleteLink` does not change: it removes the link from the given domain only, so the copy in `*` still grants the role." {
+            in fn AddLink {
+                wrap {
+                    allRoles, _ := rm.allDomains.LoadOrStore(…)
+                    …
+                    role1.(*Role).addRole(role2.(*Role))
+                } => {
+                    for _, domain := range patternDomain {
+                        …
+                    }
+                }
+                replace { domain[0] } => { domain }
+                add { patternDomain := rm.getPatternDomain(domain[0]) }
+            }
+        }
+        step "With a matching function, a concrete name gets a link to its pattern when the pattern is `name1` or the concrete name is `name2`. In the other two cases the link goes from the pattern to the concrete name. So after `g\\d+ < root`, the call `AddLink(\"g1\", \"x\")` stores `g\\d+ < g1`, and `g2` then inherits `x`. The opposite order of these calls does not grant this, and no test covers it." {
+            in fn AddLink {
+                add { if rm.hasPattern { … } } after { role1.(*Role).addRole(role2.(*Role)) } unlike { newRole ( key . ( string … ) ) }: "the old loop in createRole had one match rule and linked a temporary role; this loop has four rules and changes the stored roles"
+            }
+        }
+        step "`HasLink` searches each matching domain alone and returns true at the first one that has the link. The old code merged these domains into one graph. A chain with one link in `domain1` and the next in `*` is now found only if `AddLink` copied the first link into `*`. That needs `*` to exist before the first link." {
+            in fn HasLink {
+                replace {
+                    var allRoles *Roles
+                    if rm.hasDomainPattern || rm.hasPattern {
+                        allRoles = rm.generateTempRoles(domain[0])
+                    } else {
+                        roles, _ := rm.allDomains.LoadOrStore(domain[0], new(Roles))
+                        $assign
+                    }
+                    if $missing {
+                        return false, nil
+                    }
+                    role1 := allRoles.createRole(name1, rm.matchingFunc)
+                    return role1.hasRole(name2, rm.maxHierarchyLevel), nil
+                } => {
+                    patternDomain := rm.getPatternDomain(domain[0])
+                    for _, domain := range patternDomain {
+                        var allRoles *Roles
+                        roles, _ := rm.allDomains.LoadOrStore(domain, new(Roles))
+                        $assign
+                        if $missing {
+                            continue
+                        }
+                        if rm.hasPattern {
+                            flag := false
+                            allRoles.Range(func(key, value interface{}) bool {
+                                if rm.matchingFunc(name1, key.(string)) && value.(*Role).hasRoleWithMatchingFunc(name2, rm.maxHierarchyLevel, rm.matchingFunc) {
+                                    flag = true
+                                    return false
+                                }
+                                return true
+                            })
+                            if flag {
+                                return true, nil
+                            }
+                            continue
+                        }
+                        role1 := allRoles.createRole(name1)
+                        result := role1.hasRole(name2, rm.maxHierarchyLevel)
+                        if result {
+                            return true, nil
+                        }
+                        continue
+                    }
+                    return false, nil
+                }
+            }
+        }
+        step "With a matching function, `HasLink` starts from each stored name that `name1` matches. `hasRoleWithMatchingFunc` then follows the stored links and accepts a role that equals `name2` or is a pattern for it. So `u1 < g\\d+` now gives `u1` the roles `g1` and `g2`. If the function is set after `u1 < g1` and `g\\d+ < root` are stored, `u1` does not get `root` until `BuildRoleLinks` runs." {
+            add fn hasRoleWithMatchingFunc
+            add fn hasDirectRoleWithMatchingFunc
+        }
+    }
+}
+
+step "The hierarchy limit now permits one more level, also without a matching function. `hasRole` compares `name` with the direct roles of the current role, not with the role itself. With `maxHierarchyLevel` 3, a chain of four links now succeeds, and with 0 a direct link succeeds. The message does not name this change, and no test covers it." {
+    file "rbac/default-role-manager/role_manager.go" {
+        in fn Role.hasRole { replace { r.name == name } => { r.hasDirectRole(name) } }
+    }
+}
+
+step "`GetRoles` and `GetUsers` read the stored links of each matching domain, not a temporary merged graph. Their results change when a matching function or a domain function is set." {
+    file "rbac/default-role-manager/role_manager.go" {
+        step "`GetRoles` joins the direct roles of `name` from each matching domain and removes duplicates. It no longer computes pattern links at the query. A name that has no stored links, but matches a stored pattern, now gives an empty list. This read also stores that name in the shared role map." {
+            in fn GetRoles {
+                replace {
+                    var allRoles *Roles
+                    if rm.hasDomainPattern || rm.hasPattern {
+                        allRoles = rm.generateTempRoles(domain[0])
+                    } else {
+                        roles, _ := rm.allDomains.LoadOrStore(domain[0], new(Roles))
+                        $assign
+                    }
+                    if $missing {
+                        return []string{}, nil
+                    }
+                    roles := allRoles.createRole(name, rm.matchingFunc).getRoles()
+                    return roles, nil
+                } => {
+                    patternDomain := rm.getPatternDomain(domain[0])
+                    var gottenRoles []string
+                    for _, domain := range patternDomain {
+                        var allRoles *Roles
+                        roles, _ := rm.allDomains.LoadOrStore(domain, new(Roles))
+                        $assign
+                        if $missing {
+                            continue
+                        }
+                        gottenRoles = append(gottenRoles, allRoles.createRole(name).getRoles()...)
+                    }
+                    gottenRoles = util.RemoveDuplicateElement(gottenRoles)
+                    return gottenRoles, nil
+                }
+            }
+            add { "github.com/casbin/casbin/v2/util" }
+        }
+        step "`RemoveDuplicateElement` returns a new slice with the first copy of each string, in the old order. The package already has `ArrayRemoveDuplicates`, which does this in place." {
+            file "util/util.go" { add fn RemoveDuplicateElement }
+        }
+        step "`GetUsers` returns `ERR_NAME_NOT_FOUND` when the given domain or one matching domain does not have `name`, also if a different one has users for it. Before, the name had to be in the merged graph only. A user with the role in two matching domains now occurs twice. A known name with no users gives a nil slice, not an empty one." {
+            in fn GetUsers {
+                replace {
+                    if rm.hasDomainPattern || rm.hasPattern {
+                        allRoles = rm.generateTempRoles(domain[0])
+                    } else {
+                        roles, _ := rm.allDomains.LoadOrStore(domain[0], new(Roles))
+                        $assign
+                    }
+                    $check
+                    names := []string{}
+                    $collect
+                } => {
+                    var names []string
+                    for _, domain := range patternDomain {
+                        roles, _ := rm.allDomains.LoadOrStore(domain, new(Roles))
+                        $assign
+                        $check
+                        $collect
+                    }
+                }
+                add { patternDomain := rm.getPatternDomain(domain[0]) }
+            }
+        }
+    }
+}
+
+step "The temporary graph goes away. The code that finds the matching domains stays, and the four callers above share it." {
+    file "rbac/default-role-manager/role_manager.go" {
+        step "`getPatternDomain` returns the given domain, then each stored domain whose pattern matches it. Without a domain function it returns the given domain only. This code comes unchanged from `generateTempRoles`, which built the merged graph and is removed." {
+            add fn getPatternDomain
+            move {
+                patternDomain := []string{domain}
+                if rm.hasDomainPattern { … }
+            } to fn getPatternDomain
+            remove fn generateTempRoles
+        }
+        step "`createRole` only loads or stores the role with this name. It no longer links the role to the patterns that match its name, because `AddLink` now does this." {
+            in fn createRole {
+                replace { (name string, matchingFunc MatchingFunc) } => { (name string) }
+                remove { if matchingFunc != nil { … } }
+            }
+        }
+    }
+}
+
+step "The tests prove the order fix for `HasLink`, and one old test now expects fewer roles." {
+    file "rbac/default-role-manager/role_manager_test.go" {
+        step "With `RegexMatch`, `u1` inherits `root` through `u1 < g1` and `g\\d+ < root` in both orders of `AddLink`. The link `u1 < g\\d+` gives `u1` the roles `g1` and `g2`." {
+            add fn TestMatchingFuncOrder
+        }
+        step "The name of the domain pattern test loses a spelling error. Its checks stay the same." {
+            rename TestDomainPartternRole => TestDomainPatternRole
+        }
+    }
+    file "rbac_api_test.go" {
+        step "The implicit roles of `cathy` no longer include `/book/*` and `book_group`. Her role `/book/1/2/3/4/5` occurs only in a `g` rule, but `/book/*` occurs only in a `g2` rule, which has its own role manager. `GetRoles` of the `g2` manager finds no stored links for the concrete name, and a call of `BuildRoleLinks` does not add them. The old expectation stays as a comment." {
+            in fn TestImplicitRoleAPI {
+                replace { testGetImplicitRoles(t, e, "cathy", []string{"/book/1/2/3/4/5", "pen_admin", "/book/*", "book_group"}) } => {
+                    //testGetImplicitRoles(t, e, "cathy", []string{"/book/1/2/3/4/5", "pen_admin", "/book/*", "book_group"})
+                    testGetImplicitRoles(t, e, "cathy", []string{"/book/1/2/3/4/5", "pen_admin"})
+                }
+            }
+        }
+    }
+}
+
+step "A comment in `addRole` says that the loop looks for a role that is already there." {
+    file "rbac/default-role-manager/role_manager.go" {
+        in fn addRole { add comment "// determine whether this role has been added" before { for _, rr := range r.roles { … } } }
+    }
+}

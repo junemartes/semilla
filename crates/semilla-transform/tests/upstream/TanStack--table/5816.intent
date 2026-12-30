@@ -1,0 +1,162 @@
+step "The new table option `enableExperimentalReactivity` makes the `get*` methods of the table and of its rows, cells, columns, and headers reactive through Angular signals. Before, only getters read through the proxy that `injectTable` returns were reactive. The option is `false` by default. When it is on, each constructed object pays the cost of its wrapped getters." {
+    step "`reactivityFeature` is a table feature: a plugin that table-core calls when it constructs each object. It wraps getters only if the option was on when the table was constructed. A later switch to `true` wraps nothing, not even in new rows. `_rootNotifier` is a computed signal that reads the table signal and never compares equal. Each change of options or state therefore invalidates every wrapped getter. `setReactiveProps` replaces each enumerable function whose name starts with `get` and does not end with `Handler`. Unlike the default proxy, it also wraps the `get*Model` methods. A getter that declares a parameter, as each memoized getter does, becomes a function that caches one signal for each argument list." {
+        add file "packages/angular-table/src/reactivity.ts"
+    }
+    step "`injectTable` always adds `reactivityFeature` as the last feature, so it runs after the other features have added their getters. After it creates the table signal, it connects that signal to `_rootNotifier`. The connection function exists only when the option was on at construction, so other tables skip this call." {
+        file "packages/angular-table/src/injectTable.ts" {
+            add { import { reactivityFeature } from './reactivity' }
+            add { reactivityFeature } after { ...options()._features }
+            add { table._setRootNotifier?.(tableSignal as any) }
+        }
+    }
+    step "The package now exports `reactivityFeature` and `setReactiveProps` as public API." {
+        file "packages/angular-table/src/index.ts" {
+            add { export * from './reactivity' }
+        }
+    }
+}
+
+step "The table proxy now selects one of two handlers at each access, from the current value of `enableExperimentalReactivity`. Every trap, also `get` for a property that is already cached, first evaluates the table signal without tracking it. If the option changes to `true` after construction, getters that were not read before stay plain and not reactive. The `in` operator changes for all tables, also with the option off." {
+    file "packages/angular-table/src/proxy.ts" {
+        step "`proxifyTable` creates both handlers once for each proxy, so a trap only has to choose between them." {
+            in fn proxifyTable {
+                add { const proxyTargetImplementation = … }
+            }
+        }
+        step "The old traps move from `proxifyTable` to the default handler, and new traps that delegate to the selected handler take their place. In the default handler, the first read of a getter still wraps it, except `*Handler` and `*Model` names. Its `has` now also accepts properties of the signal function itself. For example, `'name' in table` was `false` and is now `true`." {
+            move { { apply() { … }, … } } => {
+                {
+                    apply() {
+                        const signal = untracked(tableSignal)
+                        const impl = signal.options.enableExperimentalReactivity
+                            ? proxyTargetImplementation.experimental
+                            : proxyTargetImplementation.default
+                        return impl.apply()
+                    },
+                    get(target, property, receiver): any {
+                        const signal = untracked(tableSignal)
+                        const impl = signal.options.enableExperimentalReactivity
+                            ? proxyTargetImplementation.experimental
+                            : proxyTargetImplementation.default
+                        return impl.get(target, property, receiver)
+                    },
+                    has(_, prop) {
+                        const signal = untracked(tableSignal)
+                        const impl = signal.options.enableExperimentalReactivity
+                            ? proxyTargetImplementation.experimental
+                            : proxyTargetImplementation.default
+                        return impl.has(_, prop)
+                    },
+                    ownKeys() {
+                        const signal = untracked(tableSignal)
+                        const impl = signal.options.enableExperimentalReactivity
+                            ? proxyTargetImplementation.experimental
+                            : proxyTargetImplementation.default
+                        return impl.ownKeys()
+                    },
+                    getOwnPropertyDescriptor() {
+                        const signal = untracked(tableSignal)
+                        const impl = signal.options.enableExperimentalReactivity
+                            ? proxyTargetImplementation.experimental
+                            : proxyTargetImplementation.default
+                        return impl.getOwnPropertyDescriptor()
+                    },
+                }
+            } to fn getDefaultProxyHandler {
+                wrap { { apply() { … }, … } } => { return … satisfies ProxyHandler<Table<TFeatures, TData>> }
+                in fn get { add { receiver } }
+                replace { (table as any)[$p] as Function | never } => { table[$p as keyof typeof target] as | Function | never }
+                replace { return (target as any)[$p] } => { return target[$p as keyof typeof target] }
+                in fn has { replace { return $h } => { return ($h || Reflect.has(tableSignal, prop)) } }
+                in fn ownKeys { replace { return $k } => { return [...$k] } }
+            }
+        }
+        step "The experimental handler copies each table property to the proxy target and wraps nothing, because `reactivityFeature` has already wrapped the getters. Its `has` accepts the properties of the signal function too." {
+            add fn getExperimentalProxyHandler
+        }
+    }
+}
+
+step "`toComputed`, which turns a getter into a computed signal, is now exported and takes an optional `debugName` for the signal. The package index exports all of `proxy.ts`, so `toComputed` becomes public API." {
+    file "packages/angular-table/src/proxy.ts" {
+        in fn toComputed {
+            step "`reactivity.ts` passes the property name as `debugName`. The default proxy passes none." {
+                add { export }
+                add { debugName?: string }
+                rewrite { computed($f) } => { computed($f, { debugName }) }
+            }
+            step "The wrapper of a getter with parameters now declares its first argument, so its `length` is 1 and not 0. A later check of `length` can then see that it takes arguments. A call with no argument now passes `undefined` to the getter, and it shares its cache entry with a call that passes `null`. With the option on, table-core calls `table.getRowId` through this wrapper, so `JSON.stringify` serializes the data of each row for the cache key." {
+                replace { (...argsArray: Array<any>) => { $..b } } => {
+                    (arg0: any, ...otherArgs: Array<any>) => {
+                        const argsArray = [arg0, ...otherArgs]
+                        $..b
+                    }
+                }
+                add comment "// Declare at least a static argument in order to detect fns `length` > 0" before { return (...argsArray: Array<any>) => { … } }
+            }
+        }
+    }
+}
+
+step "With the option on, `FlexRenderDirective`, which renders cell and header content, no longer marks a rendered component for check at each `ngDoCheck`. Such a component must now update through the signals that it reads. No test covers this path." {
+    file "packages/angular-table/src/flex-render.ts" {
+        step "The new public field `experimentalReactivity` starts as `false`, and `ngDoCheck` skips `markForCheck` when it is `true`." {
+            add field experimentalReactivity
+            in fn ngDoCheck {
+                replace { this.ref instanceof ComponentRef } => { !this.experimentalReactivity && this.ref instanceof ComponentRef }
+            }
+        }
+        step "`ngOnChanges` copies the option from `props.table` before it renders, but only when `content` changes. A change of `props` alone keeps the old value. The `in` check throws a `TypeError` if `props` is not an object." {
+            in fn ngOnChanges {
+                add { if ('table' in this.props) { … } }
+            }
+        }
+    }
+}
+
+step "New tests prove which properties are signals when the option is on, for the table, header groups, headers, columns, rows, and cells. `_rootNotifier` and each getter with a `length` of 0, except `*Handler` names, must be signals. All other properties must not be signals. No new test changes the data or the state, so none proves that a value updates. The `Object.keys` test compares the keys of the table with themselves, so it cannot detect a wrong key list." {
+    file "packages/angular-table/tests/injectTable.test.ts" {
+        add { describe('injectTable - Experimental reactivity', () => { … }) }
+    }
+}
+
+step "Seven Angular examples turn on `enableExperimentalReactivity`. One of them, `row-selection-signal`, also gets duplicate option keys." {
+    step "Each example sets the option to `true` in its `injectTable` call." {
+        file "examples/angular/column-ordering/src/app/app.component.ts", "examples/angular/column-pinning-sticky/src/app/app.component.ts", "examples/angular/column-pinning/src/app/app.component.ts", "examples/angular/grouping/src/app/app.component.ts", "examples/angular/row-selection/src/app/app.component.ts", "examples/angular/signal-input/src/app/person-table/person-table.component.ts" {
+            add { enableExperimentalReactivity: true }
+        }
+        file "examples/angular/row-selection-signal/src/app/app.component.ts" {
+            add { enableExperimentalReactivity: true } after { data: this.data() }
+        }
+    }
+    step "The options object of `row-selection-signal` now has `_features` and `_rowModels` two times. The second pair wins and holds the same features and row models. TypeScript reports duplicate keys in one object literal as an error." {
+        file "examples/angular/row-selection-signal/src/app/app.component.ts" {
+            add { _features: { … } } after { data: this.data() }
+            add { _rowModels: { … } } after { data: this.data() }
+        }
+    }
+    step "In `column-ordering`, `_features` moves below `defaultColumns`, which uses it only as a type. The `data` option moves above `columns`. Neither move changes the behavior." {
+        file "examples/angular/column-ordering/src/app/app.component.ts" {
+            move { const _features = tableFeatures({ … }) } to after { const defaultColumns: $t = $v }
+            move { columns: defaultColumns } to after { data: this.data() }
+        }
+    }
+}
+
+step "The imports of two source files get a new order. The imported names stay the same, apart from `reactivityFeature` above." {
+    step "In `flex-render.ts`, the type import from `@angular/core` goes first, and `inject` and `isSignal` move into a case-insensitive order." {
+        file "packages/angular-table/src/flex-render.ts" {
+            move { import type { DoCheck, … } from '@angular/core' } to before { import { ChangeDetectorRef, … } from '@angular/core' }
+            in use "@angular/core" {
+                move { inject } to after { Inject }
+                move { isSignal } to after { Input }
+            }
+        }
+    }
+    step "In `injectTable.ts`, each type import goes above the value import from the same package." {
+        file "packages/angular-table/src/injectTable.ts" {
+            move { import type { Signal } from '@angular/core' } to before { import { computed, signal } from '@angular/core' }
+            move { import type { RowData, … } from '@tanstack/table-core' } to after { import { computed, signal } from '@angular/core' }
+        }
+    }
+}

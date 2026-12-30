@@ -1,0 +1,333 @@
+step "Callers can now make JSON deserialization into a `java.util.Set` fail on a duplicate element. The switch is the new `DeserializationFeature.FAIL_ON_DUPLICATE_SET_ELEMENTS`, which is off by default. Before, the set dropped the duplicate silently, and that stays the default. The set decides what a duplicate is: the check fires when `add` returns `false`, so elements already in an updated set count too." {
+    step "The feature takes ordinal 31, the last bit of the `int` that holds these flags. The Javadoc names one gap: a custom `Set` built by a delegating Creator from a `List` is not checked." {
+        file "src/main/java/com/fasterxml/jackson/databind/DeserializationFeature.java" {
+            replace { EAGER_DESERIALIZER_FETCH(true) ; } => {
+    EAGER_DESERIALIZER_FETCH(true),
+
+    /**
+     * Feature that determines whether standard {@link java.util.Set} deserialization
+     * fails if the set declines to add a deserialized array element as a duplicate.
+     * The check uses the set's own comparison rules after content deserialization
+     * and null handling. When updating a set, its existing elements are included
+     * in the check. A single value accepted as an implicit array (see
+     * {@link #ACCEPT_SINGLE_VALUE_AS_ARRAY}) is checked the same way.
+     *<p>
+     * Note that custom {@link java.util.Set} types constructed using a delegating
+     * Creator that takes a {@link java.util.List} (or other non-{@code Set} type)
+     * are not checked: elements are then added by the Creator, not by the deserializer.
+     *<p>
+     * Feature can be overridden on per-property basis (or per-type, using config overrides
+     * for {@link java.util.Set} or {@link java.util.EnumSet}) with
+     * {@link com.fasterxml.jackson.annotation.JsonFormat.Feature#FAIL_ON_DUPLICATE_SET_ELEMENTS}.
+     *<p>
+     * Feature is disabled by default.
+     *
+     * @since 2.24
+     */
+    FAIL_ON_DUPLICATE_SET_ELEMENTS(false)
+
+    ;
+            }
+        }
+    }
+    step "Two package-private helpers serve all three collection deserializers. `_failOnDuplicateSetElements` takes the setting of the property or type first and the global feature second. It is true only when the actual target object is a `Set`, so lists keep duplicates. `_duplicateSetElement` builds a `MismatchedInputException`, and leaves out the array index when the caller passes a negative one." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            add { import com.fasterxml.jackson.databind.exc.MismatchedInputException; }
+            add fn _failOnDuplicateSetElements
+            add fn _duplicateSetElement
+        }
+    }
+    step "`CollectionDeserializer`, which handles general collections, checks each array element after content deserialization and null replacement. For example, `[1,\"1\"]` fails for a `Set<Integer>`." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in fn _deserializeFromArray {
+                add { final boolean failOnDuplicate = _failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); }
+                replace { result.add(value); } => {
+                    if (!result.add(value) && failOnDuplicate) {
+                        throw _duplicateSetElement(p, result, index);
+                    }
+                }
+            }
+        }
+    }
+    step "A second `null` in an array is a duplicate as well. With the check on, `_addNull` calls a new private `_tryToAddNull` overload that receives the array index. With the check off, it calls the protected method as before. Look twice: a subclass that overrides the protected `_tryToAddNull` is bypassed while the check is on." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in fn _deserializeFromArray {
+                replace { _tryToAddNull(p, ctxt, result); } => { _addNull(p, ctxt, result, failOnDuplicate, index); }
+            }
+            add fn _addNull unlike { _tryToAddNull ( p , ctxt , … ) }: "the new helper chooses between the two overloads; the call sites now call the helper"
+            add {
+                private void _tryToAddNull(JsonParser p, DeserializationContext ctxt, Collection<?> set, int duplicateCheckIndex) throws IOException {
+                    $..body
+                }
+            } {
+                move { if (_skipNullValues) { return; } try { set.add(null); } catch (NullPointerException e) { … } } to $body {
+                    replace { set.add(null); } => {
+                        if (!set.add(null) && duplicateCheckIndex >= 0) {
+                            throw _duplicateSetElement(p, set, duplicateCheckIndex);
+                        }
+                    }
+                }
+            }
+            add { _tryToAddNull(p, ctxt, set, -1); }
+        }
+    }
+    step "`StringCollectionDeserializer`, the variant for `String` elements, checks in its fast path and in the path for a custom element deserializer. The custom path compares the converted values, so `[\"A\",\"a\"]` fails when the deserializer makes lower case." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/StringCollectionDeserializer.java" {
+            in fn deserialize {
+                add { final boolean failOnDuplicate = CollectionDeserializer._failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); int index = 0; } before { try { … } catch (Exception e) { … } }
+            }
+            in fn deserializeUsingCustom {
+                add { final boolean failOnDuplicate = CollectionDeserializer._failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); int index = 0; } before { try { … } catch (Exception e) { … } }
+            }
+            rewrite { result.add(value); } => {
+                if (!result.add(value) && failOnDuplicate) {
+                    throw CollectionDeserializer._duplicateSetElement(p, result, index);
+                }
+            } except in fn handleNonArray
+        }
+    }
+    step "`EnumSetDeserializer` checks the enum constant and not its text, so a constant and its alias are duplicates. A `null` element with no replacement value is still skipped and never counts as a duplicate." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/EnumSetDeserializer.java" {
+            in fn _deserialize {
+                add { final boolean failOnDuplicate = CollectionDeserializer._failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); int index = 0; } before { try { … } catch (Exception e) { … } }
+                replace { result.add(value); } => {
+                    if (!result.add(value) && failOnDuplicate) {
+                        throw CollectionDeserializer._duplicateSetElement(p, result, index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The check also covers a single value that is accepted as an implicit array. It fails with index 0 when the updated or merged set already holds that value." {
+    step "In `CollectionDeserializer`, a duplicate value or a duplicate `null` fails. While the check is on, an error from the element itself also gets path index 0 instead of the size of the set." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in fn handleNonArray {
+                add { final boolean failOnDuplicate = _failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); }
+                replace { _tryToAddNull(p, ctxt, result); } => { _addNull(p, ctxt, result, failOnDuplicate, 0); }
+                replace { result.size() } => { failOnDuplicate ? 0 : result.size() }
+                replace { result.add(value); } => {
+                    if (!result.add(value) && failOnDuplicate) {
+                        throw JsonMappingException.wrapWithPath(_duplicateSetElement(p, result, 0), result, 0);
+                    }
+                }
+            }
+        }
+    }
+    step "In `StringCollectionDeserializer`, only the duplicate error gets path index 0. When the element itself cannot be read, the path index is still the size of the set, unlike in the other two classes." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/StringCollectionDeserializer.java" {
+            in fn handleNonArray {
+                replace { result.add(value); } => {
+                    if (!result.add(value) && CollectionDeserializer._failOnDuplicateSetElements(ctxt, result, _failOnDuplicates)) {
+                        throw JsonMappingException.wrapWithPath(
+                            CollectionDeserializer._duplicateSetElement(p, result, 0), result, 0);
+                    }
+                }
+            }
+        }
+    }
+    step "In `EnumSetDeserializer`, a duplicate constant fails. While the check is on, an error from the element itself also gets path index 0 instead of the size of the set." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/EnumSetDeserializer.java" {
+            in fn handleNonArray {
+                add { final boolean failOnDuplicate = CollectionDeserializer._failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); }
+                replace { result.add(value); } => {
+                    if (!result.add(value) && failOnDuplicate) {
+                        throw CollectionDeserializer._duplicateSetElement(p, result, 0);
+                    }
+                }
+                replace { result.size() } => { failOnDuplicate ? 0 : result.size() }
+            }
+        }
+    }
+}
+
+step "The check also covers elements with Object Ids, where JSON can name an object by its id before the object appears. An element that waits for its object reaches the set only later. Its duplicate error then comes while the parser reads a different part of the document. The messages contain no array index, except for a single `null`." {
+    step "`CollectionReferringAccumulator`, the helper that holds elements back behind unresolved references, gets a parser when the check is on. The parser both enables the check and gives the error location. `_addToResult` also checks the elements that waited." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in class CollectionReferringAccumulator {
+                add field _duplicateCheckParser
+                add {
+                    private CollectionReferringAccumulator(Class<?> elementType, Collection<Object> result, JsonParser duplicateCheckParser) {
+                        $..body
+                        _duplicateCheckParser = duplicateCheckParser;
+                    }
+                } {
+                    move { _elementType = elementType; _result = result; } to $body
+                }
+                add { this(elementType, result, null); }
+                add fn _addToResult
+                in fn resolveForwardReference {
+                    replace { _result.add(pending); } => { _addToResult(pending); }
+                }
+            }
+        }
+    }
+    step "The public `add` cannot declare `IOException` without breaking its callers, so it stays unchecked. The deserializer uses the private `_addChecked` instead." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in class CollectionReferringAccumulator { add fn _addChecked }
+            rewrite { referringAccumulator.add(value); } => { referringAccumulator._addChecked(value); }
+        }
+    }
+    step "The array method and the single-value method each pass the parser only when the check is on. In the single-value method, a duplicate `null` fails with index 0. Each wrapped error there gets path index 0 while the check is on." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in fn _deserializeWithObjectId {
+                add { final boolean failOnDuplicate = _failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); }
+            }
+            in fn _wrapSingleWithObjectId {
+                add { final boolean failOnDuplicate = _failOnDuplicateSetElements(ctxt, result, _failOnDuplicates); } before { final CollectionReferringAccumulator referringAccumulator = …; }
+                replace { _tryToAddNull(p, ctxt, result); } => { _addNull(p, ctxt, result, failOnDuplicate, 0); }
+                replace { result.size() } => { failOnDuplicate ? 0 : result.size() }
+            }
+            rewrite { new CollectionReferringAccumulator($type, result) } => { new CollectionReferringAccumulator($type, result, failOnDuplicate ? p : null) }
+        }
+    }
+}
+
+step "While the check is on, the path of every wrapped array error uses the real array position. This includes errors that are not about duplicates. Before, the path index was the current size of the collection, which is wrong after a skipped `null` or in an updated set. With the check off, the size is still used." {
+    step "`CollectionDeserializer` counts elements in its loops for plain elements and for elements with Object Ids. A skipped `null` counts." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            rewrite { while ((t = p.nextToken()) != JsonToken.END_ARRAY) { $..body } } => { for (int index = 0; (t = p.nextToken()) != JsonToken.END_ARRAY; ++index) { $..body } }
+            rewrite { result.size() } => { failOnDuplicate ? index : result.size() } except in fn handleNonArray, in fn _wrapSingleWithObjectId
+        }
+    }
+    step "Both loops of `StringCollectionDeserializer` count in the same way, and a skipped `null` counts there too." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/StringCollectionDeserializer.java" {
+            rewrite { while (true) { $..body } } => { for (;; ++index) { $..body } }
+            rewrite { wrapWithPath(e, result, $size) } => { wrapWithPath(e, result, failOnDuplicate ? index : $size) } except in fn handleNonArray
+        }
+    }
+    step "In `EnumSetDeserializer`, the `try` also covers the read of the next token. A malformed token after one good element therefore reports index 1." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/EnumSetDeserializer.java" {
+            in fn _deserialize {
+                replace { while ((t = p.nextToken()) != JsonToken.END_ARRAY) { $..body } } => { for (; (t = p.nextToken()) != JsonToken.END_ARRAY; ++index) { $..body } }
+                replace { result.size() } => { failOnDuplicate ? index : result.size() }
+            }
+        }
+    }
+}
+
+step "`@JsonFormat` on a property, or a config override for a type, can turn the check on or off against the global feature. The new `JsonFormat.Feature.FAIL_ON_DUPLICATE_SET_ELEMENTS` comes from `jackson-annotations` 2.24. Each deserializer keeps the answer in `_failOnDuplicates`, where `null` means that the global feature decides. `@JsonFormat` on a custom `Set` class has no effect." {
+    step "`CollectionDeserializer` reads the type default from the config override for `Set.class`, also when the declared type is not a set. The reason is that a merge target can be a `Set` behind a `Collection` property. A changed override now also causes a new contextual instance." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            add field _failOnDuplicates in class CollectionDeserializer
+            in fn createContextual {
+                add { Boolean failOnDuplicates = findFormatFeature(ctxt, property, Set.class, JsonFormat.Feature.FAIL_ON_DUPLICATE_SET_ELEMENTS); }
+                replace { (!Objects.equals(unwrapSingle, _unwrapSingle)) || … } => { (!Objects.equals(unwrapSingle, _unwrapSingle)) || (!Objects.equals(failOnDuplicates, _failOnDuplicates)) || … }
+                replace { withResolved($..args) } => { withResolved($..args, failOnDuplicates) }
+            }
+        }
+    }
+    step "`StringCollectionDeserializer` reads the same `Set.class` default. The class is final, so its private constructor and private `withResolved` take the new parameter directly." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/StringCollectionDeserializer.java" {
+            add field _failOnDuplicates
+            replace { this(collectionType, valueInstantiator, null, valueDeser, valueDeser, null); } => { this(collectionType, valueInstantiator, null, valueDeser, valueDeser, null, null); }
+            rewrite { NullValueProvider nuller, Boolean unwrapSingle } => { NullValueProvider nuller, Boolean unwrapSingle, Boolean failOnDuplicates }
+            add { _failOnDuplicates = failOnDuplicates; }
+            in fn withResolved {
+                replace { … && (_nullProvider == nuller) && … } => { … && (_nullProvider == nuller) && (Objects.equals(_failOnDuplicates, failOnDuplicates)) && … }
+                replace { delegateDeser, valueDeser, nuller, unwrapSingle } => { delegateDeser, valueDeser, nuller, unwrapSingle, failOnDuplicates }
+            }
+            in fn createContextual {
+                add { Boolean failOnDuplicates = findFormatFeature(ctxt, property, Set.class, JsonFormat.Feature.FAIL_ON_DUPLICATE_SET_ELEMENTS); }
+                replace { withResolved($..args) } => { withResolved($..args, failOnDuplicates) }
+            }
+        }
+    }
+    step "`EnumSetDeserializer` uses the config override for `EnumSet.class`, so an override for `Set.class` does not reach an `EnumSet`. It now looks up the format once and reads both the single-value setting and the duplicate setting from it." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/EnumSetDeserializer.java" {
+            add field _failOnDuplicates
+            add { _failOnDuplicates = null; }
+            in fn createContextual {
+                add { final JsonFormat.Value format = findFormatOverrides(ctxt, property, EnumSet.class); } before { final Boolean unwrapSingle = …; }
+                replace { findFormatFeature(ctxt, property, EnumSet.class, JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY) } => { (format == null) ? null : format.getFeature(JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY) }
+                add { final Boolean failOnDuplicates = (format == null) ? null : format.getFeature(JsonFormat.Feature.FAIL_ON_DUPLICATE_SET_ELEMENTS); } after { final Boolean unwrapSingle = …; }
+                replace { withResolved($..args) } => { withResolved($..args, failOnDuplicates) }
+            }
+        }
+    }
+}
+
+step "Subclasses of the public deserializers get new `withResolved` overloads and constructors with a `failOnDuplicates` parameter. The old `withResolved` overloads are deprecated but still work. A subclass that overrides only the old one silently ignores the property or type override, but still obeys the global feature. No test covers a user subclass." {
+    step "In `CollectionDeserializer`, the new `withResolved` calls the old overload for every subclass. The old constructor passes `null` to the new one. The copy constructor keeps the setting." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/CollectionDeserializer.java" {
+            in class CollectionDeserializer {
+                add {
+                    protected CollectionDeserializer(JavaType collectionType,
+                            JsonDeserializer<Object> valueDeser, TypeDeserializer valueTypeDeser,
+                            ValueInstantiator valueInstantiator, JsonDeserializer<Object> delegateDeser,
+                            NullValueProvider nuller, Boolean unwrapSingle, Boolean failOnDuplicates) {
+                        $..body
+                        _failOnDuplicates = failOnDuplicates;
+                    }
+                } before { protected CollectionDeserializer(CollectionDeserializer src) { … } } {
+                    move { super(collectionType, nuller, unwrapSingle); … _delegateDeserializer = delegateDeser; } to $body
+                }
+                replace {
+                    protected CollectionDeserializer(JavaType collectionType, JsonDeserializer<Object> valueDeser, TypeDeserializer valueTypeDeser, ValueInstantiator valueInstantiator, JsonDeserializer<Object> delegateDeser, NullValueProvider nuller, Boolean unwrapSingle) { $..old }
+                } => {
+                    protected CollectionDeserializer(JavaType collectionType, JsonDeserializer<Object> valueDeser, TypeDeserializer valueTypeDeser, ValueInstantiator valueInstantiator, JsonDeserializer<Object> delegateDeser, NullValueProvider nuller, Boolean unwrapSingle) {
+                        this(collectionType, valueDeser, valueTypeDeser, valueInstantiator, delegateDeser, nuller, unwrapSingle, null);
+                    }
+                }
+                add { _failOnDuplicates = src._failOnDuplicates; }
+                add { @Deprecated } before { @SuppressWarnings("unchecked") protected CollectionDeserializer withResolved(…) { … } }
+                doc fn withResolved
+                add { protected CollectionDeserializer withResolved(JsonDeserializer<?> dd, JsonDeserializer<?> vd, TypeDeserializer vtd, NullValueProvider nuller, Boolean unwrapSingle, Boolean failOnDuplicates) { … } } unlike fn withResolved: "a new overload with one more parameter and a fallback for subclasses; the old overload stays"
+            }
+        }
+    }
+    step "`EnumSetDeserializer` has the same fallback for subclasses, and its new overload is public like the old one. The old constructor takes the setting from the base instance, so `withDeserializer` keeps it." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/EnumSetDeserializer.java" {
+            in class EnumSetDeserializer {
+                replace {
+                    @SuppressWarnings("unchecked" )
+                    protected EnumSetDeserializer(EnumSetDeserializer base, JsonDeserializer<?> deser, NullValueProvider nuller, Boolean unwrapSingle) { $..old }
+                } => {
+                    protected EnumSetDeserializer(EnumSetDeserializer base, JsonDeserializer<?> deser, NullValueProvider nuller, Boolean unwrapSingle) { this(base, deser, nuller, unwrapSingle, base._failOnDuplicates); }
+                }
+                add {
+                    @SuppressWarnings("unchecked" )
+                    protected EnumSetDeserializer(EnumSetDeserializer base, JsonDeserializer<?> deser, NullValueProvider nuller, Boolean unwrapSingle, Boolean failOnDuplicates) {
+                        $..body
+                        _failOnDuplicates = failOnDuplicates;
+                    }
+                } {
+                    move { super(base); … _unwrapSingle = unwrapSingle; } to $body
+                }
+                add { @Deprecated } before { public EnumSetDeserializer withResolved(…) { … } }
+                doc fn withResolved
+                add { public EnumSetDeserializer withResolved(JsonDeserializer<?> deser, NullValueProvider nuller, Boolean unwrapSingle, Boolean failOnDuplicates) { … } }
+            }
+        }
+    }
+    step "`ArrayBlockingQueueDeserializer` only deprecates its old `withResolved` and does not override the new one. It loses the override through the fallback, but a queue is not a `Set`, so the check never applies." {
+        file "src/main/java/com/fasterxml/jackson/databind/deser/std/ArrayBlockingQueueDeserializer.java" {
+            add { @Deprecated }
+            doc fn withResolved
+        }
+    }
+}
+
+step "`testEnumIndexes` now accepts ordinal 31, which the new feature uses, and fails from ordinal 32. Before, it failed at 31 as an early warning. No bit is free now, so the next `DeserializationFeature` needs a wider mask." {
+    file "src/test/java/com/fasterxml/jackson/databind/cfg/DeserializationConfigTest.java" {
+        in fn testEnumIndexes {
+            replace { max >= 31 } => { max > 31 }
+            comment "31 is actually ok" => "// 31 (sign bit) is ok; 32 not"
+        }
+        comment "hit the limit" => "/* Test to verify that we don't overflow number of features; if we\n     * hit the limit, need to change implementation.\n     * NOTE: limit reached with 2.24 (no room for more features)\n      */"
+    }
+}
+
+step "The new tests prove the default and the check for `Integer`, `String`, and enum sets. They cover coerced values, `null`, aliases, custom element deserializers, and the comparator of an existing `TreeSet`. Object Id tests cover forward references and elements that wait behind them; for those they check the message but not the path. Single-value tests update an existing set with a duplicate and with a new value. Override tests turn the check on and off by property, and on by config override for `Set` and `EnumSet`. They also show that a property override reaches nested sets and leaves an `ArrayBlockingQueue` alone. No test covers a delegating Creator or a subclass that overrides `_tryToAddNull`." {
+    add file "src/test/java/com/fasterxml/jackson/databind/deser/jdk/SetDuplicateElements6177Test.java"
+}
+
+step "The 2.24.0 release notes announce the feature and its per-property override. The credits name the requester and the implementer of #6177." {
+    file "release-notes/VERSION-2.x" changed {
+        insert "#6177: Add `DeserializationFeature.FAIL_ON_DUPLICATE_SET_ELEMENTS`\n  (with per-property override `JsonFormat.Feature.FAIL_ON_DUPLICATE_SET_ELEMENTS`)\n (requested by @dpkass)\n (implemented by @wozhenbang2004)\n" before "#6309: Serializing an Enum whose"
+    }
+    file "release-notes/CREDITS-2.x" changed {
+        insert "\n@dpkass\n * Requested #6177: Add `DeserializationFeature.FAIL_ON_DUPLICATE_SET_ELEMENTS`\n  [2.24.0]\n\nKayokoi (@wozhenbang2004)\n * Implemented #6177: Add `DeserializationFeature.FAIL_ON_DUPLICATE_SET_ELEMENTS`\n  [2.24.0]\n" at end
+    }
+}

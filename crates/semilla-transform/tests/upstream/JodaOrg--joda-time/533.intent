@@ -1,0 +1,48 @@
+step "Russian period text now uses the singular noun for each value that ends in 1 but not in 11. `PeriodFormat.wordBased(new Locale(\"ru\"))` printed `21 лет` before and now prints `21 год`. The change covers all eight units, from years to milliseconds. The message also names 11, 12, 13 and 14 as errors, but the old patterns already printed these values correctly." {
+    step "The first pattern of each unit selects the singular noun, and the formatter uses the first pattern that matches the whole number. `^1$` matched only the value 1, so 21, 101 and 2001 fell through to the last form, the genitive plural. The new pattern accepts any digits before the final 1, and its lookahead `(?![0-9]*11$)` excludes 11, 111 and 1011. A negative value such as -21 still gets the last form, because no pattern accepts the minus sign." {
+        file "src/main/java/org/joda/time/format/messages_ru.properties" changed {
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.years.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.months.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.weeks.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.days.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.hours.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.minutes.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.seconds.regex="
+            replace "^1$" => "(?![0-9]*11$)[0-9]*1$" after "PeriodFormat.milliseconds.regex="
+        }
+    }
+    step "The second pattern of each unit selects the form for values that end in 2, 3 or 4, such as `22 года`. It now excludes 12, 13 and 14 with a lookahead at the start. The old lookbehind `(?<!1)` rejected the same values, so this part changes no output." {
+        file "src/main/java/org/joda/time/format/messages_ru.properties" changed {
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.years.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.months.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.weeks.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.days.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.hours.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.minutes.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.seconds.regex=^1$%"
+            replace "[0-9]*(?<!1)" => "(?![0-9]*(?:12|13|14)$)[0-9]*" after "PeriodFormat.milliseconds.regex=^1$%"
+        }
+    }
+}
+
+step "`TestPeriodFormat` now covers the Russian locale, which had no tests in this class. Only `test_wordBased_ru_regEx` contains values that the old patterns printed wrongly. The other seven tests record behavior that the pattern change does not affect." {
+    file "src/test/java/org/joda/time/format/TestPeriodFormat.java" {
+        step "`test_wordBased_ru_regEx` prints the same 24 values from 1 to 2001 for each of the eight units. The values 21, 101, 121 and 2001 must use the singular noun, and these assertions fail with the old patterns. The values 11 to 14, 111 and 112 must use the genitive plural. No assertion covers zero or a negative value." {
+            add fn test_wordBased_ru_regEx
+        }
+        step "Three tests print periods with eight units, one unit and two units. When a period has more than one unit, ` и ` must stand before the last one. All eight Russian tests use the new constant `RU` as the locale." {
+            add { private static final Locale RU = new Locale("ru"); }
+            add fn test_wordBased_ru_formatStandard
+            add fn test_wordBased_ru_FormatOneField
+            add fn test_wordBased_ru_formatTwoFields
+        }
+        step "Three tests parse Russian text. `1 год` and `1 час и 5 миллисекунд` must give the equal period. The English word in `2 дня and 5 минут` must cause an `IllegalArgumentException`." {
+            add fn test_wordBased_ru_parseOneField
+            add fn test_wordBased_ru_parseTwoFields
+            add fn test_wordBased_ru_checkRedundantSeparator
+        }
+        step "Two calls of `wordBased` with the Russian locale must return the same cached formatter." {
+            add fn test_wordBased_ru_cached
+        }
+    }
+}

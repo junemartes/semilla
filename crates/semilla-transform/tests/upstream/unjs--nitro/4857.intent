@@ -1,0 +1,106 @@
+step "Nitro no longer has the `winterjs` preset, the build target for the WinterJS runtime. This is a breaking change: `resolvePreset(\"winterjs\")` now returns `undefined`, so a build that asks for this preset gets no preset configuration. The message gives the reason: the upstream project is archived." {
+    step "The preset built one IIFE worker bundle from `base-worker` with inlined public assets. Its build hook removed the `nitro:server-main` plugin and the Node.js built-ins from the `external` list. All of this goes, with the `wasmer run` preview command." {
+        remove file "src/presets/winterjs/preset.ts"
+    }
+    step "The runtime entry answered the `fetch` events of a service worker script with `nitroApp.fetch`. Its polyfill made `Response` accept a `null` body and a missing `status`. Only this preset used the two files." {
+        remove file "src/presets/winterjs/runtime/winterjs.ts"
+        remove file "src/presets/winterjs/runtime/_polyfill.ts"
+    }
+    step "The generated preset list does not load the preset, so no name or detected provider can select it." {
+        file "src/presets/_all.gen.ts" {
+            remove { import _winterjs from "./winterjs/preset.ts"; }
+            remove { ..._winterjs }
+        }
+    }
+    step "The exact type `PresetName` rejects `\"winterjs\"`. `PresetNameInput` only loses the suggestion: its `(string & {})` member still accepts each string, so TypeScript does not report an old configuration." {
+        file "src/presets/_types.gen.ts" {
+            in type PresetName { remove { | "winterjs" } }
+            in type PresetNameInput { remove { | "winterjs" } }
+        }
+    }
+}
+
+step "`deno-deploy` is no longer an alias of the `deno-server` preset, but it still selects that preset. It is now the `stdName`, the provider name that the `std-env` package detects. The title says that the `deno-deploy` preset is removed, but an explicit `preset: \"deno-deploy\"` still builds `deno-server` with no warning." {
+    step "`resolvePreset` compares the requested name or the detected provider with `name`, `stdName`, and `aliases` in one list. Thus a build on Deno Deploy with no configured preset still gets `deno-server`, as before. The alias `deno` stays. The message says that `cloudflare_workers` resolves in the same way, but `resolvePreset` changes that name to `cloudflare-workers`, which matches no preset." {
+        file "src/presets/deno/preset.ts" {
+            replace { { aliases: [$a, "deno-deploy"], name: $n } } => { { name: $n, stdName: "deno-deploy", aliases: [$a] } }
+        }
+    }
+    step "`PresetName` loses `\"deno-deploy\"`, and `PresetNameInput` loses its three spellings. Code that assigns `\"deno-deploy\"` to a `PresetName` now fails the type check. A `preset` option still accepts it as a plain string." {
+        file "src/presets/_types.gen.ts" {
+            in type PresetName { remove { | "deno-deploy" } }
+            in type PresetNameInput { remove { | "deno-deploy" }; remove { | "denoDeploy" }; remove { | "deno_deploy" } }
+        }
+    }
+}
+
+step "A new unit test proves the detection on Deno Deploy. It mocks the `std-env` provider as `deno-deploy` and calls `resolvePreset` with an empty name, which must give `deno-server`. The mocked runtime is `node`, so the runtime fallback cannot give this result. No test covers an explicit `preset: \"deno-deploy\"`." {
+    add file "test/unit/preset-resolve-deno-deploy.test.ts"
+}
+
+step "The unit test for the `unenv` install, the package with the Node.js polyfills, no longer needs the `winterjs` preset. It builds with `standard` and `node: false`, which also turns on the Node.js compatibility aliases. The assertions stay: `unenv` is requested first for `node:process`, and no import of the checked Node.js modules stays in the output." {
+    file "test/unit/build-unenv.test.ts" {
+        step "`buildApp` takes an optional `node` value and passes it to `createNitro`. The other tests omit it, so they pass `undefined`." {
+            in fn buildApp {
+                add { node?: boolean } after { preset?: string }
+                add { node: opts.node } after { preset: opts.preset || "cloudflare-module" }
+            }
+        }
+        step "The test selects the runtime without Node.js by the option, not by a preset that implies it." {
+            replace { { preset: "winterjs" } } => { { preset: "standard", node: false } }
+        }
+    }
+}
+
+step "The tests of the `winterjs` preset go, and the shared preset suite `testNitro` loses each exception for it. For every other preset the same tests run with the same expected values." {
+    step "The removed suite ran the shared tests in WinterJS through the `wasmer` command. It could download `wasmer` when `DOWNLOAD_WASMER` was set, and it was skipped when no `wasmer` was found." {
+        remove file "test/presets/winterjs.test.ts"
+    }
+    file "test/tests.ts" {
+        step "The CORS rule test, the three runtime proxy tests, and the external proxy test have no skip condition now. They were skipped only for `winterjs`. The comments that described the WinterJS defects go with the conditions." {
+            rewrite { it.skipIf(ctx.preset === "winterjs") } => { it }
+            comment "silently drops `access-control-allow-methods`" => ""
+            comment "WinterJS drops the port when building the request URL" => ""
+            comment "WinterJS strips quotes from header values" => ""
+        }
+        step "The context flag `isIsolated` was true only for `winterjs`, so it goes. The storage test and the captured errors test now always run. The cache test is skipped only for `nitro-dev` on Windows." {
+            remove field isIsolated in interface Context
+            remove { isIsolated: ["winterjs"].includes(preset) }
+            rewrite { it.skipIf(ctx.isIsolated) } => { it }
+            replace { ctx.isIsolated || ($windowsDev) } => { $windowsDev }
+        }
+        step "`winterjs` leaves the list that sets `isWorker` and the pattern of presets that answer with the standard status text. It also leaves the skip conditions of the wasm tests and the Node.js compatibility test. The other presets in these conditions stay." {
+            in fn setupTest { remove { "winterjs" } }
+            replace { /deno|bun|winterjs/ } => { /deno|bun/ }
+            replace { ["cloudflare-worker", "winterjs"].includes(ctx.preset) } => { ctx.preset === "cloudflare-worker" }
+            comment "WinterJS itself runs as WebAssembly" => ""
+            replace { ["cloudflare-worker", "cloudflare-module-legacy", "winterjs"] } => { ["cloudflare-worker", "cloudflare-module-legacy"] }
+            comment "WinterJS has no Node.js compatibility layer" => ""
+        }
+    }
+}
+
+step "The documents follow the two removals, and the Deno Deploy guide is now a section of the Deno runtime page. The new note there is stricter than the code. It calls `deno_deploy` removed, but the name still resolves to `deno_server`." {
+    step "The provider page goes. The Deno runtime page takes its link, its shutdown warning, and its three setup steps, which stay word for word. The warning no longer recommends Cloudflare as the alternative. The note now says that `deno_deploy` has been removed and tells the reader to use `deno_server`." {
+        file "docs/2.deploy/10.runtimes/deno.md" changed {
+            replace ":read-more{to=\"/deploy/providers/deno-deploy\"}\n" => "[Deno Deploy](https://deno.com/deploy) runs the output of the `deno_server` preset.\n\n:read-more{title=\"Deno Deploy\" to=\"https://docs.deno.com/deploy/\"}\n\n::warning\nDeno Deploy will shut down in 2027 as the Deno team joins Cloudflare ([announcement](https://deno.com/blog/cloudflare)).\n::\n\n1. Create a new app on [Deno Deploy](https://console.deno.com) and link your GitHub repository.\n2. Set the **Build command** to build with the `deno_server` preset (for example, `NITRO_PRESET=deno_server npm run build`).\n3. Choose the **Dynamic** runtime configuration and set the **Entrypoint** to `.output/server/index.mjs`.\n\nEvery push to your repository will then trigger a new build and deployment.\n\n::note\nThe `deno_deploy` preset targeted Deno Deploy Classic, which shut down on July 20, 2026, and has been removed in Nitro v3. Use the `deno_server` preset instead.\n::\n"
+        }
+        remove file "docs/2.deploy/20.providers/deno-deploy.md"
+    }
+    step "The old address of the provider page redirects to the new section, so existing links still work." {
+        file "docs/.config/docs.yaml" changed {
+            insert "  \"/deploy/providers/deno-deploy\": \"/deploy/runtimes/deno#deno-deploy\"\n" before "  \"/deploy/providers/edgio\""
+        }
+    }
+    step "The migration table lists `deno_deploy` apart from `deno` and adds `winterjs` as removed. The text below it names only `deno` as an alias, says that `deployctl` is archived, and states that Nitro detects `deno_server` on Deno Deploy. Its guide link goes to the new section." {
+        file "docs/1.docs/99.migration.md" changed {
+            replace "| `deno` (Deno Deploy), `deno_deploy` | `deno_server`          |\n" => "| `deno` (Deno Deploy)         | `deno_server`                 |\n| `deno_deploy`                | `deno_server` (Deno Deploy Classic shut down) |\n| `winterjs`                   | Removed (WinterJS was archived upstream) |\n"
+            replace "2026. In v3, `deno` and `deno_deploy` are aliases of" => "2026, and `deployctl` is archived. In v3, `deno` is an alias of"
+            replace "(/deploy/providers/deno-deploy))." => "(/deploy/runtimes/deno#deno-deploy)), and Nitro auto-detects `deno_server` when building on Deno Deploy."
+        }
+    }
+    step "The two preset lists for coding agents no longer name `winterjs`." {
+        file ".agents/architecture.md" changed { delete ", `winterjs`" }
+        file ".agents/presets.md" changed { delete "- `winterjs/` — WinterJS\n" }
+    }
+}

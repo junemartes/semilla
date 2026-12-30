@@ -1,0 +1,223 @@
+step "Each logger now receives the time of a log message as a `std::chrono::system_clock::time_point` instead of a `time_t` in whole seconds. `base::Logger` is the interface behind each log file, and users can install their own. An existing logger that overrides only the `time_t` form still gets each message. A direct call of that form on a built-in file logger now writes nothing." {
+    step "`Logger::Write` gets a virtual `time_point` overload, and glog sends each message to this one. The `time_t` overload is deprecated and is no longer pure virtual. The compiler therefore accepts a logger that overrides neither overload, and such a logger loses each message." {
+        file "src/glog/logging.h" {
+            in class Logger {
+                replace {
+                    virtual void Write(bool force_flush, time_t timestamp, const char* message, size_t message_len) = 0;
+                } => {
+                    [[deprecated(
+                        "Logger::Write accepting a std::time_t timestamp is provided for "
+                        "compatibility purposes only. New code should implement the "
+                        "std::chrono::system_clock::time_point overload.")]] virtual void
+                    Write(bool force_flush, time_t timestamp, const char* message,
+                          size_t message_len);
+                    virtual void Write(bool force_flush,
+                                       const std::chrono::system_clock::time_point& timestamp,
+                                       const char* message, size_t message_len);
+                }
+            }
+        }
+    }
+    step "The default `time_point` overload converts the time to `time_t` and calls the old overload, which keeps old loggers working. Look twice at the default `time_t` overload: its body is empty and does not forward to the new one. A call of `GetLogger(severity)->Write` with a `time_t` still compiles, but a logger with only the new overload drops the message. No test covers either default." {
+        file "src/logging.cc" {
+            add {
+                void base::Logger::Write(bool /*force_flush*/, time_t /*timestamp*/, const char* /*message*/, size_t /*message_len*/) {}
+            } unlike fn Write: "the default body of the interface function, which was pure virtual before; the old function is the declaration in LogFileObject"
+            add {
+                void base::Logger::Write(bool force_flush, const std::chrono::system_clock::time_point& timestamp, const char* message, size_t message_len) { … }
+            }
+        }
+    }
+    step "The path from a log message to the log files carries the `time_point` with its fraction of a second. This includes the built-in file logger `LogFileObject` and the saved time of the first fatal message, which `ReprintFatalMessage` logs again." {
+        file "src/logging.cc" {
+            rewrite { time_t timestamp } => { const std::chrono::system_clock::time_point& timestamp }
+            replace { static time_t fatal_time; } => { static std::chrono::system_clock::time_point fatal_time; }
+            rewrite { $t.timestamp() } => { $t.when() }
+        }
+    }
+    step "The forced flush after a fatal message passes an empty `time_point`, the epoch, where it passed 0. A custom logger that overrides only the `time_t` overload still receives 0 on systems whose clock starts at the Unix epoch." {
+        file "src/logging.cc" {
+            replace { log_destination->logger_->Write(true, 0, "", 0) } => {
+                log_destination->logger_->Write(true, std::chrono::system_clock::time_point{}, "", 0)
+            }
+        }
+    }
+}
+
+step "`LogFileObject::Write` no longer reads the clock and uses the timestamp of the message for all its time decisions. That is the time when the message was created, not the time when it is written. A late or an old timestamp therefore changes when the file is flushed and when overdue logs are deleted." {
+    step "The timestamp now controls the periodic flush, the retry after a full disk, the log cleaner, and the `Running duration` line of the file header. Look twice at the forced flush after a fatal message, which passes the epoch. It sets the next flush time to shortly after 1970, so the next message with a real time flushes at once. While a full disk stops the writing, that call normally no longer ends the stop." {
+        file "src/logging.cc" {
+            in fn LogFileObject::Write {
+                remove { const auto now = std::chrono::system_clock::now(); }
+                rewrite { now } => { timestamp }
+            }
+        }
+    }
+    step "The date in the file name and in the header still comes from the timestamp in whole seconds. The code converts it to `time_t` for `gmtime_r` and `localtime_r`." {
+        file "src/logging.cc" {
+            in fn LogFileObject::Write {
+                add { std::time_t t = std::chrono::system_clock::to_time_t(timestamp); }
+                rewrite { &timestamp } => { &t }
+            }
+        }
+    }
+}
+
+step "`LogMessageTime`, the public type with the creation time of a message, stores and returns chrono values. Callers get `when()` and `gmtoffset()`, and the old `timestamp()` and `gmtoff()` are deprecated. All other accessors except `tm()` return values instead of references. Code that takes the address of a result no longer compiles." {
+    step "`when()` returns the full `time_point` of the message. `timestamp()` stays for old callers and converts that value to `std::time_t`." {
+        file "src/glog/logging.h" {
+            in struct LogMessageTime {
+                replace { const time_t& timestamp() const { return timestamp_; } } => {
+                    [[deprecated("Use LogMessageTime::when() instead.")]] std::time_t timestamp() const noexcept {
+                        return std::chrono::system_clock::to_time_t(when());
+                    }
+                }
+                add fn when
+            }
+        }
+    }
+    step "`gmtoffset()` returns the offset from GMT as `std::chrono::seconds`. `gmtoff()` stays for old callers and returns the same number as a `long`." {
+        file "src/glog/logging.h" {
+            in struct LogMessageTime {
+                replace { const long int& gmtoff() const { return gmtoffset_; } } => {
+                    [[deprecated("Use LogMessageTime::gmtoffset() instead.")]] long gmtoff() const noexcept {
+                        return gmtoffset_.count();
+                    }
+                }
+                add fn gmtoffset
+            }
+        }
+    }
+    step "The calendar accessors return `int` by value and are `noexcept`. `usec()` returns a `long` instead of a reference to `int32_t`. `tm()` still returns a reference and only becomes `noexcept`." {
+        file "src/glog/logging.h" {
+            in struct LogMessageTime {
+                rewrite { const int& $f() const { return $e; } } => { int $f() const noexcept { return $e; } } where $f != { (min) }
+                replace { const int&(min)() const { return $e; } } => { int(min)() const noexcept { return $e; } }
+                replace { const int32_t& usec() const { return usecs_; } } => { long usec() const noexcept { return usecs_.count(); } }
+                replace { const std::tm& tm() const { return $e; } } => { const std::tm& tm() const noexcept { return $e; } }
+            }
+        }
+    }
+    step "`timestamp_` holds a `time_point`, and `usecs_` and `gmtoffset_` hold chrono durations. The comment on `timestamp_` still says seconds, but the value now has the full precision of the clock. `time_struct_` is now `tm_` and starts zeroed." {
+        file "src/glog/logging.h" {
+            in struct LogMessageTime {
+                replace { std::tm time_struct_; } => { std::tm tm_{}; }
+                replace { time_t timestamp_; } => { std::chrono::system_clock::time_point timestamp_; }
+                replace { int32_t usecs_; } => { std::chrono::microseconds usecs_; }
+                comment "microseconds part" => ""
+                replace { long int gmtoffset_; } => { std::chrono::seconds gmtoffset_; }
+            }
+        }
+        file "src/glog/logging.h", "src/logging.cc" {
+            rename time_struct_ => tm_
+        }
+    }
+}
+
+step "The code that fills `LogMessageTime` works on chrono values, and this changes two results. A default-constructed object no longer has defined microseconds and GMT offset. The GMT offset can be one second wrong in time zones west of Greenwich." {
+    step "The default constructor becomes `= default`. It set each member to zero before. Now `usecs_` and `gmtoffset_` have no initializer, so `usec()` and `gmtoffset()` read indeterminate values on such an object." {
+        file "src/logging.cc" {
+            replace {
+                LogMessageTime::LogMessageTime() : time_struct_(), timestamp_(0), usecs_(0), gmtoffset_(0) {}
+            } => { LogMessageTime::LogMessageTime() = default; }
+        }
+    }
+    step "The constructor from a `time_point` stores the value directly and fills `tm_` in place. It takes over the body of the private helper `init`. The header still declares `init`, but no definition remains. The microseconds are still the part of the time after the last whole second." {
+        file "src/logging.cc" {
+            replace { LogMessageTime::LogMessageTime(std::chrono::system_clock::time_point now) { $..b } } => {
+                LogMessageTime::LogMessageTime(std::chrono::system_clock::time_point now) : timestamp_{now} { $..b }
+            }
+            in fn LogMessageTime::LogMessageTime {
+                remove { std::tm t; }
+                rewrite { &t } => { &tm_ }
+            }
+            inline fn init into { init(t, timestamp, now); } {
+                remove { time_struct_ = t; }
+                remove { timestamp_ = timestamp; }
+                replace {
+                    std::chrono::duration_cast<std::chrono::duration<int32, std::micro>>($d).count()
+                } => {
+                    std::chrono::duration_cast<std::chrono::microseconds>($d)
+                }
+                replace { CalcGmtOffset() } => { CalcGmtOffset(timestamp) }
+            }
+        }
+    }
+    step "`CalcGmtOffset` gets the whole seconds as a parameter, because `timestamp_` is no longer a `time_t`. Look twice at the subtraction: it now uses `timestamp_` with its fraction of a second, and `duration_cast` cuts toward zero. For UTC-5 and a time with a fraction, the result is -17999 seconds instead of -18000. Offsets of zero or more stay correct." {
+        file "src/glog/logging.h" {
+            move { void CalcGmtOffset(); } to after { void init(…); } {
+                replace { void CalcGmtOffset(); } => { void CalcGmtOffset(std::time_t t); }
+            }
+        }
+        file "src/logging.cc" {
+            replace { void LogMessageTime::CalcGmtOffset() { $..b } } => { void LogMessageTime::CalcGmtOffset(std::time_t t) { $..b } }
+            in fn LogMessageTime::CalcGmtOffset {
+                rewrite { &timestamp_ } => { &t }
+                remove { const long hour_secs = 3600; }
+                replace { gmtoffset_ = static_cast<long int>(timestamp_ - gmt_sec + (isDst ? hour_secs : 0)); } => {
+                    using namespace std::chrono_literals;
+                    gmtoffset_ = std::chrono::duration_cast<std::chrono::seconds>(
+                        timestamp_ - std::chrono::system_clock::from_time_t(gmt_sec) + (isDst ? 1h : 0h));
+                }
+            }
+        }
+    }
+}
+
+step "`LogMessage::time()` is the new name of the accessor for the time of a message. `getLogMessageTime()` stays as a deprecated inline function that returns `time()`." {
+    step "The definition in `logging.cc` gets the new name, and the header declares it. An old caller gets the same object and a deprecation warning." {
+        file "src/logging.cc" { rename fn getLogMessageTime => time }
+        file "src/glog/logging.h" {
+            replace { const LogMessageTime& getLogMessageTime() const; } => {
+                [[deprecated("Use LogMessage::time() instead.")]] const LogMessageTime&
+                getLogMessageTime() const {
+                    return time();
+                }
+
+                const LogMessageTime& time() const;
+            }
+        }
+    }
+    step "The private member `logmsgtime_` becomes `time_`. The log prefix, the sinks, and the custom prefix callback read the same values from it as before. The local `now` in `LogMessage::Init` becomes `const`." {
+        file "src/glog/logging.h", "src/logging.cc" { rename logmsgtime_ => time_ }
+        file "src/logging.cc" {
+            in fn LogMessage::Init { replace { auto now = $e; } => { const auto now = $e; } }
+        }
+    }
+}
+
+step "The tests use the new API. They prove that a custom logger with only the `time_point` overload receives messages. They do not cover a logger with only the `time_t` overload." {
+    step "`MyLogger` and `RecordDeletionLogger` override the `time_point` form of `Write`. `RecordDeletionLogger` passes the time unchanged to the logger that it wraps." {
+        file "src/logging_unittest.cc" {
+            in struct MyLogger {
+                replace { void Write(bool /* should_flush */, time_t /* timestamp */, const char* message, size_t length) override { $..b } } => {
+                    void Write(bool /* should_flush */, const std::chrono::system_clock::time_point& /* timestamp */, const char* message, size_t length) override { $..b }
+                }
+            }
+            in struct RecordDeletionLogger {
+                replace { time_t timestamp } => { const std::chrono::system_clock::time_point& timestamp }
+            }
+        }
+    }
+    step "The `gmtoff` test reads `time().gmtoffset()` and checks that the offset is between -12 and +14 hours. This is the same range as before. It is too wide to find an offset that is one second wrong." {
+        file "src/logging_unittest.cc" {
+            in fn TEST {
+                replace { long int nGmtOff = log_obj.getLogMessageTime().gmtoff(); } => { std::chrono::seconds nGmtOff = log_obj.time().gmtoffset(); }
+                add { using namespace std::chrono_literals; } after { long int nGmtOff = …; }
+                replace { const long utc_min_offset = -43200; } => { const std::chrono::hours utc_min_offset = -12h; }
+                replace { const long utc_max_offset = 50400; } => { const std::chrono::hours utc_max_offset = 14h; }
+            }
+        }
+    }
+}
+
+step "In `LogSink::send`, the guard around the deprecation pragmas tests `__GNUG__` instead of `__GNUC__`. Both are defined when GCC or Clang compiles C++, so the same pragmas apply." {
+    file "src/logging.cc" {
+        rewrite { __GNUC__ } => { __GNUG__ }
+        text "__GNUC__" => "__GNUG__"
+    }
+}
+
+step "A comment in `logging.h` spells `severity` correctly." {
+    file "src/glog/logging.h" { text "LOG(severtiy)" => "LOG(severity)" }
+}

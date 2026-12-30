@@ -1,0 +1,122 @@
+step "Fourteen Storybook pages of `packages/core` now register through `defineDemo`, the shared helper in `packages/_docs`. Each page keeps its name and its category in the sidebar. This step covers the eight pages with a live demo. Before, each of them built its own frame of demo and documentation and called `storiesOf` itself." {
+    step "Each demo component becomes the second argument of `defineDemo`. The first argument gives the page name, the category, the Markdown file, and the `module` of the story file. `defineDemo` renders the component in the `#demo` box and puts the documentation below it." {
+        file "packages/core/onStartTyping/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'onStartTyping', category: 'Sensors', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useBattery/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useBattery', category: 'Sensors', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useCssVar/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useCssVar', category: 'Browser', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useDebounce/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useDebounce', category: 'Utilities', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useDebounceFn/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useDebounceFn', category: 'Utilities', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useDeviceLight/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useDeviceLight', category: 'Sensors', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useDeviceOrientation/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useDeviceOrientation', category: 'Sensors', docs: require('./index.md'), module }, $demo) }
+        }
+        file "packages/core/useDevicePixelRatio/index.stories.tsx" {
+            replace { const Demo = $demo } => { defineDemo({ name: 'useDevicePixelRatio', category: 'Sensors', docs: require('./index.md'), module }, $demo) }
+        }
+    }
+    step "The direct `storiesOf` calls and the imports that the old pages needed go away. The pages import `defineDemo` and `html` instead. `html` is `String.raw`, so it returns the template text unchanged. Twenty-eight other pages of `packages/core` still call `storiesOf` directly." {
+        file "packages/core/onStartTyping/index.stories.tsx", "packages/core/useBattery/index.stories.tsx", "packages/core/useCssVar/index.stories.tsx", "packages/core/useDebounce/index.stories.tsx", "packages/core/useDebounceFn/index.stories.tsx", "packages/core/useDeviceLight/index.stories.tsx", "packages/core/useDeviceOrientation/index.stories.tsx", "packages/core/useDevicePixelRatio/index.stories.tsx" {
+            rewrite { storiesOf($c, module).add($n, () => Demo as any) } => { }
+            rewrite { import { storiesOf } from '@storybook/vue' } => { import { defineDemo, html } from '../../_docs' }
+            rewrite { import 'vue-tsx-support/enable-check' } => { }
+            rewrite { import { ShowDocs } from '../../_docs/showdocs' } => { }
+        }
+        file "packages/core/useCssVar/index.stories.tsx", "packages/core/useDebounce/index.stories.tsx", "packages/core/useDebounceFn/index.stories.tsx", "packages/core/useDeviceLight/index.stories.tsx", "packages/core/useDeviceOrientation/index.stories.tsx", "packages/core/useDevicePixelRatio/index.stories.tsx" {
+            rewrite { import Vue from 'vue' } => { }
+        }
+    }
+}
+
+step "The eight demos replace their JSX `render` functions with Vue template strings. The visible texts and controls stay the same. TypeScript does not check this markup, because it is now text in a string. The change adds no test for these pages, so open each demo once." {
+    step "The `onStartTyping` template keeps the two inputs. Only the first one has `ref=\"input\"`, so typing puts the focus there." {
+        file "packages/core/onStartTyping/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useBattery`, `useDeviceLight`, and `useDeviceOrientation` templates print the same values as formatted JSON. In `useBattery` and `useDeviceOrientation`, `</pre>` is now on its own line. Their `<pre>` source therefore has a line break and spaces after the JSON." {
+        file "packages/core/useBattery/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+        file "packages/core/useDeviceLight/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+        file "packages/core/useDeviceOrientation/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useCssVar` template binds the button with `@click=\"switchColor\"` and prints `color` in the sample text. The paragraph keeps `ref=\"el\"`, the element whose `--color` variable the demo changes." {
+        file "packages/core/useCssVar/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useDebounce` template binds the text field with `v-model`. Look twice at `v-model=\"input\"\"`: the attribute has one double quote too many. The type `Inject`, which described `this` for the old `render`, goes away." {
+        file "packages/core/useDebounce/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useDebounceFn` template passes `clickedFn` directly to `@click`. The handler now receives the click event, but it takes no parameter and ignores it. The type `Inject` for the old `render` goes away here too." {
+        file "packages/core/useDebounceFn/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useDevicePixelRatio` template prints `pixelRatio` after the same bold label." {
+        file "packages/core/useDevicePixelRatio/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+}
+
+step "Two demos also change their `setup` function. The pull request text does not name these edits." {
+    step "The `useDebounce` demo no longer passes `{ lazy: true }` to the `watch` that counts updates. The counter now relies on the default of `watch`. Code in this repository that needs a first run at once, such as `useTitle`, passes `immediate: true`. The count therefore still starts at 0." {
+        file "packages/core/useDebounce/index.stories.tsx" {
+            replace { watch($source, () => { $count }, { lazy: true }) } => { watch($source, () => $count) }
+        }
+    }
+    step "The `useDeviceOrientation` demo names the four refs that it returns. Before, it returned the full result of `useDeviceOrientation()`. That result has exactly these four refs, so the template gets the same values." {
+        file "packages/core/useDeviceOrientation/index.stories.tsx" {
+            replace { return $call } => {
+                const { isAbsolute, alpha, beta, gamma } = $call
+                return { isAbsolute, alpha, beta, gamma }
+            }
+        }
+    }
+}
+
+step "Six pages that show only documentation also move to `defineDemo`: `useEventListener`, `useEventSource`, `useLocalStorage`, `useSessionStorage`, `useWebSocket`, and `useWebWorker`. A reader of the pages sees the same content as before. The checklist of the pull request does not name `useSessionStorage`." {
+    file "packages/core/useEventListener/index.stories.tsx", "packages/core/useEventSource/index.stories.tsx", "packages/core/useLocalStorage/index.stories.tsx", "packages/core/useSessionStorage/index.stories.tsx", "packages/core/useWebSocket/index.stories.tsx", "packages/core/useWebWorker/index.stories.tsx" {
+        step "Each page calls `defineDemo` with no component. The helper then leaves out the `#demo` box and shows only the Markdown file. The page name and the category stay the same." {
+            rewrite { storiesOf($category, module).add($name, () => Demo as any) } => {
+                defineDemo({ name: $name, category: $category, docs: require('./index.md'), module })
+            }
+            rewrite { import { storiesOf } from '@storybook/vue' } => { import { defineDemo } from '../../_docs' }
+        }
+        step "The local `Demo` components go away. They only rendered the documentation, which `defineDemo` now does. The imports that this code needed go away too." {
+            rewrite { const Demo = … } => { }
+            rewrite { import 'vue-tsx-support/enable-check' } => { }
+            rewrite { import Vue from 'vue' } => { }
+            rewrite { import { defineComponent } from 'vue-demi' } => { }
+            rewrite { import { ShowDocs } from '../../_docs/showdocs' } => { }
+        }
+    }
+}

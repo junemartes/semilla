@@ -1,0 +1,19 @@
+step "Applications on Logback 1.6.x get their own module, `metrics-logback16`, with an `InstrumentedAppender` that measures the rate of log events for each level. The appender code is the same as in `metrics-logback15`; only the package name differs. The change does not add the module to `metrics-bom`, the project's list of managed versions, which has an entry for `metrics-logback15`. A user who imports that BOM must still give a version for `metrics-logback16`." {
+    step "The class is in the new package `io.dropwizard.metrics5.logback16`, so a Logback configuration must name it there. Each event marks the meter `all` and the meter of its level: trace, debug, info, warn, or error. An event with any other level marks only `all`. With no constructor argument, the system property `metrics.logback.registry` names the shared registry, and the default name is `logback-metrics`." {
+        add file "metrics-logback16/src/main/java/io/dropwizard/metrics5/logback16/InstrumentedAppender.java" unlike file "metrics-logback15/src/main/java/io/dropwizard/metrics5/logback15/InstrumentedAppender.java": "the file is a copy with a new package line; the next statement copies the class, and this one adds only the package line and the same imports"
+        copy class InstrumentedAppender in file "metrics-logback15/src/main/java/io/dropwizard/metrics5/logback15/InstrumentedAppender.java" to InstrumentedAppender in file "metrics-logback16/src/main/java/io/dropwizard/metrics5/logback16/InstrumentedAppender.java"
+    }
+    step "The Maven build file sets `logback-core` and `logback-classic` to 1.6.3. The Java module name is `io.dropwizard.metrics5.logback16`. The file excludes `slf4j-api` from the `metrics-core` dependency, as `metrics-logback15` does. Apart from the Logback version and the names with `15` or `1.5.x`, the two build files are equal." {
+        add file "metrics-logback16/pom.xml"
+    }
+    step "The parent build lists the module among its default modules, so a full build of the project compiles and tests it." {
+        file "pom.xml" changed {
+            insert "        <module>metrics-logback16</module>\n" after "        <module>metrics-logback15</module>\n"
+        }
+    }
+}
+
+step "The tests prove that one event at each of the five levels adds one to `all` and one to the meter of its level. They also prove that the appender uses a registry given by name, the default registry, and the registry from the system property. They are the tests of `metrics-logback15` in the new package. `usesRegistryFromProperty` sets `metrics.logback.registry` and never clears it. `usesDefaultRegistry` then fails if it runs later in the same JVM, because the appender uses the registry that the property names. No test covers an event with a different level." {
+    add file "metrics-logback16/src/test/java/io/dropwizard/metrics5/logback16/InstrumentedAppenderTest.java" unlike file "metrics-logback15/src/test/java/io/dropwizard/metrics5/logback15/InstrumentedAppenderTest.java": "the file is a copy with a new package line; the next statement copies the class, and this one adds only the package line and the same imports"
+    copy class InstrumentedAppenderTest in file "metrics-logback15/src/test/java/io/dropwizard/metrics5/logback15/InstrumentedAppenderTest.java" to InstrumentedAppenderTest in file "metrics-logback16/src/test/java/io/dropwizard/metrics5/logback16/InstrumentedAppenderTest.java"
+}

@@ -1,0 +1,39 @@
+step "A program that writes a ZIP archive can now switch between deflate and store from one entry to the next. Before, the option `zip:compression` could set the method only before the open. Two new public functions set the method for the files and folders whose headers are written later. After an entry, the program must first call `archive_write_finish_entry`, or the call returns `ARCHIVE_FATAL` and the archive accepts no more entries." {
+    step "The public header declares both functions. Each takes only the archive handle and returns a libarchive status code. No manual page describes them." {
+        file "libarchive/archive.h" {
+            add { __LA_DECL int archive_write_zip_set_compression_deflate(struct archive *); }
+            add { __LA_DECL int archive_write_zip_set_compression_store(struct archive *); }
+        }
+    }
+    step "`archive_write_zip_set_compression_deflate` selects deflate, which is already the default in a build with zlib. It accepts a write handle before the open or between two entries. If the format is not ZIP, it sets an error and returns `ARCHIVE_FATAL`, but the handle stays usable. A build without zlib returns `ARCHIVE_FAILED` with the error \"deflate compression not supported\"." {
+        file "libarchive/archive_write_set_format_zip.c" {
+            add fn archive_write_zip_set_compression_deflate
+        }
+    }
+    step "`archive_write_zip_set_compression_store` selects store, which writes the data without compression. It accepts the same states and also requires the ZIP format, but it does not need zlib. Look twice at its `archive_check_magic` call, which passes the name of the deflate function. The error for a wrong handle type or state therefore names the wrong function." {
+        file "libarchive/archive_write_set_format_zip.c" {
+            add fn archive_write_zip_set_compression_store
+        }
+    }
+}
+
+step "A new test proves that entries are stored without compression when the program calls the store function before each header. No test covers a switch between the two methods, the deflate function, or the error returns. Only the CMake build lists the new test file, so the Automake test build is at risk." {
+    step "The new test file takes its CRC function and its two integer readers unchanged from `test_write_format_zip_no_compression.c`. Its license header names a different author." {
+        add file "libarchive/test/test_write_zip_set_compression_store.c"
+        copy fn bitcrc32 in file "libarchive/test/test_write_format_zip_no_compression.c" to bitcrc32 in file "libarchive/test/test_write_zip_set_compression_store.c"
+        copy fn i2 in file "libarchive/test/test_write_format_zip_no_compression.c" to i2 in file "libarchive/test/test_write_zip_set_compression_store.c"
+        copy fn i4 in file "libarchive/test/test_write_format_zip_no_compression.c" to i4 in file "libarchive/test/test_write_zip_set_compression_store.c"
+    }
+    step "The test writes one file and one folder, as the old test does. Instead of the option `zip:compression=store`, it calls the store function before each header. It ends each entry with `archive_write_finish_entry`, which makes the next store call legal. It ignores the results of these calls, but the copied checks still expect method 0 and the plain file data." {
+        copy fn test_write_format_zip_no_compression in file "libarchive/test/test_write_format_zip_no_compression.c" to test_write_zip_set_compression_store in file "libarchive/test/test_write_zip_set_compression_store.c" {
+            remove { assertA(0 == archive_write_set_options(a, "zip:compression=store")); }
+            rewrite { assertEqualIntA(a, 0, archive_write_header(a, entry)); } => { archive_write_zip_set_compression_store(a); assertEqualIntA(a, 0, archive_write_header(a, entry)); }
+            rewrite { archive_entry_free(entry); } => { archive_entry_free(entry); archive_write_finish_entry(a); }
+        }
+    }
+    step "The CMake list of test sources gets the new file, but the list in `Makefile.am` does not. The Automake rule for `list.h`, the table of tests, still collects the names from all `test_*.c` files. That test program then refers to a function that it does not compile, so expect a link error." {
+        file "libarchive/test/CMakeLists.txt" changed {
+            insert "    test_write_zip_set_compression_store.c\n" after "    test_write_format_zip_no_compression.c\n"
+        }
+    }
+}

@@ -1,0 +1,72 @@
+step "With `grid: true`, Autoprefixer now translates `grid-area` to the `-ms-` grid properties of IE and Edge. Before, it left `grid-area` without a prefix. Only positive line numbers and `span N` are translated, so `grid-area: header` still gets no `-ms-` property. Look twice at a rule with a translated `grid-row` before `grid-area`: `grid-area` then gets no `-ms-` property, although it overrides `grid-row` in CSS." {
+    step "`grid-area` joins the properties that need a prefix in browsers with the old grid. `lib/prefixes.js` registers the class `GridArea` as its hack, which is the code that replaces the default prefixing of a property. When a project no longer needs these prefixes, Autoprefixer does not remove the `-ms-grid-*` lines above a `grid-area`." {
+        file "data/prefixes.js" { add { 'grid-area' } after { 'grid-column' } }
+        file "lib/prefixes.js" { add { Declaration.hack(require('./hacks/grid-area')); } }
+    }
+    step "For `-ms-`, `insert` writes up to four declarations above `grid-area`: row, row span, column, and column span. It omits each part that it cannot calculate. It writes nothing when the rule already has `-ms-grid-row` at any place. The guard misses a result with only a column, as for `auto / 2`: a second run writes the column again, and no test covers that." {
+        add file "lib/hacks/grid-area.js" unlike { return super . insert ( decl … ) }: "the usual call of the parent for a prefix other than -ms-; the removed method called it for each prefix"
+    }
+}
+
+step "`grid-row` and `grid-column` now also translate two line numbers and a leading span. `1 / 3` gives start 1 and span 2; before, it got no prefix. `span 2 / 5` gives start 3 and span 2; before, the whole value went into the `-ms-` property. Some values lose their output: `auto / span 2` gave a start and a span before, and now gives nothing." {
+    step "The class `GridStart` in `grid-start.js` now handles only `grid-row-start` and `grid-column-start`. Its three methods that split `N / span M` go away, because only the two shorthands used them." {
+        file "lib/hacks/grid-start.js" {
+            remove { 'grid-row' }
+            remove { 'grid-column' }
+            remove fn insert
+            remove fn set
+            remove fn splitValue
+        }
+    }
+    step "A new hack, also with the class name `GridStart`, takes the two shorthands. It writes the start before the span; the old code wrote the span first. It writes nothing when the rule already has the same `-ms-` property at any place, so `grid-column: 3` after `grid-area: 1 / 1` is not translated. `grid-row: 1 / 3` is translated, but `lib/processor.js` still warns that IE supports only `/` with `span`." {
+        add file "lib/hacks/grid-row-column.js" unlike { return super . insert ( decl … ) }: "the usual call of the parent for a prefix other than -ms-; the removed method called it for each prefix"
+        file "lib/prefixes.js" { add { Declaration.hack(require('./hacks/grid-row-column')); } }
+    }
+}
+
+step "Both hacks share `grid-shorthand.js`, which turns a shorthand value into a start line and a span. `false` stands for a part that has no translation." {
+    step "`parse` splits the value at each `/` into lists of words. It ignores strings and functions, so `\"custom-ident\"` and `var(--x)` give an empty list." {
+        add file "lib/hacks/grid-shorthand.js"
+        file "lib/hacks/grid-shorthand.js" { add fn parse }
+    }
+    step "`convert` accepts one positive integer as a line, or `span` with a positive integer as a span. Names, `auto`, and negative lines such as `-1` give `[false, false]`." {
+        file "lib/hacks/grid-shorthand.js" { add fn convert }
+    }
+    step "`translate` combines a start and an end value. A start line with no end gives only the start, but an end that `convert` rejects, as in `1 / -1`, gives nothing. The code does not check the order of the lines: `3 / 1` gives the span -2, and `span 3 / 2` gives the start -1. No test covers these three values." {
+        file "lib/hacks/grid-shorthand.js" { add fn translate }
+    }
+}
+
+step "The tests fix the exact `-ms-` output for the three shorthands." {
+    step "The `grid-area` case covers spans at the end, spans at the start, line numbers, omitted values, and a quoted name that gets no prefix." {
+        add file "test/cases/grid-area.css"
+        add file "test/cases/grid-area.out.css"
+    }
+    step "The case uses the test instance with `grid: true`. It runs only in the test `prevents doubling prefixes`, which compares the output after two runs. No test checks it after one run. The test `removes unnecessary prefixes` skips it: the cleanup does not remove the `-ms-grid-*` lines above a `grid-area`." {
+        file "test/autoprefixer.test.js" {
+            replace { name === 'grid' } => { name === 'grid' || name === 'grid-area' }
+            in const COMMONS { add { 'grid-area' } after { 'grid' } }
+            add { if (type === 'grid-area') continue; }
+        }
+    }
+    step "The `grid` case now covers `grid-column: 1 / 3` and `grid-row: span 2 / 5`. With the default `grid: false`, the expected output keeps both without a prefix." {
+        file "test/cases/grid.css" changed {
+            insert ".d {\n    grid-column: 1 / 3;\n    grid-row: span 2 / 5;\n}\n\n" before ".webkit {"
+        }
+        file "test/cases/grid.disabled.css" changed {
+            insert ".d {\n    grid-column: 1 / 3;\n    grid-row: span 2 / 5;\n}\n\n" before ".webkit {"
+        }
+        file "test/cases/grid.out.css" changed {
+            insert ".d {\n    -ms-grid-column: 1;\n    -ms-grid-column-span: 2;\n    grid-column: 1 / 3;\n    -ms-grid-row: 3;\n    -ms-grid-row-span: 2;\n    grid-row: span 2 / 5;\n}\n\n" before ".webkit {"
+        }
+    }
+    step "The expected output for `grid-column: 1 / span 3` changes its order: `-ms-grid-column` now comes before `-ms-grid-column-span`." {
+        file "test/cases/grid.out.css" changed {
+            replace "    -ms-grid-column-span: 3;\n    -ms-grid-column: 1;\n" => "    -ms-grid-column: 1;\n    -ms-grid-column-span: 3;\n"
+        }
+    }
+}
+
+step "The size limit for the built `autoprefixer.js` goes from 240 KB to 242 KB." {
+    file "package.json" changed "240 KB" => "242 KB"
+}

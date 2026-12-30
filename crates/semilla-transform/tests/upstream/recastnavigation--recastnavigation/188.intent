@@ -1,0 +1,61 @@
+step "The unit tests of Recast, the library that builds navigation meshes, grow from one test case (`rcVdot`) to 26. They now check the math helpers and the first build stages, from the bounds of the input to the rasterized triangles. No test covers an allocation failure. No test reaches the filter, region, contour, or mesh stages." {
+    file "Tests/Recast/Tests_Recast.cpp" {
+        step "These tests check the scalar helpers with small integers. `rcSwap` must exchange its two arguments. `rcMin` and `rcMax` must give the same result for both argument orders. `rcClamp` must return the near limit for a value outside the range, and the value itself inside it." {
+            add { TEST_CASE("rcSwap") { … } }
+            add { TEST_CASE("rcMin") { … } }
+            add { TEST_CASE("rcMax") { … } }
+            add { TEST_CASE("rcAbs") { … } }
+            add { TEST_CASE("rcSqr") { … } }
+            add { TEST_CASE("rcClamp") { … } }
+            add { TEST_CASE("rcSqrt") { … } }
+        }
+        step "These tests check the products, the sum, and the difference of 3D vectors. The cross product of a vector with itself must be zero. The dot product with the zero vector must be zero. `rcVmad` must scale only its second vector: with scale 0 the result is the first vector." {
+            add { TEST_CASE("rcVcross") { … } }
+            add { SECTION("Dot zero vector with anything is zero") { … } }
+            add { TEST_CASE("rcVmad") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVadd") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVsub") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "`rcVmin` and `rcVmax` must choose each component on its own and write the result into their first argument. The tests use mixed vectors and vectors where one side wins in all components. `rcVcopy` must overwrite the destination and leave the source unchanged." {
+            add { TEST_CASE("rcVmin") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVmax") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVcopy") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "The distance from a vector to the zero vector must equal its magnitude, and `rcVdistSqr` must give the square of that. `rcVnormalize` must scale (3, 3, 3) to length 1. No test normalizes a zero vector, for which the function divides by zero." {
+            add { TEST_CASE("rcVdist") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVdistSqr") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcVnormalize") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "These tests check the setup of a heightfield, a grid whose cells hold spans, the solid height ranges. `rcCalcBounds` must return the limits of each axis. `rcCalcGridSize` must use the x and z extents: 1 by 3 units with cell size 1.5 give 1 by 2 cells. `rcCreateHeightfield` must copy its inputs, allocate `spans`, and leave `pools` and `freelist` empty." {
+            add { TEST_CASE("rcCalcBounds") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcCalcGridSize") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcCreateHeightfield") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "These tests use a flat triangle and its copy with the reverse vertex order, which faces down and is not walkable. `rcMarkWalkableTriangles` must change only the area ID, the number for the surface type, of a walkable triangle. `rcClearUnwalkableTriangles` must change only the area ID of an unwalkable one. Both must treat a slope equal to the maximum as unwalkable, which a flat triangle with a limit of 0 degrees checks." {
+            add { TEST_CASE("rcMarkWalkableTriangles") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcClearUnwalkableTriangles") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "`rcAddSpan` must store a first span in an empty cell. A span that touches an existing span must merge with it. A span that touches one span below and one above must join all three into one. Every span has area ID 42, so no test shows which ID wins when the IDs differ." {
+            add { TEST_CASE("rcAddSpan") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+        step "One test rasterizes a flat triangle with `rcRasterizeTriangle` on a grid of 2 by 2 cells. The other passes two triangles with area IDs 1 and 2 to each of the three `rcRasterizeTriangles` overloads: `int` indices, `unsigned short` indices, and a plain vertex list. All three overloads must give the same spans on a grid of 2 by 4 cells. Each covered cell must hold one span from 0 to 1 with the area ID of its triangle. A cell that a triangle touches only at a corner must stay empty." {
+            add { TEST_CASE("rcRasterizeTriangle") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+            add { TEST_CASE("rcRasterizeTriangles") { … } } after { { SECTION("Dot normalized vector with itself") { … } } }
+        }
+    }
+}
+
+step "`rcMarkWalkableTriangles` now names its vertex count parameter `nv` and passes it to `rcIgnoreUnused`, an empty function that silences the warning for an unused parameter. Before, the definition had the name in a comment. The function still does not use the count, so callers get the same result. `rcClearUnwalkableTriangles` keeps the commented name." {
+    file "Recast/Source/Recast.cpp" {
+        in fn rcMarkWalkableTriangles {
+            replace { $verts, int /*nv*/, $tris } => { $verts, int nv, $tris }
+            add { rcIgnoreUnused(nv); } after { rcIgnoreUnused(ctx); }
+        }
+    }
+}
+
+step "The API comment of `rcFilterLowHangingWalkableObstacles` now spells \"neighbor\" correctly. The same line still has the wrong parameter name `walkableClimp`; the parameter is `walkableClimb`." {
+    file "Recast/Include/Recast.h" {
+        text "neihbor" => "neighbor"
+    }
+}

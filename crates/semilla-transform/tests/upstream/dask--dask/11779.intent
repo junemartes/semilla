@@ -1,0 +1,7 @@
+step "`dask.array` now declares its public names in `__all__`: the 290 names that its first `try` block imports, in the same order. Dask ships a `py.typed` file, so strict type checkers treat a name that a module only imports as private unless `__all__` lists it. `from dask.array import *` now binds only these names. Before, it bound every module name with no leading underscore, such as `importlib`, `warnings`, and `ARRAY_EXPR_ENABLED`. Direct access and imports by name do not change." {
+    step "The list is static, so it is the same with and without `array.query-planning`, the option that selects the expression-based arrays. With the option on, every listed name still exists, but many are stubs that raise `NotImplementedError` when called. `elemwise`, which this module imports only in that mode, is not in the list, so a star import no longer binds it. No test catches a later import that the list omits." {
+        file "dask/array/__init__.py" {
+            add const __all__
+        }
+    }
+}

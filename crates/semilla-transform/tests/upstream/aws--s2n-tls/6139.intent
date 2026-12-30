@@ -1,0 +1,81 @@
+step "An application can now set the maximum plaintext size of the TLS records that it sends, once for a whole config. Before, it could choose one of two presets on each connection, or negotiate a smaller length with the peer. The new C function is `s2n_config_set_max_fragment_length`. Look twice at servers: after a server accepts a length that its client requests, it can send more than the configured value." {
+    step "The setter accepts 1 to 16384 bytes and stores the value in the config. A NULL config fails with `S2N_ERR_NULL`. The value 0 fails with `S2N_ERR_FRAGMENT_LENGTH_TOO_SMALL`, and a value above 16384 fails with `S2N_ERR_FRAGMENT_LENGTH_TOO_LARGE`. A failed call keeps the stored value, and the setter cannot return the config to the unset state." {
+        file "tls/s2n_config.c" {
+            add { #include "tls/s2n_record.h" } after { #include "tls/s2n_ktls.h" }
+            add fn s2n_config_set_max_fragment_length
+        }
+    }
+    step "The public header declares the function. Its comment says that a connection uses the smaller of the configured and the negotiated length. The code does not always do this on a server: `s2n_client_max_frag_len_recv` replaces the configured length with the negotiated one. For example, a server configured for 1024 bytes sends up to 4096 bytes after it accepts a client request for 4096." {
+        file "api/s2n.h" {
+            add { S2N_API extern int s2n_config_set_max_fragment_length(struct s2n_config *config, uint16_t max_fragment_length); } after { S2N_API extern int s2n_config_accept_max_fragment_length(struct s2n_config *config); }
+        }
+    }
+    step "The config field `max_fragment_length` holds the value. In a new config it is 0, which means that the application set no limit." {
+        file "tls/s2n_config.h" {
+            in struct s2n_config { add field max_fragment_length }
+        }
+    }
+    step "`s2n_connection_set_config` copies a nonzero value to the connection, limited by a length that is already negotiated. A value of 0 keeps the current length of the connection, also when an earlier config set it. The last call wins: a config limit replaces an earlier `s2n_connection_prefer_throughput` or `s2n_connection_prefer_low_latency`, and a later one replaces the limit. A change to the config after this call does not reach the connection until `s2n_connection_wipe` applies the config again. The copy runs before later checks that can fail, so a failed call can still change the length of the connection." {
+        file "tls/s2n_connection.c" {
+            in fn s2n_connection_set_config {
+                add { if (config->max_fragment_length > 0) { … } }
+            }
+        }
+    }
+}
+
+step "Rust applications get the same setting as `config::Builder::set_max_fragment_length`. The Rust `Connection::new` selects 16 KB records, and a later `set_config` with this limit replaces that default. This is the opt-out that the pull request wants. The method checks nothing itself: it returns the C error for 0 or for a value above 16384." {
+    file "bindings/rust/extended/s2n-tls/src/config.rs" {
+        in impl { Builder } { add fn set_max_fragment_length }
+    }
+}
+
+step "The C unit tests check the setter, the copy to a connection, the negotiated limit, and the size of the encrypted records. They prove that NULL, 0, and 16385 fail, and that 1, 1024, and 16384 are stored. A connection gets the configured 1024 bytes, or the default length when the config has no limit. With 16384 configured and 512 negotiated, both peers use 512. No test configures a value below the negotiated one, so the server case above is not tested. When TLS 1.3 is fully supported, a server with a limit of 8000 sends 24000 bytes, and each record must have a length of 8017. The extra 17 bytes are the authentication tag and the content type." {
+    file "tests/unit/s2n_config_test.c" {
+        in fn main {
+            add {
+                /* Test s2n_config_set_max_fragment_length */
+                { … };
+            } before { END_TEST(); }
+        }
+    }
+}
+
+step "The Rust test proves that the limit wins over the 16 KB default of the bindings. For the limits 1, 1024, 8000, and 16384, a TLS 1.3 server sends 16384 bytes. The first record must be exactly 17 bytes longer than the limit. The test does not cover a rejected value." {
+    file "bindings/rust/extended/s2n-tls/src/connection.rs" {
+        in mod tests {
+            in use { crate::{ security::Policy, testing::{build_config, config_builder, LIFOSessionResumption, SniTestCerts, TestPair}, } } { add { CertKeyPair, InsecureAcceptAllCertificatesHandler } after { config_builder } }
+            add fn set_max_fragment_length
+        }
+    }
+}
+
+step "The usage guide now treats the size of sent records and of received records in two separate sections, and it describes the new function." {
+    step "The new introduction says that a higher maximum has other tradeoffs than a lower one. The section on sending gives the C default as 8 KB, for historical reasons. Before, the guide gave no number and called the default a reasonable balance. The guide does not mention the 16 KB default of the Rust bindings." {
+        file "docs/usage-guide/topics/ch08-record-sizes.md" changed {
+            replace "## Throughput vs Latency\n" => "The TLS protocol includes a record protocol, which specifies how to chunk TLS messages and\napplication data. A higher maximum record size has different tradeoffs than a lower\nmaximum record size in s2n-tls. For this reason, s2n-tls has several different APIs\nfor configuring this value.\n\n## Sending data\n"
+            replace "which experimentation\nhas suggested provides a reasonable balance of performance and throughput." => "of 8kb for historical reasons."
+            insert "max " before "record size, which\nminimizes"
+            insert "max " before "record size, which\nallows"
+        }
+    }
+    step "The guide says that `s2n_config_set_max_fragment_length()` limits the plaintext, so the encrypted record is slightly larger. It also says that the limit changes how much memory s2n-tls allocates." {
+        file "docs/usage-guide/topics/ch08-record-sizes.md" changed {
+            replace "These options only affect the size of the records that s2n-tls sends, not the behavior\nof the peer." => "`s2n_config_set_max_fragment_length()` controls the maximum plaintext fragment that can be sent.\nThe corresponding encrypted record carrying this fragment will be sized slightly larger than\nthe max_fragment_length, due to encryption and record protocol overhead.\nThis API will also change how much memory s2n-tls allocates internally."
+        }
+    }
+    step "The section on receiving says that no send setting limits the received records, which can hold 2^14 bytes of plaintext. It now names the RFC 6066 extension that carries the request of a client for a smaller length. An s2n-tls server still ignores this request by default. The guide no longer says that a client obeys the length when the server accepts it, but the client code still does." {
+        file "docs/usage-guide/topics/ch08-record-sizes.md" changed {
+            replace "## Maximum Fragment Length\n" => "##  Receiving data\n"
+            replace "The maximum number of bytes that can be sent in a TLS record is called the \"maximum fragment length\",\nand is set to 2^14 bytes by default. Regardless of the maximum record size that s2n-tls\nuses when sending, it may receive records containing up to 2^14 bytes of plaintext." => "s2n-tls may receive records containing up to 2^14 bytes of plaintext regardless of any settings\nfor sending data."
+            replace "A client can request a lower maximum fragment length by calling `s2n_config_send_max_fragment_length()`,\nreducing the size of TLS records sent and providing benefits similar to `s2n_connection_prefer_low_latency()`.\nHowever, many TLS servers either ignore these requests or handle them incorrectly, so a client should\nnever assume that a lower maximum fragment length will be honored. If a server accepts the requested\nmaximum fragment length, the client will respect that maximum when sending." => "A client can call `s2n_config_send_max_fragment_length()` to indicate a lower preferred\nmaximum plaintext size to the peer, and reduce the maximum size of TLS records sent. Specifically,\nit does this through the RFC 6066 defined maximum fragment length extension, which standardizes\nseveral maximum plaintext lengths. This RFC was designed to negotiate small record sizes for\nmemory-constrained clients. However, many TLS servers either ignore this extension or\nhandle it incorrectly, so a client should not assume that its requested maximum plaintext\nfragment length will be honored."
+            replace "requested maximum fragment length.\nIf `s2n_config_accept_max_fragment_length()` is called, the server will respect the client's requested\nmaximum fragment length when sending, but will not reject client records with a larger fragment size." => "requested maximum plaintext fragment length.\nCall `s2n_config_accept_max_fragment_length()` to make an s2n-tls server respect a client's\nmaximum plaintext fragment length when sending data. This setting will not make a server reject\nclient records with a larger fragment size."
+        }
+    }
+    step "A negotiated length also overrides the new config function, as it does for the two connection presets. On a server this is true even when the configured value is smaller than the negotiated one." {
+        file "docs/usage-guide/topics/ch08-record-sizes.md" changed {
+            insert "plaintext " before "fragment length is negotiated"
+            replace "`s2n_connection_prefer_throughput()` and `s2n_connection_prefer_low_latency()`." => "`s2n_connection_prefer_throughput()`, `s2n_connection_prefer_low_latency()`, and\n`s2n_config_set_max_fragment_length()`."
+        }
+    }
+}

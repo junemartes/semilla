@@ -1,0 +1,154 @@
+step "The Nitro dev server now listens with `Bun.serve()` on Bun and `Deno.serve()` on Deno, instead of the `node:http` compatibility layer. There, WebSocket upgrades go through hooks of `crossws`, a WebSocket library for several runtimes, because no raw Node.js socket exists. On Node.js, the `upgrade` listener still passes the raw socket to `upgrade()`. The existing `nitro dev (bun)` WebSocket test runs on this path when Bun is installed, but no test starts the dev server on Deno." {
+    step "`listen()` now takes `serve` from `srvx`, which selects the server of the current runtime, not from `srvx/node`. It adds `webSocketPlugin` after the plugins of the caller. The plugin gets `resolveWebSocketHooks`, which the constructor has bound to the dev server." {
+        file "src/dev/server.ts" {
+            replace { import { serve } from "srvx/node"; } => { import { serve } from "srvx"; }
+            add { import { webSocketPlugin } from "./_ws.ts"; }
+            in fn listen {
+                add { plugins: [...(opts?.plugins || []), webSocketPlugin(this.resolveWebSocketHooks)] }
+            }
+        }
+    }
+    step "`webSocketPlugin` puts a middleware before all others that sends requests with `Upgrade: websocket` to the `crossws` adapter of Bun or Deno. Other requests continue to the next handler. On Node.js the plugin does nothing, but its static imports still load both adapter modules. On Bun, a caller that already set `bun.websocket` keeps its handlers, and Nitro then proxies no upgrade." {
+        add file "src/dev/_ws.ts"
+    }
+    step "The new public method `resolveWebSocketHooks(req)` selects where an upgrade goes, as `upgrade()` does on Node.js. A `devProxy` rule (a proxy route in the Nitro config) with `ws` enabled comes first. Every other upgrade goes to the dev worker, which runs the built app. The pull request states that an upstream rejection now shows as close code `1011`, not as an HTTP status." {
+        file "src/dev/server.ts" {
+            add fn resolveWebSocketHooks
+            add { import type { Hooks } from "crossws"; }
+        }
+    }
+}
+
+step "On Bun and Deno, the dev server proxies WebSocket connections to the address of the dev worker. The client gets a `503` response when the worker has no socket path and no port. A code comment names the `miniflare` runner for Cloudflare presets and the `self` runner as such cases." {
+    step "`createWorkerWebSocketProxy` dials `ws+unix://` for a socket path and `ws://` for a host and port, with the path and query of the client. It forwards the client headers, such as cookies, and appends to existing `x-forwarded-*` values. Its `upgrade` hook resolves the address before the handshake, and any error there becomes the `503` with the error text. The address is read again for each connection, so a restarted worker is found." {
+        file "src/dev/_proxy.ts" {
+            add fn createWorkerWebSocketProxy
+            add fn resolveWorkerAddress
+        }
+    }
+    step "The dev server waits for a running build, a pending reload, and a ready worker before it gives the address. Unlike the HTTP handler, this code does not check `#buildError`. After a failed build with no ready worker, an upgrade therefore waits for the worker timeout, not for an immediate build error." {
+        file "src/dev/server.ts" {
+            add { import { createWorkerWebSocketProxy } from "./_proxy.ts"; }
+            add { #workerWebSocket: () => Promise<Partial<Hooks>>; }
+            in fn constructor {
+                add { this.#workerWebSocket = createWorkerWebSocketProxy(…); }
+            }
+        }
+    }
+}
+
+step "`devProxy` rules now also work for requests that have no Node.js response object, as on Bun, on Deno, and in `nitro.fetch()` calls. HTTP then uses `proxyFetch` from the proxy library `httpxy`, and WebSockets use `crossws`. These paths support only a part of the rule options. Requests with a Node.js response still use the full `httpxy` proxy server." {
+    step "`createHTTPProxy` moves from `app.ts` to the new `_proxy.ts` as `createDevProxy`. `handleEvent` calls the Node.js handler when `event.runtime.node.res` exists, and `proxyWebRequest` in all other cases. An error on either path still gives a `503` with `refresh: 3`. The handler also loses its unused second parameter `opts`. The new `websocket()` creates the `crossws` proxy of a rule once and keeps it for later connections. It applies `target`, `headers`, `auth`, `xfwd`, `prependPath`, and `ignorePath`, and ignores all other options." {
+        move { function createHTTPProxy(…) { … } } to file "src/dev/_proxy.ts" {
+            rename fn createHTTPProxy => createDevProxy
+            add { export }
+            doc fn createDevProxy
+            move { { xfwd: true, ...defaults } } => { opts } to let opts
+            in fn handleEvent {
+                remove { opts?: ProxyServerOptions }
+                replace {
+                    return await fromNodeHandler((req, res) => {
+                        return proxy.web(req as IncomingMessage, res as ServerResponse, opts);
+                    })(event);
+                } => {
+                    if (event.runtime?.node?.res) {
+                        return await nodeHandler(event);
+                    }
+                    return await proxyWebRequest(event.req as Request & { ip?: string }, opts);
+                }
+            }
+            add { const nodeHandler = …; } after { const proxy = …; }
+            add fn proxyUpgrade
+            add { let wsHooks: Promise<Partial<Hooks>> | undefined; } before { return { proxy, … }; }
+            add fn websocket
+        }
+    }
+    step "`proxyWebRequest` sends the method, headers, body, and abort signal of the request to the target. Headers of the rule replace client headers and `x-forwarded-*` values. `secure: false` turns off the certificate check, and `proxyTimeout` becomes the `timeout` of `proxyFetch`." {
+        file "src/dev/_proxy.ts" { add fn proxyWebRequest }
+    }
+    step "`parseTarget` accepts a string, a `URL`, or an object target, and throws when the rule has no `target`. An object target uses `hostname` before `host`, and `http:` when it has no protocol. A `socketPath` wins over the host for the connection. HTTPS targets go to `proxyFetch` as a string, because it detects HTTPS only in that form." {
+        file "src/dev/_proxy.ts" {
+            add interface ParsedTarget
+            add const tlsKeys
+            add fn parseTarget
+        }
+    }
+    step "`resolveUpstreamPath` puts the target path before the request path, and the target query before the request query. With `prependPath: false`, it uses neither the path nor the query of the target. `ignorePath` drops the path and the query of the request." {
+        file "src/dev/_proxy.ts" { add fn resolveUpstreamPath }
+    }
+    step "`NitroDevApp` finds the WebSocket rule for a path in one place, `#findWSProxy`. `proxyUpgrade` uses it for Node.js sockets with the same result as before. The new public `resolveWebSocketProxy(req)` uses it for web requests, and returns `undefined` when no rule with `ws` matches." {
+        file "src/dev/app.ts" {
+            replace { ReturnType<typeof createHTTPProxy> } => { DevProxy }
+            replace { createHTTPProxy(opts) } => { createDevProxy(opts) }
+            in fn proxyUpgrade {
+                remove { if (!this.#wsProxies) { return false; } }
+                replace { const match = findRoute(this.#wsProxies, "", path); } => { const proxy = this.#findWSProxy(path); }
+                replace { !match } => { !proxy }
+                replace { match.data.proxy.ws($req, $socket, {}, $head) } => { proxy.proxyUpgrade($req, $socket, $head) }
+            }
+            add fn resolveWebSocketProxy
+            add { #findWSProxy(path: string): DevProxy | undefined { return this.#wsProxies && $found?.data; } } {
+                move { findRoute(this.#wsProxies, "", path) } to $found
+            }
+            replace { import { createProxyServer, type ProxyServerOptions } from "httpxy"; } => { import type { Hooks } from "crossws"; }
+            replace { import type { IncomingMessage, ServerResponse } from "node:http"; } => { import type { IncomingMessage } from "node:http"; }            in use "h3" { remove { fromNodeHandler } }
+            add { import { createDevProxy, type DevProxy } from "./_proxy.ts"; }
+        }
+    }
+}
+
+step "The header and host helpers in `_proxy.ts` serve the new `devProxy` and worker paths. They decide which client headers and which client address the upstream sees." {
+    step "`forwardHeaders` copies the client headers of a WebSocket upgrade, but drops `host`, the connection headers, and the `sec-websocket-*` handshake headers. The upstream `Host` therefore never comes from the client." {
+        file "src/dev/_proxy.ts" {
+            add const skipHeaders
+            add fn forwardHeaders
+        }
+    }
+    step "`setForwardedHeaders` sets `x-forwarded-for`, `-port`, and `-proto` from the request. It keeps an existing value, unless `append` is set as for the worker. It sets `x-forwarded-host` only for HTTP, so a WebSocket upstream does not get the original host from this code." {
+        file "src/dev/_proxy.ts" { add fn setForwardedHeaders }
+    }
+    step "`setBasicAuth` encodes the `auth` option as UTF-8, and does not replace an existing `authorization` header. `formatHost` puts an IPv6 address in square brackets for use in a URL." {
+        file "src/dev/_proxy.ts" {
+            add fn setBasicAuth
+            add fn formatHost
+        }
+    }
+    step "The rest of `_proxy.ts` is the imports, the `DevProxy` type, and a wrapper that loads `crossws` at the first WebSocket proxy." {
+        add file "src/dev/_proxy.ts" unlike { import type { IncomingMessage , ServerResponse … } }: "the import stays in app.ts without ServerResponse; _proxy.ts has its own import of both types"
+    }
+}
+
+step "Public assets are now sent as web streams when the request has no Node.js context. With a Node.js context, the response still gets the Node.js stream. No new test covers this change." {
+    step "`toBody` selects the stream type. It checks only `event.runtime.node`, while the `devProxy` handler also requires its `res`." {
+        file "src/dev/app.ts" {
+            add fn toBody
+            add { import { Readable } from "node:stream"; }
+        }
+    }
+    step "Each of the three return paths of `getContents` passes its stream through `toBody`: Brotli, gzip, and uncompressed." {
+        file "src/dev/app.ts" {
+            in fn getContents {
+                wrap { stream.pipe(createBrotliCompress()) } => { toBody(event, …) }
+                wrap { stream.pipe(createGzip()) } => { toBody(event, …) }
+                replace { stream as any } => { toBody(event, stream) as any }
+            }
+        }
+    }
+}
+
+step "The new unit tests prove the web versions of the `devProxy` and worker proxies through real local servers. They call `NitroDevApp` and `createWorkerWebSocketProxy` directly. They do not cover `webSocketPlugin`, `NitroDevServer`, static assets, TLS options, or Unix sockets." {
+    step "The worker tests prove that messages pass in both directions and that the worker sees the client address in `x-forwarded-for`. With port `0`, the client gets an error and no message. The test does not check the `503` status." {
+        file "test/unit/dev-proxy-web.test.ts" {
+            add { describe("dev server worker websocket proxy", …); }
+        }
+    }
+    step "The `devProxy` tests send HTTP requests with no Node.js request. They check the joined path, the merged query, `ignorePath`, and a path that starts with `//`. They check the four `x-forwarded-*` headers and UTF-8 basic auth, which a client `authorization` header overrides. An IPv6 object target is tested only when the machine has IPv6. For WebSockets, they check that only rules with `ws` give hooks. They also check that the upstream path and an echoed message are correct." {
+        add file "test/unit/dev-proxy-web.test.ts"
+    }
+}
+
+step "The configuration page lists the `devProxy` options that work on Bun and Deno, separately for HTTP and for WebSockets. The WebSocket list leaves out `changeOrigin`, `secure`, `ssl`, `agent`, `proxyTimeout`, and `followRedirects`. The page says that the upstream `Host` header of a WebSocket always matches the target. It also says that upgrades to a `miniflare` worker need Node.js." {
+    file "docs/3.config/0.index.md" changed {
+        insert "::note\nWhen the dev server runs on Bun or Deno (e.g. `bun --bun nitro dev`), it listens with the runtime's native server. HTTP requests are then proxied with `proxyFetch` from httpxy, supporting `target`, `headers`, `auth`, `xfwd`, `changeOrigin`, `secure`, `ssl`, `agent`, `prependPath`, `ignorePath`, `proxyTimeout` and `followRedirects`. WebSockets are proxied with the [crossws](https://crossws.h3.dev) proxy, supporting `target`, `headers`, `auth`, `xfwd`, `prependPath` and `ignorePath` (the upstream `Host` header always matches the target). WebSocket upgrades to the dev worker of the `miniflare` runner (Cloudflare presets) are only supported on Node.js.\n::\n\n" before "## Logging\n\n### `logging`"
+    }
+}

@@ -1,0 +1,219 @@
+step "`run`, `sudo` and `open_shell` now read remote output in chunks of up to 4096 bytes instead of one byte per call. The message gives speed as the reason. The body of `output_loop`, the function that each reader thread runs, moves into the new class `OutputLooper`. The chunks also change the displayed text and the detection of sudo prompts, as the later steps explain." {
+    step "`output_loop` keeps its signature, so `_execute` in `operations.py` still starts it for stdout and for stderr. It now only creates an `OutputLooper` and calls `loop()`, which takes over the docstring and the read loop." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                move {
+                    """
+                    Loop, reading from <chan>.<attr>(), writing to <stream> and buffering to <capture>.
+                    """
+                    …
+                    while True: …
+                } => {
+                    ol = OutputLooper(chan, attr, stream, capture)
+                    ol.loop()
+                } to fn loop in class OutputLooper
+            }
+        }
+    }
+    step "`OutputLooper` holds the state of one stream: the channel, the output stream, the capture list, the prefix and the flags. `__init__` computes the prefix, the visibility and the linewise mode from `env` and `output`, as the function did before. `_read_size` is fixed at 4096, and no setting changes it. The state of the current line, with the new flag `seen_cr`, stays in local variables of `loop`." {
+        file "fabric/io.py" {
+            add class OutputLooper
+            in fn output_loop {
+                remove {
+                    func = getattr(chan, attr)
+                    …
+                    printing = getattr(…)
+                }
+                replace {
+                    reprompt = False
+                    initial_prefix_printed = False
+                } => {
+                    initial_prefix_printed = False
+                    seen_cr = False
+                }
+                remove { linewise = (env.linewise or env.parallel) }
+                move { getattr(chan, attr) } to fn __init__ in class OutputLooper
+                move { "[%s] %s: " % (…) } to fn __init__ in class OutputLooper
+                move { getattr(output, …) } to fn __init__ in class OutputLooper
+                move { (env.linewise or env.parallel) } to fn __init__ in class OutputLooper
+            }
+        }
+    }
+    step "The moved loop reads and writes this state through `self`. Only the names change here." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                in stmt { while True: } {
+                    rewrite { _prefix } => { self._prefix }
+                    rewrite { printing } => { self._printing }
+                    rewrite { linewise } => { self._linewise }
+                    rewrite { reprompt } => { self._reprompt }
+                    rewrite { capture } => { self._capture }
+                    rewrite { chan } => { self._chan }
+                    replace { stream=stream } => { stream=self._stream }
+                }
+            }
+        }
+    }
+    step "The check of `env.output_prefix` moves in front of the loop, so it runs once per stream and not once per byte." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                move { if not env.output_prefix: … } to before { while True: … }
+            }
+        }
+    }
+    step "An empty read still means the end of the stream. In `open_shell`, which passes no capture list, each chunk goes to the stream of the looper and no longer directly to `sys.stdout`. For stdout this is the same object, because `open_shell` passes no other stream." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                replace { byte == '' } => { bytes == '' }
+                replace { _flush(sys.stdout, byte) } => { self._flush(bytes) }
+            }
+        }
+    }
+}
+
+step "Each channel for a remote command now has a timeout of 0.1 seconds, and the reader threads try again when a read times out. Look twice: the timeout belongs to the channel, so it also limits `sendall`. A send of a password or of local input that blocks for longer raises `socket.timeout`. Nothing retries that send, so its thread stops with the error." {
+    file "fabric/state.py" {
+        in fn default_channel { add { chan.settimeout(0.1) } }
+    }
+    file "fabric/io.py" {
+        add { import socket } after { import time }
+        in fn output_loop {
+            replace {
+                # Handle actual read/write
+                byte = func(1)
+            } => {
+                # Handle actual read
+                try:
+                    bytes = self._read_func(self._read_size)
+                except socket.timeout:
+                    logger.info("Nothing read")
+                    continue
+            }
+        }
+    }
+}
+
+step "The displayed output changes: the loop now writes each line end as `\\n`. Before, it echoed `\\r` and `\\r\\n` unchanged, so a progress bar that redraws with `\\r` now prints one line per update. An empty line after another line now gets its own prefix, which it did not get before. No test covers a `\\r` or a line end that two reads share." {
+    step "A `while` loop cuts the chunk at each `\\r\\n`, `\\r` or `\\n` and prints the prefix, the line and `\\n`. Linewise mode, which parallel tasks use, holds text back until its line is complete. There, the text saved from earlier chunks comes first. A line now appears when its end arrives, not when the next line starts." {
+        file "fabric/io.py" {
+            add { import re } after { import time }
+            add { printable_bytes = bytes } before { if linewise: … }
+            add { while _has_newline(printable_bytes) and printable_bytes!="": … } before { if linewise: … }
+            in fn output_loop { remove { if _was_newline(_buffer, byte): … } }
+        }
+    }
+    step "`seen_cr` drops a `\\n` at the start of a chunk when an earlier chunk ended with `\\r`, so a split `\\r\\n` prints one line end. The flag has two defects. It stays set when the next chunk starts with other text, so a later chunk can lose a real leading `\\n`. A chunk that starts with `\\n` and ends with `\\r` also loses its first line end." {
+        file "fabric/io.py" {
+            add { if printable_bytes[-1] == "\r": … } before { if linewise: … }
+            add { if printable_bytes[0] == "\n" and seen_cr: … } before { if linewise: … }
+        }
+    }
+    step "The rest after the last line end is saved in linewise mode and printed at once in the other mode. The code does this also for an empty rest. So output that ends with a line end leaves a bare prefix such as `[host] out: ` behind it, in both modes. Before, the prefix waited for the next byte that is not a line end." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                replace {
+                    # Add to line buffer
+                    line += byte
+                } => { line += [printable_bytes] }
+                replace { (not initial_prefix_printed or _was_newline(_buffer, byte)) } => { not initial_prefix_printed }
+                comment "Prefix, if necessary" => ""
+                replace {
+                    # Byte itself
+                    _flush(stream, byte)
+                } => { self._flush(printable_bytes) }
+            }
+        }
+    }
+}
+
+step "Capture and prompt detection now run after the whole chunk is printed, once per piece of a line and not once per byte. The captured text still keeps each `\\r` and `\\n`. A sudo prompt counts only at the end of a piece, so a prompt with more text behind it on the same line of one chunk gets no password. Before, the loop answered it." {
+    step "`re.split` cuts the chunk at line ends and keeps them as pieces. The loop adds each piece to the capture and then looks for the prompt and for the \"try again\" text." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                wrap {
+                    capture += byte
+                    …
+                    elif try_again: …
+                } => {
+                    # Now we have handled printing, handle interactivity
+                    read_lines = re.split(r"(\r|\n|\r\n)", bytes)
+                    for fragment in read_lines:
+                        …
+                }
+                replace { capture += byte } => { self._capture += fragment }
+                replace { _buffer += byte } => { _buffer += fragment }
+            }
+        }
+    }
+    step "The answer to a prompt becomes the method `prompt`. It still sends the cached password, or asks the user when there is none or when the last one failed." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                move {
+                    password = get_password()
+                    …
+                    chan.sendall(password + '\n')
+                } => { self.prompt() } to fn prompt in class OutputLooper
+            }
+        }
+    }
+    step "The reaction to a refused password becomes the method `try_again`. As before, it puts a new, shortened list in place of the capture. Later output therefore does not reach the list from which `_execute` builds its result." {
+        file "fabric/io.py" {
+            in fn output_loop {
+                move {
+                    capture = capture[:len(env.again_prompt)]
+                    reprompt = True
+                } => { self.try_again() } to fn try_again in class OutputLooper
+            }
+        }
+    }
+}
+
+step "An import of `fabric.io` now opens the fixed file `/tmp/fab2.log` and sets the root logger to `DEBUG`, unless the process configured logging before. The message does not mention this. The import fails where the file cannot be opened, for example on a system with no `/tmp`. Log records of other libraries in the process also go to this file." {
+    step "The logger gets its file at import time, before a fabfile can configure logging. A later `logging.basicConfig` call in the fabfile then has no effect." {
+        file "fabric/io.py" {
+            add { import logging … logger = logging.getLogger('io.py') }
+        }
+    }
+    step "The loop logs each sudo prompt and each refused password, but not the password itself. The read timeout also logs `Nothing read`, about ten times per second for each idle stream." {
+        file "fabric/io.py" {
+            add { logger.info("Prompting") } before { password = get_password() }
+            add { logger.info("Try again") } before { capture = capture[:len(env.again_prompt)] }
+        }
+    }
+}
+
+step "Three private helpers of `fabric/io.py` change to support chunks and the class. One of them, `_was_newline`, is now unused and broken." {
+    step "`_flush` becomes a method that always writes to the stream of its `OutputLooper`." {
+        file "fabric/io.py" {
+            move fn _flush to class OutputLooper {
+                replace { pipe, text } => { self, text }
+                rewrite { pipe } => { self._stream }
+            }
+            in fn output_loop { rewrite { _flush(stream, $text) } => { self._flush($text) } where $text != { byte } }
+        }
+    }
+    step "`_has_newline` replaces `_is_newline`. It is true when a line end is anywhere in the text, not only when the text is one line end." {
+        file "fabric/io.py" {
+            replace {
+                def _is_newline(byte):
+                    return byte in ('\n', '\r')
+            } => {
+                def _has_newline(bytes):
+                    return '\r' in bytes or '\n' in bytes
+            }
+        }
+    }
+    step "`_was_newline` stays but has no caller now. Its parameter is `byte`, but it passes the builtin type `bytes` to `_has_newline`. A call raises `TypeError` when the capture ends with a line end." {
+        file "fabric/io.py" {
+            in fn _was_newline { replace { _is_newline(byte) } => { _has_newline(bytes) } }
+        }
+    }
+}
+
+step "`test_consecutive_sudos_should_not_have_blank_line` passes the actual output first and the expected text second to `eq_`. It checks the same equality, and only the order in a failure message changes. The change adds no test for chunked reads, the timeout or linewise output." {
+    file "tests/test_network.py" {
+        in fn test_consecutive_sudos_should_not_have_blank_line {
+            replace { eq_($expected, $actual) } => { eq_($actual, $expected) }
+        }
+    }
+}

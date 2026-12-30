@@ -1,0 +1,247 @@
+step "`Segment`, the styled piece of text that a render produces, can now be cut at terminal columns. `split_cells` cuts one segment, `divide` cuts a run of segments, and `SegmentLines` prints lists of segments as lines. No other code in the library uses them yet. Both cut methods return wrong text for some inputs, which the substeps name." {
+    file "rich/segment.py" {
+        step "`split_cells(cut)` returns the parts before and after a cell column. A cut inside a 2-cell character replaces it with one space on each side, and a cut past the end gives an empty second part. The search starts at an estimated index and only moves forward, so wide text before narrow text can give a wrong cut. `Segment(\"💩💩XX\").split_cells(3)` returns `\"💩💩 \"` and `\" X\"`, not `\"💩 \"` and `\" XX\"`, and no test covers this." {
+            in class Segment { add fn split_cells }
+            add { get_character_cell_size } after { set_cell_size }
+        }
+        step "`divide(segments, cuts)` yields the list of segments before each cut, a column from the start. Text after the last cut is dropped, which the docstring does not say. Text is also lost when the segments end before the next cut: `foo` with the cut 5 yields only `[]`. The `return` in `finally` swallows an exception at the last cut, such as the assertion for a cut that goes backwards." {
+            in class Segment { add fn divide }
+        }
+        step "`SegmentLines` is a renderable that holds a list of lines, each a list of segments. It emits the segments in order. With `new_lines=True` it also emits a new line after each line, the last one included." {
+            add class SegmentLines
+        }
+    }
+}
+
+step "`Console.print` gets the option `new_line_start`, which is off by default. When the rendered output has more than one line, the option puts a line break before it. The IPython hook, which prints the result of a cell, now uses it, so a multi-line value starts on its own line." {
+    step "The check runs on the final text, after wrapping and styling. A single line with its end `\\n` counts as one line and gets no break." {
+        file "rich/console.py" {
+            in fn print in class Console {
+                add { new_line_start: bool = False }
+                add { if new_line_start: … } before { if crop: … }
+                doc fn print
+            }
+        }
+    }
+    step "The IPython hook of `pretty.install` always passes `new_line_start=True`. For a Rich renderable the hook already prints an empty line first, so a multi-line renderable now gets two line breaks. No test covers the hook." {
+        file "rich/pretty.py" {
+            in fn ipy_display_hook { add { new_line_start=True } after { crop=crop } }
+        }
+    }
+}
+
+step "The IPython hook of `pretty.install` skips fewer values, so Rich now prints some that it left to IPython before. The changelog lists a fix for Pandas objects that did not pretty print. No test covers the hook." {
+    file "rich/pretty.py" {
+        step "In Jupyter, the hook skips a value only if an attribute name starts with `_repr_` and also ends with `_`, such as `_repr_html_`. Before, each name with the prefix `_repr_` was enough, also a private helper." {
+            add { import re }
+            add const _re_jupyter_repr
+            in fn ipy_display_hook {
+                replace { attr.startswith("_repr_") } => { _re_jupyter_repr.match(attr) }
+                text "dont use rich" => "don't use rich"
+            }
+        }
+        step "Outside Jupyter, a value with `_repr_mimebundle_` is no longer skipped. This includes Rich's own renderables that use `JupyterMixin`, which defines that method." {
+            in fn ipy_display_hook { remove { if hasattr(value, "_repr_mimebundle_"): … } }
+        }
+    }
+}
+
+step "The decorators `rich.repr.auto` and `rich_repr` build `__repr__` from `__rich_repr__`. They now apply `angular`, the `<Name …>` style, also to a class that has its own `__rich_repr__`. Before, the argument had no effect on such a class. The type hints also change, which the changelog lists as a typing fix." {
+    file "rich/repr.py" {
+        step "`angular` now defaults to `None`, which leaves the style of the class as it is. Any other value is written to the `angular` attribute of `__rich_repr__`, whether that method is generated or not. A subclass that inherits the method shares it with its parent, so the argument then changes the parent too." {
+            replace { cls: Optional[Type[T]] = None, *, angular: bool = False } => { cls: Optional[T] = None, *, angular: Optional[bool] = None }
+            in fn do_replace {
+                move { cls.__rich_repr__.angular = angular } to after { cls.__repr__ = auto_repr } {
+                    wrap { cls.__rich_repr__.angular = angular } => {
+                        if angular is not None:
+                            …
+                    }
+                }
+            }
+        }
+        step "`do_replace`, the inner function that changes the class, takes `angular` as a parameter instead of reading it from the outer function. `auto(...)` with no class returns it as a `partial`." {
+            add { from functools import partial }
+            replace { def do_replace(cls: Type[T]) -> Type[T]: $..body } => { def do_replace(cls: Type[T], angular: Optional[bool] = None) -> Type[T]: $..body }
+            remove { angular = angular }
+            replace { return do_replace } => {
+                return partial(do_replace, angular=angular)  # type: ignore
+            }
+            replace { return do_replace(cls) } => {
+                return do_replace(cls, angular=angular)  # type: ignore
+            }
+        }
+        step "`rich_repr` was a second name for `auto` and is now a function with its own overloads. With no class, its default is `angular=False`, not `None`. So `@rich_repr()` resets an `angular` attribute that the class set itself, but `@rich_repr` and `@auto()` keep it. A direct call `rich_repr(cls, angular=True)` now ignores `angular`." {
+            replace { rich_repr: Callable[[Type[T]], Type[T]] = auto } => {
+                @overload
+                def rich_repr(cls: Optional[T]) -> T:
+                    ...
+
+                @overload
+                def rich_repr(*, angular: bool = False) -> Callable[[T], T]:
+                    ...
+
+                def rich_repr(
+                    cls: Optional[T] = None, *, angular: bool = False
+                ) -> Union[T, Callable[[T], T]]:
+                    if cls is None:
+                        return auto(angular=angular)
+                    else:
+                        return auto(cls)
+            }
+        }
+        step "The hints of `auto` use the plain `T` for the decorated class, in place of `Type[T]`. The two generated methods go the other way: their `self` is now `Type[T]`, not `T`. The edit of a comment to `## type: ignore` changes nothing at run time." {
+            replace { def auto(cls: Type[T]) -> Type[T]: … } => { def auto(cls: Optional[T]) -> T: … }
+            replace { def auto(*, angular: bool = False) -> Callable[[Type[T]], Type[T]]: … } => { def auto(*, angular: bool = False) -> Callable[[T], T]: … }
+            replace { Union[Type[T], Callable[[Type[T]], Type[T]]] } => { Union[T, Callable[[T], T]] }
+            rewrite { self: T } => { self: Type[T] }
+            in fn auto_rich_repr { comment "# type: ignore" => "## type: ignore" }
+        }
+    }
+}
+
+step "`repr` of a `Segment` leaves out a style of `None` when there are no control codes: `Segment('foo', None)` becomes `Segment('foo')`. An empty list of control codes is now shown, because the test is for `None` and not for a false value. `Segment` gets this text from `@rich_repr()`, and Rich can now pretty print it from the same fields." {
+    file "rich/segment.py" {
+        add { from .repr import rich_repr, RichReprResult }
+        replace {
+            def __repr__(self) -> str:
+                """Simplified repr."""
+                if self.control:
+                    return f"Segment({self.text!r}, {self.style!r}, {self.control!r})"
+                else:
+                    return f"Segment({self.text!r}, {self.style!r})"
+        } => {
+            def __rich_repr__(self) -> RichReprResult:
+                yield self.text
+                if self.control is None:
+                    if self.style is not None:
+                        yield self.style
+                else:
+                    yield self.style
+                    yield self.control
+        }
+        add { @rich_repr() }
+    }
+}
+
+step "When `repr()` of an object fails, the pretty printer shows the error message as a Python string literal. Before, it pasted the message between two `'`. A message such as `can't` now gets double quotes around it, and a line break is now escaped. A simple message gives the same text as before." {
+    file "rich/pretty.py" {
+        replace { f"<repr-error '{error}'>" } => { f"<repr-error {str(error)!r}>" }
+    }
+}
+
+step "`_emoji_replace`, which turns codes such as `:smile:` into emoji, accepts an optional `variant`. It adds a Unicode variation selector, which asks for the text form or the color form of the emoji. No caller passes it, so the output stays the same. No test covers it." {
+    file "rich/_emoji_replace.py" {
+        step "The parameter `variant` is `None` by default, which appends nothing. `variant` takes the second position, where `_emoji_sub` was, so a caller that passes `_emoji_sub` by position would break. The library has no such caller." {
+            in use typing { add { Optional } }
+            add { variant: Optional[str] = None }
+        }
+        step "`\"emoji_\"` selects the text selector U+FE0E, and any other non-empty value selects the emoji selector U+FE0F. The selector also follows a code that is not a known emoji and stays as text. The inner function `do_replace` loses its docstring." {
+            in fn _emoji_replace {
+                add { variant_code = … }
+                wrap { get_emoji(emoji_name.lower(), emoji_code) } => { … + variant_code }
+                doc fn do_replace
+            }
+        }
+    }
+}
+
+step "Internal edits in `segment.py` and `_ratio.py` keep the behavior of the library. Only the demo of `python -m rich.segment` shows a different text." {
+    step "`apply_style` keeps its result in the new local `result_segments` and no longer assigns to its parameter." {
+        file "rich/segment.py" {
+            in fn apply_style {
+                add { result_segments = segments }
+                rewrite { segments = ($..g) } => { result_segments = ($..g) }
+                rewrite { for text, _style, control in segments } => { for text, _style, control in result_segments }
+                replace { return segments } => { return result_segments }
+                wrap { None if control else (_style + post_style if _style else post_style) } => { (…) }
+            }
+        }
+    }
+    step "The demo now stands in a second, equal `if __name__ == \"__main__\"` block. Its sample code got the same extra indent inside the string, so the demo prints lines 2 to 4 of the sample indented." {
+        file "rich/segment.py" {
+            wrap { if __name__ == "__main__": … } => {
+                if __name__ == "__main__":
+                    …
+            }
+            text "\nconsole = Console()\ntext = Text" => "\n    console = Console()\n    text = Text"
+            text "\nconsole.print(text)" => "\n    console.print(text)"
+        }
+    }
+    step "`Segments` accepts any iterable in its type hint. It already copied the input to a list." {
+        file "rich/segment.py" {
+            replace { segments: Sequence[Segment] } => { segments: Iterable[Segment] }
+        }
+    }
+    step "`segment.py` gets a logger `log` that nothing uses, and `_ratio.py` loses two imports that nothing used." {
+        file "rich/segment.py" {
+            add { from logging import getLogger }
+            add const log
+        }
+        file "rich/_ratio.py" {
+            in use math { remove { floor }; remove { modf } }
+        }
+    }
+}
+
+step "The tests cover the new segment methods, the new print option, and the shorter `repr`. No test passes `angular` for a class with its own `__rich_repr__`. The IPython hook, the emoji variant, and an error message with quotes also have no test." {
+    step "The `divide` tests fix that text after the last cut is dropped and that a wide character on a cut becomes two spaces. They also expect one empty list when the segments end exactly at a cut and a later cut remains." {
+        file "tests/test_segment.py" {
+            add fn test_divide
+            add fn test_divide_emoji
+            add fn test_divide_edge
+            add fn test_divide_edge_2
+        }
+    }
+    step "The `split_cells` test checks 22 cuts of narrow, wide, and mixed text, including cuts at the end." {
+        file "tests/test_segment.py" {
+            add { import pytest }
+            add fn test_split_cells_emoji
+        }
+    }
+    step "The `SegmentLines` test checks the emitted segments with and without `new_lines`." {
+        file "tests/test_segment.py" {
+            in use rich.segment { add { SegmentLines } after { Segments } }
+            add fn test_segment_lines_renderable
+        }
+    }
+    step "`test_repr` now expects `Segment('foo')` with no `None`." {
+        file "tests/test_segment.py" {
+            replace { "Segment('foo', None)" } => { "Segment('foo')" }
+        }
+    }
+    step "The console test prints one line and then two lines with `new_line_start=True`. Only the second output gets a line break before it." {
+        file "tests/test_console.py" { add fn test_print_newline_start }
+    }
+    step "Two tree tests had the same name `test_render`, so the Windows test replaced the one for the other platforms, which never ran. With their own names, each one runs on its platform." {
+        file "tests/test_tree.py" {
+            replace {
+                @pytest.mark.skipif(sys.platform == "win32", $..why)
+                def test_render(): $..body
+            } => {
+                @pytest.mark.skipif(sys.platform == "win32", $..why)
+                def test_render_tree_non_win32(): $..body
+            }
+            replace {
+                @pytest.mark.skipif(sys.platform != "win32", $..why)
+                def test_render(): $..body
+            } => {
+                @pytest.mark.skipif(sys.platform != "win32", $..why)
+                def test_render_tree_win32(): $..body
+            }
+        }
+    }
+}
+
+step "The release files do not agree: the changelog announces 10.5.0, but the package version becomes 10.4.1." {
+    step "The changelog lists the fixes and the new segment and print APIs. Its date, 2021-05-07, is before the date of 10.4.0. It does not list the changed `repr` of `Segment`." {
+        file "CHANGELOG.md" changed {
+            insert "## [10.5.0] - 2021-05-07\n\n### Fixed\n\n- Fixed Pandas objects not pretty printing https://github.com/willmcgugan/rich/issues/1305\n- Fixed https://github.com/willmcgugan/rich/issues/1256\n- Fixed typing with rich.repr.auto decorator\n- Fixed repr error formatting https://github.com/willmcgugan/rich/issues/1326\n\n### Added\n\n- Added new_line_start argument to Console.print\n- Added Segment.divide method\n- Added Segment.split_cells method\n- Added segment.SegmentLines class\n\n" before "## [10.4.0] - 2021-06-18"
+        }
+    }
+    step "`pyproject.toml` sets the version and names `rich/py.typed`, the marker file for type checkers, as a file to include in the package." {
+        file "pyproject.toml" changed {
+            replace "version = \"10.4.0\"" => "version = \"10.4.1\""
+            insert "include = [\"rich/py.typed\"]\n" after "    \"Typing :: Typed\",\n]\n"
+        }
+    }
+}

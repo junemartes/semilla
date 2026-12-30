@@ -1,0 +1,27 @@
+step "The new public function `Glob(fs, pattern)` returns the paths in any afero file system (`Fs`) that match a wildcard pattern. Before, afero had no such search. The only error that `Glob` returns is for a malformed pattern, so an unreadable directory looks the same as one with no match. The wrapper type `Afero`, which has a `Walk` method, gets no `Glob` method." {
+    step "`Glob` returns a pattern with no wildcard as its only match when that path exists, and `nil, nil` when the lookup fails. This lookup does not follow symbolic links on `*OsFs`, the file system of the operating system, so a broken link still matches there. For a wildcard in the directory part, `Glob` first expands that part by recursion, then searches each result. On Windows, the cut of the trailing separator turns `C:\\*` into a search of `C:`, not of the drive root." {
+        file "match.go" { add fn Glob }
+    }
+    step "`glob` searches one directory and appends the matching names, sorted within that directory, to the matches it receives. It returns the received matches with no error when `dir` is missing, is not a directory, or does not open. It also drops the error of `Readdirnames` and uses the names that it got. A malformed pattern gives an error only when `filepath.Match` reports it for a name, so an empty or missing directory hides it." {
+        file "match.go" { add fn glob }
+    }
+    step "`hasMeta` decides whether a path is a pattern: it looks only for `*`, `?`, and `[`. A path whose only special character is a backslash escape is therefore looked up literally. The rest of the new file is the license header, the package clause, and the imports." {
+        file "match.go" { add fn hasMeta }
+        add file "match.go"
+    }
+}
+
+step "The tests run `Glob` on `MemMapFs` (the in-memory file system) and `OsFs`, and check symbolic links on `OsFs` only. No test covers a malformed pattern, the order of the matches, or a directory that fails to open." {
+    step "`TestGlob` expects the right file for a literal path, for `*` with `?`, and for a `*` after `..`. It checks only that the expected path is among the matches, so extra or repeated matches pass. The patterns `no_match` and `../*/no_match` must give no match and no error." {
+        file "match_test.go" { add fn TestGlob }
+    }
+    step "`TestGlobSymlink` proves that the literal path of a symbolic link matches, both with its target present and after the target is removed. No case finds a link through a wildcard. The test skips when the system cannot create a link." {
+        file "match_test.go" { add fn TestGlobSymlink }
+    }
+    step "`TestGlobError` does not test what its name and message say. Its pattern `[7]` is valid, and the test fails when `Glob` does return an error. The message then reads \"expected error for bad pattern; got none\", which is the opposite of the condition." {
+        file "match_test.go" { add fn TestGlobError }
+    }
+    step "The helpers create `match`, `globs/submatcher`, and `globs/bobs/matcher` under a test directory. `setupGlobDirRoot` does this in a new temporary directory. `setupGlobDirReusePath` does it at a given path, so both file systems hold the same files, and registers that path for cleanup. The rest of the file is `contains`, a search for one string in a slice, with the header and the imports." {
+        add file "match_test.go"
+    }
+}

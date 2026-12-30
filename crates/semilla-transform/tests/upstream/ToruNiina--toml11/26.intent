@@ -1,0 +1,223 @@
+step "The library can now write TOML, not only parse it: `toml::format` and `operator<<` turn a value or a table into TOML text. `toml::format` defaults to width 80 and full float precision, but a stream with no settings gives width 0 and only 6 digits. `toml::format` returns a small root table as `{foo=42}`, which is not a valid TOML document. Review the output with care: some inputs give text that the parser rejects or reads back differently, and one input never ends." {
+    step "The new header holds `serializer`, a visitor with one call operator for each TOML type, and the functions that call it. A table prints plain values first, then sub-tables: inline while they fit the width, and under headers after the first multi-line one. A basic string with a line feed, or one too long for a width of 2 or more, becomes a `\"\"\"` string. The split of a long string can lose spaces at a cut, or corrupt an escaped backslash there. With 2 columns left for the value, a one-line string with an escaped character loops forever: a 75-character key at width 80 is enough. The parser rejects two inline forms: a line feed before `}` after an array of tables, and no line feed between a table with a multi-line string and the next entry. The stream operator does not reset `std::setw`, so a text shorter than the width gets fill characters in front. A negative offset such as -07:00 prints as `--7:00`, because the existing `operator<<` of `time_offset` writes the sign twice." {
+        add file "toml/serializer.hpp"
+    }
+    step "`toml.hpp` includes the header, so each user of the main header gets `toml::format`, `toml::serializer`, and the stream operator." {
+        file "toml.hpp" { add { #include "toml/serializer.hpp" } }
+    }
+}
+
+step "`toml::visit` calls a function object with the typed content of a `toml::value`, like `std::visit` for a variant; the serializer is its first user. A value that is empty or of unknown type throws `std::runtime_error`, so the serializer throws for it too. No test calls `visit` directly." {
+    step "The overloads for a const and a non-const lvalue pass a reference to the content. The result type comes from a call with a `boolean`, so the results for all other types must convert to it." {
+        file "toml/value.hpp" changed {
+            insert "template<typename Visitor>
+detail::return_type_of_t<Visitor, const toml::boolean&>
+visit(Visitor&& visitor, const toml::value& v)
+{
+    switch(v.type())
+    {
+        case value_t::Boolean       : {return visitor(v.cast<value_t::Boolean       >());}
+        case value_t::Integer       : {return visitor(v.cast<value_t::Integer       >());}
+        case value_t::Float         : {return visitor(v.cast<value_t::Float         >());}
+        case value_t::String        : {return visitor(v.cast<value_t::String        >());}
+        case value_t::OffsetDatetime: {return visitor(v.cast<value_t::OffsetDatetime>());}
+        case value_t::LocalDatetime : {return visitor(v.cast<value_t::LocalDatetime >());}
+        case value_t::LocalDate     : {return visitor(v.cast<value_t::LocalDate     >());}
+        case value_t::LocalTime     : {return visitor(v.cast<value_t::LocalTime     >());}
+        case value_t::Array         : {return visitor(v.cast<value_t::Array         >());}
+        case value_t::Table         : {return visitor(v.cast<value_t::Table         >());}
+        case value_t::Empty         : break;
+        case value_t::Unknown       : break;
+        default: break;
+    }
+    throw std::runtime_error(format_error(\"[error] toml::visit: toml::value \"
+            \"does not have any valid value.\", v, \"here\"));
+}
+
+template<typename Visitor>
+detail::return_type_of_t<Visitor, toml::boolean&>
+visit(Visitor&& visitor, toml::value& v)
+{
+    switch(v.type())
+    {
+        case value_t::Boolean       : {return visitor(v.cast<value_t::Boolean       >());}
+        case value_t::Integer       : {return visitor(v.cast<value_t::Integer       >());}
+        case value_t::Float         : {return visitor(v.cast<value_t::Float         >());}
+        case value_t::String        : {return visitor(v.cast<value_t::String        >());}
+        case value_t::OffsetDatetime: {return visitor(v.cast<value_t::OffsetDatetime>());}
+        case value_t::LocalDatetime : {return visitor(v.cast<value_t::LocalDatetime >());}
+        case value_t::LocalDate     : {return visitor(v.cast<value_t::LocalDate     >());}
+        case value_t::LocalTime     : {return visitor(v.cast<value_t::LocalTime     >());}
+        case value_t::Array         : {return visitor(v.cast<value_t::Array         >());}
+        case value_t::Table         : {return visitor(v.cast<value_t::Table         >());}
+        case value_t::Empty         : break;
+        case value_t::Unknown       : break;
+        default: break;
+    }
+    throw std::runtime_error(format_error(\"[error] toml::visit: toml::value \"
+            \"does not have any valid value.\", v, \"here\"));
+}
+
+" before "}// toml\n#endif// TOML11_VALUE"
+        }
+    }
+    step "The overload for an rvalue moves the content into the visitor. It still computes the result type with an lvalue `boolean&`, so a visitor that accepts only rvalues does not compile." {
+        file "toml/value.hpp" changed {
+            insert "template<typename Visitor>
+detail::return_type_of_t<Visitor, toml::boolean&>
+visit(Visitor&& visitor, toml::value&& v)
+{
+    switch(v.type())
+    {
+        case value_t::Boolean       : {return visitor(std::move(v.cast<value_t::Boolean       >()));}
+        case value_t::Integer       : {return visitor(std::move(v.cast<value_t::Integer       >()));}
+        case value_t::Float         : {return visitor(std::move(v.cast<value_t::Float         >()));}
+        case value_t::String        : {return visitor(std::move(v.cast<value_t::String        >()));}
+        case value_t::OffsetDatetime: {return visitor(std::move(v.cast<value_t::OffsetDatetime>()));}
+        case value_t::LocalDatetime : {return visitor(std::move(v.cast<value_t::LocalDatetime >()));}
+        case value_t::LocalDate     : {return visitor(std::move(v.cast<value_t::LocalDate     >()));}
+        case value_t::LocalTime     : {return visitor(std::move(v.cast<value_t::LocalTime     >()));}
+        case value_t::Array         : {return visitor(std::move(v.cast<value_t::Array         >()));}
+        case value_t::Table         : {return visitor(std::move(v.cast<value_t::Table         >()));}
+        case value_t::Empty         : break;
+        case value_t::Unknown       : break;
+        default: break;
+    }
+    throw std::runtime_error(format_error(\"[error] toml::visit: toml::value \"
+            \"does not have any valid value.\", v, \"here\"));
+}
+
+" before "}// toml\n#endif// TOML11_VALUE"
+        }
+    }
+}
+
+step "The new tests prove a round trip for three files of the TOML project: `example.toml`, `fruit.toml`, and `hard_example.toml`. Each test parses a file, writes it with `std::setw(80)`, parses the result, and expects equal data. The first test removes the first carriage return from `owner.bio` of the written and re-parsed data, if there is one, before it compares. No test covers `toml::format`, other widths, the exact text, or the failure cases of the first step." {
+    add file "tests/test_serialize_file.cpp"
+    file "tests/CMakeLists.txt" changed {
+        insert "    test_serialize_file\n" after "    test_parse_file\n"
+    }
+}
+
+step "The README documents the two new features for version 2.1.0, and the proposal for an encoder goes away." {
+    step "The section on serialization explains the width, the precision, and their defaults for `toml::format`. Its first example is wrong: `toml::format(data)` returns one inline table there, not the two lines that the `assert` expects. The examples also show sorted keys, but the code prints them in the unspecified order of `std::unordered_map`. The text does not say that a stream prints 6 digits unless the caller sets `std::setprecision`." {
+        file "README.md" changed {
+            insert "### Serializing TOML data
+
+toml11 v2.1.0 enables you to serialize data into toml format.
+
+```cpp
+const auto data = toml::table{{\"foo\", 42}, {\"bar\", \"baz\"}};
+
+const std::string serial = toml::format(data);
+assert(serial == \"bar = \\\"baz\\\"\\nfoo = 42\");
+
+std::cout << data << std::endl;
+// bar = \"baz\"
+// foo = 42
+```
+
+toml11 automatically makes a tiny table and array inline.
+You can specify the width to make them inline by `std::setw` for streams.
+
+```cpp
+const auto data = toml::table{
+    {\"qux\",    toml::table{{\"foo\", 42}, {\"bar\", \"baz\"}}},
+    {\"quux\",   toml::array{\"small\", \"array\", \"of\", \"strings\"}},
+    {\"foobar\", toml::array{\"this\", \"array\", \"of\", \"strings\", \"is\", \"too\", \"long\",
+                           \"to\", \"print\", \"into\", \"single\", \"line\", \"isn't\", \"it?\"}},
+};
+
+// the threshold becomes 80.
+std::cout << std::setw(80) << data << std::endl;
+// foobar = [
+// \"this\",\"array\",\"of\",\"strings\",\"is\",\"too\",\"long\",\"to\",\"print\",\"into\",
+// \"single\",\"line\",\"isn't\",\"it?\",
+// ]
+// quux = [\"small\",\"array\",\"of\",\"strings\"]
+// qux = {bar=\"baz\",foo=42}
+
+
+// the width is 0. nothing become inline.
+std::cout << std::setw(0) << data << std::endl;
+// foobar = [
+// \"this\",
+// ... (snip)
+// \"it?\",
+// ]
+// quux = [
+// \"small\",
+// \"array\",
+// \"of\",
+// \"strings\",
+// ]
+// [qux]
+// bar = \"baz\"
+// foo = 42
+```
+
+It is recommended to set width before printing data. Some I/O functions changes
+width to 0, and it makes all the stuff (including `toml::array`) multiline.
+The resulting files becomes too long.
+
+`toml::format` receives optional second argument to set the width.
+By default, it is 80.
+
+```cpp
+const auto data = toml::table{
+    {\"qux\", toml::table{{\"foo\", 42}, {\"bar\", \"baz\"}}}
+};
+
+const std::string serial = toml::format(data, /*width = */ 0);
+// [qux]
+// bar = \"baz\"
+// foo = 42
+```
+
+To control the precision of floating point numbers, you need to pass
+`std::setprecision` to stream or pass `int` to the optional third argument of
+`toml::format` (by default, it is `std::numeric_limits<double>::max_digit10`).
+
+```cpp
+const auto data = toml::table{
+    {\"pi\", 3.141592653589793},
+    {\"e\",  2.718281828459045}
+};
+std::cout << std::setprecision(17) << data << std::endl;
+// e = 2.7182818284590451
+// pi = 3.1415926535897931
+std::cout << std::setprecision( 7) << data << std::endl;
+// e = 2.718282
+// pi = 3.141593
+
+const std::string serial = toml::format(data, /*width = */ 0, /*prec = */ 17);
+```
+
+" before "## Underlying types\n"
+        }
+    }
+    step "The section on `toml::visit` tells users that the function object must accept every TOML type and return the same type for each." {
+        file "README.md" changed {
+            insert "### visiting toml::value
+
+TOML v2.1.0+ provides `toml::visit` to apply a function to `toml::value` in the
+same way as `std::variant`.
+
+```cpp
+const toml::value v(3.14);
+toml::visit([](const auto& val) -> void {
+        std::cout << val << std::endl;
+    }, v);
+```
+
+The function object that would be passed to `toml::visit` must be able to
+recieve all the possible TOML types. Also, the result types should be the same
+each other.
+
+" before "### Sanitizing UTF-8 codepoints\n"
+        }
+    }
+    step "`PROPOSAL.md` described an encoder that did not exist. Three parts of it are not in the new code: `toml::format` with a key name, `toml::make_inline`, and `toml::forceinline`." {
+        remove file "PROPOSAL.md"
+    }
+}

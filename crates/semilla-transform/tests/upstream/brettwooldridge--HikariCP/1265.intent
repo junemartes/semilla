@@ -1,0 +1,55 @@
+step "A pool can now publish its Prometheus timings as histograms. The existing `PrometheusMetricsTrackerFactory` uses a `Summary`, which the message calls quite lock heavy. A pool uses the histograms only if the user gives a `PrometheusHistogramMetricsTrackerFactory` to `setMetricsTrackerFactory`. Look twice at the new `static` collectors: all pools with this factory share them, so the registry of one pool also exports the timings of the others." {
+    step "`PrometheusHistogramMetricsTracker` starts as a copy of `PrometheusMetricsTracker`, the class that records the timings of one pool. It keeps the metric names, the help texts, and the `pool` label. It publishes bucket counts in place of the 0.5, 0.95, and 0.99 quantiles, so a query on the `quantile` label finds no data after a switch. Each histogram has 11 finite buckets with limits that double. The acquire time has limits from 1,000 ns to 1,024,000 ns, so all waits above about 1 ms share the unlimited bucket. The usage and creation times have limits from 1 ms to 1,024 ms. The counter and the histograms are `static` here, but the original has one set for each tracker. Thus a new pool with the name of a closed pool continues the old counts, also in a new registry." {
+        add file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTracker.java"
+        copy class PrometheusMetricsTracker in file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTracker.java" to PrometheusHistogramMetricsTracker in file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTracker.java" {
+            doc class PrometheusMetricsTracker
+            rename PrometheusMetricsTracker => PrometheusHistogramMetricsTracker
+            rename Summary => Histogram
+            rename registerSummary => registerHistogram
+            rename ELAPSED_ACQUIRED_SUMMARY => ELAPSED_ACQUIRED_HISTOGRAM
+            rename ELAPSED_BORROWED_SUMMARY => ELAPSED_BORROWED_HISTOGRAM
+            rename ELAPSED_CREATION_SUMMARY => ELAPSED_CREATION_HISTOGRAM
+            rename elapsedAcquiredSummaryChild => elapsedAcquiredHistogramChild
+            rename elapsedBorrowedSummaryChild => elapsedBorrowedHistogramChild
+            rename elapsedCreationSummaryChild => elapsedCreationHistogramChild
+            rewrite { private final $t $n = $v; } => { private static final $t $n = $v; }
+            replace { private Summary registerSummary(String name, String help) { $..b } } => { private static Histogram registerHistogram(String name, String help, double bucketStart) { $..b } }
+            replace { "Connection acquired time (ns)" } => { "Connection acquired time (ns)", 1_000 }
+            replace { "Connection usage (ms)" } => { "Connection usage (ms)", 1 }
+            replace { "Connection creation (ms)" } => { "Connection creation (ms)", 1 }
+            replace { $h.quantile(0.5, 0.05).quantile(0.95, 0.01).quantile(0.99, 0.001).maxAgeSeconds(TimeUnit.MINUTES.toSeconds(5)).ageBuckets(5) } => { $h.exponentialBuckets(bucketStart, 2.0, 11) }
+        }
+    }
+    step "`PrometheusHistogramMetricsTrackerFactory` is the public entry point, a copy of `PrometheusMetricsTrackerFactory`. `create` returns the histogram tracker and registers the same gauges for the pool as the original. The constructor with no argument uses `CollectorRegistry.defaultRegistry`. The other constructor takes the registry from the caller." {
+        add file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerFactory.java"
+        copy class PrometheusMetricsTrackerFactory in file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" to PrometheusHistogramMetricsTrackerFactory in file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerFactory.java" {
+            doc class PrometheusMetricsTrackerFactory
+            rename PrometheusMetricsTrackerFactory => PrometheusHistogramMetricsTrackerFactory
+            rename PrometheusMetricsTracker => PrometheusHistogramMetricsTracker
+        }
+    }
+}
+
+step "The tests repeat the tests of the `Summary` variant for the new classes. They do not check the bucket limits. They also do not check that a registry holds the samples of its own pool only." {
+    step "The factory tests prove that the six pool gauges, such as `hikaricp_active_connections`, go to the given registry and not to the default one. With no argument, the gauges go to the default registry. No assertion here covers the histograms or the timeout counter." {
+        add file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerFactoryTest.java"
+        copy class PrometheusMetricsTrackerFactoryTest in file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactoryTest.java" to PrometheusHistogramMetricsTrackerFactoryTest in file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerFactoryTest.java" {
+            rename PrometheusMetricsTrackerFactory => PrometheusHistogramMetricsTrackerFactory
+        }
+    }
+    step "The tracker tests run real pools on an in-memory H2 database. A third `getConnection` on a full pool of two makes `hikaricp_connection_timeout_total` exactly 1. Each of the three timing metrics must have a `_count` and a `_sum` sample for the pool, with any value. The copy drops the check of the quantiles and adds no check of the buckets. `testMultiplePoolName` opens two pools with separate registries and reads a timeout count of 0 for each. It asks each registry only for its own pool, so it does not show that the static collectors export both pools to both registries." {
+        add file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerTest.java"
+        copy class PrometheusMetricsTrackerTest in file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerTest.java" to PrometheusHistogramMetricsTrackerTest in file "src/test/java/com/zaxxer/hikari/metrics/prometheus/PrometheusHistogramMetricsTrackerTest.java" {
+            rename PrometheusMetricsTrackerFactory => PrometheusHistogramMetricsTrackerFactory
+            remove field QUANTILE_LABEL_NAME
+            remove field QUANTILE_LABEL_VALUES
+            remove { for (String quantileLabelValue : QUANTILE_LABEL_VALUES) { … } }
+        }
+    }
+}
+
+step "The Javadoc of the existing `PrometheusMetricsTrackerFactory` now warns that its `Summary` requires heavy locks. It suggests the histogram factory when performance matters and the summary is not necessary. The text uses `{@see …}`, which is not an inline Javadoc tag, so the two class names do not become links. The code of this class does not change." {
+    file "src/main/java/com/zaxxer/hikari/metrics/prometheus/PrometheusMetricsTrackerFactory.java" {
+        doc class PrometheusMetricsTrackerFactory
+    }
+}

@@ -1,0 +1,230 @@
+step "A template can now ask if a filter or a test is registered: `'markdown' is filter` and `'loud' is test`. Together with an `if` block, this lets a template use an optional filter without an error. Look twice at constant folding: with a literal name, the compiler normally computes the answer when it compiles the template. A filter that is registered later does not change the answer of a template that is already compiled." {
+    file "src/jinja2/tests.py" {
+        step "Both functions look the name up in `env.filters` or `env.tests`. They need the environment, so they use `@environmentfunction`, which had no effect on tests before this change." {
+            add { from .utils import environmentfunction }
+            add fn test_filter
+            add fn test_test
+        }
+        step "The default test table registers them as `filter` and `test`. An environment that already defines a test with one of these names keeps its own test, because it writes over the default entry." {
+            add { "filter": test_filter }
+            add { "test": test_test }
+        }
+    }
+}
+
+step "Compiled templates now call tests in the same way as filters. A test can receive the context, the eval context (the autoescape state), or the environment as its first argument. An unknown test directly inside an `if` block or an inline `if` now fails only when it runs. Before, it normally stopped the compilation." {
+    file "src/jinja2/compiler.py" {
+        step "`_filter_test_common` is the old body of `visit_Filter`, now a context manager for both node types. It writes the call up to the target, yields, and then writes the arguments and the closing brackets. For tests it reads the `...function` marks, and for filters the `...filter` marks. The pull request text also names `@environmentfilter` for tests, but that decorator has no effect on a test." {
+            add { from contextlib import contextmanager }
+            in old fn visit_Filter in class CodeGenerator {
+                rename fn visit_Filter => _filter_test_common
+                replace { @optimizeconst } => { @contextmanager }
+                replace { (self, node, frame) } => { (self, node, frame, is_filter) }
+                add {
+                    if is_filter:
+                        …
+                    else:
+                        …
+                } before { if self.environment.is_async: self.write("await auto_await(") }
+                replace { self.filters[node.name] } => { compiler_map[node.name] }
+                replace { self.environment.filters.get(node.name) } => { env_map.get(node.name) }
+                add comment "# When inside an If or CondExpr frame, allow the filter to be\n# undefined at compile time and only raise an error if it's\n# actually called at runtime. See pull_dependencies." before { if func is None and not frame.soft_frame: … }
+                replace { "contextfilter" } => { f"context{mark_name}" }
+                replace { "evalcontextfilter" } => { f"evalcontext{mark_name}" }
+                replace { "environmentfilter" } => { f"environment{mark_name}" }
+                add { yield } before { self.signature(node, frame) }
+            }
+        }
+        step "`visit_Filter` keeps only the code that writes the target of the filter: an expression, or the buffer of a filter block. This code does not change." {
+            in class CodeGenerator {
+                add {
+                    @optimizeconst
+                    def visit_Filter(self, node, frame):
+                        with self._filter_test_common(node, frame, True):
+                            $..target
+                } {
+                    move {
+                        if node.node is not None:
+                            …
+                        elif frame.eval_ctx.volatile:
+                            …
+                        elif frame.eval_ctx.autoescape:
+                            …
+                        else:
+                            …
+                    } to $target
+                }
+            }
+        }
+        step "`visit_Test` now uses the shared code. In async mode the result of a test is therefore awaited when it is awaitable. The pull request text says that async tests are not a public API yet. An unknown test in a `for` loop inside an `if` block still stops the compilation, because the loop starts a frame without the `if` mark." {
+            in fn visit_Test {
+                replace {
+                    self.write(self.tests[node.name] + "(")
+                    if node.name not in self.environment.tests:
+                        self.fail(f"no test named {node.name!r}", node.lineno)
+                    self.visit(…)
+                    self.signature(node, frame)
+                    self.write(")")
+                } => {
+                    with self._filter_test_common(node, frame, False):
+                        self.visit(…)
+                }
+            }
+        }
+        step "The error texts change for filters too. The compile error is now `No filter named 'f'.` or `No test named 'f'.`, with a capital letter and a period. The runtime error now names the correct kind; before, its text said `filter` also for a test. Code that searches for the old lowercase texts no longer finds them." {
+            in old fn visit_Filter in class CodeGenerator {
+                replace { f"no filter named {node.name!r}" } => { f"No {type_name} named {node.name!r}." }
+            }
+            in fn pull_dependencies {
+                replace { f'raise TemplateRuntimeError("no filter named {name!r} found")' } => {
+                    f'raise TemplateRuntimeError("No {dependency[:-1]}'
+                    f' named {name!r} found.")'
+                }
+            }
+            doc fn pull_dependencies
+        }
+    }
+}
+
+step "`Environment.call_test` now supports the same decorators and accepts `context` and `eval_ctx`. A `@contextfunction` test needs `context`; without it, the call raises `TemplateRuntimeError`. Look twice at `select`, `reject`, `selectattr`, and `rejectattr`: they still call `call_test` without a context. A `@contextfunction` test fails there, and an `@evalcontextfunction` test gets a new eval context instead of the current one." {
+    file "src/jinja2/environment.py" {
+        step "`_filter_test_common` is the old body of `call_filter`. A flag selects the table of filters or tests, the decorator marks, and the word in the error texts. Valid filter calls behave as before; only the error texts change." {
+            rename fn call_filter => _filter_test_common
+            doc fn call_filter
+            in old fn call_filter {
+                replace { (self, name, value, args=None, kwargs=None, context=None, eval_ctx=None) } => { (self, name, value, args, kwargs, context, eval_ctx, is_filter) }
+                add {
+                    if is_filter:
+                        …
+                    else:
+                        …
+                } before { func = self.filters.get(name) }
+                replace { self.filters.get(name) } => { env_map.get(name) }
+                replace { [value] + list(args or ()) } => { [value, *(args if args is not None else ())] }
+                add { kwargs = kwargs if kwargs is not None else {} } after { args = [value] + list(args or ()) }
+                replace { "contextfilter" } => { f"context{mark_name}" }
+                replace { "Attempted to invoke context filter without context" } => { f"Attempted to invoke a context {type_name} without context." }
+                replace { "evalcontextfilter" } => { f"evalcontext{mark_name}" }
+                replace { "environmentfilter" } => { f"environment{mark_name}" }
+                replace { **(kwargs or {}) } => { **kwargs }
+            }
+        }
+        step "The helper `fail_for_missing_callable` is now inline code in the shared method. An unknown name still raises `TemplateRuntimeError`, with the hint about a missing quote when the name is undefined. The text now starts with `No` and ends its first part with a period." {
+            inline fn fail_for_missing_callable into { fail_for_missing_callable("filter", name) } {
+                replace { f"no {thing} named {name!r}" } => { f"No {type_name} named {name!r}." }
+            }
+        }
+        step "The two public methods only pass their arguments and the flag to the shared method. The signature of `call_filter` does not change. `call_test` gets its two new parameters at the end, so existing calls stay valid." {
+            add fn call_filter
+            in fn call_test {
+                add { context=None } after { kwargs=None }
+                add { eval_ctx=None }
+                replace {
+                    func = self.tests.get(name)
+                    if func is None:
+                        fail_for_missing_callable("test", name)
+                    return func(value, *(args or ()), **(kwargs or {}))
+                } => {
+                    return self._filter_test_common(
+                        name, value, args, kwargs, context, eval_ctx, False
+                    )
+                }
+            }
+            doc fn call_test
+        }
+    }
+}
+
+step "Constant folding (the computation of a constant expression at compile time) now follows the filter rules for tests. A test with constant input is no longer folded when the eval context is volatile, which means that autoescape is known only at runtime. A `@contextfunction` test is never folded, and a coroutine test is not folded in async mode." {
+    file "src/jinja2/nodes.py" {
+        step "The new abstract class `_FilterTestCommon` is the old `Filter` node with a flag for the kind. Its `as_const` passes the eval context or the environment to a decorated test. It now takes the environment from the eval context and not from the node. The check for an async variant reads `asyncfunctionvariant` for tests, and no code in Jinja sets that mark." {
+            doc class Filter
+            in old class Filter {
+                rename class Filter => _FilterTestCommon
+                add { abstract = True }
+                add { _is_filter = True }
+                in fn as_const {
+                    replace { eval_ctx.volatile or self.node is None } => { eval_ctx.volatile }
+                    replace { filter_ = self.environment.filters.get(self.name) } => {
+                        if self._is_filter:
+                            env_map = eval_ctx.environment.filters
+                            mark_name = "filter"
+                        else:
+                            env_map = eval_ctx.environment.tests
+                            # Filters use "contextfilter", tests and calls use "contextfunction".
+                            mark_name = "function"
+
+                        func = env_map.get(self.name)
+                    }
+                    rename local filter_ => func
+                    replace { "contextfilter" } => { f"context{mark_name}" }
+                    comment "We cannot constant handle async filters" => ""
+                    replace { "asyncfiltervariant" } => { f"async{mark_name}variant" }
+                    replace { "evalcontextfilter" } => { f"evalcontext{mark_name}" }
+                    replace { "environmentfilter" } => { f"environment{mark_name}" }
+                    replace { args.insert(0, self.environment) } => { args.insert(0, eval_ctx.environment) }
+                }
+            }
+        }
+        step "`Filter` keeps one check of its own: a filter block has no target node, so it cannot be folded. All other rules come from the shared class." {
+            add class Filter
+        }
+        step "`Test` loses its own fields and its own `as_const`, which had no check for volatile, async, or decorated functions. It only sets the flag to select the table of tests." {
+            in class Test {
+                replace { Expr } => { _FilterTestCommon }
+                remove { fields = … }
+                remove fn as_const
+                add { _is_filter = False } after { def as_const(self, eval_ctx=None): … }
+            }
+            doc class Test
+        }
+    }
+}
+
+step "The tests prove the lookup by name and the new time and text of the errors. No test covers a `@contextfunction` or `@evalcontextfunction` test, an awaitable test in async mode, or the new folding rules. No test renders `is filter` or `is test` in a template." {
+    file "tests/test_tests.py" {
+        step "An unknown test at the top level of a template raises `TemplateAssertionError` at compile time. Inside an `if` block, the template renders when the block does not run, and raises `TemplateRuntimeError` when it does." {
+            add { from jinja2 import TemplateAssertionError }
+            add { from jinja2 import TemplateRuntimeError }
+            add fn test_name_undefined
+            add fn test_name_undefined_in_if
+        }
+        step "`call_test` with `filter` and `test` returns a true value for a built-in name and a false value for an unknown name." {
+            add fn test_is_filter
+            add fn test_is_test
+        }
+    }
+    file "tests/test_filters.py" {
+        step "The six existing checks for an unknown filter now expect the text `No filter named 'f'`, with a capital letter." {
+            rewrite { "no filter named 'f'" } => { "No filter named 'f'" }
+        }
+    }
+}
+
+step "The changelog announces the new tests, and the API guide explains the decorators for test functions. Two of the new filter examples in the guide contain errors." {
+    step "The changelog names `is filter`, `is test`, and the three decorators that a test function can use." {
+        file "CHANGES.rst" changed {
+            insert "-   Add ``is filter`` and ``is test`` tests to test if a name is a\n    registered filter or test. This allows checking if a filter is\n    available in a template before using it. Test functions can be\n    decorated with ``@environmentfunction``, ``@evalcontextfunction``,\n    or ``@contextfunction``. :issue:`842`, :pr:`1248`\n" after "    if-statements and conditional expressions. :issue:`842`\n"
+        }
+    }
+    step "The guide explains how to write and register a filter with new words and a new date example. The example has an error: the code registers `datetime_format`, but the template uses `datetimeformat`." {
+        file "docs/api.rst" changed {
+            replace "Custom filters are just regular Python functions that take the left side of\nthe filter as first argument and the arguments passed to the filter as\nextra arguments or keyword arguments.\n\nFor example in the filter ``{{ 42|myfilter(23) }}`` the function would be\ncalled with ``myfilter(42, 23)``.  Here for example a simple filter that can\nbe applied to datetime objects to format them::\n\n    def datetimeformat(value, format='%H:%M / %d-%m-%Y'):\n        return value.strftime(format)\n\nYou can register it on the template environment by updating the\n:attr:`~Environment.filters` dict on the environment::\n\n    environment.filters['datetimeformat'] = datetimeformat\n\nInside the template it can then be used as follows:\n" => "Filters are Python functions that take the value to the left of the\nfilter as the first argument and produce a new value. Arguments passed\nto the filter are passed after the value.\n\nFor example, the filter ``{{ 42|myfilter(23) }}`` is called behind the\nscenes as ``myfilter(42, 23)``.\n\nJinja comes with some :ref:`built-in filters <builtin-filters>`. To use\na custom filter, write a function that takes at least a ``value``\nargument, then register it in :attr:`Environment.filters`.\n\nHere's a filter that formats datetime objects:\n\n.. code-block:: python\n\n    def datetime_format(value, format=\"%H:%M %d-%m-%y\"):\n        return value.strftime(format)\n\n    environment.filters[\"datetime_format\"] = datetime_format\n\nNow it can be used in templates:\n"
+            replace "    written on: {{ article.pub_date|datetimeformat }}\n    publication date: {{ article.pub_date|datetimeformat('%d-%m-%Y') }}\n" => "    {{ article.pub_date|datetimeformat }}\n    {{ article.pub_date|datetimeformat(\"%B %Y\") }}\n"
+        }
+    }
+    step "The guide lists the three filter decorators and has a new `nl2br` example. It now escapes the input only when autoescape is on; the old example always escaped it. The example has two errors: its last line reads `autoescape`, a name that the example does not define, and the closing tag is `<\\p>` instead of `</p>`." {
+        file "docs/api.rst" changed {
+            replace "Filters can also be passed the current template context or environment.  This\nis useful if a filter wants to return an undefined value or check the current\n:attr:`~Environment.autoescape` setting.  For this purpose three decorators\nexist: :func:`environmentfilter`, :func:`contextfilter` and\n:func:`evalcontextfilter`.\n\nHere a small example filter that breaks a text into HTML line breaks and\nparagraphs and marks the return value as safe HTML string if autoescaping is\nenabled::\n\n    import re\n    from jinja2 import evalcontextfilter, Markup, escape\n\n    _paragraph_re = re.compile(r\"(?:\\r\\n|\\r(?!\\n)|\\n){2,}\")\n" => "Some decorators are available to tell Jinja to pass extra information to\nthe filter. The object is passed as the first argument, making the value\nbeing filtered the second argument.\n\n-   :func:`environmentfilter` passes the :class:`Environment`.\n-   :func:`evalcontextfilter` passes the :ref:`eval-context`.\n-   :func:`contextfilter` passes the current\n    :class:`~jinja2.runtime.Context`.\n\nHere's a filter that converts line breaks into HTML ``<br>`` and ``<p>``\ntags. It uses the eval context to check if autoescape is currently\nenabled before escaping the input and marking the output safe.\n\n.. code-block:: python\n\n    import re\n    from jinja2 import evalcontextfilter\n    from markupsafe import Markup, escape\n"
+            insert "        br = \"<br>\\n\"\n\n        if eval_ctx.autoescape:\n            value = escape(value)\n            br = Markup(br)\n\n" after "    def nl2br(eval_ctx, value):\n"
+            replace "            f\"<p>{p.replace('\\n', Markup('<br>\\n'))}</p>\"\n            for p in _paragraph_re.split(escape(value))\n" => "            f\"<p>{br.join(p.splitlines())}<\\p>\"\n            for p in re.split(r\"(?:\\r\\n|\\r(?!\\n)|\\n){2,}\", value)\n"
+            replace "        if eval_ctx.autoescape:\n            result = Markup(result)\n        return result\n\nContext filters work the same just that the first argument is the current\nactive :class:`Context` rather than the environment.\n" => "        return Markup(result) if autoescape else result\n"
+        }
+    }
+    step "The section about custom tests moves up and now stands directly after the filters, with new text. It no longer says that a test cannot get the environment or the context. It lists `environmentfunction`, `evalcontextfunction`, and `contextfunction`. The prime number example keeps its logic." {
+        file "docs/api.rst" changed {
+            insert ".. _writing-tests:\n\nCustom Tests\n------------\n\nTest are Python functions that take the value to the left of the test as\nthe first argument, and return ``True`` or ``False``. Arguments passed\nto the test are passed after the value.\n\nFor example, the test ``{{ 42 is even }}`` is called behind the scenes\nas ``is_even(42)``.\n\nJinja comes with some :ref:`built-in tests <builtin-tests>`. To use a\ncustom tests, write a function that takes at least a ``value`` argument,\nthen register it in :attr:`Environment.tests`.\n\nHere's a test that checks if a value is a prime number:\n\n.. code-block:: python\n\n    import math\n\n    def is_prime(n):\n        if n == 2:\n            return True\n\n        for i in range(2, int(math.ceil(math.sqrt(n))) + 1):\n            if n % i == 0:\n                return False\n\n        return True\n\n    environment.tests[\"prime\"] = is_prime\n\nNow it can be used in templates:\n\n.. sourcecode:: jinja\n\n    {% if value is prime %}\n        {{ value }} is a prime number\n    {% else %}\n        {{ value }} is not a prime number\n    {% endif %}\n\nSome decorators are available to tell Jinja to pass extra information to\nthe filter. The object is passed as the first argument, making the value\nbeing filtered the second argument.\n\n-   :func:`environmentfunction` passes the :class:`Environment`.\n-   :func:`evalcontextfunction` passes the :ref:`eval-context`.\n-   :func:`contextfunction` passes the current\n    :class:`~jinja2.runtime.Context`.\n\n\n" before ".. _eval-context:\n"
+            delete ".. _writing-tests:\n\nCustom Tests\n------------\n\nTests work like filters just that there is no way for a test to get access\nto the environment or context and that they can't be chained.  The return\nvalue of a test should be `True` or `False`.  The purpose of a test is to\ngive the template designers the possibility to perform type and conformability\nchecks.\n\nHere a simple test that checks if a variable is a prime number::\n\n    import math\n\n    def is_prime(n):\n        if n == 2:\n            return True\n        for i in range(2, int(math.ceil(math.sqrt(n))) + 1):\n            if n % i == 0:\n                return False\n        return True\n\n\nYou can register it on the template environment by updating the\n:attr:`~Environment.tests` dict on the environment::\n\n    environment.tests['prime'] = is_prime\n\nA template designer can then use the test like this:\n\n.. sourcecode:: jinja\n\n    {% if 42 is prime %}\n        42 is a prime number\n    {% else %}\n        42 is not a prime number\n    {% endif %}\n\n\n"
+        }
+    }
+}

@@ -1,0 +1,285 @@
+step "With GCC 6, `ranges::indirect` and `ranges::on` no longer inherit from a function object that looks like a lambda. GCC 6 finds the conversion of an empty lambda to a function pointer during overload resolution, which causes hard errors (GCC bug 71117). The two adapters now hold their functions in a `box`, the library's wrapper that stores a value as an empty base or as a member. No test in this change covers the GCC 6 case." {
+    step "`box_if` is a `box` with a switch. The box inherits from `Element` only when `Inherit` is true and `Element` is empty and not final. Otherwise it stores a member." {
+        file "include/range/v3/utility/box.hpp" { add type box_if after { template<typename Element, typename Tag> struct box<Element, Tag, true> … } }
+    }
+    step "`function_box_t<Fn, Tag>` boxes the callable form of `Fn`. Only GCC 6 and later pass `!could_be_lambda_<Fn>` as the switch. Clang and older GCC still use the empty base for each empty function that is not final. `could_be_lambda_` is a guess: it is true for each type with no default constructor and no copy assignment." {
+        file "include/range/v3/utility/functional.hpp" {
+            add {
+                template<typename Fn>
+                using could_be_lambda_ = …
+                template<typename Fn, typename Tag = Fn>
+                using function_box_t
+            }
+        }
+    }
+    step "`indirected`, the result of `indirect(fn)`, calls `fn` with the dereferenced iterators. It now inherits from a function box with tag 0, and `base()` reads the function with `ranges::get<0>`. Its call operators do not change." {
+        file "include/range/v3/utility/functional.hpp" {
+            in struct indirected {
+                replace { private function_type<Fn> } => { private function_box_t<Fn, meta::size_t<0>> }
+                rewrite { return *this; } => { return ranges::get<0>(*this); }
+                replace { BaseFn($callable) } => { indirected::box($callable) }
+            }
+        }
+    }
+    step "`transformed`, the result of `on(fn1, fn2)`, calls `fn1` on the result of `fn2`. It now inherits from two boxes with the tags 0 and 1. The tags make the two bases different types, so `fn1` and `fn2` can have the same type. Before, that was a duplicate direct base and did not compile." {
+        file "include/range/v3/utility/functional.hpp" {
+            in struct transformed {
+                replace { private function_type<Fn1> } => { private function_box_t<Fn1, meta::size_t<0>> }
+                replace { private function_type<Fn2> } => { private function_box_t<Fn2, meta::size_t<1>> }
+                rewrite { BaseFn1 & fn1() { return *this; } } => { BaseFn1 & fn1() { return ranges::get<0>(*this); } }
+                rewrite { BaseFn1 const & fn1() const { return *this; } } => { BaseFn1 const & fn1() const { return ranges::get<0>(*this); } }
+                rewrite { BaseFn2 & fn2() { return *this; } } => { BaseFn2 & fn2() { return ranges::get<1>(*this); } }
+                rewrite { BaseFn2 const & fn2() const { return *this; } } => { BaseFn2 const & fn2() const { return ranges::get<1>(*this); } }
+                replace { BaseFn1($callable) } => { function_box_t<Fn1, meta::size_t<0>>($callable) }
+                replace { BaseFn2($callable) } => { function_box_t<Fn2, meta::size_t<1>>($callable) }
+            }
+        }
+    }
+}
+
+step "`ranges::overload` no longer inherits from its functions, and its call rule changes. Before, `using` declarations put all call operators in one overload set, and the best match won. Now a call is ambiguous when more than one function accepts the arguments, even if one is an exact match. For example, `overload([](int){}, [](long){})(1)` compiled before and now fails. No test covers this." {
+    step "`overloaded` now stores the first function and an `overloaded` of the rest in a `compressed_pair`, a pair that takes no space for some empty types. The constructor converts only the first function with `as_function` and passes the rest on." {
+        file "include/range/v3/utility/functional.hpp" {
+            replace { : private overloaded<First>, private overloaded<Rest...> } => { : private compressed_pair<function_type<First>, overloaded<Rest...>> }
+            replace { : overloaded<First>{detail::move(first)}, overloaded<Rest...>{detail::move(rest)...} } => {
+                : overloaded::compressed_pair{
+                    as_function(detail::move(first)),
+                    overloaded<Rest...>{detail::move(rest)...}}
+            }
+        }
+    }
+    step "Four call templates replace the two `using` declarations: a non-const and a const one for the first function, and the same for the rest. Each one takes part only when its target accepts the arguments. Nothing ranks the first function above the rest. Each one is `noexcept` when the selected call is." {
+        file "include/range/v3/utility/functional.hpp" {
+            replace { using overloaded<First>::operator(); using overloaded<Rest...>::operator(); } => {
+                template<typename... Args>
+                auto operator()(Args&&...args)
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    overloaded::compressed_pair::first(detail::forward<Args>(args)...)
+                )
+                template<typename... Args>
+                auto operator()(Args&&...args) const
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    detail::as_const(overloaded::compressed_pair::first)(
+                        detail::forward<Args>(args)...)
+                )
+                template<typename... Args>
+                auto operator()(Args&&...args)
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    overloaded::compressed_pair::second(detail::forward<Args>(args)...)
+                )
+                template<typename... Args>
+                auto operator()(Args&&...args) const
+                RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT
+                (
+                    detail::as_const(overloaded::compressed_pair::second)(
+                        detail::forward<Args>(args)...)
+                )
+            }
+        }
+    }
+    step "`overload(fn)` with one argument now returns the callable form of `fn` itself, not an `overloaded<Fn>`. The specialization for one function is gone. An explicit `overloaded<Fn>` now uses the general template with an empty rest." {
+        file "include/range/v3/utility/functional.hpp" {
+            remove { template<typename Fn> struct overloaded<Fn> … }
+            in struct overload_fn {
+                wrap { template<typename ...Fns> constexpr overloaded<Fns...> operator()(Fns... fns) const { … } } => {
+                    template<typename Fn>
+                    constexpr function_type<Fn> operator()(Fn fn) const
+                    {
+                        return as_function(detail::move(fn));
+                    }
+
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "`ranges::compose(second, first)` now accepts a member pointer as `first`, the function that it calls first. Its result, a `composed` object, now also reports `noexcept`." {
+    step "The result type of the first call now comes from `function_type<First>`, the callable form that the object stores. Before, it came from the raw `First`. A member pointer has no direct call syntax, so the call operators were not usable with one." {
+        file "include/range/v3/utility/functional.hpp" {
+            in struct composed {
+                replace { typename FirstResultT = concepts::Function::result_t<First &, Ts &&...> } => {
+                    typename FirstResultT =
+                        concepts::Function::result_t<function_type<First> &, Ts &&...>
+                }
+                replace { typename FirstResultT = concepts::Function::result_t<First const &, Ts &&...> } => {
+                    typename FirstResultT =
+                        concepts::Function::result_t<function_type<First> const &, Ts &&...>
+                }
+            }
+        }
+    }
+    step "The calls are now `noexcept` when the composed expression is. When the first function returns `void`, the comma expression gets its own parentheses. The new macro also uses its argument as the operand of a cast, where a bare comma would separate two arguments." {
+        file "include/range/v3/utility/functional.hpp" {
+            in struct composed {
+                rewrite { RANGES_DECLTYPE_AUTO_RETURN } => { RANGES_DECLTYPE_AUTO_RETURN_NOEXCEPT }
+                replace { (a((Ts &&) ts...), b()) } => {
+                    (
+                        (a((Ts &&) ts...),
+                         b())
+                    )
+                }
+            }
+        }
+    }
+    step "The code names its base as `composed::compressed_pair` instead of `this->first` and the full template name. The stored functions and the call order stay the same." {
+        file "include/range/v3/utility/functional.hpp" {
+            in struct composed {
+                replace { : compressed_pair<function_type<First>, function_type<Second>>{as_function(std::move(first)), as_function(std::move(second))} } => {
+                    : composed::compressed_pair{
+                        as_function(std::move(first)),
+                        as_function(std::move(second))}
+                }
+                replace { composed::do_(this->first, this->second, std::is_void<FirstResultT>{}, (Ts &&) ts...) } => {
+                    composed::do_(
+                        composed::compressed_pair::first,
+                        composed::compressed_pair::second,
+                        std::is_void<FirstResultT>{},
+                        (Ts &&) ts...)
+                }
+                replace { composed::do_(detail::as_const(this->first), detail::as_const(this->second), std::is_void<FirstResultT>{}, (Ts &&) ts...) } => {
+                    composed::do_(
+                        detail::as_const(composed::compressed_pair::first),
+                        detail::as_const(composed::compressed_pair::second),
+                        std::is_void<FirstResultT>{},
+                        (Ts &&) ts...)
+                }
+            }
+        }
+    }
+}
+
+step "`box` now hides its content: code must read it with `box.get()` or `ranges::get`. Code that used `box.value`, or that used an empty box as its `Element`, no longer compiles." {
+    step "The member form makes `value` private and gets `get()` for lvalues, const lvalues, and rvalues." {
+        file "include/range/v3/utility/box.hpp" {
+            add { private: } before { Element value; }
+            add { public: } after { Element value; }
+            add {
+                RANGES_CXX14_CONSTEXPR Element &get() & noexcept { return value; }
+                constexpr Element const &get() const & noexcept { return value; }
+                RANGES_CXX14_CONSTEXPR Element &&get() && noexcept { return detail::move(value); }
+            } after { template<typename E, CONCEPT_REQUIRES_(Constructible<Element, E &&>())> constexpr explicit box(E && e) : value(detail::forward<E>(e)) {} }
+        }
+    }
+    step "The empty form now inherits privately from `Element` and gets the same three `get()` functions, which return the base." {
+        file "include/range/v3/utility/box.hpp" {
+            replace { : Element } => { : private Element }
+            add {
+                RANGES_CXX14_CONSTEXPR Element &get() & noexcept { return *this; }
+                constexpr Element const &get() const & noexcept { return *this; }
+                RANGES_CXX14_CONSTEXPR Element &&get() && noexcept { return detail::move(*this); }
+            } after { template<typename E, CONCEPT_REQUIRES_(Constructible<Element, E &&>())> constexpr explicit box(E && e) : Element(detail::forward<E>(e)) {} }
+        }
+    }
+    step "Each `ranges::get` overload by tag or by index now deduces the `Empty` parameter and calls `b.get()`. All are now `noexcept`. The overloads for a non-const lvalue and for an rvalue are `constexpr` only from C++14 on. In C++11 they were `constexpr` before." {
+        file "include/range/v3/utility/box.hpp" {
+            replace { template<typename Tag, typename Element> constexpr Element & get(box<Element, Tag, true> & b) { return b; } } => { template<typename Tag, typename Element, bool Empty> RANGES_CXX14_CONSTEXPR Element & get(box<Element, Tag, Empty> & b) noexcept { return b.get(); } }
+            replace { template<typename Tag, typename Element> constexpr Element const & get(box<Element, Tag, true> const & b) { return b; } } => { template<typename Tag, typename Element, bool Empty> constexpr Element const & get(box<Element, Tag, Empty> const & b) noexcept { return b.get(); } }
+            replace { template<typename Tag, typename Element> constexpr Element && get(box<Element, Tag, true> && b) { return detail::move(b); } } => { template<typename Tag, typename Element, bool Empty> RANGES_CXX14_CONSTEXPR Element && get(box<Element, Tag, Empty> && b) noexcept { return detail::move(b).get(); } }
+            replace { template<std::size_t I, typename Element> constexpr Element & get(box<Element, std::integral_constant<std::size_t, I>, true> & b) { return b; } } => { template<std::size_t I, typename Element, bool Empty> RANGES_CXX14_CONSTEXPR Element & get(box<Element, meta::size_t<I>, Empty> & b) noexcept { return b.get(); } }
+            replace { template<std::size_t I, typename Element> constexpr Element const & get(box<Element, std::integral_constant<std::size_t, I>, true> const & b) { return b; } } => { template<std::size_t I, typename Element, bool Empty> constexpr Element const & get(box<Element, meta::size_t<I>, Empty> const & b) noexcept { return b.get(); } }
+            replace { template<std::size_t I, typename Element> constexpr Element && get(box<Element, std::integral_constant<std::size_t, I>, true> && b) { return detail::move(b); } } => { template<std::size_t I, typename Element, bool Empty> RANGES_CXX14_CONSTEXPR Element && get(box<Element, meta::size_t<I>, Empty> && b) noexcept { return detail::move(b).get(); } }
+            add { #include <meta/meta.hpp> }
+        }
+    }
+    step "The six separate overloads for a box that is not empty go away, because one overload now serves both forms." {
+        file "include/range/v3/utility/box.hpp" {
+            remove { template<typename Tag, typename Element> constexpr Element & get(box<Element, Tag, false> & b) … } keep comment unlike fn get: "the overload for the empty box becomes the shared one"
+            remove { template<typename Tag, typename Element> constexpr Element const & get(box<Element, Tag, false> const & b) … } unlike fn get: "the overload for the empty box becomes the shared one"
+            remove { template<typename Tag, typename Element> constexpr Element && get(box<Element, Tag, false> && b) … } unlike fn get: "the overload for the empty box becomes the shared one"
+            remove { template<std::size_t I, typename Element> constexpr Element & get(box<Element, std::integral_constant<std::size_t, I>, false> & b) … } keep comment unlike fn get: "the overload for the empty box becomes the shared one"
+            remove { template<std::size_t I, typename Element> constexpr Element const & get(box<Element, std::integral_constant<std::size_t, I>, false> const & b) … } unlike fn get: "the overload for the empty box becomes the shared one"
+            remove { template<std::size_t I, typename Element> constexpr Element && get(box<Element, std::integral_constant<std::size_t, I>, false> && b) … } unlike fn get: "the overload for the empty box becomes the shared one"
+        }
+    }
+    step "The constructors of `box` and the default constructor of `mutable_` now test the standard type traits instead of the library concepts. The concepts asked for more, for example that `new T` and an array `new T[n]` also compile." {
+        file "include/range/v3/utility/box.hpp" {
+            rewrite { DefaultConstructible<$T>() } => { std::is_default_constructible<$T>::value }
+            rewrite { Constructible<Element, E &&>() } => { std::is_constructible<Element, E &&>::value }
+        }
+    }
+}
+
+step "`compressed_pair` now drops the storage of an element only if the type is empty, trivial, and default constructible. The third test is new. The pair keeps such an element as one static object, and the definition `T first{}` needs a default constructor." {
+    file "include/range/v3/utility/compressed_pair.hpp" {
+        step "`is_ebo_able` holds the three tests in one place. The bases `first_base` and `second_base` take its result as a `bool` parameter with a default, where they used a `void` parameter for SFINAE." {
+            add type is_ebo_able before { template<typename T, typename = void> struct first_base { … } }
+            replace { typename = void } => { bool EBOable = is_ebo_able<T>::value }
+            replace { typename Enable = void } => { bool EBOable = is_ebo_able<T>::value }
+        }
+        step "The specializations with a static element, and the definitions of the two static members, now select on `true`." {
+            rewrite { meta::if_<meta::and_<std::is_empty<T>, std::is_trivial<T>>> } => { true }
+        }
+    }
+}
+
+step "The change removes public utilities that nothing else in the library uses. User code that names one of them stops compiling, and there is no deprecation period." {
+    step "`forward_ref` wrapped a reference argument in a `reference_wrapper`. `make_unwrap_args` made a function that unwraps such arguments before the call. Both go away with their aliases, and so does the trait `expects_wrapped_references`." {
+        file "include/range/v3/utility/functional.hpp" {
+            remove { template<typename T> using forward_ref_t = … using unwrap_args_t = decltype(make_unwrap_args(std::declval<F>())); } unlike {
+                /// \ingroup group-utility
+                /// \sa `ref_fn`
+                namespace { constexpr auto … }
+            }: "the object `make_unwrap_args` goes away; `ref` stays as it was"
+        }
+    }
+    step "The marker type `expects_wrapped_references` told `make_unwrap_args` to leave a function as it is. The makers of common tuples, common pairs, and compressed pairs lose it, because nothing reads it now." {
+        file "include/range/v3/utility/common_tuple.hpp", "include/range/v3/utility/compressed_pair.hpp" {
+            rewrite { using expects_wrapped_references = void; } => { }
+        }
+    }
+    step "`referent_of` and `referent_of_t` gave the type that a reference or a reference wrapper refers to. The similar `reference_of_t` stays." {
+        file "include/range/v3/utility/functional.hpp" {
+            remove { template<typename T> struct referent_of {}; … using referent_of_t = meta::_t<referent_of<T>>; }
+        }
+    }
+    step "The header `compressed_tuple.hpp` goes away with `compressed_tuple`, its `get` overloads, and `make_compressed_tuple`. The forward declaration in `range_fwd.hpp` goes too." {
+        remove file "include/range/v3/utility/compressed_tuple.hpp"
+        file "include/range/v3/range_fwd.hpp" { remove struct compressed_tuple }
+    }
+    step "The test of `forward_ref` and `referent_of_t` goes away. It was also the only test here of `reference_of_t` and of the conversion from `reference_wrapper` to a reference. Those two stay in the library without this coverage. The file now tests only `not_`." {
+        file "test/utility/functional.cpp" {
+            comment "Check the forward_ref function" => ""
+            remove { int i = 0; … detail::ignore_unused(ri_, ri1_, ri2_, ri3_, j); }
+        }
+    }
+}
+
+step "The `Callable` concepts and their aliases move from the end of `functional.hpp` to the place after `function_type`. Their definitions do not change. Code in the rest of the header can now name them." {
+    file "include/range/v3/utility/functional.hpp" {
+        move {
+            namespace concepts { … }
+            …
+            using CallableRelation = concepts::models<concepts::CallableRelation, Fun, T, U>;
+            /// @}
+        } to before { template<typename Pred> struct logical_negate { … } }
+    }
+}
+
+step "The build files follow the removals, and the calendar example gets its own language flag." {
+    step "The `calendar` example now compiles with `-std=gnu++14`, whatever `RANGES_CXX_STD` selects for the project. It is built only with `RANGES_BUILD_CALENDAR_EXAMPLE` and Boost." {
+        file "example/CMakeLists.txt" changed {
+            insert "        set_target_properties(calendar PROPERTIES COMPILE_FLAGS \"-std=gnu++14\")\n" after "        target_link_libraries(calendar ${Boost_LIBRARIES})\n"
+        }
+    }
+    step "The Visual Studio project drops `compressed_tuple.hpp` and the two `scratch` files, which are not in the tree." {
+        file "range-v3.vcxproj" changed {
+            delete "    <ClCompile Include=\"scratch\\scratch.cpp\">\r\n      <CppLanguageStandard Condition=\"'$(Configuration)|$(Platform)'=='Debug|Win32'\">c++1y</CppLanguageStandard>\r\n      <CppLanguageStandard Condition=\"'$(Configuration)|$(Platform)'=='Release|Win32'\">c++1y</CppLanguageStandard>\r\n      <ExcludedFromBuild Condition=\"'$(Configuration)|$(Platform)'=='Debug|Win32'\">false</ExcludedFromBuild>\r\n      <ExcludedFromBuild Condition=\"'$(Configuration)|$(Platform)'=='Release|Win32'\">false</ExcludedFromBuild>\r\n    </ClCompile>\r\n"
+            delete "    <ClInclude Include=\"include\\range\\v3\\utility\\compressed_tuple.hpp\" />\r\n"
+            delete "    <Text Include=\"scratch\\CMakeLists.txt\" />\r\n"
+        }
+    }
+    step "The filters file, which groups the project files in the IDE, drops the same three entries. The entry of `common_tuple.hpp` moves to the end of its list and keeps its group." {
+        file "range-v3.vcxproj.filters" changed {
+            delete "    <ClCompile Include=\"scratch\\scratch.cpp\">\r\n      <Filter>Source Files</Filter>\r\n    </ClCompile>\r\n"
+            delete "    <ClInclude Include=\"include\\range\\v3\\utility\\compressed_tuple.hpp\">\r\n      <Filter>Header Files\\range\\v3\\utility</Filter>\r\n    </ClInclude>\r\n"
+            delete "    <Text Include=\"scratch\\CMakeLists.txt\">\r\n      <Filter>Source Files</Filter>\r\n    </Text>\r\n"
+            delete "    <ClInclude Include=\"include\\range\\v3\\utility\\common_tuple.hpp\">\r\n      <Filter>Header Files\\range\\v3\\utility</Filter>\r\n    </ClInclude>\r\n"
+            insert "    <ClInclude Include=\"include\\range\\v3\\utility\\common_tuple.hpp\">\r\n      <Filter>Header Files\\range\\v3\\utility</Filter>\r\n    </ClInclude>\r\n" after "    <ClInclude Include=\"include\\range\\v3\\view\\set_algorithm.hpp\">\r\n      <Filter>Header Files\\range\\v3\\view</Filter>\r\n    </ClInclude>\r\n"
+        }
+    }
+}

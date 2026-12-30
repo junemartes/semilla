@@ -1,0 +1,163 @@
+step "Range views of a `PatriciaTrie` (a sorted map that stores keys by their bits) no longer change the trie to look up a key that it does not hold. Before, the lookup added a temporary entry and removed it again, so a second thread that iterated could get a `ConcurrentModificationException`. Look twice at `lastKey()` of a `headMap`: it can now return null where it threw `NoSuchElementException`. Look twice at the cost too: a lookup now walks from entry to entry, and the walk can grow with the size of the trie." {
+    file "src/main/java/org/apache/commons/collections4/trie/AbstractPatriciaTrie.java" {
+        step "`ceilingEntry` gives the first entry at or after a key, and the iterators of `subMap`, `headMap`, and `tailMap` get their bounds from it. For an absent key it now starts at `found`, the entry where the bit search ends. When the first different bit is 0 in the key, it walks back to the smallest entry that is still larger. When the bit is 1, it walks forward to the first larger entry, or returns null." {
+            in fn ceilingEntry {
+                replace {
+                    final TrieEntry<K, V> added = new TrieEntry<>(key, null, bitIndex);
+                    addEntry(added, lengthInBits);
+                    incrementSize(); // must increment because remove will decrement
+                    final TrieEntry<K, V> ceil = nextEntry(added);
+                    removeEntry(added);
+                    modCount -= 2; // we didn't really modify it.
+                    return ceil;
+                } => {
+                    if (!isBitSet(key, bitIndex, lengthInBits)) {
+                        // search key < found.key
+                        // found is a ceiling candidate, walk backward to find the smallest entry still >= key
+                        TrieEntry<K, V> ceiling = found;
+                        TrieEntry<K, V> prev = previousEntry(found);
+                        while (prev != null && !prev.isEmpty() && getKeyAnalyzer().compare(key, prev.key) <= 0) {
+                            ceiling = prev;
+                            prev = previousEntry(prev);
+                        }
+                        return ceiling;
+                    } else {
+                        // search key > found.key
+                        // walk forward to find the first entry.key > key
+                        TrieEntry<K, V> next = nextEntry(found);
+                        while (next != null && getKeyAnalyzer().compare(key, next.key) > 0) {
+                            next = nextEntry(next);
+                        }
+                        return next;
+                    }
+                }
+            }
+        }
+        step "`lowerEntry` gives the last entry strictly before a key, and `lastKey()` of a range with an upper bound uses it. The new code can return the empty root, an entry with a null key, where the old code returned null. For example, `headMap(\"1\").lastKey()` on a trie that holds only `b` now returns null and throws no `NoSuchElementException`. An empty trie has the same problem, and no new test covers it. When the first different bit is 1 in the key, the method walks forward from `found` and returns the last smaller entry. This branch does not check that `found` holds a key, and the bit search can end at the empty root. When the bit is 0, the method walks back to the first smaller entry. Only this branch checks for the empty root and returns null." {
+            in fn lowerEntry {
+                replace {
+                    final TrieEntry<K, V> added = new TrieEntry<>(key, null, bitIndex);
+                    addEntry(added, lengthInBits);
+                    incrementSize(); // must increment because remove will decrement
+                    final TrieEntry<K, V> prior = previousEntry(added);
+                    removeEntry(added);
+                    modCount -= 2; // we didn't really modify it.
+                    return prior;
+                } => {
+                    if (isBitSet(key, bitIndex, lengthInBits)) {
+                        TrieEntry<K, V> floor = found;
+                        TrieEntry<K, V> next = nextEntry(found);
+                        while (next != null && getKeyAnalyzer().compare(key, next.key) >= 0) {
+                            floor = next;
+                            next = nextEntry(next);
+                        }
+                        return floor;
+                    } else {
+                        TrieEntry<K, V> prev = previousEntry(found);
+                        while (prev != null && !prev.isEmpty() && getKeyAnalyzer().compare(key, prev.key) < 0) {
+                            prev = previousEntry(prev);
+                        }
+                        if (prev == null || prev.isEmpty()) {
+                            return null;
+                        }
+                        return prev;
+                    }
+                }
+            }
+        }
+        step "`higherEntry` gives the first entry strictly after a key. For an absent key it does the same walks as `ceilingEntry`, in a second copy of the code. `firstKey()` calls it with an absent key only on a range that is cut from a `prefixMap` view, because only such a range excludes its lower bound." {
+            in fn higherEntry {
+                replace {
+                    final TrieEntry<K, V> added = new TrieEntry<>(key, null, bitIndex);
+                    addEntry(added, lengthInBits);
+                    incrementSize(); // must increment because remove will decrement
+                    final TrieEntry<K, V> ceil = nextEntry(added);
+                    removeEntry(added);
+                    modCount -= 2; // we didn't really modify it.
+                    return ceil;
+                } => {
+                    if (!isBitSet(key, bitIndex, lengthInBits)) {
+                        TrieEntry<K, V> ceiling = found;
+                        TrieEntry<K, V> prev = previousEntry(found);
+                        while (prev != null && !prev.isEmpty() && getKeyAnalyzer().compare(key, prev.key) <= 0) {
+                            ceiling = prev;
+                            prev = previousEntry(prev);
+                        }
+                        return ceiling;
+                    } else {
+                        TrieEntry<K, V> next = nextEntry(found);
+                        while (next != null && getKeyAnalyzer().compare(key, next.key) > 0) {
+                            next = nextEntry(next);
+                        }
+                        return next;
+                    }
+                }
+            }
+        }
+        step "`floorEntry` gives the last entry at or before a key. For an absent key its new code is equal to the code in `lowerEntry`, also with the empty root as a possible result. Only `lastKey()` of a range that includes its upper bound calls it, and no public method creates such a range." {
+            in fn floorEntry {
+                replace {
+                    final TrieEntry<K, V> added = new TrieEntry<>(key, null, bitIndex);
+                    addEntry(added, lengthInBits);
+                    incrementSize(); // must increment because remove will decrement
+                    final TrieEntry<K, V> floor = previousEntry(added);
+                    removeEntry(added);
+                    modCount -= 2; // we didn't really modify it.
+                    return floor;
+                } => {
+                    if (isBitSet(key, bitIndex, lengthInBits)) {
+                        TrieEntry<K, V> floor = found;
+                        TrieEntry<K, V> next = nextEntry(found);
+                        while (next != null && getKeyAnalyzer().compare(key, next.key) >= 0) {
+                            floor = next;
+                            next = nextEntry(next);
+                        }
+                        return floor;
+                    } else {
+                        TrieEntry<K, V> prev = previousEntry(found);
+                        while (prev != null && !prev.isEmpty() && getKeyAnalyzer().compare(key, prev.key) < 0) {
+                            prev = previousEntry(prev);
+                        }
+                        if (prev == null || prev.isEmpty()) {
+                            return null;
+                        }
+                        return prev;
+                    }
+                }
+            }
+        }
+        step "The four methods lose the comments that described the temporary entry. Among them is the TODO that asked for a lookup without an add and a remove, which this change now gives." {
+            in fn ceilingEntry {
+                comment "Follow the steps of adding an entry" => ""
+                comment "TODO: Cleanup" => ""
+            }
+            in fn lowerEntry {
+                comment "Follow the steps of adding an entry" => ""
+                comment "TODO: Cleanup" => ""
+            }
+            in fn higherEntry { comment "TODO: Cleanup" => "" }
+            in fn floorEntry { comment "TODO: Cleanup" => "" }
+        }
+    }
+}
+
+step "The helper `compareKeys` is now `keysAreEqual`: it returns true when two keys are equal. Its body and its results stay the same. It is package-private, so no code outside the package can call it. Its doc now says that it accepts null keys." {
+    rename fn compareKeys => keysAreEqual
+    file "src/main/java/org/apache/commons/collections4/trie/AbstractBitwiseTrie.java" {
+        text "A utility method for calling {@link KeyAnalyzer#compare" => "A null-safe utility method for calling {@link KeyAnalyzer#compare"
+    }
+}
+
+step "New tests check the content of the range views and a read from two threads. They read the views only by `size`, `get`, and iteration, so `ceilingEntry` is the only changed lookup that they reach. No new test calls `firstKey()` or `lastKey()`, which use the other three methods." {
+    file "src/test/java/org/apache/commons/collections4/trie/PatriciaTrieTest.java" {
+        step "Three tests use a trie with the keys `ga` to `ge`. They prove that `subMap` and `tailMap` include the lower bound, and that `subMap` and `headMap` exclude the upper bound. They also use bounds that the trie does not hold, such as `a`, `gf`, and `z`." {
+            add fn testSubmap
+            add fn testTailMap
+            add fn testHeadMap
+        }
+        step "One thread iterates a trie of 500 entries 100 times, while a second thread creates and iterates a `subMap` with two absent bounds 100 times. Each full pass must give 500 entries and each `subMap` pass must give 2, with no null key or value. An exception or a failed assertion in a thread fails the test, and so does a wait of more than 10 seconds for a result. The overlap of the threads depends on timing, so a pass does not prove that no race exists." {
+            add fn testConcurrentTrieIterationAndSubMapIteration
+            add { import java.util.concurrent.CyclicBarrier; … import java.util.concurrent.TimeoutException; }
+        }
+    }
+}

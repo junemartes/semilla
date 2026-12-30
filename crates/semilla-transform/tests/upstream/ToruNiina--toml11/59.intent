@@ -1,0 +1,221 @@
+step "A caller can now read the TOML comments next to a parsed `toml::value`. `comment_before()` gives the comment lines directly above it, `comment_inline()` the comments on its first and last line, and `comment()` both. Each call searches the source text that the value already keeps for error messages, so `value` gets no new data member. A value with no source text, such as one built in C++, returns an empty string." {
+    file "toml/value.hpp" {
+        in class value {
+            replace {
+                template<value_t T>
+                typename detail::toml_default_type<T>::type&&      cast() &&;
+            } => {
+                template<value_t T>
+                typename detail::toml_default_type<T>::type&&      cast() &&;
+
+                std::string comment() const
+                {
+                    return this->region_info_->comment();
+                }
+                std::string comment_before() const
+                {
+                    return this->region_info_->comment_before();
+                }
+                std::string comment_inline() const
+                {
+                    return this->region_info_->comment_inline();
+                }
+            }
+        }
+    }
+}
+
+step "The search is in `region`, the class that holds the source range of a parsed value. Look twice at `comment_inline`: it takes the first `#` of the line, also one inside a string or a quoted key. So `a = \"x#y\"` gives `#y\"` as a comment, and no test covers this. The search splits lines at `\\n` only, so in a file with `\\r\\n` line ends a returned comment line keeps its `\\r`." {
+    file "toml/region.hpp" {
+        step "`region_base`, the base class for source positions, returns an empty string from all three functions. A `value` that is built or assigned from a C++ value holds a plain `region_base`, so it has no comments." {
+            in struct region_base {
+                replace {
+                    virtual std::size_t after()    const noexcept {return 0;}
+                } => {
+                    virtual std::size_t after()    const noexcept {return 0;}
+
+                    virtual std::string comment_before() const {return "";} // just before
+                    virtual std::string comment_inline() const {return "";} // in the same line
+                    virtual std::string comment()        const {return "";} // concatenate
+                    // ```toml
+                    // # comment_before
+                    // key = "value" # comment_inline
+                    // ```
+                }
+            }
+        }
+        step "`comment_before` goes up from the line where the value starts. It collects each line that has only spaces or tabs before a `#`, and it stops at the first other line, also an empty one. The result has the lines in file order, without their indent, joined with `\\n`." {
+            in struct region {
+                replace {
+                    std::string name() const override {return source_name_;}
+                } => {
+                    std::string name() const override {return source_name_;}
+
+                    std::string comment_before() const override
+                    {
+                        auto iter = this->line_begin(); // points the first element
+                        std::vector<std::pair<decltype(iter), decltype(iter)>> comments;
+                        while(iter != this->begin())
+                        {
+                            iter = std::prev(iter);
+                            using rev_iter = std::reverse_iterator<decltype(iter)>;
+                            auto line_before = std::find(rev_iter(iter), rev_iter(this->begin()),
+                                                         '\n').base();
+                            // range [line_before, iter) represents the previous line
+
+                            auto comment_found = std::find(line_before, iter, '#');
+                            if(iter != comment_found && std::all_of(line_before, comment_found,
+                                    [](const char c) noexcept -> bool {
+                                        return c == ' ' || c == '\t';
+                                    }))
+                            {
+                                // the line before this range contains only a comment.
+                                comments.push_back(std::make_pair(comment_found, iter));
+                            }
+                            else
+                            {
+                                break;
+                            }
+                            iter = line_before;
+                        }
+
+                        std::string com;
+                        for(auto i = comments.crbegin(), e = comments.crend(); i!=e; ++i)
+                        {
+                            if(i != comments.crbegin()) {com += '\n';}
+                            com += std::string(i->first, i->second);
+                        }
+                        return com;
+                    }
+                }
+            }
+        }
+        step "For a value on one line, `comment_inline` returns the text from the first `#` of the whole line to the line end. So in `a = [1, 2] # note`, the elements `1` and `2` also return `# note`. For a value with a line break, it searches the first line and the text after the value's end. It joins the two results with `\\n`. `comment` returns `comment_before` and then `comment_inline`, with a `\\n` between them only when both have text." {
+            in struct region {
+                replace { private: } => {
+                    std::string comment_inline() const override
+                    {
+                        if(this->contain_newline())
+                        {
+                            std::string com;
+                            // check both the first and the last line.
+                            const auto first_line_end =
+                                std::find(this->line_begin(), this->last(), '\n');
+                            const auto first_comment_found =
+                                std::find(this->line_begin(), first_line_end, '#');
+
+                            if(first_comment_found != first_line_end)
+                            {
+                                com += std::string(first_comment_found, first_line_end);
+                            }
+
+                            const auto last_comment_found =
+                                std::find(this->last(), this->line_end(), '#');
+                            if(last_comment_found != this->line_end())
+                            {
+                                if(!com.empty()){com += '\n';}
+                                com += std::string(last_comment_found, this->line_end());
+                            }
+                            return com;
+                        }
+                        const auto comment_found =
+                            std::find(this->line_begin(), this->line_end(), '#');
+                        return std::string(comment_found, this->line_end());
+                    }
+
+                    std::string comment() const override
+                    {
+                        std::string com_bef = this->comment_before();
+                        std::string com_inl = this->comment_inline();
+                        if(!com_bef.empty() && !com_inl.empty())
+                        {
+                            com_bef += '\n';
+                            return com_bef + com_inl;
+                        }
+                        else if(com_bef.empty())
+                        {
+                            return com_inl;
+                        }
+                        else
+                        {
+                            return com_bef;
+                        }
+                    }
+
+                    private:
+                }
+            }
+        }
+    }
+}
+
+step "New tests fix the text that the three functions return for integers, strings, and arrays from a `_toml` literal." {
+    step "The tests compare the exact strings. One or two comment lines above a key come back from `comment_before`, and `comment_inline` is then empty. A comment after a value on the same line comes back from `comment_inline`, and `comment_before` is then empty. An array over several lines returns the comments after its `[` and after its `]`. A comment after the element `3.14` belongs to that element and not to the array. When a key has both kinds, `comment` returns the line above first. No test covers a `#` in a string, a table, or an assigned value." {
+        add file "tests/test_comments.cpp"
+    }
+    step "The CMake test list gets `test_comments`, so the build compiles the file and CTest runs it." {
+        file "tests/CMakeLists.txt" changed {
+            insert "    test_comments\n" after "    test_literals\n"
+        }
+    }
+}
+
+step "The README describes the three functions and their limits. Two of its statements do not agree with the code." {
+    step "The table of contents links to the new section." {
+        file "README.md" changed {
+            insert "- [Getting comments related to a value](#getting-comments)\n" before "- [Serializing TOML data](#serializing-toml-data)\n"
+        }
+    }
+    step "The section says that comments cannot be set and that the serializer does not write them. Its example gives only `# comment for b.` for `b`, but the code returns both comment lines above `b`. It says that a modified value loses its comments. That is true for an assignment from a C++ value, but a change through a reference from `cast` keeps the source range and the comments." {
+        file "README.md" changed {
+            insert "## Getting comments
+
+Since toml11 keeps a file data until all the values are destructed, you can
+also extract a comment related to a value by calling `toml::value::comment()`.
+
+If there is a comment just after a value (within the same line), you can get
+the specific comment by `toml::value::comment_inline()`.
+
+If there are comments just before a value (without any newline between them),
+you can get the comments by `toml::value::comment_before()`.
+
+`toml::value::comment()` returns the results of both functions after
+concatenating them.
+
+```toml
+a = 42 # comment for a.
+
+# comment for b.
+# this is also a comment for b.
+b = \"foo\"
+
+c = [ # comment for c.
+    3.14, # this is not a comment for c, but for 3.14.
+] # this is also a comment for c.
+```
+
+```cpp
+// \"# comment for a.\"
+const std::string com1 = toml::find(data, \"a\").comment();
+
+// \"# comment for b.\"
+const std::string com2 = toml::find(data, \"b\").comment();
+
+// \"# comment for c.\\n# this is also a comment for c.\"
+const std::string com3 = toml::find(data, \"c\").comment();
+
+// \"# this is not a comment for c, but for 3.14.\"
+const std::string com3 = toml::find<toml::array>(data, \"c\").front().comment();
+```
+
+Note that once a data in a value is modified, the related file region
+information would be deleted. Thus after modifying a data, you cannot find any
+comments.
+
+Also note that currently it does not support any way to set a comment to a value.
+And currently, serializer does not take comments into account.
+
+" before "## Serializing TOML data\n"
+        }
+    }
+}

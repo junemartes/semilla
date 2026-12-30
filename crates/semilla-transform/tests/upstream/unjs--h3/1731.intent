@@ -1,0 +1,191 @@
+step "The `data` and `body` that a validation `onError` hook returns now reach the client. Before, h3 replaced `data` with `{ issues, message }` and dropped `body`. Existing hooks that already return these fields start to expose them, so review what each hook returns. Values that a validator throws keep the old response." {
+    file "src/utils/internal/validate.ts" {
+        step "`createValidationError` builds the `HTTPError` for each failed validation. It still returns an existing `HTTPError` unchanged. `input` is only a typed view of the same `cause`." {
+            in use "../../error.ts" { add { type ErrorInput } after { type ErrorDetails } }
+            in fn createValidationError {
+                add { if (HTTPError.isError(cause)) { return cause; } } before { return HTTPError.isError(cause) ? … }
+                replace { return HTTPError.isError(cause) ? cause : $error } => { return $error }
+                add { const input = cause as ErrorInput; } before { return HTTPError.isError(cause) ? … }
+            }
+        }
+        step "`details` decides which causes can set the new fields. It is `undefined` for a value that a validation function throws and for any `Error` instance that the hook returns. A plain upstream error with its own `data` or `body` therefore does not leak them, but an `HTTPError` still sends its own. The `catch` block of `validateData` marks its errors with `thrown: true`." {
+            in fn createValidationError {
+                replace { cause: Error | HTTPError | ErrorDetails | FailureResult } => { cause: ErrorDetails | FailureResult }
+                add { options?: { thrown: boolean } } after { cause: Error | HTTPError | ErrorDetails | FailureResult }
+                add { const details = options?.thrown || cause instanceof Error ? undefined : input; } before { return HTTPError.isError(cause) ? … }
+            }
+            replace { createValidationError(error as Error) } => { createValidationError(error as Error, { thrown: true }) }
+        }
+        step "Returned `data` replaces the default object, also when it is `null`, `false`, `0`, or an empty string. Only `undefined` selects the default `{ issues, message }`. A hook that returns both `data` and `issues` loses the `issues` in the response." {
+            in fn createValidationError {
+                replace { data: $default } => { data: details?.data === undefined ? $default : details.data }
+            }
+        }
+        step "`body` adds its properties to the top level of the JSON response. `HTTPError.toJSON` spreads them last, so a `body` with a `status`, `message`, or `data` key overrides that field of the JSON. No test covers such a key." {
+            in fn createValidationError {
+                add { body: details?.body } after { data: { … } }
+            }
+        }
+        step "One `message` constant now serves the error and the default `data`. The texts stay the same: the message of the cause, or `Validation failed`. For an `Error`, `data.message` stays `Validation failed`." {
+            in fn createValidationError {
+                add { const message = input?.message || VALIDATION_FAILED; } before { return HTTPError.isError(cause) ? … }
+                replace { message: (cause as HTTPError)?.message || VALIDATION_FAILED } => { message }
+                replace { (cause as ErrorDetails)?.message || VALIDATION_FAILED } => { message }
+            }
+        }
+    }
+}
+
+step "The deprecated `statusCode` and `statusMessage` now work in the details that a validation `onError` hook returns. Before, h3 ignored them, so a hook that set only these names gave `400 Validation failed`. `status` and `statusText` win when both forms are present. h3 still ignores the deprecated names on thrown values and on returned `Error` instances." {
+    file "src/utils/internal/validate.ts" {
+        in fn createValidationError {
+            replace { (cause as HTTPError)?.status || 400 } => { input?.status || details?.statusCode || 400 }
+            replace { (cause as HTTPError)?.statusText || VALIDATION_FAILED } => { input?.statusText || details?.statusMessage || VALIDATION_FAILED }
+        }
+    }
+}
+
+step "`validate.onError` of `defineValidatedHandler` and `defineRoute` always receives the real request part in `_source`: `body`, `headers`, or `query`. Before, a schema result with its own `_source` property overwrote that value. The spread of the result now comes first." {
+    file "src/utils/internal/validate.ts" {
+        rewrite { { _source: $source, ...result } } => { { ...result, _source: $source } }
+    }
+}
+
+step "When the app-level `onError` hook returns nothing, h3 logs an unhandled error once instead of twice. The rendered response does not change." {
+    file "src/response.ts" {
+        in fn prepareResponse {
+            step "`prepareResponse` calls itself after the hook, and this second pass logged the error again. The new `logged` parameter carries the value from the first pass, and the second pass skips the log for the same value." {
+                add { logged?: unknown }
+                replace { prepareResponse($..args, true) } => { prepareResponse($..args, true, val) }
+            }
+            step "The check compares identity with the original value, not with the `HTTPError` that the hook receives. For a thrown plain `Error`, h3 wraps it before the hook. A hook that returns or rethrows that wrapper still causes a second log." {
+                replace {
+                    if ($unhandled && !config.silent) { $..log }
+                } => {
+                    // `logged` is the value already logged before `onError`, rendered again when the hook returns nothing
+                    if ($unhandled && !config.silent && val !== logged) { $..log }
+                }
+            }
+        }
+    }
+}
+
+step "TypeScript callers can now read `issues` in `onError` when they validate with a function. The hook type changes from `() => ErrorDetails` to `(result: FailureResult) => ErrorDetails` for body, query, router parameters, and cookies. The runtime already passed one `Validation failed` issue when the function returned `false`." {
+    file "src/utils/body.ts", "src/utils/cookie.ts", "src/utils/request.ts" {
+        rewrite { onError?: () => ErrorDetails } => { onError?: (result: FailureResult) => ErrorDetails }
+    }
+}
+
+step "The tests prove the new response fields, the limits for thrown errors, the request source, the single log, and the hook types." {
+    file "test/validate.test.ts" {
+        step "Details from the hook reach the response. The first test checks status 422, a header, exact `data`, and a top-level `code`. The loop checks four falsy `data` values with a validator that returns `false`. The last test checks `statusCode` and `statusMessage`." {
+            add { it("keeps data and body returned by onError", …); }
+            add { for (const data of [null, false, 0, ""]) { … } }
+            add { it("honors deprecated statusCode and statusMessage returned by onError", …); }
+        }
+        step "A plain `Error` cannot send its own `data` or `body`. A thrown error still sets status 409, its status text, and its headers. An `Error` that the hook returns with `statusCode: 409` still gives 400." {
+            add { it("does not copy data or body from errors thrown by a validator", …); }
+            add { it("keeps status, statusText and headers of errors thrown by a validator", …); }
+            add { it("does not copy data, body or statusCode from an Error returned by onError", …); }
+        }
+    }
+    file "test/handler.test.ts" {
+        step "The shared custom-error handler now also returns `data` with the source and the failed fields. The body, headers, and query tests each expect their own values in the response." {
+            add { data: { source: _source, fields: issues.map((issue) => issue.path?.join(".")) } }
+            add { data: { source: "body", fields: ["name"] } }
+            add { data: { source: "headers", fields: ["x-token"] } }
+            add { data: { source: "query", fields: ["id"] } }
+        }
+        step "A query schema that reports `_source: \"schema\"` still gives the hook `query`. No test covers the same case for the body or the headers." {
+            add { it("keeps the request source when the schema reports its own source", …); }
+        }
+    }
+    file "test/errors.test.ts" {
+        step "A route throws a plain `Error` with status 401, and the app hook returns nothing. The test expects a 401 response, one hook call, and one log with the wrapped error. No test covers a hook that returns the wrapped error." {
+            add { it("logs an unhandled error once when onError returns nothing", …); }
+        }
+    }
+    file "test/unit/types.test-d.ts" {
+        step "The type test reads `issues` in the hook of all four standalone utilities with a validator that returns `false`. It imports the router-parameter and cookie utilities for this." {
+            add { getValidatedRouterParams }
+            add { getValidatedCookies }
+            add { it("passes issues to onError when a validation function returns false", …); }
+        }
+    }
+}
+
+step "The API comments and the validation guide describe the hook contract and the correct error name." {
+    file "src/utils/internal/validate.ts" {
+        step "The new comment on `OnValidateError`, the type of the hook, says when h3 calls it and what it can return. It warns that `data` and `body` go to the client as returned." {
+            doc type OnValidateError
+        }
+    }
+    step "The new section \"Custom Validation Errors\" shows a 422 response with the names of the failed fields. It lists the fields that the hook can return and says that a throwing validation function skips the hook. A warning says that the default response sends schema issues, which can include input values. The section does not say that a returned plain `Error` loses its `data` and `body`." {
+            file "docs/4.examples/validate-data.md" changed {
+            insert "## Custom Validation Errors
+
+Pass `onError` to a validation utility to customize the error response. H3 calls it with the `issues` a schema reports or with a single `Validation failed` issue when a validation function returns `false`. If a validation function throws, H3 skips `onError`: a thrown `HTTPError` is sent unchanged, and any other error becomes a validation error with the thrown error's message, keeping its `status`, `statusText` and `headers` (`400 Validation failed` by default).
+
+For example, return `422` and tell the client which fields failed:
+
+```ts
+import { readValidatedBody } from \"h3\";
+import * as v from \"valibot\";
+
+const userSchema = v.object({
+  name: v.pipe(v.string(), v.minLength(3), v.maxLength(20)),
+  age: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
+app.post(\"/users\", async (event) => {
+  const body = await readValidatedBody(event, userSchema, {
+    onError: ({ issues }) => ({
+      status: 422,
+      message: \"Invalid user\",
+      data: {
+        fields: issues.map((issue) =>
+          issue.path
+            ?.map((segment) => (typeof segment === \"object\" ? segment.key : segment))
+            .join(\".\"),
+        ),
+      },
+    }),
+  });
+  return `Hello ${body.name}!`;
+});
+```
+
+If you send `{ \"name\": \"Jo\", \"age\": 42 }`, the response includes `data: { fields: [\"name\"] }`.
+
+You can return `status`, `statusText`, `message`, `headers`, `data` and `body` from `onError`. H3 puts `data` under the `data` key and adds the properties of `body` to the top level of the response. If you omit `data`, H3 builds it from the message and any `issues` you return. You can also return an `HTTPError` instance. H3 throws it unchanged.
+
+With `defineValidatedHandler` and `defineRoute`, `validate.onError` also receives `_source` (`\"body\"`, `\"headers\"` or `\"query\"`). Standalone validation utilities don't add a source.
+
+> [!WARNING]
+> By default, H3 sends schema issues to the client. They can include input values. Use `onError` to return only the details you want to share. Whatever `onError` returns in `data` and `body` is sent as-is, so pick the fields you need instead of returning `issues` directly.
+
+" before "## Safe Parsing"
+        }
+    }
+    step "The guide now names the default error `400 Validation failed`, which is the text that h3 sends. The old text said `400 Validation Error`. The introduction to safe parsing also says that the default applies when a schema reports issues." {
+            file "docs/4.examples/validate-data.md" changed {
+            replace "Error" => "failed" before "` error. In the data of the error, you will find the validation errors you can use on your client to display a nice error message to your user.\n\n### Validate Query"
+            replace "Error" => "failed" before "` error. In the data of the error, you will find the validation errors you can use on your client to display a nice error message to your user.\n\n### Validate Body"
+            replace "Error" => "failed" before "` error. In the data of the error, you will find the validation errors you can use on your client to display a nice error message to your user.\n\n## Safe Parsing"
+            replace "By default if a schema is directly provided as e second argument for each validation utility (`getValidatedRouterParams`, `getValidatedQuery`, and `readValidatedBody`) it will throw a `400 Validation Error` error if the validation fails, but in some cases you may want to handle the validation errors yourself. For this you should provide the actual safe validation function as the second argument, depending on the validation library you are using." => "When you pass a schema directly to a validation utility, H3 throws a `400 Validation failed` error by default if the schema reports issues. To handle the result yourself, pass your library's safe parsing function instead."
+        }
+    }
+}
+
+step "The Zod examples and the route tests use `z.uuid()` in place of `z.string().uuid()`. The route tests keep their expected results." {
+    file "test/route.test.ts" {
+        rewrite { z.string().uuid() } => { z.uuid() }
+    }
+    file "src/utils/route.ts" {
+        text "z.string().uuid()" => "z.uuid()"
+    }
+    file "docs/4.examples/validate-data.md" changed {
+        delete "string()." before "uuid(),\n});\n// Example with Valibot"
+        delete "string()." before "uuid(),\n});\n\napp.all("
+    }
+}

@@ -1,0 +1,81 @@
+step "The Node HTTP adapter now decodes `Content-Encoding: deflate` bodies that were compressed with a window smaller than 32K. `ZlibHeaderTransformStream` sits before the unzipper and prepends the zlib header `78 9C` to raw deflate bodies. Before, only a first byte of `0x78` counted as zlib, so streams that start with `0x18` to `0x68` got a second header and failed with `Z_DATA_ERROR`. It now tests the first two bytes for a valid RFC 1950 header." {
+    file "lib/helpers/ZlibHeaderTransformStream.js" {
+        step "`hasZlibHeader` requires compression method 8, a first byte of at most `0x78`, and a two-byte value that is a multiple of 31 (FCHECK). Look twice at the claim of the message that raw bodies still get the header. A raw stream that opens with a stored block with nonzero padding bits, such as `08 1D`, can pass the check. It now gets no header, so its decoding usually fails. The code comment says that conforming encoders write zero padding, so their raw output is safe." {
+            add fn hasZlibHeader
+        }
+        step "The stream prepends the header only when `hasZlibHeader` fails. A body that starts with `0x78` but fails FCHECK passed through unchanged before, and now it gets the header as raw deflate." {
+            in fn _transform { replace { chunk[0] !== 120 } => { !hasZlibHeader(chunk) } }
+        }
+    }
+}
+
+step "The new header check also works when the first byte of the body arrives alone. The check needs two bytes, so the stream holds a first chunk of one byte until more data or the end of the body arrives. The changelog says that the decision \"no longer depends\" on the chunks. The old decision read only the first byte, so it did not depend on them either." {
+    file "lib/helpers/ZlibHeaderTransformStream.js" {
+        step "When a chunk of one byte arrives before the decision, `_transform` stores it under the module-local symbol `$pending` and emits nothing. It stores a copy, so that a small view does not keep a larger network buffer in memory." {
+            add { const $$pending = Symbol('pending'); }
+            in fn _transform { add { if (chunk.length < 2) { … } } before { this._transform = this.__transform; } }
+        }
+        step "The next call puts the held byte in front of the new chunk and clears the field. If the new chunk is empty, the held byte alone becomes the chunk and is held again." {
+            in fn _transform {
+                add { const pending = this[$$pending]; } before { if (chunk.length !== 0) { … } }
+                add { if (pending) { … } } before { if (chunk.length !== 0) { … } }
+            }
+        }
+        step "An empty chunk with no held byte now returns early and leaves the decision open. Before, the stream also left the decision open, but it pushed the empty chunk on." {
+            in fn _transform {
+                replace { if (chunk.length !== 0) { $..body } } => { if (chunk.length === 0) { return callback(); } $..body }
+            }
+        }
+        step "When the body ends after one byte, `_flush` emits the `78 9C` header and then the held byte. This also applies to a lone `0x78`, which passed through without a header before. Without `_flush`, the held byte would be lost." {
+            add fn _flush in class ZlibHeaderTransformStream
+        }
+    }
+}
+
+step "The code that builds the `78 9C` header moves from `_transform` to the function `zlibHeader`, because `_transform` and `_flush` both need it. The header bytes stay the same." {
+    file "lib/helpers/ZlibHeaderTransformStream.js" {
+        in fn _transform {
+            move { const header = Buffer.alloc(2); header[0] = 120; header[1] = 156; this.push(header, encoding); } => { this.push(zlibHeader()); } to fn zlibHeader {
+                replace {
+                    // Hex: 78
+                    const header = $value;
+                } => { const header = $value; }
+                replace { this.push(header, encoding); } => { return header; }
+            }
+        }
+    }
+}
+
+step "Three adapter tests send deflate bodies from a real HTTP server and expect `axios.get` to return the original text. They cover a small window, a header split across chunks, and a raw body whose first byte arrives alone." {
+    file "tests/unit/adapters/http.test.js" {
+        step "A zlib body written with `windowBits: 9` decodes to the original text. This is the regression test for the reported failure." {
+            add { it('should decompress a deflate body written with a window smaller than 32K', …); }
+        }
+        step "`getWithFirstByteAlone` makes the split reliable. The server sends the rest of the body only after a custom `transport` has seen the first chunk. The helper also asserts that this chunk has one byte." {
+            add { const getWithFirstByteAlone = …; }
+        }
+        step "With the first byte alone, a `windowBits: 9` zlib body and a raw deflate body both decode. The raw case guards the new hold, because the old code already added the header to a raw body split like this." {
+            add { it('should decompress a deflate body when the zlib header arrives split across chunks', …); }
+            add { it('should decompress a raw deflate body when its first byte arrives alone', …); }
+        }
+    }
+}
+
+step "A new unit test file checks the exact bytes that `ZlibHeaderTransformStream` emits, including the edge cases that the adapter tests do not reach." {
+    step "`collect` writes the given chunks to a stream and joins its output. `unzip` decodes with the same `Z_SYNC_FLUSH` options as the adapter, so a missing checksum after raw data is no error. `adler32` computes that checksum for a zlib stream that a test builds by hand." {
+        file "tests/unit/helpers/ZlibHeaderTransformStream.test.js" {
+            add const collect
+            add const unzip
+            add const adler32
+        }
+    }
+    step "For `windowBits` 9 to 15 at four compression levels, zlib streams pass unchanged and raw streams get the header. Both decode to the original text. The split cases send the first byte alone or put empty chunks between the header bytes. A lone byte gets the header at the end of the stream, also when it is `0x78`, and an empty body emits nothing. The rejected headers are `78 00` (bad FCHECK), `88 1C` (window too large), and raw data that passes FCHECK with a different method. The accepted headers include `78 BB` (preset dictionary), `08 1D` (256-byte window), and a body of only `78 9C`. The last test finds the held byte through the symbol properties of the stream and proves that it does not share the source buffer." {
+        add file "tests/unit/helpers/ZlibHeaderTransformStream.test.js"
+    }
+}
+
+step "The changelog announces the fix for deflate window sizes. It also names two compatibility limits: `0x78` with a failing FCHECK now counts as raw deflate, and a hand-built raw stream with nonzero padding can be read as zlib and usually fails." {
+    file "PRE_RELEASE_CHANGELOG.md" changed {
+        insert "- **Node HTTP adapter - deflate window sizes:** A `Content-Encoding: deflate` body is now treated as zlib-wrapped when its first two bytes form any valid RFC 1950 header (compression method 8, a window size of 256 bytes to 32K, and a passing FCHECK), not only when the first byte is `0x78`. Streams compressed with `windowBits` 9-14 start with `0x18`-`0x68`, so they previously got a second zlib header prepended and failed with `Z_DATA_ERROR`; they now decode like `0x78` streams. A first chunk of a single byte is held until the next byte arrives, so the decision no longer depends on how the response is chunked. Raw deflate bodies still get a synthetic header, and a `0x78` first byte with a failing FCHECK is now treated as raw deflate. A raw stream can only pass the header check if it opens with a stored block whose padding bits are not zero. Conforming encoders write zero padding, and the same two bytes are also a valid header for a zlib stream with a small window (for example `08 1d` for a 256-byte window), so such a hand-built raw stream is now decoded as zlib, which usually fails, as a raw stream starting with `0x78` and a passing FCHECK already did. No public API or type changes. (**[#11333](https://github.com/axios/axios/issues/11333)**, **[#11348](https://github.com/axios/axios/pull/11348)**)\n" before "- **Fetch adapter - `form-data` bodies in Node.js:**"
+    }
+}

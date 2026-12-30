@@ -1,0 +1,122 @@
+step "On Linux, an event base that uses epoll, poll, or select now receives signals through `signalfd(2)` by default. Before, a signal handler wrote a byte to an internal pipe. Now libevent blocks the signal and reads it from a descriptor. Look twice at the process effects: the changed signal mask, the assertions in the read callback, and programs with more than one base or thread." {
+    step "The epoll, poll, and select backends first call `sigfd_init_`, the setup of the signalfd method. They call `evsig_init_`, the setup of the old handler method, only when `sigfd_init_` returns a negative value. The same choice runs again when `event_reinit` rebuilds the backend after a fork." {
+        file "epoll.c", "poll.c", "select.c" {
+            rewrite { evsig_init_(base); } => { if (sigfd_init_(base) < 0) evsig_init_(base); }
+        }
+    }
+    step "`ev_sigevent` holds one internal read event for each signal number, and NULL when the base does not watch that signal. A build without `sys/signalfd.h` has no such array. Its inline `sigfd_init_` always returns -1, so the old method stays in use there." {
+        file "evsignal-internal.h" {
+            in struct evsig_info {
+                add { #ifdef EVENT__HAVE_SYS_SIGNALFD_H … #endif }
+            }
+            add { #ifdef EVENT__HAVE_SYS_SIGNALFD_H … #endif } before { int evsig_init_(struct event_base *); }
+        }
+    }
+    step "The new file holds the backend. Its operation table `sigfdops` has the name `signalfd_signal` and supplies only an add and a delete function. The backend blocks signals with `sigprocmask`, which changes the mask of the calling thread only. Another thread that does not block the signal can still take it with its old disposition. A program that this thread starts with `fork` and `exec` inherits the blocked signal." {
+        add file "signalfd.c"
+    }
+    step "`sigfd_add` saves the current disposition of a signal, blocks the signal, and adds an internal read event with priority 0 on a new non-blocking descriptor. If the signal already has a descriptor, the call keeps it, except in a reinit after a fork, where it replaces it. If a call after the save fails, the saved copy stays in the array `sh_old`, and the next add leaks it. Signal number 0 now fails an assertion, which the old method did not do." {
+        file "signalfd.c" { add fn sigfd_add }
+    }
+    step "`sigfd_cb` reads one record from the descriptor and activates the events of that signal with a call count of 1. When two bases watch the same signal, only one of them gets each record. A read that does not return a full record fails an assertion. This includes `EAGAIN`, for example when another descriptor for the same signal took the record first." {
+        file "signalfd.c" { add fn sigfd_cb }
+    }
+    step "`sigfd_del` unblocks the signal, restores the saved disposition, and frees the read event. It unblocks also when the application had blocked the signal before the add, or when another base still watches it. The unblock comes first, so a signal that is still pending takes its old disposition, which can end the process. When `sigprocmask` or `sigaction` fails, it returns -1 and the read event stays." {
+        file "signalfd.c" { add fn sigfd_del }
+    }
+    step "`sigfd_free_sigevent` removes the read event from the loop, closes its descriptor, and clears the slot. It frees the event with `mm_free` and not with `event_free`, so event debug mode keeps its record of the event." {
+        file "signalfd.c" { add fn sigfd_free_sigevent }
+    }
+}
+
+step "A program can keep the old signal handlers with the new flag `EVENT_BASE_FLAG_DISALLOW_SIGNALFD` or the environment variable `EVENT_DISALLOW_SIGNALFD`. The public header documents only the flag." {
+    step "The new public flag has the value 0x80 and applies to one event base through its configuration." {
+        file "include/event2/event.h" {
+            add variant EVENT_BASE_FLAG_DISALLOW_SIGNALFD
+        }
+    }
+    step "`sigfd_init_` returns -1 when the flag or the variable is set, and otherwise selects the signalfd backend. It makes no system call, so a kernel without signalfd support fails later, when a signal event is added. It calls plain `getenv`, so the variable also works with `EVENT_BASE_FLAG_IGNORE_ENV` and in setuid programs." {
+        file "signalfd.c" { add fn sigfd_init_ }
+    }
+}
+
+step "The new public function `event_base_get_signal_method` returns the name of the signal method of a base: `signal`, `kqueue_signal`, or `signalfd_signal`. A NULL base fails an assertion." {
+    file "event.c" { add fn event_base_get_signal_method }
+    file "include/event2/event.h" {
+        add { EVENT2_EXPORT_SYMBOL const char *event_base_get_signal_method(const struct event_base *eb); } after { EVENT2_EXPORT_SYMBOL const char *event_base_get_method(const struct event_base *eb); }
+    }
+}
+
+step "The event map, which lists the events of each signal, now gives the signal backend a signal event and a reinit mark. The handler and kqueue methods ignore both values." {
+    step "The first add of a signal passes the event in place of NULL. `sigfd_add` only asserts that this pointer is not NULL." {
+        file "evmap.c" {
+            in fn evmap_signal_add_ { replace { evsel->add($..args, NULL) } => { evsel->add($..args, ev) } }
+        }
+    }
+    step "Reinit after a fork passes 1 as `old` in place of 0, and the first event of the signal. `sigfd_add` then replaces the descriptor from the parent. Its comment gives the reason: epoll in the child does not report the inherited descriptor as ready." {
+        file "evmap.c" {
+            in fn evmap_signal_reinit_iter_fn {
+                replace { evsel->add($b, $s, 0, $e, NULL) } => { evsel->add($b, $s, 1, $e, LIST_FIRST(&ctx->events)) }
+            }
+        }
+    }
+}
+
+step "The code that grows the array of saved signal dispositions moves out of `evsig_set_handler_` into `evsig_ensure_saved_`, so that `sigfd_add` can use it too. The old handler method behaves as before: a failed allocation still logs a warning and returns -1." {
+    file "signal.c" {
+        in fn evsig_set_handler_ {
+            move { if (evsignal >= sig->sh_old_max) { … } } => {
+                /* ensure saved array is large enough */
+                if (evsig_ensure_saved_(sig, evsignal) < 0)
+                    return (-1);
+            } to fn evsig_ensure_saved_ {
+                comment "resize saved signal handler array up to the highest signal number" => ""
+                add { return 0; } after { if (evsignal >= sig->sh_old_max) { … } }
+            }
+            move { void *p; } to before { int new_max = evsignal + 1; }
+        }
+    }
+    file "evsignal-internal.h" {
+        add { int evsig_ensure_saved_(struct evsig_info *, int); }
+    }
+}
+
+step "Both build systems look for `sys/signalfd.h` and compile `signalfd.c` when the header exists. They test only the header, and not whether the running kernel supports the call." {
+    step "CMake checks the header, writes `EVENT__HAVE_SYS_SIGNALFD_H` to the configuration header, and adds the source file to the core library." {
+        file "CMakeLists.txt" changed {
+            insert "        sys/signalfd.h\n" after "        sys/timerfd.h\n"
+            insert "set(EVENT__HAVE_SIGNALFD ${EVENT__HAVE_SYS_SIGNALFD_H})\n" after "set(EVENT__HAVE_EPOLL ${EVENT__HAVE_EPOLL_CREATE})\n"
+            insert "if(EVENT__HAVE_SIGNALFD)\n    list(APPEND SRC_CORE signalfd.c)\nendif()\n\n" before "if(EVENT__HAVE_WEPOLL)\n    list(APPEND SRC_CORE\n"
+        }
+        file "event-config.h.cmake" changed {
+            insert "/* Define to 1 if you have the <sys/signalfd.h> header file. */\n#cmakedefine EVENT__HAVE_SYS_SIGNALFD_H 1\n\n" before "/* Define to 1 if you have the <sys/time.h> header file. */\n"
+        }
+    }
+    step "Autotools checks the header in `configure.ac`. The result sets the condition `SIGNALFD_SUPPORT`, which adds the source file in `Makefile.am`." {
+        file "configure.ac" changed {
+            insert "sys/signalfd.h " after "sys/timerfd.h "
+            insert "AM_CONDITIONAL(SIGNALFD_SUPPORT, [test \"$ac_cv_header_sys_signalfd_h\" = \"yes\"])\n" after "AM_CONDITIONAL(SIGNAL_SUPPORT, [test \"$needsignal\" = \"yes\"])\n"
+        }
+        file "Makefile.am" changed {
+            insert "if SIGNALFD_SUPPORT\nSYS_SRC += signalfd.c\nendif\n" after "SYS_SRC += signal.c\nendif\n"
+        }
+    }
+}
+
+step "`test_signal_switchbase`, which watches one signal from two bases, is now skipped when either base uses signalfd. Its comment says that signalfd is not designed for more than one descriptor on the same signal. No test sets the new flag or the new environment variable." {
+    file "test/regress.c" {
+        in fn test_signal_switchbase {
+            replace { test_ok = 0; $..inits is_kqueue = $k; } => {
+                $..inits
+                test_ok = 1;
+                if (!strcmp(event_base_get_signal_method(base1), "signalfd_signal") ||
+                    !strcmp(event_base_get_signal_method(base2), "signalfd_signal")) {
+                    tt_skip();
+                }
+                test_ok = 0;
+                is_kqueue = $k;
+            }
+        }
+        text "all interested kqueues get all the signals.\n" => "all interested kqueues get all the signals.\n * This is not expected to work with signalfd - having more than one\n * descriptor in attempt to accept the same signal (or intersecting sets\n * of signals) is not the thing signalfd() was designed for.\n"
+    }
+}

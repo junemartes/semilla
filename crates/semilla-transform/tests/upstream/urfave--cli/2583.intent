@@ -1,0 +1,49 @@
+step "A subcommand's automatic help flag now gives up `-h` when an ancestor has a persistent flag with that alias, such as `--host, -h`. A persistent flag is a flag that is not `Local`, so subcommands inherit it. Before, `app sub --host x` failed with `flag provided but not defined`, and `app sub -h x` showed help. Now both set `host`, `app sub --help` still shows help, and that help lists `--host, -h` under GLOBAL OPTIONS." {
+    file "command_setup.go" {
+        step "`ensureHelp` adds the help flag to a command. It now drops each alias that the command's own flags or an inherited persistent flag already claims. Before, it looked only at the command's own flags. Thus after `app -h x sub`, `cmd.String(\"h\")` in `sub` now returns `x`, where it returned an empty string before." {
+            in fn ensureHelp {
+                add { flags := cmd.helpConflictFlags() } before { var localHelpFlag Flag }
+                replace { dropClashingAliases($a, cmd.allFlags(), $n) } => { dropClashingAliases($a, flags, $n) }
+                text "a user flag already claims (e.g. -h\nfor --host) so the user flag wins but --help still\nworks, as for the version flag." => "a user flag (including an inherited\npersistent flag) already claims (e.g. -h for --host)\nso the user flag wins but --help still works, as for\nthe version flag."
+            }
+        }
+        step "`helpConflictFlags` returns the command's own flags, then the persistent flags of each ancestor, nearest first. It skips the help flag that the library added to an ancestor, so a custom `HelpFlag` that is not `Local` still reaches each subcommand. It also skips an inherited flag that shares any name with a flag already in the list. Thus a subcommand with its own `--host` keeps `-h` for help, although the root has `--host, -h`." {
+            add fn helpConflictFlags
+        }
+    }
+}
+
+step "A persistent `--help` flag that the user defines on an ancestor now replaces the automatic help flag of the subcommands. If it is a bool flag, `app sub --help` still shows the help of `sub`. If it is a string flag, `app sub --help topics` now sets its value and runs the action, where it showed help before. Look twice at two side effects that no test covers: `-h` can become undefined, and an app with `HideHelp` can now show help." {
+    file "command_setup.go" {
+        step "`ensureHelp` adds no help flag when one of its remaining names is in use, and this check now includes the inherited persistent flags. If the ancestor's `--help` has no `-h` alias, `app sub -h` now fails with `flag provided but not defined: -h`. Before, it showed help. A custom `HelpFlag` that is not a `*BoolFlag` never drops an alias, so an inherited conflict on an alias alone now leaves it out too." {
+            in fn ensureHelp {
+                replace { flagNamesInUse(cmd.allFlags(), $names) } => { flagNamesInUse(flags, $names) }
+            }
+        }
+    }
+    file "command.go" {
+        step "`checkHelp` decides if a command shows help. When the command has no automatic help flag, it now first searches the flags that the parser accepted, which include inherited ones. The search of only the command's own flags remains as the fallback. With `HideHelp` and a persistent bool `--help` on the root, `app sub --help` now shows help, where it ran the action of `sub` before." {
+            in fn checkHelp {
+                replace { helpFlag = cmd.lFlag($name) } => {
+                    helpName := $name
+                    helpFlag = cmd.lookupAppliedFlag(helpName)
+                    if helpFlag == nil {
+                        helpFlag = cmd.lFlag(helpName)
+                    }
+                }
+                text "listed in Flags, still shows help." => "listed in Flags (including a persistent flag on an\nancestor), still shows help."
+            }
+        }
+    }
+}
+
+step "The tests run a root command with subcommands and check which flag receives `-h` and `--help`." {
+    file "command_test.go" {
+        step "With `--host, -h` on the root, `--host` and `-h` set the value for `sub`. `-h` also sets it for the nested `leaf`, and when it stands before `sub`. `sub --help` lists `--help` without `-h`, and lists `--host, -h` under GLOBAL OPTIONS. `sub -h` still shows help when the root flag is `Local`, or when `sub` defines its own `--host`." {
+            add fn TestHelpFlagYieldsAliasToAncestorPersistentFlag
+        }
+        step "With a persistent bool `--help` on the root, `sub --help` prints help with the usage text of that flag, and the action does not run. A persistent string `--help` receives `topics`, and nothing is printed. With a custom `HelpFlag` that has alias `-x` and is not `Local`, `sub -x` shows help. That help lists the flag under OPTIONS and has no GLOBAL OPTIONS." {
+            add fn TestHelpFlagRespectsAncestorPersistentHelpFlag
+        }
+    }
+}

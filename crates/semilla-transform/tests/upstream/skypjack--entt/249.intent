@@ -1,0 +1,68 @@
+step "201 member functions with a body inside their class lose the keyword `inline`. C++ makes such a function inline without the keyword, so linkage and behavior stay the same. No body, parameter, or return type changes. The single-header copy `single_include/entt/entt.hpp` is not regenerated and still has the old keywords." {
+    step "Entities: the registry, the views, the groups, the storage classes with their iterators, `prototype`, and `actor` lose every `inline`. In `helper.hpp`, this part covers the conversion operators of `as_view` and `as_group`." {
+        file "src/entt/entity/actor.hpp", "src/entt/entity/group.hpp", "src/entt/entity/prototype.hpp", "src/entt/entity/registry.hpp", "src/entt/entity/runtime_view.hpp", "src/entt/entity/sparse_set.hpp", "src/entt/entity/storage.hpp", "src/entt/entity/view.hpp" {
+            rewrite { inline } => { }
+        }
+        file "src/entt/entity/helper.hpp" {
+            in struct as_view { rewrite { inline } => { } }
+            in struct as_group { rewrite { inline } => { } }
+        }
+    }
+    step "Meta: the classes of the runtime reflection system lose `inline` on constructors, operators, and other members with a body. The prototypes `type`, `parent`, `ret`, and `meta_func::arg` keep it. Their bodies stand after the classes and also say `inline`. The internal struct member `meta_function_helper::arg` has its body in the struct and still keeps a redundant `inline`." {
+        file "src/entt/meta/meta.hpp" {
+            in class meta_any { rewrite { inline } => { } except in fn type }
+            in class meta_handle { rewrite { inline } => { } except in fn type }
+            in class meta_prop { rewrite { inline } => { } }
+            in class meta_base { rewrite { inline } => { } except in fn parent, in fn type }
+            in class meta_conv { rewrite { inline } => { } except in fn parent, in fn type }
+            in class meta_ctor { rewrite { inline } => { } except in fn parent, in fn arg }
+            in class meta_dtor { rewrite { inline } => { } except in fn parent }
+            in class meta_data { rewrite { inline } => { } except in fn parent, in fn type }
+            in class meta_func { rewrite { inline } => { } except in fn parent, in fn ret, in fn arg }
+            in class meta_type { rewrite { inline } => { } }
+        }
+        file "src/entt/meta/factory.hpp" {
+            in class meta_factory { rewrite { inline } => { } }
+        }
+    }
+    step "Other modules: `hashed_string`, the resource handle, the event dispatcher, and the emitter lose every `inline`. `service_locator` keeps it only on the static data member `service`, which needs it for its definition in the class." {
+        file "src/entt/core/hashed_string.hpp", "src/entt/resource/handle.hpp", "src/entt/signal/dispatcher.hpp", "src/entt/signal/emitter.hpp" {
+            rewrite { inline } => { }
+        }
+        file "src/entt/locator/locator.hpp" {
+            rewrite { inline static $t $f($..p) $..r { $..b } } => { static $t $f($..p) $..r { $..b } }
+            replace { inline static Service & ref() } => { static Service & ref() }
+        }
+    }
+}
+
+step "Nine function templates outside a class are no longer inline functions. Several source files can still include them, because C++ permits a repeated definition of a template. Look twice here: unlike the members, they lose the inline hint, so a compiler can choose differently which calls it expands." {
+    step "`connect` and `disconnect` attach and detach the `dependency` listener, which adds missing components to an entity." {
+        file "src/entt/entity/helper.hpp" {
+            in fn connect { rewrite { inline } => { } }
+            in fn disconnect { rewrite { inline } => { } }
+        }
+    }
+    step "Both forms of `reflect`, `unregister<Type>()`, and `resolve<Type>()` are public entry points of the reflection system. The overload `resolve(const char *)` is not a template and correctly keeps `inline`. Without it, two source files that include the header would define the function twice." {
+        file "src/entt/meta/factory.hpp" {
+            rewrite { inline meta_factory<Type> } => { meta_factory<Type> }
+            replace { inline bool unregister() } => { bool unregister() }
+            replace { inline meta_type resolve() } => { meta_type resolve() }
+        }
+    }
+    step "The internal helpers `destroy`, `construct`, and `getter` implement the matching operations of the meta objects. Two similar internal templates, `can_cast_or_convert` and `ctor`, keep their `inline`, so the cleanup is not complete." {
+        file "src/entt/meta/meta.hpp" {
+            replace { inline bool destroy([[maybe_unused]] $..p) } => { bool destroy([[maybe_unused]] $..p) }
+            in fn construct { rewrite { inline } => { } }
+            in fn getter { rewrite { inline } => { } }
+        }
+    }
+}
+
+step "The prototype of `meta_ctor::arg` loses `inline`, but its definition after the classes keeps it. The function therefore stays inline and safe to include in several source files. The equal prototype `meta_func::arg` keeps the keyword, so the two now differ in style." {
+    file "src/entt/meta/meta.hpp" {
+        in class meta_ctor {
+            replace { inline meta_type arg } => { meta_type arg }
+        }
+    }
+}

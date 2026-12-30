@@ -1,0 +1,78 @@
+step "A user callback that throws no longer leaves the promise of the same API call pending. Before, most storage driver methods ran the callback just before `resolve` or `reject`, so a throw skipped the settlement. Now the driver settles the promise first, and the callback runs as a handler of that promise. In those methods, the thrown error now only rejects a second promise that no code handles. The built files in `dist/`, which the package loads, do not contain this change yet." {
+    step "Each driver gets its own copy of `executeCallback`, which does nothing without a callback. It passes the result as the first argument, or `null` and the error when the promise rejects. The callback now also gets failures that only rejected the promise before, such as a failed `ready()` inside the driver method or a failed serialization in WebSQL `setItem`." {
+        file "src/drivers/localstorage.js", "src/drivers/websql.js", "src/drivers/indexeddb.js" {
+            add fn executeCallback unlike { callback ( null , error ) }: "the shared helper is new and gets the error from the promise; it replaces many direct calls, not one"
+        }
+    }
+    step "All seven methods of the localStorage and WebSQL drivers, and `length`, `key` and `keys` of IndexedDB, keep their promise in a variable. They give it to `executeCallback` and return the same promise. The callback is registered first, so it runs before a `then` handler of the caller." {
+        file "src/drivers/localstorage.js" {
+            rewrite { return new Promise(function(resolve, reject) { $..body }); } => { var promise = new Promise(function(resolve, reject) { $..body }); executeCallback(promise, callback); return promise; }
+        }
+        file "src/drivers/websql.js" {
+            rewrite { return new Promise(function(resolve, reject) { $..body }); } => { var promise = new Promise(function(resolve, reject) { $..body }); executeCallback(promise, callback); return promise; } except in fn _initStorage
+        }
+        file "src/drivers/indexeddb.js" {
+            rewrite { return new Promise(function(resolve, reject) { $..body }); } => { var promise = new Promise(function(resolve, reject) { $..body }); executeCallback(promise, callback); return promise; } except in fn _initStorage, in fn getItem, in fn setItem, in fn removeItem, in fn clear
+        }
+    }
+    step "The direct callback calls before `resolve` and `reject` go away in these methods. In localStorage, `getItem` and `setItem` could call the callback again with its own thrown error. After a quota error, localStorage `setItem` called it with the error and then again with the value. Now the callback runs once, because a promise settles only once." {
+        file "src/drivers/localstorage.js" {
+            rewrite { if (callback) { callback(); } } => { }
+            rewrite { if (callback) { callback($value); } } => { }
+            rewrite { if (callback) { callback(null, $error); } } => { }
+        }
+        file "src/drivers/websql.js" {
+            in fn clear { remove { if (callback) { callback(); } } }
+            in fn removeItem { remove { if (callback) { callback(); } } }
+            rewrite { if (callback) { callback($value); } } => { } where $value != { error }
+            rewrite { if (callback) { callback(null, $error); } } => { }
+        }
+        file "src/drivers/indexeddb.js" {
+            rewrite { if (callback) { callback($value); } } => { } except in fn removeItem
+            rewrite { if (callback) { callback(null, req.error); } } => { } except in fn getItem, in fn setItem, in fn clear
+        }
+    }
+}
+
+step "In IndexedDB, `getItem`, `setItem`, `removeItem` and `clear` still run the success callback from a `setTimeout`. A throw there did not block the promise before either. The timer now starts later, in a handler of the resolved promise. A `then` handler of the caller can still run before the callback." {
+    step "`executeDeferedCallback` sends a result through the existing `deferCallback`, which waits for an empty call stack. It passes an error as the second argument with no timer. An error that the callback throws there is lost in the unhandled second promise." {
+        file "src/drivers/indexeddb.js" {
+            add fn executeDeferedCallback unlike { callback ( null , error ) }: "the shared helper is new and gets the error from the promise; the similar call is in the WebSQL driver"
+        }
+    }
+    step "The four methods give their promise to this helper and return it. Their own `deferCallback` calls, and the direct error calls in `getItem`, `setItem` and `clear`, go away." {
+        file "src/drivers/indexeddb.js" {
+            rewrite { return new Promise(function(resolve, reject) { $..body }); } => { var promise = new Promise(function(resolve, reject) { $..body }); executeDeferedCallback(promise, callback); return promise; } except in fn _initStorage, in fn length, in fn key, in fn keys
+            rewrite { deferCallback(callback, value); } => { }
+            rewrite { deferCallback(callback); } => { }
+            rewrite { if (callback) { callback(null, req.error); } } => { } except in fn length, in fn key, in fn keys
+        }
+    }
+}
+
+step "The error moves from the first to the second callback argument in `removeItem` of IndexedDB and WebSQL, and in `clear` of WebSQL. These methods called `callback(error)` before. Now the shared helpers call `callback(null, error)`, as the other methods do. A caller that reads the error from the first argument now gets `null`. The message does not name this change, and no test covers it." {
+    file "src/drivers/indexeddb.js" {
+        in fn removeItem { rewrite { if (callback) { callback($error); } } => { } }
+    }
+    file "src/drivers/websql.js" {
+        rewrite { if (callback) { callback(error); } } => { }
+    }
+}
+
+step "`setDriver`, which selects the storage driver, now runs its two callbacks as handlers of the promise that it returns. A throw in a callback no longer affects that promise. Before, it rejected the promise, or left it pending when an AMD loader such as RequireJS loaded the driver. No new test covers `setDriver`." {
+    step "Without an AMD loader, the callbacks ran before `setDriver` returned. Now they always run later. `errorCallback` now gets every rejection of the promise, for example an exception from a CommonJS `require` of the driver, and not only the missing-driver error." {
+        file "src/localforage.js" {
+            in fn setDriver {
+                add { this._driverSet.then(callback, errorCallback); }
+                rewrite { if (callback) { callback(); } } => { }
+                remove { if (errorCallback) { errorCallback(error); } }
+            }
+        }
+    }
+}
+
+step "For each supported driver, new tests call all seven API methods with a callback that throws. Each test requires that the promise resolves and that the callback ran exactly once by then. Look twice at the four deferred IndexedDB methods: their timer starts just before the test's `then` handler, so the count can still be 0 there. No test covers a callback that throws when it gets an error." {
+    file "test/test.api.js" {
+        add { describe(driverName + ' driver when the callback throws an Error', …); }
+    }
+}

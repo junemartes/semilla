@@ -1,0 +1,193 @@
+step "The new public function `json_dumpb` encodes a JSON value into a buffer of the caller, with no allocation for the output. It returns the full length of the encoding, also when the buffer is too small, and 0 on error. The caller must compare the result with `size`, because a short buffer is not an error. The output has no null terminator." {
+    step "`json_dumpb` passes the buffer, its size, and a count of 0 to the existing encoder `json_dump_callback`. An error result of the encoder, such as for a value that is not an array or object without `JSON_ENCODE_ANY`, gives 0." {
+        file "src/dump.c" { add fn json_dumpb }
+    }
+    step "The callback `dump_to_buffer` copies a chunk only when the whole chunk still fits. It adds the chunk length to `used` in each case and always returns 0. So a `NULL` buffer with size 0 only measures the length. After the first chunk that does not fit, no later chunk is written." {
+        file "src/dump.c" {
+            add struct buffer
+            add fn dump_to_buffer
+        }
+    }
+    step "The public header declares `json_dumpb`, and the Windows export list names it. The `check-exports` test also reads this list." {
+        file "src/jansson.h" { add { size_t json_dumpb(const json_t *json, char *buffer, size_t size, size_t flags); } }
+        file "src/jansson.def" changed { insert "    json_dumpb\n" after "    json_dumps\n" }
+    }
+}
+
+step "The new public function `json_dumpfd` writes a JSON value to a file descriptor. It returns 0 on success and -1 on error, and an error can leave partial output. A short write counts as an error, so a non-blocking descriptor can fail in the middle of the text." {
+    step "`json_dumpfd` gives the address of the descriptor to `json_dump_callback`, with `dump_to_fd` as the callback. It does not check for a negative descriptor; the first `write` then fails." {
+        file "src/dump.c" { add fn json_dumpfd }
+    }
+    step "`dump_to_fd` makes one `write` call for each chunk and does not retry after a short write or `EINTR`. Without `HAVE_UNISTD_H` it always returns -1. Look twice: the existing encoder ignores the result for an object key. If only a key write fails, `json_dumpfd` can return 0 for broken output." {
+        file "src/dump.c" { add fn dump_to_fd }
+    }
+    step "`json_dumpfd` is declared and exported on every platform, also where `HAVE_UNISTD_H` is not defined. A caller there links without an error and gets -1 at run time." {
+        file "src/jansson.h" { add { int json_dumpfd(const json_t *json, int output, size_t flags); } }
+        file "src/jansson.def" changed { insert "    json_dumpfd\n" after "    json_dumpf\n" }
+    }
+}
+
+step "The new public function `json_loadfd` parses JSON text from a file descriptor. It returns the value, or `NULL` with the details in `error`. It does not read past the end of an array or object when `JSON_DISABLE_EOF_CHECK` is set. So a caller can read consecutive texts from one descriptor." {
+    step "`json_loadfd` follows `json_loadf`, the variant for a `FILE`. A negative descriptor gives the error `wrong arguments`. The error source is `<stdin>` for descriptor 0 and `<stream>` for all others. Without `HAVE_UNISTD_H` it is always `<stream>`." {
+        file "src/load.c" { add fn json_loadfd }
+    }
+    step "`fd_get_func` makes one `read` call for each byte. A read error, also `EINTR` or `EAGAIN`, returns `EOF` like a real end of input. The caller then gets a parse error, or a success when the text was already complete. Without `HAVE_UNISTD_H` it always returns `EOF`, so each load fails." {
+        file "src/load.c" { add fn fd_get_func }
+    }
+    step "The declaration and the Windows export of `json_loadfd` have no platform condition. A program on a system without `unistd.h` builds, but each call returns `NULL`." {
+        file "src/jansson.h" { add { json_t *json_loadfd(int input, size_t flags, json_error_t *error); } }
+        file "src/jansson.def" changed { insert "    json_loadfd\n" after "    json_loadf\n" }
+    }
+}
+
+step "The library sources now see the build configuration, so that `HAVE_UNISTD_H` can select the descriptor code. Look twice: a build that does not generate `jansson_private_config.h` can no longer compile the library." {
+    step "`jansson_private.h` includes the generated `jansson_private_config.h` with no condition. The other includes of this file in `src/` stay under `HAVE_CONFIG_H`. `Android.mk` does not define that macro, and the tree has no such header for Android." {
+        file "src/jansson_private.h" { add { #include "jansson_private_config.h" } }
+    }
+    step "`dump.c` and `load.c` include `jansson_private.h` before the system headers. The configuration is then known when they decide to include `unistd.h`, which declares `read` and `write`." {
+        file "src/dump.c" {
+            move { #include "jansson_private.h" } to before { #include <stdio.h> }
+            add { #ifdef HAVE_UNISTD_H … #endif } after { #include <assert.h> }
+        }
+        file "src/load.c" {
+            move { #include "jansson_private.h" } to before { #include <errno.h> }
+            add { #ifdef HAVE_UNISTD_H … #endif } after { #include <assert.h> }
+        }
+    }
+}
+
+step "The API tests cover the three functions for normal use and for wrong arguments. No test covers a short write, a read error, or two texts on one descriptor." {
+    step "`dumpb` proves that `{}` fills a buffer of 2 bytes exactly. It also proves that `json_dumpb` returns 13 for a text of 13 bytes when the buffer has only 2." {
+        file "test/suites/api/test_dump.c" {
+            add fn dumpb
+            in fn run_tests { add { dumpb(); } }
+        }
+    }
+    step "`dumpfd` sends an object through a pipe with `json_dumpfd` and `json_loadfd`, and proves that the result is equal. Without `HAVE_UNISTD_H` the test does nothing." {
+        file "test/suites/api/test_dump.c" {
+            add fn dumpfd
+            in fn run_tests { add { dumpfd(); } }
+        }
+    }
+    step "For a `NULL` value, `json_dumpb` must return 0 and `json_dumpfd` must return -1. The failure text of the `json_dumpb` check names `json_dumps` by mistake." {
+        file "test/suites/api/test_dump.c" {
+            in fn encode_null {
+                add { if(json_dumpb(NULL, NULL, 0, JSON_ENCODE_ANY) != 0) … }
+                add { #ifdef HAVE_UNISTD_H … #endif }
+            }
+        }
+    }
+    step "`json_dumpfd` must refuse a string and an integer without `JSON_ENCODE_ANY`. The descriptor is -1, so these two checks also pass if only the write fails. The `json_dumpf` checks pass `NULL` directly, and the variable `fp` goes away." {
+        file "test/suites/api/test_dump.c" {
+            in fn encode_other_than_array_or_object {
+                remove { FILE *fp = NULL; }
+                rewrite { json_dumpf(json, fp, 0) } => { json_dumpf(json, NULL, 0) }
+                add { if(json_dumpfd(json, -1, 0) == 0) fail("json_dumpfd encoded a string!"); } after { if(json_dumpf(json, fp, 0) == 0) fail("json_dumpf encoded a string!"); }
+                add { if(json_dumpfd(json, -1, 0) == 0) fail("json_dumpfd encoded an integer!"); } after { if(json_dumpf(json, fp, 0) == 0) fail("json_dumpf encoded an integer!"); }
+            }
+        }
+    }
+    step "The dump test includes the build configuration and `unistd.h`, which its descriptor checks need." {
+        file "test/suites/api/test_dump.c" {
+            add { #include "jansson_private_config.h" }
+            add { #ifdef HAVE_UNISTD_H … #endif } after { #include <string.h> }
+        }
+    }
+    step "`json_loadfd` must return `NULL` for descriptor -1. The failure text of the `json_load_file` check now names that function; before, it named `json_loadf`." {
+        file "test/suites/api/test_load.c" {
+            in fn load_wrong_args {
+                add { json = json_loadfd(-1, 0, &error); if (json) fail("json_loadfd should return NULL if the first argument is < 0"); } before { json = json_load_file(NULL, 0, &error); }
+                replace { json = json_load_file($..a); if ($c) fail("json_loadf should return NULL if the first argument is NULL"); } => { json = json_load_file($..a); if ($c) fail("json_load_file should return NULL if the first argument is NULL"); }
+            }
+        }
+    }
+}
+
+step "The API reference describes the three functions as new in version 2.10." {
+    step "The text for `json_dumpb` shows two calls: the first with a `NULL` buffer gets the length, and the second writes. It says that the buffer content is undefined when the result is greater than `size`." {
+        file "doc/apiref.rst" changed {
+            insert ".. function:: size_t json_dumpb(const json_t *json, char *buffer, size_t size, size_t flags)
+
+   Writes the JSON representation of *json* to the *buffer* of
+   *size* bytes. Returns the number of bytes that would be written
+   or 0 on error. *flags* is described above. *buffer* is not
+   null-terminated.
+
+   This function never writes more than *size* bytes. If the return
+   value is greater than *size*, the contents of the *buffer* are
+   undefined. This behavior enables you to specify a NULL *buffer*
+   to determine the length of the encoding. For example::
+
+       size_t size = json_dumpb(json, NULL, 0, 0);
+       if (size == 0)
+           return -1;
+
+       char *buf = alloca(size);
+
+       size = json_dumpb(json, buf, size, 0);
+
+   .. versionadded:: 2.10
+
+" before ".. function:: int json_dumpf("
+        }
+    }
+    step "The text for `json_dumpfd` limits it to stream descriptors such as `SOCK_STREAM` and to POSIX systems. It names `json_dumpb` for other descriptors. The code does not check the kind of the descriptor." {
+        file "doc/apiref.rst" changed {
+            insert ".. function:: int json_dumpfd(const json_t *json, int output, size_t flags)
+
+   Write the JSON representation of *json* to the stream *output*.
+   *flags* is described above. Returns 0 on success and -1 on error.
+   If an error occurs, something may have already been written to
+   *output*. In this case, the output is undefined and most likely not
+   valid JSON.
+
+   It is important to note that this function can only succeed on stream
+   file descriptors (such as SOCK_STREAM). Using this function on a
+   non-stream file descriptor will result in undefined behavior. For
+   non-stream file descriptors, see instead :func:`json_dumpb()`.
+
+   This function requires POSIX and fails on all non-POSIX systems.
+
+   .. versionadded:: 2.10
+
+" before ".. function:: int json_dump_file("
+        }
+    }
+    step "The text for `json_loadfd` has the same limits and names `json_loadb` for other descriptors. It says where the read position is after a success and after an error." {
+        file "doc/apiref.rst" changed {
+            insert ".. function:: json_t *json_loadfd(int input, size_t flags, json_error_t *error)
+
+   .. refcounting:: new
+
+   Decodes the JSON text in stream *input* and returns the array or
+   object it contains, or *NULL* on error, in which case *error* is
+   filled with information about the error. *flags* is described
+   above.
+
+   This function will start reading the input from whatever position
+   the input file descriptor was in, without attempting to seek first.
+   If an error occurs, the file position will be left indeterminate.
+   On success, the file position will be at EOF, unless
+   ``JSON_DISABLE_EOF_CHECK`` flag was used. In this case, the file
+   descriptor's position will be at the first character after the last
+   ``]`` or ``}`` in the JSON input. This allows calling
+   :func:`json_loadfd()` on the same file descriptor multiple times,
+   if the input consists of consecutive JSON texts, possibly separated
+   by whitespace.
+
+   It is important to note that this function can only succeed on stream
+   file descriptors (such as SOCK_STREAM). Using this function on a
+   non-stream file descriptor will result in undefined behavior. For
+   non-stream file descriptors, see instead :func:`json_loadb()`.
+
+   This function requires POSIX and fails on all non-POSIX systems.
+
+   .. versionadded:: 2.10
+
+" before ".. function:: json_t *json_load_file("
+        }
+    }
+    step "The text for `json_loadf` gets a missing word: the position that the input file \"was in\"." {
+        file "doc/apiref.rst" changed "the input file was, without" => "the input file was in, without"
+    }
+}

@@ -1,0 +1,65 @@
+step "Chroma can now write highlighted code as IRC messages, through two new formatters. `mirc100` maps each colour to the nearest numbered IRC colour. `mirc16m` writes the exact RGB value but no background colour. The existing formatters do not change." {
+    step "The package registers `mirc100` as `MIRC100` and `mirc16m` as `MIRC16m` when it loads. `formatters.Get` finds them by name. The `--formatter` option and the `--list` output of the `chroma` command also offer them, because both read `formatters.Names()`." {
+        add file "formatters/mirc.go"
+    }
+    step "`mirc100` is a copy of the true-colour terminal formatter that writes IRC codes. Like the original, it first removes the background of the style itself. Only a background that the style sets on a token type can appear." {
+        copy fn trueColourFormatter in file "formatters/tty_truecolour.go" to mIRCExtendedColorFormatter in file "formatters/mirc.go" {
+            step "Bold becomes `\\x02`, underline `\\x1f`, and italic `\\x1d`, in this order before the colour. No test covers these codes." {
+                replace { attrEscapeSequence(entry) } => { "" }
+                add { if entry.Bold == chroma.Yes { … } … if entry.Italic == chroma.Yes { … } } after { formatting := attrEscapeSequence(entry) }
+            }
+            step "The text colour becomes `\\x03` and the two-digit code of the nearest palette colour. Look twice at a token with no background whose text starts with a comma and a digit. Nothing separates that text from the colour code, so a client can read it as a background code." {
+                add { hexColorCode := … } before { formatting += fmt.Sprintf("\033[38;2;%d;%d;%dm", …) }
+                replace { fmt.Sprintf("\033[38;2;%d;%d;%dm", entry.Colour.Red(), entry.Colour.Green(), entry.Colour.Blue()) } => { fmt.Sprintf("\x03%s", findClosestIRCColor(hexColorCode)) }
+            }
+            step "The background check moves inside the check for a text colour, and adds `,` and a second code. A token with a background but no text colour therefore loses its background without an error. No test covers a background." {
+                replace {
+                    if entry.Colour.IsSet() { $..colour }
+                    if entry.Background.IsSet() { $..background }
+                } => {
+                    if entry.Colour.IsSet() {
+                        $..colour;
+                        if entry.Background.IsSet() { $..background }
+                    }
+                }
+                add { bgHexColorCode := … } before { formatting += fmt.Sprintf("\033[48;2;%d;%d;%dm", …) }
+                replace { fmt.Sprintf("\033[48;2;%d;%d;%dm", entry.Background.Red(), entry.Background.Green(), entry.Background.Blue()) } => { fmt.Sprintf(",%s", findClosestIRCColor(bgHexColorCode)) }
+            }
+            step "The output goes through `mIRCwriteToken`, which ends the formatting with the IRC reset code." {
+                replace { writeToken } => { mIRCwriteToken }
+            }
+        }
+    }
+    step "`mirc16m` is a copy of the same formatter, with the same bold, underline, and italic codes as `mirc100`. It writes the text colour as `\\x04RRGGBB`, with no search for a near colour. It ignores each background, so a token with only a background becomes plain text. No test covers this formatter." {
+        copy fn trueColourFormatter in file "formatters/tty_truecolour.go" to mIRCHexColorFormatter in file "formatters/mirc.go" {
+            replace { attrEscapeSequence(entry) } => { "" }
+            add { if entry.Bold == chroma.Yes { … } … if entry.Italic == chroma.Yes { … } } after { formatting := attrEscapeSequence(entry) }
+            replace { "\033[38;2;%d;%d;%dm" } => { "\x04%02X%02X%02X" }
+            remove { if entry.Background.IsSet() { … } }
+            replace { writeToken } => { mIRCwriteToken }
+        }
+    }
+    step "`mIRCwriteToken` is a copy of `writeToken` that ends the formatting with the IRC reset `\\x0f` instead of `\\033[0m`. As in the original, the reset comes before each line break, and the next line repeats the codes. Each line thus keeps its colours when it stands alone. Text with no formatting passes through unchanged." {
+        copy fn writeToken in file "formatters/tty_truecolour.go" to mIRCwriteToken in file "formatters/mirc.go" {
+            rewrite { "\033[0m" } => { "\x0f" }
+        }
+    }
+}
+
+step "`mirc100` looks for the nearest colour in a fixed palette of the IRC codes 00 to 98. Code 99 is not in the palette." {
+    step "`getMIRCPalette` parses the 99 hex values on the first call, then returns the cached slice. A repeated value keeps only its lowest code: pure red is always `04`, never `52`. Each remaining entry is an `mIRCColor`, which holds the code and its red, green, and blue parts." {
+        file "formatters/mirc.go" {
+            add struct mIRCColor
+            add var getMIRCPalette
+        }
+    }
+    step "`findClosestIRCColor` returns the code with the smallest weighted RGB distance, and the lower code when two are equal. The formula repeats the one in the existing `Colour.Distance`, without the square root. Input that does not have six characters after an optional `#` returns `01`, black. Only the `mirc100` formatter calls it, always with six valid hex digits." {
+        file "formatters/mirc.go" {
+            add fn findClosestIRCColor
+        }
+    }
+}
+
+step "The tests prove one colour search and one `mirc100` output. `#6c329c` gives code `49`. The token `WORD`, in a style with only the text colour `#D0ab1e`, gives `\\x0342WORD\\x0f`. Line breaks and the `01` result for bad input have no test." {
+    add file "formatters/mirc_test.go"
+}

@@ -1,0 +1,162 @@
+step "Tests can call the new `t.log(text)`, and AVA passes the text to the reporters with the result of that test. The output of `console.log` does not change: AVA still prints it at once, without a link to its test. `t.log` does not count as an assertion, so a test that only logs still fails when assertions are required. The change does not add `log` to the TypeScript and Flow definitions." {
+    step "`wrapAssertions` builds the methods of `t` from callbacks. Its new `log` method passes the test context and the text to the `log` callback. `t.skip` gets a method for each name in this object, so `t.skip.log()` now exists, logs nothing, and counts as a passed assertion. No test covers `t.skip.log()`." {
+        file "lib/assert.js" {
+            in fn wrapAssertions {
+                add { const log = callbacks.log; }
+                add fn log
+            }
+        }
+    }
+    step "Each `Test` keeps its texts in `logs`, in call order. The array starts empty, so `logs` is always set, also for a test that never logs. `addLog` does not check the type of the text. Unlike the assertion methods, it also reports no error when the test has already finished." {
+        file "lib/test.js" {
+            add { log(executionContext, text) { executionContext._test.addLog(text); } }
+            in class Test {
+                add { this.logs = []; }
+                add fn addLog
+            }
+        }
+    }
+    step "The runner puts `logs` into the `test` event, which carries the result to the reporters." {
+        file "lib/runner.js" {
+            in fn addTestResult { add { logs: test.logs } }
+        }
+    }
+}
+
+step "The verbose and mini reporters print each log in gray under the test title, with a magenta info symbol before its first line. Verbose prints the logs of every test. Mini prints only the logs of failed tests, in its final summary. Look twice at the summaries: every failed test now gets an extra blank line there, also without logs." {
+    step "The new `log` color is gray. Both reporters use it." {
+        file "lib/colors.js" { add { log: chalk.gray } }
+    }
+    step "The verbose `test` method collects its output in `lines` and no longer returns early, so logs can follow each kind of result. The order of the checks and the title lines stay the same. A single passing `[anonymous]` test still adds no title line." {
+        file "lib/reporters/verbose.js" {
+            in fn test {
+                add { const lines = []; } before { if (test.error) { … } }
+                replace {
+                    if (test.error) {
+                        return $error;
+                    }
+
+                    if (test.todo) {
+                        return $todo;
+                    } else if (test.skip) {
+                        return $skip;
+                    }
+
+                    if (test.failing) {
+                        return $failing;
+                    }
+
+                    if ($anonymous) {
+                        return undefined;
+                    }
+
+                    // Display duration only over a threshold
+                    const threshold = $limit;
+                    const duration = $duration;
+
+                    return $pass;
+                } => {
+                    if (test.error) {
+                        lines.push($error);
+                    } else if (test.todo) {
+                        lines.push($todo);
+                    } else if (test.skip) {
+                        lines.push($skip);
+                    } else if (test.failing) {
+                        lines.push($failing);
+                    } else if ($anonymous) {
+                        // No output
+                    } else {
+                        // Display duration only over a threshold
+                        const threshold = $limit;
+                        const duration = $duration;
+
+                        lines.push($pass);
+                    }
+                }
+            }
+        }
+    }
+    step "The verbose `test` method then adds the logs below the title line. The logs also appear for an `[anonymous]` test that has no title line. The method returns `undefined`, which prints nothing, only when there is no title line and no log." {
+        file "lib/reporters/verbose.js" {
+            in fn test {
+                add { if (test.logs) { … } } after { return '  ' + colors.pass(figures.tick) + ' ' + test.title + duration; }
+                add { return lines.length > 0 ? lines.join('\n') : undefined; } after { return '  ' + colors.pass(figures.tick) + ' ' + test.title + duration; }
+            }
+        }
+    }
+    step "The final summaries of both reporters print the logs of a failed test between its title and its source location, then a blank line. The condition `test.logs` is also true for the empty array that each test has. So the blank line appears for a failed test with no logs too. No test covers an empty `logs` array." {
+        file "lib/reporters/verbose.js" {
+            in fn finish { add { if (test.logs) { … } } }
+        }
+        file "lib/reporters/mini.js" {
+            add { const figures = require('figures'); }
+            in fn finish { add { if (test.logs) { … } } }
+        }
+    }
+}
+
+step "The TAP reporter prints each log directly under the `ok` or `not ok` line. The first line of a log starts with `  * `, and its other lines have an indent of four spaces. For a failed test, the logs come before the YAML error block. The example in the pull request shows them after that block and without the `*`." {
+    file "lib/reporters/tap.js" {
+        in fn test {
+            step "`output` is now an array from the start, and each branch pushes to it. The title comment is the same for both results, so one line before the branches writes it. A test with no logs gives the same output as before." {
+                replace { let output; } => { const output = []; }
+                add { output.push(`# ${title}`); }
+                replace {
+                    output = [
+                        '# ' + title,
+                        $result,
+                        $dump
+                    ];
+                } => {
+                    output.push($result);
+                    appendLogs();
+                    output.push($dump);
+                }
+                replace {
+                    output = [
+                        `# ${title}`,
+                        $result
+                    ];
+                } => {
+                    output.push($result);
+                    appendLogs();
+                }
+            }
+            step "`appendLogs` indents the logs and adds them to `output`. It passes each log to `indentString` as it is, without a conversion to a string." {
+                add { const appendLogs = () => { … }; }
+            }
+        }
+    }
+}
+
+step "New tests check the collected logs and the place and format of the logs in the three reporters. The reporter tests set `logs` by hand, so no test follows a log from `t.log` to the output." {
+    step "Two `log` calls in one test give a `logs` array with both texts in call order." {
+        file "test/test.js" { add { test('log from tests', …); } }
+    }
+    step "The mini summary shows a two-line log and a second log between the title and the source location of a failed test." {
+        file "test/reporters/mini.js" {
+            add { const figures = require('figures'); }
+            add { test('results with errors and logs', …); }
+        }
+    }
+    step "The verbose tests check the logs under a passed test, under a failed test, and in the final summary." {
+        file "test/reporters/verbose.js" {
+            add { test('successful test with logs', …); }
+            add { test('failed test with logs', …); }
+            add { test('results with errors and logs', …); }
+        }
+    }
+    step "The TAP tests check the logs under an `ok` line, and between a `not ok` line and its YAML error block." {
+        file "test/reporters/tap.js" {
+            add { test('successful test with logs', …); }
+            add { test('failing test with logs', …); }
+        }
+    }
+}
+
+step "The readme documents `t.log(message)`: AVA prints the message alongside the test result, not immediately to `stdout`. It does not say that the mini reporter leaves out the logs of passed tests." {
+    file "readme.md" changed {
+        insert "###### `t.log(message)`\n\nPrint a log message contextually alongside the test result instead of immediately printing it to `stdout` like `console.log`.\n\n" before "## Assertions\n\nAssertions are mixed"
+    }
+}

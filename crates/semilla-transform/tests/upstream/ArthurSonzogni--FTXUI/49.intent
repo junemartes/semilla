@@ -1,0 +1,287 @@
+step "`Color` now stores the 16 basic colors as palette indexes 0 to 15, and the transparent default color gets its own type. The escape codes for these colors stay the same. Look twice at `Color::Print`: the rewrite breaks each foreground color of the 256-color palette. No test covers the printed codes." {
+    step "`Palette1` is a new public enum with one value, `Default`, the transparent color. `Color::Default` still compiles, but `Color::Palette16::Default` does not. The new constructor keeps the implicit conversion from `Color::Default` to `Color`. The heading comment of the color list now stands above `Palette1`." {
+        file "include/ftxui/screen/color.hpp" {
+            add { enum Palette1 : uint8_t; } before { enum Palette16 : uint8_t; }
+            add { Color(Palette1 index); } after { Color(); }
+            add {
+                enum Palette1 : uint8_t{
+                    Default, // Transparent
+                };
+            }
+            comment "List of colors" => ""
+            in enum ColorType { add { Palette1 } before { Palette16 } }
+        }
+        file "src/ftxui/screen/color.cpp" {
+            replace { Color::Color() : type_(ColorType::Palette16), index_(Palette16::Default) {} } => { Color::Color() : type_(ColorType::Palette1) {} }
+            add { Color::Color(Palette1) : type_(ColorType::Palette1) {} }
+        }
+    }
+    step "The values of `Palette16` were the foreground escape codes, such as 34 for `Blue` and 94 for `BlueLight`. They are now the standard palette indexes, such as 4 and 12. Code that uses the number of an enumerator gets a different value." {
+        file "include/ftxui/screen/color.hpp" {
+            replace enum Palette16
+        }
+    }
+    step "`Print` returns the escape code of a color as text. The default color gives `39` for the foreground and `49` for the background, as before. A basic color now takes its code from the table `palette16code`, because its index is no longer the code." {
+        file "src/ftxui/screen/color.cpp" {
+            add { namespace { const wchar_t* palette16code … } }
+            in fn Color::Print {
+                add { case ColorType::Palette1: return is_background_color ? L"49" : L"39"; } before { case ColorType::Palette16: … }
+                replace { to_wstring(std::to_string((is_background_color ? 10 : 0) + index_)) } => { palette16code[index_][is_background_color] }
+            }
+        }
+    }
+    step "The 256-color foreground prefix is `38;5` without the last `;`. Color 196 gives `38;5196` where the old code gave `38;5;196`, so the terminal does not get a valid palette color. The background prefix `48;5;` is correct." {
+        file "src/ftxui/screen/color.cpp" {
+            in fn Color::Print {
+                replace {
+                    case ColorType::Palette256:
+                        return to_wstring(std::to_string(is_background_color ? 48 : 38)  //
+                            + ";5;"                                        //
+                            + std::to_string(index_));                     //
+                    case ColorType::TrueColor:
+                        $..b
+                } => {
+                    case ColorType::Palette256:
+                        return (is_background_color ? L"48;5;" : L"38;5") + to_wstring(index_);
+                    case ColorType::TrueColor:
+                        $..b
+                }
+            }
+        }
+    }
+    step "The true color branch builds the same text as before. It now joins wide strings directly and does not convert one narrow string at the end." {
+        file "src/ftxui/screen/color.cpp" {
+            in fn Color::Print {
+                replace {
+                    to_wstring(std::to_string(is_background_color ? 48 : 38)  //
+                        + ";2;"                                        //
+                        + std::to_string(red_) + ";"                   //
+                        + std::to_string(green_) + ";"                 //
+                        + std::to_string(blue_))
+                } => {
+                    (is_background_color ? L"48;2;" : L"38;2;")  //
+                        + to_wstring(red_) + L";"                    //
+                        + to_wstring(green_) + L";"                  //
+                        + to_wstring(blue_)
+                }
+            }
+        }
+    }
+}
+
+step "`Terminal::ColorSupport()` replaces the public function `Terminal::CanSupportTrueColors()`, which is removed. It is meant to report one of four color levels, but it always returns `TrueColor`. Only the color gallery example calls it, so the library output does not depend on it." {
+    step "The new enum `Terminal::Color` orders the levels from `Palette1` to `TrueColor`, so a caller can compare them with `>=`. It is a different type from `ftxui::Color`." {
+        file "include/ftxui/screen/terminal.hpp" {
+            remove { static bool CanSupportTrueColors(); }
+            add {
+                enum Color {
+                    Palette1,
+                    Palette16,
+                    Palette256,
+                    TrueColor,
+                };
+            }
+            add { static Color ColorSupport(); }
+        }
+    }
+    step "`ComputeColorSupport` takes its first condition unchanged from the old function. `compare` returns 0 for equal texts, and no text equals both `24bit` and `trueColor`. So the condition is true for every value of `COLORTERM`, and the code for 256 and 16 colors never runs. That code also has a mistake: it reads `TERM` but compares `COLORTERM` with `256` two times." {
+        file "src/ftxui/screen/terminal.cpp" {
+            add { namespace { const char* Safe(…) { … } … Terminal::Color ComputeColorSupport() { std::string COLORTERM = Safe($e); if ($a) return Terminal::Color::TrueColor; … } } } {
+                move { std::getenv("COLORTERM") } to $e
+                move { COLORTERM.compare("24bit") || COLORTERM.compare("trueColor") } to $a
+            }
+        }
+    }
+    step "An unset `COLORTERM` now gives `TrueColor`, because `Safe` turns the null pointer into an empty text. The old function returned false in this case. `ColorSupport` computes the level once and keeps it in `cached_supported_color`. The flag `cached` is set before the level is stored and there is no lock, so a second thread can read a wrong level." {
+        file "src/ftxui/screen/terminal.cpp" {
+            remove fn Terminal::CanSupportTrueColors
+            add fn Terminal::ColorSupport
+        }
+    }
+}
+
+step "`ColorInfo`, the description of one palette color, now also gives a basic color for each of the 256 colors. The field `index` is renamed to `index_256`, so callers that read `index` must change. Nothing in the library reads the new field `index_16` yet." {
+    step "`index_16` stands between `index_256` and `red`, so code that fills a `ColorInfo` by position must change too. The new overload of `GetColorInfo` takes a `Palette16` color. It reads the first 16 rows of the table, which works because `Palette16` values are now 0 to 15." {
+        file "include/ftxui/screen/color_info.hpp" {
+            in struct ColorInfo {
+                replace { uint8_t index; } => { uint8_t index_256; }
+                add { uint8_t index_16; }
+            }
+            add { ColorInfo GetColorInfo(Color::Palette16 index); } unlike fn GetColorInfo: "a new overload; the one for Palette256 stays"
+        }
+        file "src/ftxui/screen/color_info.cpp" {
+            add { ColorInfo GetColorInfo(Color::Palette16 index) { … } } unlike fn GetColorInfo: "a new overload that reads the same table; the one for Palette256 stays"
+        }
+    }
+    step "Thirteen of the first 16 rows get the names of the `Palette16` enumerators, for example `Maroon` becomes `Red`. Three names now mean a different row: `Red`, `Yellow`, and `Blue` move from the light color to the dark one. Code that shows or compares `name` sees the new texts. The statement for row 5 also adds its `index_16`." {
+        file "src/ftxui/screen/color_info.cpp" {
+            replace { "Maroon" } => { "Red" }
+            replace { "Olive" } => { "Yellow" }
+            replace { "Navy" } => { "Blue" }
+            replace { { "Purple", 5, $..r } } => { { "Magenta", 5, 5, $..r } }
+            replace { "Teal" } => { "Cyan" }
+            replace { "Silver" } => { "GrayLight" }
+            replace { "Grey" } => { "GrayDark" }
+            replace { "Red" } => { "RedLight" }
+            replace { "Lime" } => { "GreenLight" }
+            replace { "Yellow" } => { "YellowLight" }
+            replace { "Blue" } => { "BlueLight" }
+            replace { "Fuchsia" } => { "MagentaLight" }
+            replace { "Aqua" } => { "CyanLight" }
+        }
+    }
+    step "The other 255 rows get their `index_16` after their own index. There is one statement for each basic color, from 0 to 15, with the list of the rows that map to it. The first 16 rows map to themselves. The RGB and HSV values of all rows stay the same." {
+        file "src/ftxui/screen/color_info.cpp" {
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 0, $..r } } where $i in { 0, 16, 232, 233, 234, 235, 236, 237 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 1, $..r } } where $i in { 1, 52, 88, 124 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 2, $..r } } where $i in { 2, 22, 28, 34, 71, 72 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 3, $..r } } where $i in { 3, 58, 64, 70, 94, 100, 106, 130, 136, 142 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 4, $..r } } where $i in { 4, 17, 18, 19, 60, 61, 67, 97, 103 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 5, $..r } } where $i in { 53, 54, 55, 89, 90, 91, 96, 125, 126, 127, 132, 133, 139 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 6, $..r } } where $i in { 6, 23, 24, 25, 29, 30, 31, 35, 36, 37, 66, 73 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 7, $..r } } where $i in { 7, 107, 108, 109, 114, 131, 137, 138, 143, 144, 145, 150, 151, 152, 174, 180, 181, 186, 187, 188, 248, 249, 250, 251, 252, 253 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 8, $..r } } where $i in { 8, 59, 65, 95, 101, 102, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 9, $..r } } where $i in { 9, 160, 166, 167, 173, 196, 202, 203, 209, 215 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 10, $..r } } where $i in { 10, 40, 41, 46, 47, 76, 77, 78, 82, 83, 84, 85, 113, 115, 119, 120, 121, 155, 156 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 11, $..r } } where $i in { 11, 112, 118, 148, 149, 154, 172, 178, 179, 184, 185, 190, 191, 192, 208, 214, 220, 221, 226, 227 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 12, $..r } } where $i in { 12, 20, 21, 26, 27, 56, 57, 62, 63, 68, 69, 75, 98, 99, 104, 105, 110, 111, 135, 140, 141, 146, 147, 153, 183, 189 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 13, $..r } } where $i in { 13, 92, 93, 128, 129, 134, 161, 162, 163, 164, 165, 168, 169, 170, 171, 175, 176, 177, 182, 197, 198, 199, 200, 201, 204, 205, 206, 207, 211, 212, 213, 218, 219, 225 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 14, $..r } } where $i in { 14, 32, 33, 38, 39, 42, 43, 44, 45, 48, 49, 50, 51, 74, 79, 80, 81, 86, 87, 116, 117, 122, 123, 159 }
+            rewrite { { $n, $i, $..r } } => { { $n, $i, 15, $..r } } where $i in { 15, 157, 158, 193, 194, 195, 210, 216, 217, 222, 223, 224, 228, 229, 230, 231, 254, 255 }
+        }
+    }
+}
+
+step "Two color examples now share one function that sorts the 256-color palette. The palette example and the 256-color part of the gallery no longer show the first 16 colors. The gallery also gets a new true color view and a new support report." {
+    step "The sort code moves from `main` of `color_info_palette256.cpp` to `ColorInfoSorted2D` in a new include file. The function returns one gray column and seven columns by hue. Its loop starts at color 16, where the old loop started at 0. The rest of the sort is the same." {
+        file "examples/dom/color_info_palette256.cpp" {
+            move { std::vector<ColorInfo> info_gray; … for (auto& column : info_columns) { std::sort(…); … } } => { std::vector<std::vector<ColorInfo>> info_columns = ColorInfoSorted2D(); } to fn ColorInfoSorted2D in file "examples/dom/color_info_sorted_2d.ipp" {
+                replace { for (int i = 0; i < 256; ++i) { $..b } } => { for (int i = 16; i < 256; ++i) { $..b } }
+                add { return std::move(info_columns); }
+            }
+        }
+        add file "examples/dom/color_info_sorted_2d.ipp"
+    }
+    step "The palette example includes the new file after a global `using namespace ftxui`, because the file uses the library names without a prefix. It reads the renamed field `index_256`." {
+        file "examples/dom/color_info_palette256.cpp" {
+            add { #include <cmath> }
+            move { using namespace ftxui; } to before { int main(int argc, const char* argv[]) { … } }
+            add { #include "./color_info_sorted_2d.ipp" }
+            replace { it.index } => { it.index_256 }
+        }
+    }
+    step "The gallery includes the same file in the same way. Its basic palette gets a new title and a separator line." {
+        file "examples/dom/color_gallery.cpp" {
+            add { #include <cmath> }
+            add { #include <ftxui/screen/color_info.hpp> }
+            move { using namespace ftxui; } to before { int main(int argc, const char* argv[]) { … } }
+            add { #include "./color_info_sorted_2d.ipp" }
+            replace { text(L"Basic Color Set:") } => { text(L"16 color palette:"), separator() }
+        }
+    }
+    step "The 256-color part of the gallery was a numbered grid of 16 by 16 cells. It now draws the sorted columns as rows of colored cells without numbers." {
+        file "examples/dom/color_gallery.cpp" {
+            replace { vbox(text(L"256 color palette:")) } => { text(L"256 colors palette:") }
+            remove { int y = -1; }
+            remove { for (int i = 0; i < 256; ++i) { … } }
+            add { { std::vector<std::vector<ColorInfo>> info_columns = ColorInfoSorted2D(); … } } after { auto palette_256_color_display = …; }
+        }
+    }
+    step "The true color part was a small RGB gradient. It now shows hue against value at full saturation. Each cell draws `▀` with one value in the foreground and the value plus 8 in the background, so one line shows two values." {
+        file "examples/dom/color_gallery.cpp" {
+            add comment "// True color display." before { auto true_color_display = …; }
+            replace { vbox(text(L"a true color grandient:")) } => { text(L"TrueColors: 24bits:") }
+            remove { for (int i = 0; i < 17; ++i) { … } }
+            add { { int saturation = 255; … } } after { auto true_color_display = …; }
+        }
+    }
+    step "The support report moves below the palettes and gets a border. It said `unknown` for 16 and 256 colors, and now compares `Terminal::ColorSupport()` with each level. All three lines always say `Yes`, because that function always returns `TrueColor`." {
+        file "examples/dom/color_gallery.cpp" {
+            move comment "clang-format off" to before { auto basic_color_display = …; }
+            move { auto terminal_info = …; } to before { auto document = …; } {
+                replace {
+                    vbox(
+                      text(L"Basic Color support : unknown"),
+                      text(L"256 Color support : unknown"),
+                      (Terminal::CanSupportTrueColors() ?
+                        text(L"TrueColor support : Yes"):
+                        text(L"TrueColor support : No"))
+                    )
+                } => {
+                    vbox({
+                        Terminal::ColorSupport() >= Terminal::Color::Palette16
+                            ? text(L" 16 color palette support : Yes")
+                            : text(L" 16 color palette support : No"),
+                        Terminal::ColorSupport() >= Terminal::Color::Palette256
+                            ? text(L"256 color palette support : Yes")
+                            : text(L"256 color palette support : No"),
+                        Terminal::ColorSupport() >= Terminal::Color::TrueColor
+                            ? text(L"       True color support : Yes")
+                            : text(L"       True color support : No"),
+                    }) | border
+                }
+            }
+            replace {
+                vbox(terminal_info, text(L""),
+                    hbox(basic_color_display, text(L"  "), palette_256_color_display,
+                        text(L" "), true_color_display))
+            } => {
+                vbox({hbox({
+                        basic_color_display,
+                        text(L" "),
+                        palette_256_color_display,
+                        text(L" "),
+                        true_color_display,
+                    }),
+                    terminal_info})
+            }
+        }
+    }
+}
+
+step "The HSV example shows the same values in half the lines. Each cell now draws `▀` with one value in the foreground and the value plus 10 in the background. The value step doubles from 10 to 20. The new include of `<cmath>` has no use in this file." {
+    file "examples/dom/color_truecolor_HSV.cpp" {
+        add { #include <cmath> }
+        replace { value += 10 } => { value += 20 }
+        replace {
+            for (int hue = 0; hue < 255; hue += 2)
+                line.push_back(text(L" ") | bgcolor($c));
+        } => {
+            for (int hue = 0; hue < 255; hue += 2) {
+                line.push_back(text(L"▀")                                   //
+                    | color($c)  //
+                    | bgcolor(Color::HSV(hue, saturation, value + 10)));
+            }
+        }
+    }
+}
+
+step "The example `window.cpp` no longer shows the `window` element. It now draws a red graph in a green border on a dark blue background, which shows nested colors. The pull request text does not mention this change." {
+    step "The document is a `graph` with a repeating slope, and the screen grows from 30 by 6 to 80 by 10 cells." {
+        file "examples/dom/window.cpp" {
+            replace { auto document = window(text(L"Title"), text(L"content")); } => {
+                Element document = graph([](int x, int y) {
+                        std::vector<int> result(x, 0);
+                        for (int i{0}; i < x; ++i) {
+                            result[i] = ((3 * i) / 2) % y;
+                        }
+                        return result;
+                    }) |
+                    color(Color::Red) | border | color(Color::Green) |
+                    bgcolor(Color::DarkBlue);
+            }
+            replace { Dimension::Fixed(30) } => { Dimension::Fixed(80) }
+            replace { Dimension::Fixed(6) } => { Dimension::Fixed(10) }
+        }
+    }
+    step "`main` takes no arguments now. The output ends with a plain line break and no longer flushes the stream with `std::endl`." {
+        file "examples/dom/window.cpp" {
+            replace { int argc, const char* argv[] } => { void }
+            replace { std::endl } => { '\n' }
+        }
+    }
+}
+
+step "The new page `doc/example_list.md` lists 40 example programs with `@example` lines for the documentation. It has the form that `tools/format.sh` writes. The older list `doc/example_list.h` stays in the tree." {
+    add file "doc/example_list.md"
+}

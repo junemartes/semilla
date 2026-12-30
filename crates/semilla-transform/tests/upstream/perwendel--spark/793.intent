@@ -1,0 +1,22 @@
+step "Spark no longer has the route overview, a debug page that lists all mapped routes. The code imported `sun.reflect.ConstantPool`, an internal Sun class, and the message says that this does not compile on Java 9. The message adds that the results seemed to vary with the Java environment. There is no deprecation and no replacement: an application that calls `RouteOverview.enableRouteOverview` no longer compiles." {
+    step "The public class `RouteOverview` goes, with both forms of `enableRouteOverview`. The form with no argument served the page at `/debug/routeoverview/`, and the other form took a path. The code that found a display name for each handler goes too. It read the constant pool of a lambda class by reflection to tell a method reference from an anonymous lambda." {
+        remove file "src/main/java/spark/route/RouteOverview.java"
+    }
+    step "`Routes`, the table that matches requests to handlers, no longer fills or clears the static list of the overview. Before, `addRoute` put a copy of each entry in that list, also when the application did not enable the page. Request matching is unchanged, because it reads only the `routes` field of the object. The copy constructor `RouteEntry(RouteEntry)` and the method `Wrapper.delegate()` stay, but nothing in the project calls them now." {
+        file "src/main/java/spark/route/Routes.java" {
+            in fn clear { remove { RouteOverview.routes.clear(); } }
+            in fn addRoute { remove { RouteOverview.add(new RouteEntry(entry), target); } }
+        }
+    }
+}
+
+step "The tests of the overview go with the feature. The Maven build already skipped them, so `mvn install` loses no test that it ran." {
+    step "`RouteOverviewTest` checked that all eight mapped handlers were in the list. It also checked the display name for a field, a class, a method reference, and an anonymous lambda, each as a filter and as a route. One more test checked that the display name of a lambda that is not mapped does not contain its variable name." {
+        remove file "src/test/java/spark/route/RouteOverviewTest.java"
+    }
+    step "The test plugin (Surefire) in `pom.xml` no longer excludes `RouteOverviewTest`. That was the only entry, so the full `excludes` block goes. Its comment said that the test failed during `mvn install` but worked in IntelliJ." {
+        file "pom.xml" changed {
+            delete "                    <excludes>\n                        <exclude>**/spark/route/RouteOverviewTest.java</exclude>\n                        <!-- Test works in IntelliJ, functionality works in jar, but this fails during mvn install -->\n                    </excludes>\n"
+        }
+    }
+}

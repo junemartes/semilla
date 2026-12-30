@@ -1,0 +1,369 @@
+step "Release chai 4.2.0 and rebuild `chai.js`, the browserify bundle that browsers load. The sources under `lib/chai/` do not change, because they already have the chai code that the bundle now receives. So the steps below change behavior for users of the bundle, not for Node users who load `lib/`. `package-lock.json` still says 4.1.2." {
+    file "lib/chai.js", "chai.js" { rewrite { '4.1.2' } => { '4.2.0' } }
+    file "package.json" changed "\"version\": \"4.1.2\"" => "\"version\": \"4.2.0\""
+}
+
+step "In the bundle, length assertions accept a `Map` or a `Set` and compare its `size`. Before, they always failed on these types, because the target has no `length` property. Failure messages for these two types say `size` in place of `length`." {
+    step "`.lengthOf(n)` reads `size` for a map or a set. Every other type still must have a `length` property, and the comparison stays loose (`==`)." {
+        file "chai.js" {
+            in fn assertLength {
+                replace { var obj = flag(this, 'object'), flagMsg = flag(this, 'message'), ssfi = flag(this, 'ssfi'); } => { var obj = flag(this, 'object'), objType = _.type(obj).toLowerCase(), flagMsg = flag(this, 'message'), ssfi = flag(this, 'ssfi'), descriptor = 'length', itemsCount; }
+                replace { new Assertion(obj, flagMsg, ssfi, true).to.have.property('length'); var len = obj.length; } => {
+                    switch (objType) {
+                      case 'map':
+                      case 'set':
+                        descriptor = 'size';
+                        itemsCount = obj.size;
+                        break;
+                      default:
+                        new Assertion(obj, flagMsg, ssfi, true).to.have.property('length');
+                        itemsCount = obj.length;
+                    }
+                }
+                replace { this.assert(len == n, 'expected #{this} to have a length of #{exp} but got #{act}', 'expected #{this} to not have a length of #{act}', n, len); } => { this.assert(itemsCount == n, 'expected #{this} to have a ' + descriptor + ' of #{exp} but got #{act}', 'expected #{this} to not have a ' + descriptor + ' of #{act}', n, itemsCount); }
+            }
+        }
+    }
+    step "`above`, `least`, `below`, `most`, and `within` after `.lengthOf` skip the check for a `length` property when the target is a map or a set. They then take the count from `size`, or from `length` for each other type." {
+        file "chai.js" {
+            rewrite { if (doLength) { new Assertion(obj, flagMsg, ssfi, true).to.have.property('length'); } } => { if (doLength && objType !== 'map' && objType !== 'set') { new Assertion(obj, flagMsg, ssfi, true).to.have.property('length'); } }
+            rewrite { var len = obj.length; } => {
+                var descriptor = 'length', itemsCount;
+                if (objType === 'map' || objType === 'set') {
+                  descriptor = 'size';
+                  itemsCount = obj.size;
+                } else {
+                  itemsCount = obj.length;
+                }
+            } except in fn assertLength
+        }
+    }
+    step "The five comparisons use this count, with the same operators as before. The failure messages name the `length` or the `size`." {
+        file "chai.js" {
+            replace { this.assert(len > n, 'expected #{this} to have a length above #{exp} but got #{act}', 'expected #{this} to not have a length above #{exp}', n, len); } => { this.assert(itemsCount > n, 'expected #{this} to have a ' + descriptor + ' above #{exp} but got #{act}', 'expected #{this} to not have a ' + descriptor + ' above #{exp}', n, itemsCount); }
+            replace { this.assert(len >= n, 'expected #{this} to have a length at least #{exp} but got #{act}', 'expected #{this} to have a length below #{exp}', n, len); } => { this.assert(itemsCount >= n, 'expected #{this} to have a ' + descriptor + ' at least #{exp} but got #{act}', 'expected #{this} to have a ' + descriptor + ' below #{exp}', n, itemsCount); }
+            replace { this.assert(len < n, 'expected #{this} to have a length below #{exp} but got #{act}', 'expected #{this} to not have a length below #{exp}', n, len); } => { this.assert(itemsCount < n, 'expected #{this} to have a ' + descriptor + ' below #{exp} but got #{act}', 'expected #{this} to not have a ' + descriptor + ' below #{exp}', n, itemsCount); }
+            replace { this.assert(len <= n, 'expected #{this} to have a length at most #{exp} but got #{act}', 'expected #{this} to have a length above #{exp}', n, len); } => { this.assert(itemsCount <= n, 'expected #{this} to have a ' + descriptor + ' at most #{exp} but got #{act}', 'expected #{this} to have a ' + descriptor + ' above #{exp}', n, itemsCount); }
+            replace { this.assert(len >= start && len <= finish, 'expected #{this} to have a length within ' + range, 'expected #{this} to not have a length within ' + range); } => { this.assert(itemsCount >= start && itemsCount <= finish, 'expected #{this} to have a ' + descriptor + ' within ' + range, 'expected #{this} to not have a ' + descriptor + ' within ' + range); }
+        }
+    }
+    step "The API comments say that these assertions check `length` or `size`. The comments of both `lengthOf` functions get an example with a set and one with a map." {
+        file "chai.js" {
+            text "that the value of the\ntarget's `length` property is greater than the given number `n`." => "that the target's `length`\nor `size` is greater than the given number `n`."
+            text "that the value of the\ntarget's `length` property is greater than or equal to the given number\n`n`." => "that the target's `length`\nor `size` is greater than or equal to the given number `n`."
+            text "that the value of the\ntarget's `length` property is less than the given number `n`." => "that the target's `length`\nor `size` is less than the given number `n`."
+            text "that the value of the\ntarget's `length` property is less than or equal to the given number `n`." => "that the target's `length`\nor `size` is less than or equal to the given number `n`."
+            text "that the value of the\ntarget's `length` property is greater than or equal to the given number\n`start`, and less than or equal to the given number `finish`." => "that the target's `length`\nor `size` is greater than or equal to the given number `start`, and less\nthan or equal to the given number `finish`."
+            text "Asserts that the target's `length` property is equal to the given number" => "Asserts that the target's `length` or `size` is equal to the given number"
+            text "expect('foo').to.have.lengthOf(3);\n   *\n   * Add `.not`" => "expect('foo').to.have.lengthOf(3);\n   *     expect(new Set([1, 2, 3])).to.have.lengthOf(3);\n   *     expect(new Map([['a', 1], ['b', 2], ['c', 3]])).to.have.lengthOf(3);\n   *\n   * Add `.not`"
+            text "Asserts that `object` has a `length` property with the expected value." => "Asserts that `object` has a `length` or `size` with the expected value."
+            text "assert.lengthOf('foobar', 6, 'string has length of 6');" => "assert.lengthOf('foobar', 6, 'string has length of 6');\n   *     assert.lengthOf(new Set([1,2,3]), 3, 'set has size of 3');\n   *     assert.lengthOf(new Map([['a',1],['b',2],['c',3]]), 3, 'map has size of 3');"
+        }
+    }
+}
+
+step "In the bundle, `.property(name)` throws an `AssertionError` when the type of `name` is not valid. A name must be a string, a number, or a symbol, and with `.nested` it must be a string. Before, `.property(undefined)` looked for a property named `undefined`, so `.not.property(undefined)` could pass. The error does not depend on `.not`, so such a negated test now fails." {
+    step "The check of the name runs before the checks for `.nested` with `.own` and for a null target. A call with two faults therefore reports the bad name first. The prefix from the custom message is now made one time, before all checks. The two older errors keep their text." {
+        file "chai.js" {
+            in fn assertProperty {
+                replace { var isNested = flag(this, 'nested'), $..mid, ssfi = flag(this, 'ssfi'); } => { var isNested = flag(this, 'nested'), $..mid, ssfi = flag(this, 'ssfi'), nameType = typeof name; }
+                replace {
+                    if (isNested && isOwn) { flagMsg = flagMsg ? flagMsg + ': ' : ''; $t }
+                    if (obj === null || obj === undefined) { flagMsg = flagMsg ? flagMsg + ': ' : ''; $u }
+                } => {
+                    flagMsg = flagMsg ? flagMsg + ': ' : '';
+                    if (isNested) {
+                      if (nameType !== 'string') {
+                        throw new AssertionError(
+                          flagMsg + 'the argument to property must be a string when using nested syntax',
+                          undefined,
+                          ssfi
+                        );
+                      }
+                    } else {
+                      if (nameType !== 'string' && nameType !== 'number' && nameType !== 'symbol') {
+                        throw new AssertionError(
+                          flagMsg + 'the argument to property must be a string, number, or symbol',
+                          undefined,
+                          ssfi
+                        );
+                      }
+                    }
+                    if (isNested && isOwn) { $t }
+                    if (obj === null || obj === undefined) { $u }
+                }
+            }
+        }
+    }
+}
+
+step "In the bundle, `assert.fail`, `expect.fail`, and `should.fail` accept one argument as the failure message. Before, `assert.fail('x')` stored `'x'` as `actual` and reported the default text `assert.fail()`. A call with one argument that meant `actual` now loses that value. Calls with two or more arguments do not change." {
+    step "With fewer than two arguments, each function takes the first one as the message and clears `actual`. An absent or empty message still gives the default text." {
+        file "chai.js" {
+            add {
+                if (arguments.length < 2) {
+                    // Comply with Node's fail([message]) interface
+
+                    message = actual;
+                    actual = undefined;
+                }
+            } before { message = message || 'assert.fail()'; }
+            add { if (arguments.length < 2) { message = actual; actual = undefined; } } before { message = message || 'expect.fail()'; }
+            add { if (arguments.length < 2) { message = actual; actual = undefined; } } before { message = message || 'should.fail()'; }
+        }
+    }
+    step "The API comments of the three functions show the short form and six example calls." {
+        file "chai.js" {
+            text "### .fail(actual, expected, [message], [operator])" => "### .fail([message])\n### .fail(actual, expected, [message], [operator])"
+            text "Throw a failure. Node.js `assert` module-compatible.\n" => "Throw a failure. Node.js `assert` module-compatible.\n   *\n   *     assert.fail();\n   *     assert.fail(\"custom error message\");\n   *     assert.fail(1, 2);\n   *     assert.fail(1, 2, \"custom error message\");\n   *     assert.fail(1, 2, \"custom error message\", \">\");\n   *     assert.fail(1, 2, undefined, \">\");\n"
+            in stmt { module.exports = function (chai, util) { chai.expect = $a; … } } { text "Throw a failure.\n   *\n   * @name fail" =>"Throw a failure.\n   *\n   *     expect.fail();\n   *     expect.fail(\"custom error message\");\n   *     expect.fail(1, 2);\n   *     expect.fail(1, 2, \"custom error message\");\n   *     expect.fail(1, 2, \"custom error message\", \">\");\n   *     expect.fail(1, 2, undefined, \">\");\n   *\n   * @name fail" }
+            in fn loadShould { text "Throw a failure.\n" => "Throw a failure.\n     *\n     *     should.fail();\n     *     should.fail(\"custom error message\");\n     *     should.fail(1, 2);\n     *     should.fail(1, 2, \"custom error message\");\n     *     should.fail(1, 2, \"custom error message\", \">\");\n     *     should.fail(1, 2, undefined, \">\");\n     *\n" }
+        }
+    }
+}
+
+step "In the bundle, the proxy that reports a misspelled assertion finds its `Did you mean` suggestion with less work. The limit is still a computed edit distance below 4. The new distance function has a fault for short names, so some suggestions can differ from before." {
+    step "The proxy scans the properties one time and keeps the closest one. Each better match lowers the limit for the properties after it. Before, it sorted all properties and computed two distances for each comparison." {
+        file "chai.js" {
+            replace {
+                var orderedProperties = getProperties(target).filter(function(property) {
+                  return !Object.prototype.hasOwnProperty(property) &&
+                    builtins.indexOf(property) === -1;
+                }).sort(function(a, b) {
+                  return stringDistance(property, a) - stringDistance(property, b);
+                });
+                if (orderedProperties.length &&
+                    stringDistance(orderedProperties[0], property) < 4) {
+                  // If the property is reasonably close to an existing Chai property,
+                  // suggest that property to the user.
+                  throw Error('Invalid Chai property: ' + property +
+                    '. Did you mean "' + orderedProperties[0] + '"?');
+                } else $e
+            } => {
+                // If the property is reasonably close to an existing Chai property,
+                // suggest that property to the user. Only suggest properties with a
+                // distance less than 4.
+                var suggestion = null;
+                var suggestionDistance = 4;
+                getProperties(target).forEach(function(prop) {
+                  if (
+                    !Object.prototype.hasOwnProperty(prop) &&
+                    builtins.indexOf(prop) === -1
+                  ) {
+                    var dist = stringDistanceCapped(
+                      property,
+                      prop,
+                      suggestionDistance
+                    );
+                    if (dist < suggestionDistance) {
+                      suggestion = prop;
+                      suggestionDistance = dist;
+                    }
+                  }
+                });
+                if (suggestion !== null) {
+                  throw Error('Invalid Chai property: ' + property +
+                    '. Did you mean "' + suggestion + '"?');
+                } else $e
+            }
+        }
+    }
+    step "`stringDistanceCapped` replaces the recursive `stringDistance` with loops, and it stops early when the lengths differ by `cap` or more. Look twice at the loop that fills row 0: it stops before `strB.length`, so the last cell stays 0. A short `strA` can then get a distance that is too small: `x` against `be` gives 1, not 2. The comment promises at most `cap`, but two different names of equal length can give more; the caller only tests for a smaller value." {
+        file "chai.js" {
+            rename fn stringDistance => stringDistanceCapped
+            text "# stringDistance(strA, strB)\nReturn the Levenshtein distance between two strings." => "# stringDistanceCapped(strA, strB, cap)\nReturn the Levenshtein distance between two strings, but no more than cap."
+            text "@return {number} the string distance between strA and strB" => "@param {number} number\n * @return {number} min(string distance between strA and strB, cap)"
+            in fn stringDistance {
+                replace { (strA, strB, memo) } => { (strA, strB, cap) }
+                replace {
+                    if (!memo) {
+                      // `memo` is a two-dimensional array containing a cache of distances
+                      // memo[i][j] is the distance between strA.slice(0, i) and
+                      // strB.slice(0, j).
+                      memo = [];
+                      for (var i = 0; i <= strA.length; i++) {
+                        memo[i] = [];
+                      }
+                    }
+                } => {
+                    if (Math.abs(strA.length - strB.length) >= cap) {
+                      return cap;
+                    }
+                    var memo = [];
+                    // `memo` is a two-dimensional array containing distances.
+                    // memo[i][j] is the distance between strA.slice(0, i) and
+                    // strB.slice(0, j).
+                    for (var i = 0; i <= strA.length; i++) {
+                      memo[i] = Array(strB.length + 1).fill(0);
+                      memo[i][0] = i;
+                    }
+                    for (var j = 0; j < strB.length; j++) {
+                      memo[0][j] = j;
+                    }
+                }
+                replace {
+                    if (!memo[strA.length] || !memo[strA.length][strB.length]) {
+                      if (strA.length === 0 || strB.length === 0) {
+                        memo[strA.length][strB.length] = Math.max(strA.length, strB.length);
+                      } else {
+                        memo[strA.length][strB.length] = Math.min(
+                          stringDistance(strA.slice(0, -1), strB, memo) + 1,
+                          stringDistance(strA, strB.slice(0, -1), memo) + 1,
+                          stringDistance(strA.slice(0, -1), strB.slice(0, -1), memo) +
+                            (strA.slice(-1) === strB.slice(-1) ? 0 : 1)
+                        );
+                      }
+                    }
+                } => {
+                    for (var i = 1; i <= strA.length; i++) {
+                      var ch = strA.charCodeAt(i - 1);
+                      for (var j = 1; j <= strB.length; j++) {
+                        if (Math.abs(i - j) >= cap) {
+                          memo[i][j] = cap;
+                          continue;
+                        }
+                        memo[i][j] = Math.min(
+                          memo[i - 1][j] + 1,
+                          memo[i][j - 1] + 1,
+                          memo[i - 1][j - 1] +
+                            (ch === strB.charCodeAt(j - 1) ? 0 : 1)
+                        );
+                      }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "In the bundle, `proxyExcludedKeys` also has `catch` by default. The proxy does not throw for a key in this list. So a read of `.catch` on an assertion gives `undefined`, where it threw `Invalid Chai property` before." {
+    file "chai.js" { add { 'catch' } after { 'then' } }
+}
+
+step "In the bundle, `still` is a new language chain: a property with no effect that only makes an assertion easier to read." {
+    file "chai.js" {
+        add { 'still' } after { 'does' }
+        text "- does\n" => "- does\n   * - still\n"
+    }
+}
+
+step "In the bundle, a failed `.deep.equal` starts its stack trace at the call of the user, not inside chai. `ssfi` is the function where the trace starts, and the `lockSsfi` flag stops the inner `.eql` from changing it. When `.eql` throws, the old value of the flag is not restored on that assertion object." {
+    file "chai.js" {
+        in fn assertEqual {
+            replace { return this.eql(val); } => {
+                var prevLockSsfi = flag(this, 'lockSsfi');
+                flag(this, 'lockSsfi', true);
+                this.eql(val);
+                flag(this, 'lockSsfi', prevLockSsfi);
+            }
+        }
+    }
+}
+
+step "The bundle also receives newer code of three dependencies: `type-detect`, `assertion-error`, and `deep-eql`. The largest change is in `type-detect`, which names the type of a value for many assertions." {
+    step "`type-detect` looks for `window` at each call, not one time at load. A test can thus add or remove `window` after chai loads. The global object is now `self` when that is an object, else `global`; before, `window` came first." {
+        file "chai.js" {
+            replace { var globalObject = typeof window !== 'undefined' ? window : typeof global !== 'undefined' ? global : self; } => { var globalObject = typeof self === 'object' ? self : global; }
+            text "eslint-disable-line\n" => "eslint-disable-line id-blacklist\n"
+            remove { var isDom = …; }
+            add comment "/* eslint-disable no-undef */" before { var globalObject = …; }
+            replace { if (isDom) { $..b } } => {
+                // Not caching existence of `window` and related properties due to potential
+                // for `window` to be unset before tests in quasi-browser environments.
+                if (typeof window === 'object' && window !== null) { $..b }
+            }
+        }
+    }
+    step "Inside a DOM, `type-detect` reads each browser object from `window` and first checks that it exists. The old code read a bare `HTMLElement`, which threw a `ReferenceError` in an environment that has `location` and `document` but not `HTMLElement`. The returned type names do not change. A `window.navigator` that is `null` now throws a `TypeError`, because `typeof null` is `object`; the old code accepted it." {
+        file "chai.js" {
+            replace { obj === globalObject.location } => { typeof window.location === 'object' && obj === window.location }
+            replace { obj === globalObject.document } => { typeof window.document === 'object' && obj === window.document }
+            wrap { if (obj === (globalObject.navigator || {}).mimeTypes) { … } if (obj === (globalObject.navigator || {}).plugins) { … } } => { if (typeof window.navigator === 'object') { … } }
+            replace { obj === (globalObject.navigator || {}).mimeTypes } => { typeof window.navigator.mimeTypes === 'object' && obj === window.navigator.mimeTypes }
+            replace { obj === (globalObject.navigator || {}).plugins } => { typeof window.navigator.plugins === 'object' && obj === window.navigator.plugins }
+            wrap { if (obj instanceof HTMLElement && obj.tagName === 'BLOCKQUOTE') { … } if (obj instanceof HTMLElement && obj.tagName === 'TD') { … } if (obj instanceof HTMLElement && obj.tagName === 'TH') { … } } => { if ((typeof window.HTMLElement === 'function' || typeof window.HTMLElement === 'object') && obj instanceof window.HTMLElement) { … } }
+            rewrite { obj instanceof HTMLElement && obj.tagName === $t } => { obj.tagName === $t }
+            text "currently adhere to" => "currently adher to"
+        }
+    }
+    step "The `type-detect` module now has a universal wrapper for CommonJS, AMD, and a global `typeDetect`. The module still exports the function `typeDetect`. The alias `typeDetect.typeDetect` is gone, and nothing in the bundle used it." {
+        file "chai.js" {
+            replace { 'use strict'; $..a module.exports = function typeDetect(obj) { $..b }; module.exports.typeDetect = module.exports; } => {
+                (function (global, factory) {
+                    typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
+                    typeof define === 'function' && define.amd ? define(factory) :
+                    (global.typeDetect = factory());
+                }(this, (function () { 'use strict';
+                $..a
+                function typeDetect(obj) { $..b }
+                return typeDetect;
+                })));
+            }
+        }
+    }
+    step "`AssertionError` names itself as the default start of the stack trace, in place of `arguments.callee`. Strict mode forbids `arguments.callee`. The default is the same function as before." {
+        file "chai.js" {
+            replace { ssf = ssf || arguments.callee; } => { ssf = ssf || AssertionError; }
+            replace { ssf && Error.captureStackTrace } => { Error.captureStackTrace }
+        }
+    }
+    step "`FakeMap` is the cache of `deep-eql` for engines with no `WeakMap`. It now skips each object that cannot take a new property. Before, it skipped only frozen objects, so a sealed object made `Object.defineProperty` throw." {
+        file "chai.js" { replace { !Object.isFrozen(key) } => { Object.isExtensible(key) } }
+    }
+}
+
+step "In the bundle, a wrong argument or target type for `above`, `least`, `below`, `most`, or `within` no longer creates a global variable `errorMessage`. The five functions now declare it as a local variable. The thrown errors do not change." {
+    file "chai.js" {
+        rewrite { var $..a, nType = _.type(n).toLowerCase(), shouldThrow = true; } => { var $..a, nType = _.type(n).toLowerCase(), errorMessage, shouldThrow = true; }
+        replace { var $..a, finishType = _.type(finish).toLowerCase(), shouldThrow = true, $..b; } => { var $..a, finishType = _.type(finish).toLowerCase(), errorMessage, shouldThrow = true, $..b; }
+    }
+}
+
+step "Clean the internal code of the bundle with no change of behavior." {
+    step "Unused code goes away: the `config` import of `addLengthGuard`, the `inspect` import of `getMessage`, the variable `lengthCheck`, and the line counter in `reduceToSingleString`. The dependency tables of the two modules lose the same entries." {
+        file "chai.js" {
+            replace { var config = require('../config'); var fnLengthDesc = $x; } => { var fnLengthDesc = $x; }
+            replace { 10: [$f, { "../config": 4 }] } => { 10: [$f, {}] }
+            replace { var flag = require('./flag'), getActual = require('./getActual'), inspect = require('./inspect'), objDisplay = require('./objDisplay'); } => { var flag = require('./flag'), getActual = require('./getActual'), objDisplay = require('./objDisplay'); }
+            replace { { "./flag": 15, "./getActual": 16, "./inspect": 23, "./objDisplay": 26 } } => { { "./flag": 15, "./getActual": 16, "./objDisplay": 26 } }
+            replace { var subject, failMsg, failNegateMsg, lengthCheck; } => { var subject, failMsg, failNegateMsg; }
+            in fn reduceToSingleString {
+                remove { var numLinesEst = 0; }
+                replace { numLinesEst++; if (cur.indexOf('\n') >= 0) numLinesEst++; return $e; } => { return $e; }
+            }
+        }
+    }
+    step "`assertKeys` declares `actual` at its start, before the first use. `var` already made it local to the whole function." {
+        file "chai.js" {
+            in fn assertKeys {
+                replace { var $..a, deepStr = '', ok = true, $..b; } => { var $..a, deepStr = '', actual, ok = true, $..b; }
+                replace { var $..a, expected = keys, actual; } => { var $..a, expected = keys; }
+            }
+        }
+    }
+    step "The `.finite` assertion writes `number` in single quotes." {
+        file "chai.js" { replace { typeof obj === "number" } => { typeof obj === 'number' } }
+    }
+    step "The first line of the bundle has a new module loader from browserify. It has the same logic: it runs a module on the first `require`, caches its exports, and throws `MODULE_NOT_FOUND` for an unknown name." {
+        file "chai.js" {
+            replace { (function e(t,n,r){function s(o,u){if(!n[o]){if(!t[o]){var a=typeof require=="function"&&require;if(!u&&a)return a(o,!0);if(i)return i(o,!0);var f=new Error("Cannot find module '"+o+"'");throw f.code="MODULE_NOT_FOUND",f}var l=n[o]={exports:{}};t[o][0].call(l.exports,function(e){var n=t[o][1][e];return s(n?n:e)},l,l.exports,e,t,n,r)}return n[o].exports}var i=typeof require=="function"&&require;for(var o=0;o<r.length;o++)s(r[o]);return s}) } => { (function(){function r(e,n,t){function o(i,f){if(!n[i]){if(!e[i]){var c="function"==typeof require&&require;if(!f&&c)return c(i,!0);if(u)return u(i,!0);var a=new Error("Cannot find module '"+i+"'");throw a.code="MODULE_NOT_FOUND",a}var p=n[i]={exports:{}};e[i][0].call(p.exports,function(r){var n=e[i][1][r];return o(n||r)},p,p.exports,r,e,n,t)}return n[i].exports}for(var u="function"==typeof require&&require,i=0;i<t.length;i++)o(t[i]);return o}return r})() }
+        }
+    }
+}
+
+step "Correct the API comments in the bundle for assertions that keep their behavior." {
+    step "`.ok` is documented as a check for a truthy value, not as a loose comparison (`==`) with `true`. The code always tested truthiness: `2` passes, although `2 == true` is false." {
+        file "chai.js" { text "Asserts that the target is loosely (`==`) equal to `true`. However, it's\noften best to assert that the target is strictly (`===`) or deeply equal to\nits expected value." => "Asserts that the target is a truthy value (considered `true` in boolean context).\nHowever, it's often best to assert that the target is strictly (`===`) or\ndeeply equal to its expected value." }
+    }
+    step "The examples of `.own` and `.property` no longer chain `.but.not.own.property('b')` after `.property('b')`. `.property` changes the target of the chain to the value of the property, so the old example tested the wrong object." {
+        file "chai.js" { text "expect({a: 1}).to.have.property('b').but.not.own.property('b');" => "expect({a: 1}).to.have.property('b');\n   *     expect({a: 1}).to.not.have.own.property('b');" }
+    }
+    step "The `.string` examples pass a string, not a regular expression. Two `notInclude` examples use double quotes around a text with an apostrophe; the third example there keeps the broken quotes. The `throws` examples use texts that say what the matcher does." {
+        file "chai.js" {
+            text "to.have.string(/taco/" => "to.have.string('taco'"
+            text "'array doesn't contain value'" => "\"array doesn't contain value\""
+            text "'string doesn't contain substring'" => "\"string doesn't contain substring\""
+            text "assert.throws(fn, 'function throws a reference error');\n   *     assert.throws(fn, /function throws a reference error/);" => "assert.throws(fn, 'Error thrown must have this msg');\n   *     assert.throws(fn, /Error thrown must have a msg that matches this/);"
+        }
+    }
+}

@@ -1,0 +1,185 @@
+step "`runTestCase`, the helper that checks one `.test` file of a language, now delegates to the new public method `runTestCaseWithRunner`. The new method also takes a runner: an object that produces the actual value, prints it, and compares it with the expected text. The message gives the reason: HTML `.test` files will need a different runner. `runTestCase` keeps its signature and passes a `TokenizeJSONRunner`, so token streams are still compared as JSON." {
+    step "The old body of `runTestCase` becomes the body of `runTestCaseWithRunner`, and `runTestCase` only calls it. `tokenize` becomes a function of the module, with the same code, because the runner class calls it without the exported object. The module still exports `tokenize`. It now also exports `TestCaseFile`, the new class for the format of `.test` files." {
+        file "tests/helper/test-case.js" {
+            replace {
+                module.exports = {
+                    $..doc runTestCase(languageIdentifier, filePath, updateMode) { $..run },
+                    /**
+                     * Returns the token stream of the given code highlighted with `language`.
+                     *
+                     * The `before-tokenize` and `after-tokenize` hooks will also be executed.
+                     *
+                     * @param {import('../../components/prism-core')} Prism The Prism instance which will tokenize `code`.
+                     * @param {string} code The code to tokenize.
+                     * @param {string} language The language id.
+                     * @returns {TokenStream}
+                     */
+                    tokenize(Prism, code, language) { $..body },
+                    $..after
+                };
+            } => {
+                module.exports = {
+                    TestCaseFile,
+                    $..doc runTestCase(languageIdentifier, filePath, updateMode) {
+                        this.runTestCaseWithRunner(languageIdentifier, filePath, updateMode, new TokenizeJSONRunner());
+                    },
+                    /**
+                     * @param {string} languageIdentifier
+                     * @param {string} filePath
+                     * @param {"none" | "insert" | "update"} updateMode
+                     * @param {Runner<T>} runner
+                     * @template T
+                     */
+                    runTestCaseWithRunner(languageIdentifier, filePath, updateMode, runner) { $..run },
+                    tokenize,
+                    $..after
+                };
+                /**
+                 * Returns the token stream of the given code highlighted with `language`.
+                 *
+                 * The `before-tokenize` and `after-tokenize` hooks will also be executed.
+                 *
+                 * @param {import('../../components/prism-core')} Prism The Prism instance which will tokenize `code`.
+                 * @param {string} code The code to tokenize.
+                 * @param {string} language The language id.
+                 * @returns {TokenStream}
+                 */
+                function tokenize(Prism, code, language) { $..body }
+            }
+        }
+    }
+    step "The method reads the file with `TestCaseFile.readFromFile` and gets the actual value from `runner.run`. An empty expected part still counts as missing: the update mode `none` throws, and `insert` and `update` write the actual value to the file." {
+        file "tests/helper/test-case.js" {
+            replace { this.parseTestCaseFile(filePath) } => { TestCaseFile.readFromFile(filePath) }
+            replace { const tokenStream = this.tokenize($..args); } => { const actualValue = runner.run($..args); }
+            replace { testCase.expectedTokenStream === null } => { !testCase.expected }
+        }
+    }
+    step "`runner.isEqual` now decides whether the test passes. The method no longer simplifies and serializes the token streams itself." {
+        file "tests/helper/test-case.js" {
+            remove { const simplifiedTokenStream = …; } keep comment
+            remove { const actual = …; }
+            remove { const expected = …; }
+            replace { actual === expected } => { runner.isEqual(actualValue, testCase.expected) }
+        }
+    }
+    step "To insert or update, the method stores `runner.print(actualValue)` as the expected part and lets `TestCaseFile` write the file. The separator, the final line end, and the tab indentation of the JSON stay the same." {
+        file "tests/helper/test-case.js" {
+            replace {
+                const separator = '\n\n----------------------------------------------------\n\n';
+                const pretty = TokenStreamTransformer.prettyprint(tokenStream, '\t');
+                let content = testCase.code + separator + pretty;
+                if (testCase.comment.trim()) {
+                    content += separator + testCase.comment.trim();
+                }
+                content += '\n';
+                // convert line ends to the line ends of the file
+                content = content.replace(/\r\n?|\n/g, testCase.lineEndOnDisk);
+                fs.writeFileSync(filePath, content, 'utf-8');
+            } => {
+                testCase.expected = runner.print(actualValue);
+                testCase.writeToFile(filePath);
+            }
+        }
+    }
+    step "On a mismatch in the modes `none` and `insert`, `runner.assertEqual` throws, and a callback builds the message from the index of the first difference. The message now indents the actual token stream with tabs instead of four spaces. Its text still says \"token stream\" for every runner. The reported line changes too: it was too low, because it ignored the separator and the blank lines, and it is now one too high." {
+        file "tests/helper/test-case.js" {
+            remove { const diffIndex = …; }
+            replace {
+                const expectedJsonLines = testCase.expectedJson.substr(0, diffIndex).split($re);
+                const columnNumber = expectedJsonLines.pop().length + 1;
+                const lineNumber = testCase.expectedLineOffset + expectedJsonLines.length;
+                const tokenStreamStr = TokenStreamTransformer.prettyprint(tokenStream);
+                const message = $m1 + $m2 + $m3 + $m4 + $m5 + tokenStreamStr + $m6 + $m7;
+                assert.deepEqual(simplifiedTokenStream, testCase.expectedTokenStream, testCase.comment + message);
+            } => {
+                runner.assertEqual(actualValue, testCase.expected, diffIndex => {
+                    const expectedLines = testCase.expected.substr(0, diffIndex).split($re);
+                    const columnNumber = expectedLines.pop().length + 1;
+                    const lineNumber = testCase.expectedLineStart + expectedLines.length;
+                    return testCase.description + $m1 + $m2 + $m3 + $m4 + $m5 + runner.print(actualValue) + $m6 + $m7;
+                });
+            }
+        }
+    }
+}
+step "The new class `TestCaseFile` holds the format of `.test` files: it parses, prints, reads, and writes them. It replaces the method `parseTestCaseFile`, which is no longer exported. A file with more than three parts no longer throws an error, and its extra parts are silently dropped. No unit test checks the class directly." {
+    step "`parse` splits the text at lines of ten or more dashes into code, expected value, and description. The limit 3 of `split` discards each later part, although the class comment says that it joins the description. An insert or update then deletes that text from the file on disk. `parse` keeps the expected value as text, so invalid JSON no longer fails here. `print` joins the parts again with the line end of the original file; a file with only lone CR line ends now gets LF. `expectedLineStart` is one too high, because `parse` counts the separator line twice. `descriptionLineStart` is two too high in a file with three parts, but no code reads it." {
+        file "tests/helper/test-case.js" {
+            add { class TestCaseFile { … static readFromFile(filePath) { return TestCaseFile.parse($read); } } } after {
+                /**
+                 * @typedef {import("./token-stream-transformer").TokenStream} TokenStream
+                 */
+            } { move { fs.readFileSync(filePath, 'utf8') } to $read }
+        }
+    }
+    step "The old parser goes away with its error \"Too many sections\" and its `JSON.parse` of the expected part. The old format comment above `module.exports` goes too, and the class has a new one." {
+        file "tests/helper/test-case.js" {
+            remove fn parseTestCaseFile
+            remove {
+                /**
+                 * Handles parsing of a test case file.
+                 *
+                 *
+                 * A test case file consists of at least two parts, separated by a line of dashes.
+                 * This separation line must start at the beginning of the line and consist of at least three dashes.
+                 *
+                 * The test case file can either consist of two parts:
+                 *
+                 *     {source code}
+                 *     ----
+                 *     {expected token stream}
+                 *
+                 *
+                 * or of three parts:
+                 *
+                 *     {source code}
+                 *     ----
+                 *     {expected token stream}
+                 *     ----
+                 *     {text comment explaining the test case}
+                 *
+                 * If the file contains more than three parts, the remaining parts are just ignored.
+                 * If the file however does not contain at least two parts (so no expected token stream),
+                 * the test case will later be marked as failed.
+                 *
+                 *
+                 */
+            }
+        }
+    }
+}
+step "`TokenizeJSONRunner` is the only runner so far, and it holds the token stream comparison that was in `runTestCase`. Invalid JSON in the expected part now counts as a difference. In `update` mode the file is therefore overwritten with the actual token stream, where the parser threw an error before. In the other modes `assertEqual` parses the text again and throws the `SyntaxError`." {
+    step "The type `Runner` lists the four methods that a runner needs: `run`, `print`, `isEqual`, and `assertEqual`. In this class, `isEqual` compares the simplified streams as JSON strings and returns `false` when the expected text does not parse. `assertEqual` finds the first difference, translates it to an index in the original JSON text, and gives this index to the message callback. It returns without an error when both streams are equal." {
+        file "tests/helper/test-case.js" {
+            add {
+                /**
+                 * @template T
+                 * @typedef Runner
+                 * @property {(Prism: Prism, code: string, language: string) => T} run
+                 * @property {(actual: T) => string} print
+                 * @property {(actual: T, expected: string) => boolean} isEqual
+                 * @property {(actual: T, expected: string, message: (firstDifference: number) => string) => void} assertEqual
+                 */
+                /**
+                 * @implements {Runner<TokenStream>}
+                 */
+                class TokenizeJSONRunner { … }
+            } after {
+                /**
+                 * @typedef {import("./token-stream-transformer").TokenStream} TokenStream
+                 */
+            }
+        }
+    }
+    step "The JSDoc type `Prism` names the Prism core module for the new signatures. It has no effect at run time." {
+        file "tests/helper/test-case.js" {
+            text "TokenStream} TokenStream\n" => "TokenStream} TokenStream\n * @typedef {import(\"../../components/prism-core.js\")} Prism\n"
+        }
+    }
+}
+step "The pattern tests, which check the regular expressions of each language, collect their code snippets through `TestCaseFile.readFromFile`. They use only the code part. A `.test` file with invalid expected JSON or too many parts therefore no longer stops them." {
+    file "tests/pattern-tests.js" {
+        replace { TestCase.parseTestCaseFile(file) } => { TestCase.TestCaseFile.readFromFile(file) }
+    }
+}

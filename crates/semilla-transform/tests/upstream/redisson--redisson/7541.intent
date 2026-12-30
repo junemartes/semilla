@@ -1,0 +1,160 @@
+step "An `RMapCache` can now expire the entries that its `MapLoader` or `MapLoaderAsync` loads. With a positive `loaderTimeToLive`, each loaded entry gets this TTL, so a read after the expiry calls the loader again. Before, a loaded entry had no TTL and could stay stale without limit. The default is zero, which keeps the old behavior." {
+    step "Both loader paths of `RedissonMap`, synchronous and asynchronous, now store the value through the new hook `putLoadedValueAsync`. Single reads and `loadAll` both use these paths. The hook calls `putOperationAsync` as before, so other map types do not change. It does not call the `MapWriter`, also as before." {
+        file "redisson/src/main/java/org/redisson/RedissonMap.java" {
+            add fn putLoadedValueAsync
+            in fn loadValue { rewrite { putOperationAsync($..args) } => { putLoadedValueAsync($..args) } }
+        }
+    }
+    step "`RedissonMapCache` overrides the hook. With a TTL of zero it uses the plain put script. With a positive TTL it uses the TTL put script and passes `L`, which marks the TTL as a loader TTL. Look twice: the plain put script deletes the lease key of the entry, but the TTL script does not. So the holder of a lease from `getWithLease` can still overwrite the loaded value with `putWithLease`. In a map at its size limit, the TTL script can also evict another entry when the loaded key is already in the hash. The plain put script does not." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            add fn putLoadedValueAsync
+        }
+    }
+}
+
+step "Both `MapCacheOptions` types get the public setting `loaderTimeToLive(Duration)`. It accepts zero or at least one millisecond. A negative or shorter duration throws `IllegalArgumentException`." {
+    step "The current options interface declares the setting. `MapCacheParams`, its implementation, checks the value and keeps it as a `Duration`, with `Duration.ZERO` as the default." {
+        file "redisson/src/main/java/org/redisson/api/options/MapCacheOptions.java" {
+            add { import java.time.Duration; }
+            add fn loaderTimeToLive
+        }
+        file "redisson/src/main/java/org/redisson/api/options/MapCacheParams.java" {
+            add { import java.time.Duration; }
+            add field loaderTimeToLive
+            add fn loaderTimeToLive
+            add fn getLoaderTimeToLive
+        }
+    }
+    step "The deprecated `org.redisson.api.MapCacheOptions` gets the same setting with the same check. It keeps the value in milliseconds, and `RedissonMapCache` reads it from here." {
+        file "redisson/src/main/java/org/redisson/api/MapCacheOptions.java" {
+            add field loaderTimeToLiveInMillis
+            add fn loaderTimeToLive
+            add fn getLoaderTimeToLiveInMillis
+        }
+    }
+    step "The synchronous, Reactor, and RxJava clients convert the current options to the deprecated type. Each conversion now also copies the loader TTL. Without this copy the setting would have no effect." {
+        file "redisson/src/main/java/org/redisson/Redisson.java", "redisson/src/main/java/org/redisson/RedissonReactive.java", "redisson/src/main/java/org/redisson/RedissonRx.java" {
+            rewrite { MapCacheOptions.<K, V>defaults().loader($sync).loaderAsync($async) } => { MapCacheOptions.<K, V>defaults().loader($sync).loaderAsync($async).loaderTimeToLive(params.getLoaderTimeToLive()) }
+        }
+    }
+}
+
+step "A value loaded with a TTL is now stored with one extra byte, `L`, which marks the TTL as a loader TTL. The message does not mention this change of the storage format. Scripts that unpack `dLc0` ignore the byte, so older clients can still read the entry. An older client that calls `fastPut` on it keeps the loader TTL and drops the marker." {
+    step "The body of the TTL put script moves to a private overload that takes the `marker`. The script appends it to the packed value. The existing overload passes an empty marker, so an explicit put with a TTL or an idle time stores the same bytes as before." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            replace { protected RFuture<V> putOperationAsync(K key, V value, long ttlTimeout, long maxIdleTimeout, long maxIdleDelta, long ttlTimeoutDelta) { $..body } } => {
+                protected RFuture<V> putOperationAsync(K key, V value, long ttlTimeout, long maxIdleTimeout, long maxIdleDelta, long ttlTimeoutDelta) {
+                    return putOperationAsync(key, value, ttlTimeout, maxIdleTimeout, maxIdleDelta, "");
+                }
+
+                // A one-byte trailer after the length-prefixed value marks a loader TTL. Existing
+                // readers ignore it. An explicit expiry repacks the value without the trailer.
+                private RFuture<V> putOperationAsync(K key, V value, long ttlTimeout, long maxIdleTimeout, long maxIdleDelta, String marker) { $..body }
+            } {
+                replace { "local value = struct.pack('dLc0', ARGV[4], string.len(ARGV[6]), ARGV[6]); " } => { "local value = struct.pack('dLc0c0', ARGV[4], string.len(ARGV[6]), ARGV[6], ARGV[8]); " }
+                replace { publishCommand } => { publishCommand, marker }
+            }
+        }
+    }
+    step "Two Lua helpers read the marker. `isLoaderValue` is true only when exactly one byte follows the value and this byte is `L`. A value that itself ends in `L` does not match. `clearLoaderTtl` removes the key from the TTL set only for a marked value." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            add field IS_LOADER_VALUE
+            add field CLEAR_LOADER_TTL
+        }
+    }
+}
+
+step "An explicit write without a TTL now makes a loaded entry permanent. These write scripts used to keep the TTL of a live entry, so the new value would have expired with the loader TTL. They now remove a loader TTL and store the value without the marker. A TTL that a caller set explicitly has no marker and stays as before." {
+    step "`putIfExists`, `replace`, `fastReplace`, and the compare-and-set `replace` clear the loader TTL only after their checks pass. A missing key, an expired entry, or a wrong old value leaves the entry and its TTL unchanged." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            in fn putIfExistsOperationAsync {
+                replace { "local value = redis.call('hget', KEYS[1], ARGV[2]); " } => { CLEAR_LOADER_TTL + "local value = redis.call('hget', KEYS[1], ARGV[2]); " }
+                replace { "local t, val;" } => { "local t, val, pos;" }
+                replace { "t, val = struct.unpack('dLc0', value); " } => { "t, val, pos = struct.unpack('dLc0', value); " }
+                replace { "local newValue = struct.pack('dLc0', 0, string.len(ARGV[3]), ARGV[3]); " } => { "clearLoaderTtl(value, pos, KEYS[2], ARGV[2]); " + "local newValue = struct.pack('dLc0', 0, string.len(ARGV[3]), ARGV[3]); " }
+            }
+            in fn replaceOperationAsync {
+                replace { "local v = redis.call('hget', KEYS[1], ARGV[2]); " } => { CLEAR_LOADER_TTL + "local v = redis.call('hget', KEYS[1], ARGV[2]); " }
+                replace { "local t, val = struct.unpack('dLc0', v); " } => { "local t, val, pos = struct.unpack('dLc0', v); " }
+                replace { "    local value = struct.pack('dLc0', t, string.len(ARGV[4]), ARGV[4]); " } => { "    clearLoaderTtl(v, pos, KEYS[2], ARGV[2]); " + "    local value = struct.pack('dLc0', t, string.len(ARGV[4]), ARGV[4]); " }
+                replace { "local value = redis.call('hget', KEYS[1], ARGV[2]); " } => { CLEAR_LOADER_TTL + "local value = redis.call('hget', KEYS[1], ARGV[2]); " }
+                replace { "local t, val = struct.unpack('dLc0', value); " } => { "local t, val, pos = struct.unpack('dLc0', value); " }
+                replace { "local value = struct.pack('dLc0', t, string.len(ARGV[3]), ARGV[3]); " } => { "clearLoaderTtl(value, pos, KEYS[2], ARGV[2]); " + "local value = struct.pack('dLc0', t, string.len(ARGV[3]), ARGV[3]); " }
+            }
+            in fn fastReplaceOperationAsync {
+                replace { "local value = redis.call('hget', KEYS[1], ARGV[2]); " } => { CLEAR_LOADER_TTL + "local value = redis.call('hget', KEYS[1], ARGV[2]); " }
+                replace { "local t, val = struct.unpack('dLc0', value); " } => { "local t, val, pos = struct.unpack('dLc0', value); " }
+                replace { "local value = struct.pack('dLc0', t, string.len(ARGV[3]), ARGV[3]); " } => { "clearLoaderTtl(value, pos, KEYS[2], ARGV[2]); " + "local value = struct.pack('dLc0', t, string.len(ARGV[3]), ARGV[3]); " }
+            }
+        }
+    }
+    step "`fastPut` and `addAndGet` write in every case, so they clear the loader TTL of any marked entry. Both read the expiry time before they clear it. So an expired loaded entry still counts as missing, and `addAndGet` starts again from the given number." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            in fn addAndGetOperationAsync {
+                replace { "local value = redis.call('hget', KEYS[1], ARGV[2]); " } => { CLEAR_LOADER_TTL + "local value = redis.call('hget', KEYS[1], ARGV[2]); " }
+                replace { "local val = 0; " } => { "local val = 0; " + "local pos; " }
+                replace { "t, val = struct.unpack('dLc0', value); " } => { "t, val, pos = struct.unpack('dLc0', value); " }
+                replace { "local newValuePack = struct.pack('dLc0', t, string.len(newValue), newValue); " } => { "clearLoaderTtl(value, pos, KEYS[2], ARGV[2]); " + "local newValuePack = struct.pack('dLc0', t, string.len(newValue), newValue); " }
+            }
+            in fn fastPutOperationAsync {
+                replace { "local insertable = false; " + $..lookup + "else " + "local t, val = struct.unpack('dLc0', v); " + $..expiry + "if expireDate <= tonumber(ARGV[1]) then " } => { CLEAR_LOADER_TTL + "local insertable = false; " + $..lookup + "else " + "local t, val, pos = struct.unpack('dLc0', v); " + $..expiry + "clearLoaderTtl(v, pos, KEYS[2], ARGV[2]); " + "if expireDate <= tonumber(ARGV[1]) then " }
+            }
+        }
+    }
+    step "`fastPutIfExists` now unpacks the old value before the write, also when the map has no listeners, because it needs the marker. Look twice: this script never checks the expiry. A loaded entry that has expired but is still in the hash loses its TTL here and becomes live with the new value." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            in fn fastPutIfExistsOperationAsync {
+                replace { "local value = redis.call('hget', KEYS[1], ARGV[2]); " + $..checks + "local val = struct.pack('dLc0', 0, string.len(ARGV[3]), ARGV[3]); " + "redis.call('hset', KEYS[1], ARGV[2], val); " + "if hasListeners ~= false then " + "local t, oldval = struct.unpack('dLc0', value); " } => { CLEAR_LOADER_TTL + "local value = redis.call('hget', KEYS[1], ARGV[2]); " + $..checks + "local t, oldval, pos = struct.unpack('dLc0', value); " + "local val = struct.pack('dLc0', 0, string.len(ARGV[3]), ARGV[3]); " + "clearLoaderTtl(value, pos, KEYS[2], ARGV[2]); " + "redis.call('hset', KEYS[1], ARGV[2], val); " + "if hasListeners ~= false then " }
+            }
+        }
+    }
+    step "`putAll` without a TTL checks the marker of each key. For a loaded entry it now removes the key from the TTL and idle sets, as it already did for a missing or expired one. A loaded entry that has not expired still counts as existing, so listeners get an update event and not a creation event." {
+        file "redisson/src/main/java/org/redisson/RedissonMapCache.java" {
+            in fn putAllOperationAsync {
+                in stmt { return commandExecutor.evalWriteAsync(getRawName(), codec, RedisCommands.EVAL_VOID, "local currentTime = tonumber(table.remove(ARGV, 1)); " + "local publishCommand = table.remove(ARGV, 1); " + …); } {
+                    replace { "local currentTime = tonumber(table.remove(ARGV, 1)); " } => { IS_LOADER_VALUE + "local currentTime = tonumber(table.remove(ARGV, 1)); " }
+                    replace { "local exists = false;" } => { "local exists = false; local loaded = false;" }
+                    replace { "    local t, val = struct.unpack('dLc0', v);" } => { "    local t, val, pos = struct.unpack('dLc0', v);" + "    loaded = isLoaderValue(v, pos);" }
+                    replace { $..check + "if exists == false then" + "    redis.call('zrem', KEYS[2], key);" } => { $..check + "if exists == false or loaded then" + "    redis.call('zrem', KEYS[2], key);" }
+                }
+            }
+        }
+    }
+}
+
+step "The new tests in `RedissonMapCacheTest` cover the loader TTL, the marker, and the option checks. No test covers a lease during a load, or `fastPutIfExists` on an expired entry." {
+    step "A changed source value appears after the loaded entry expires, and a load does not call the writer. The asynchronous loader and the Reactor and RxJava clients also set the TTL. Without the setting, `remainTimeToLive` is -1. A negative duration and a duration of one nanosecond throw." {
+        file "redisson/src/test/java/org/redisson/RedissonMapCacheTest.java" {
+            add fn testLoaderTimeToLive
+            add fn testLoaderTimeToLiveAsync
+            add fn testLoaderTimeToLiveReactiveClients
+            add fn testLoaderTimeToLiveDefaultsToNoExpiration
+            add fn testLoaderTimeToLiveRejectsInvalidDurations
+        }
+    }
+    step "Eight write methods clear the loader TTL, while a failed compare-and-set and a failed `fastPutIfAbsent` keep it. An explicit TTL survives later writes, also when `expireEntry` set it on a loaded entry. A payload that ends in `L` is not taken for the marker. `addAndGet` clears the TTL, and an entry without a write expires." {
+        file "redisson/src/test/java/org/redisson/RedissonMapCacheTest.java" {
+            add fn testExplicitWritesClearOnlyLoaderTimeToLive
+            add fn testLoaderTimeToLiveDistinguishesMarkerFromPayload
+            add fn testLoaderTimeToLiveIncrementAndExpiry
+            add fn testLoaderTimeToLivePreservesExplicitExpiration
+        }
+    }
+}
+
+step "`testPutAllWithListener` now waits up to five seconds for the creation events. Before, it compared the events once, without a wait, although they arrive asynchronously. The listener now stores them in a `ConcurrentHashMap`, which is safe when an event arrives during the comparison." {
+    file "redisson/src/test/java/org/redisson/RedissonMapCacheTest.java" {
+        in class SimpleEntryCreatedListener {
+            replace { private $type map = new HashMap<>(); } => { private final $type map = new ConcurrentHashMap<>(); }
+        }
+        in fn testPutAllWithListener {
+            wrap { Assertions.assertEquals(entries, listener.getCreatedEntries()) } => { await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> …) }
+        }
+    }
+}
+
+step "The collections guide describes `loaderTimeToLive` with an example. It states that loaded entries never expire by default, that a successful explicit write clears the loader TTL, and that a failed conditional write keeps it." {
+    file "docs/data-and-services/collections.md" changed {
+        insert "By default, entries that `MapLoader` or `MapLoaderAsync` loads into an `RMapCache` never expire.\nUse `loaderTimeToLive` to set a TTL on each loaded entry, including entries loaded by `loadAll`.\nAfter an entry expires, the next read loads it again. A successful explicit write replaces\nthe loaded value and clears its loader TTL. An unsuccessful conditional write leaves it intact.\nExplicit expiration settings continue to follow the usual rules for each operation.\n\n```java\nRMapCache<String, String> students = redisson.getMapCache(\n        org.redisson.api.options.MapCacheOptions.<String, String>name(\"students\")\n                .loader(mapLoader)\n                .loaderTimeToLive(Duration.ofMinutes(5)));\n```\n\n" before "**Write-through (synchronous) strategy**\n\nWhen the Map entry is being updated method won't return until "
+    }
+}

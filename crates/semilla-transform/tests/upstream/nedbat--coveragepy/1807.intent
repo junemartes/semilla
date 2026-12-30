@@ -1,0 +1,186 @@
+step "An exclusion regex can now match across lines, because `lines_matching` searches the whole source text and not each line alone. Every line that a match touches is excluded. The same method finds the `no branch` lines, so the partial-branch regexes change too. Look twice at existing regexes with `\\s`, `[^x]`, `\\A`, or `\\Z`: they can now select different lines." {
+    file "coverage/parser.py" {
+        in fn lines_matching in class PythonParser {
+            step "`re.MULTILINE` keeps the old meaning of `^` and `$`: they still match at the start and the end of each line. A dot still does not match a newline, but `\\s` and `[^x]` now can. `\\A` and `\\Z` matched at the ends of each line before, and now match only at the ends of the file." {
+                add { re.MULTILINE } after { regex }
+            }
+            step "The loop turns the span of each match into line numbers. It counts newlines from the start of the previous match, not from the top of the file each time. A match that ends with a newline also marks the line after it, because `end` is then on that next line. Coverage.py joins all exclusion regexes into one, and the matches of the joined regex do not overlap. The loop does not find a match that starts inside an earlier match, so its later lines can stay in the report." {
+                replace { matches = set() } => { matches: set[TLineNo] = set() }
+                replace {
+                    for i, ltext in enumerate(self.text.split("\n"), start=1):
+                        if regex_c.search(ltext):
+                            matches.add($first)
+                } => {
+                    last_start = 0
+                    last_start_line = 0
+                    for match in regex_c.finditer(self.text):
+                        start, end = match.span()
+                        start_line = last_start_line + self.text.count('\n', last_start, start)
+                        end_line = last_start_line + self.text.count('\n', last_start, end)
+                        matches.update($first for i in range(start_line + 1, end_line + 2))
+                        last_start = start
+                        last_start_line = start_line
+                }
+            }
+        }
+        step "The docstring now says that the method handles multi-line patterns." {
+            doc fn lines_matching in class PythonParser
+        }
+    }
+}
+
+step "The development version changes from 7.5.5 alpha to 7.6.0 alpha. The new documentation names 7.6.0 as the first version with multi-line regexes." {
+    file "coverage/version.py" {
+        replace { (7, 5, 5, "alpha", 0) } => { (7, 6, 0, "alpha", 0) }
+    }
+}
+
+step "The parser tests check three results for each regex: the matched lines, the raw statements, and the statements that remain after exclusion. They give one regex directly to `PythonParser`. No test here joins a multi-line regex with the default exclusions, or checks a multi-line `no branch` regex." {
+    file "tests/test_parser.py" {
+        in class ExclusionParserTest {
+            step "A regex that fits one line still excludes only that line. A regex with no match, or an empty source, excludes nothing." {
+                add fn test_multiline_exclusion_single_line
+                add fn test_multiline_exclusion_no_match
+                add fn test_multiline_exclusion_no_source
+            }
+            step "A match that contains the colon line of a block excludes the full block, also the lines after the match. This holds when the `if` is the first or the last line of the match. A match that covers a whole function excludes all of it." {
+                add fn test_multiline_exclusion_suite
+                add fn test_multiline_exclusion_suite2
+                add fn test_multiline_exclusion_match_all
+            }
+            step "All parts of the regex must match together. Only the `except ValueError` clause with the given `print` is excluded, and an equal `print` in a different clause stays. Two separate matches in one file are both excluded. The `case _` test needs `match` syntax and is skipped on a Python without it." {
+                add fn test_multiline_exclusion_all_lines_must_match
+                add fn test_multiline_exclusion_multiple_matches
+                add fn test_multiline_exclusion_block2
+            }
+            step "Marker comments can exclude the code between them, or the code from a marker to a `return`. Both regexes are greedy, and each test has only one end marker. With more, a match runs to the last `stop` comment or the last `return` in the file, also in a later function." {
+                add fn test_multiline_exclusion_block
+                add fn test_multiline_exclusion_block3
+            }
+            step "One comment can exclude the whole file, or the file from the comment to its end. The expected set of matched lines includes line 10, but the source has nine lines. The match takes the last newline, so it also counts the empty line after it." {
+                add fn test_multiline_exclusion_whole_source
+                add fn test_multiline_exclusion_from_marker
+            }
+        }
+    }
+}
+
+step "The documentation explains multi-line exclusion regexes, and the change log announces them. Look twice at the documented whole-file regex: used in `exclude_also` as shown, it raises `re.error` on Python 3.11 and later. Those versions accept the flag `(?s)` only at the start of a regex, and coverage.py puts its default regex first. The configuration check does not find this, because it compiles each regex alone." {
+    step "The page about exclusion now says that regexes match source code and not single lines. It names 7.6.0 as the version of the change and links to the new section." {
+        file "doc/excluding.rst" changed {
+            replace "matching lines against a list of regular\nexpressions." => "matching source code against a list of\nregular expressions."
+            replace "If the matched line" => "Before coverage.py 7.6.0, the regexes were matched against single lines of your\nsource code.  Now they can be multi-line regexes that find matches across\nlines. See :ref:`multi_line_exclude`.\n\nIf a matched line"
+        }
+    }
+    step "The new section states the rules for blocks and newlines, and gives two `exclude_also` examples. The first excludes an `except` clause only when a given call follows it. The second excludes a whole file that has a marker comment. It uses `(?s)` to let a dot match newlines." {
+        file "doc/excluding.rst" changed {
+            insert ".. _multi_line_exclude:
+
+Multi-line exclusion regexes
+----------------------------
+
+.. versionadded:: 7.6.0
+
+Exclusion regexes can match multi-line regions.  All of the lines in a matched
+region will be excluded.  If part of the region introduces a block, the entire
+block is excluded even if part of it is outside the matched region.
+
+When writing regexes to match multiple lines, remember that ``\".\"`` won't match
+a newline character, but ``\"\\n\"`` or ``\"(?s:.)\"`` will.  Using the ``\"(?s)\"``
+flag in your regex will also make dot match a newline.
+
+Here are some examples:
+
+.. [[[cog
+    show_configs(
+        ini=r\"\"\"
+            [report]
+            exclude_also =
+                ; Exclude an except clause of a specific form:
+                except ValueError:\\n\\s*assume\\(False\\)
+                ; A pragma comment that excludes an entire file:
+                (?s)\\A.*# pragma: exclude file.*\\Z
+            \"\"\",
+        toml=r\"\"\"
+            [tool.coverage.report]
+            exclude_also = [
+                # Exclude an except clause of a specific form:
+                \"except ValueError:\\\\n\\\\s*assume\\\\(False\\\\)\",
+                # A pragma comment that excludes an entire file:
+                \"(?s)\\\\A.*# pragma: exclude file.*\\\\Z\",
+                ]
+            \"\"\",
+        )
+.. ]]]
+
+.. tabs::
+
+    .. code-tab:: ini
+        :caption: .coveragerc
+
+        [report]
+        exclude_also =
+            ; Exclude an except clause of a specific form:
+            except ValueError:\\n\\s*assume\\(False\\)
+            ; A pragma comment that excludes an entire file:
+            (?s)\\A.*# pragma: exclude file.*\\Z
+
+    .. code-tab:: toml
+        :caption: pyproject.toml
+
+        [tool.coverage.report]
+        exclude_also = [
+            # Exclude an except clause of a specific form:
+            \"except ValueError:\\\\n\\\\s*assume\\\\(False\\\\)\",
+            # A pragma comment that excludes an entire file:
+            \"(?s)\\\\A.*# pragma: exclude file.*\\\\Z\",
+            ]
+
+    .. code-tab:: ini
+        :caption: setup.cfg or tox.ini
+
+        [coverage:report]
+        exclude_also =
+            ; Exclude an except clause of a specific form:
+            except ValueError:\\n\\s*assume\\(False\\)
+            ; A pragma comment that excludes an entire file:
+            (?s)\\A.*# pragma: exclude file.*\\Z
+
+.. [[[end]]] (checksum: 8892a4efef9da67fb0080d15811e1c19)
+
+The first regex matches a specific except line followed by a specific function
+call.  Both lines must be present for the exclusion to take effect. Note that
+the regex uses ``\"\\n\\s*\"`` to match the newline and the indentation of the
+second line.  Without these, the regex won't match.
+
+The second regex matches the entire text of a file containing the comment ``#
+pragma: exclude file``.  This lets you exclude files from coverage measurement
+with an internal comment instead of naming them in a settings file.  This regex
+uses the ``\"(?s)\"`` regex flag to let a dot match any character including a
+newline.
+
+
+" before "Excluding source files\n------"
+        }
+    }
+    step "The change log announces multi-line exclusion patterns and links to issues 118, 996, 1741, and 1803 and to pull request 1807." {
+        file "CHANGES.rst" changed {
+            insert "- Exclusion patterns can now be multi-line, thanks to `Daniel Diniz <pull
+  1807_>`_.  This enables many interesting exclusion use-cases, including those
+  requested in issues `118 <issue 118_>`_ (entire files), `996
+  <issue 996_>`_ (multiple lines only when appearing together), `1741
+  <issue 1741_>`_ (remainder of a function), and `1803 <issue 1803_>`_
+  (arbitrary sequence of marked lines).  See the :ref:`multi_line_exclude`
+  section of the docs for more details and examples.
+
+" before "- Python 3.13.0b3 is supported.\n"
+            insert ".. _issue 118: https://github.com/nedbat/coveragepy/issues/118
+.. _issue 996: https://github.com/nedbat/coveragepy/issues/996
+.. _issue 1741: https://github.com/nedbat/coveragepy/issues/1741
+.. _issue 1803: https://github.com/nedbat/coveragepy/issues/1803
+
+.. _pull 1807: https://github.com/nedbat/coveragepy/pull/1807
+" after "- Python 3.13.0b3 is supported.\n\n"
+        }
+    }
+}

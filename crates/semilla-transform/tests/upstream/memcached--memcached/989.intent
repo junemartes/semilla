@@ -1,0 +1,153 @@
+step "A proxy configuration can now call `mcp.backend` with one table and set the timeouts and the failure limit for that backend only. An option that the table does not name takes the global value at the time of the call. The old form `mcp.backend(label, host, port)` still works and takes all global values. Look twice at the option `tcpkeepalive`: the code stores it, but the socket flags still come from the global setting." {
+    step "The label object is the Lua value that `mcp.backend` returns. The function now creates it before it reads the arguments, because the options are written directly into it." {
+        file "proxy_lua.c" {
+            in fn mcplib_backend {
+                move { mcp_backend_label_t *be = lua_newuserdatauv(L, sizeof(mcp_backend_label_t), 0); memset(be, 0, sizeof(*be)); } to after { size_t plen = 0; }
+            }
+        }
+    }
+    step "The label object first gets a copy of the global `tunables`, the struct with the timeouts, the failure limit and the keepalive flag. A global setter such as `mcp.backend_read_timeout` therefore has no effect on a label that already exists. The copy reads the global struct without `stats_lock`, the lock that its setters hold." {
+        file "proxy_lua.c" {
+            in fn mcplib_backend {
+                add { proxy_ctx_t *ctx = settings.proxy_ctx; } after { size_t plen = 0; }
+                add { memcpy(&be->tunables, &ctx->tunables, sizeof(be->tunables)); } after { const char *port = luaL_checklstring(L, 3, &plen); }
+            }
+        }
+    }
+    step "In a table, `label`, `host` and `port` are required, and a missing one raises a Lua error that names it. `tcpkeepalive`, `failurelimit`, `connecttimeout`, `retrytimeout` and `readtimeout` are optional and replace the copied value. A negative `failurelimit` raises an error. The timeouts are seconds with an optional fraction, and a negative timeout is not refused. An unknown key is ignored without a message. With no table, the function reads the three positional strings as before." {
+        file "proxy_lua.c" {
+            in fn mcplib_backend {
+                rewrite { const char *$v = luaL_checklstring(…); } => { const char *$v; }
+                add { if (lua_istable(L, 1)) { … } else { label = $a; name = $b; port = $c; } } before { if (llen > MAX_LABELLEN-1) { … } } {
+                    move { luaL_checklstring(L, 1, &llen) } to $a
+                    move { luaL_checklstring(L, 2, &nlen) } to $b
+                    move { luaL_checklstring(L, 3, &plen) } to $c
+                }
+            }
+        }
+    }
+    step "The three strings stay on the Lua stack until they are copied, so that Lua cannot free them. The function then pops them, and the label object is on top again for its metatable." {
+        file "proxy_lua.c" {
+            in fn mcplib_backend {
+                add { if (lua_istable(L, 1)) { lua_pop(L, 3); } } after { be->llen = llen; }
+            }
+        }
+    }
+    step "The new comment shows an example table, but its key `retrytime` is wrong. The code reads `retrytimeout`, so a table with `retrytime` silently gets the global retry time. The quoted key `\"host\" =` in the example is also not valid Lua." {
+        file "proxy_lua.c" {
+            text "// objects as necessary." => "// objects as necessary.\n// allow optionally passing a table of arguments for extended options:\n// { label = \"etc\", \"host\" = \"127.0.0.1\", port = \"11211\",\n//   readtimeout = 0.5, connecttimeout = 1, retrytime = 3,\n//   failurelimit = 3, tcpkeepalive = false }"
+        }
+    }
+    step "The macros that convert a fraction of a second move to the top of the file, because `mcplib_backend` now uses them too. Their values stay the same." {
+        file "proxy_lua.c" {
+            move { #define NANOSECONDS(x) ((x) * 1E9 + 0.5) } to after { #include "proxy.h" }
+            move { #define MICROSECONDS(x) ((x) * 1E6 + 0.5) } to after { #include "proxy.h" }
+        }
+    }
+}
+
+step "A configuration reload now makes a new connection for a backend when any of its tunables changed. Before, a backend with the same label, host and port was always reused. A changed global setting therefore recreates each backend that does not override it, which makes that reload slower. A change of the global `mcp.tcp_keepalive` now takes effect on reload, because the new connection reads the flag." {
+    step "The cache lookup by label also compares the bytes of the two `tunables` structs. A difference gives a cache miss, and the pool then creates a new backend." {
+        file "proxy_lua.c" {
+            in fn _mcplib_backend_checkcache {
+                replace { $a && strncmp(be_orig->be->port, bel->port, MAX_PORTLEN) == 0 } => { $a && strncmp(be_orig->be->port, bel->port, MAX_PORTLEN) == 0 && memcmp(&be_orig->be->tunables, &bel->tunables, sizeof(bel->tunables)) == 0 }
+            }
+        }
+    }
+    step "A new backend takes its tunables from the label object and keeps them until it is freed. This function still sets the keepalive flag from the global `ctx->tunables`. A different `tcpkeepalive` in the table thus causes a new connection, but not a different socket option." {
+        file "proxy_lua.c" {
+            in fn _mcplib_make_backendconn {
+                add { memcpy(&be->tunables, &bel->tunables, sizeof(bel->tunables)); } after { strncpy(be->port, bel->port, MAX_PORTLEN+1); }
+            }
+        }
+    }
+    step "The label object and the backend each hold their own `tunables` struct." {
+        file "proxy.h" {
+            in struct mcp_backend_label_s { add { struct proxy_tunables tunables; } }
+            in struct mcp_backend_s { add { struct proxy_tunables tunables; } }
+        }
+    }
+}
+
+step "The event thread, which does the network work for all backends, now takes each timeout and the failure limit from the backend. Before, it used one copy for all backends. This applies to the libevent code and to the io_uring code." {
+    step "Every use that went through the event thread of a backend now reads the backend itself. This covers the read, connect and retry timeouts and the failure limit. An io_uring write also uses the read timeout, because no write timeout exists. The conditions and the kind of timeout at each place stay the same. With libevent, attempts after a failure still wait for the retry time and not for the connect time." {
+        file "proxy_network.c" {
+            rewrite { be->event_thread->tunables } => { be->tunables }
+        }
+    }
+    step "The first connection attempt uses the connect timeout of its own backend. The libevent loop took one value before the loop, and now it reads the value for each backend." {
+        file "proxy_network.c" {
+            in fn proxy_beconn_handler_ur { replace { t->tunables } => { be->tunables } }
+            in fn proxy_event_beconn {
+                remove { struct timeval tmp_time = t->tunables.connect; }
+                replace { _set_event($be, $base, $flags, tmp_time, $handler) } => { _set_event($be, $base, $flags, be->tunables.connect, $handler) }
+            }
+        }
+    }
+    step "After the libevent thread flushes new requests, it waits for each backend with the read timeout of that backend." {
+        file "proxy_network.c" {
+            in fn proxy_event_handler {
+                remove { struct timeval tmp_time = t->tunables.read; }
+                replace { _set_event($be, $base, $flags, tmp_time, $handler) } => { _set_event($be, $base, $flags, be->tunables.read, $handler) }
+            }
+        }
+    }
+}
+
+step "The event thread no longer copies the global tunables every 3 seconds. Before, a changed global timeout reached live backends through this copy without a new connection. Now a live backend never changes its values." {
+    step "The libevent timer and its callback go away, together with the code that starts the timer." {
+        file "proxy_network.c" {
+            remove { static void proxy_event_updater(evutil_socket_t fd, short which, void *arg); }
+            remove fn proxy_event_updater
+            in fn proxy_init_evthread_events {
+                remove { evtimer_set(&t->clock_event, proxy_event_updater, t); … evtimer_add(&t->clock_event, &rate); }
+            }
+        }
+    }
+    step "The io_uring version of the timer goes away in the same way: its callback, the function that schedules it, its 3-second interval and its start." {
+        file "proxy_network.c" {
+            remove { static void _proxy_evthr_evset_clock(proxy_event_thread_t *t); }
+            remove { static void proxy_event_updater_ur(void *udata, struct io_uring_cqe *cqe); }
+            remove { struct __kernel_timespec updater_ts = {.tv_sec = 3, .tv_nsec = 0}; }
+            remove fn proxy_event_updater_ur
+            remove fn _proxy_evthr_evset_clock
+            in fn proxy_init_evthread_events {
+                remove { t->ur_clock_event.cb = proxy_event_updater_ur; … _proxy_evthr_evset_clock(t); }
+            }
+        }
+    }
+    step "The event thread loses its copy of the tunables and the two timer events. `proxy_init` no longer fills that copy before it starts the thread." {
+        file "proxy.h" {
+            in struct proxy_event_thread_s {
+                remove { struct event clock_event; }
+                remove { proxy_event_t ur_clock_event; }
+                remove { struct proxy_tunables tunables; }
+            }
+        }
+        file "proto_proxy.c" {
+            in fn proxy_init { remove { memcpy(&t->tunables, &ctx->tunables, sizeof(t->tunables)); } }
+        }
+    }
+}
+
+step "The reload test now proves that changed overrides recreate backends and that an unchanged reload keeps the connections of `b2` and `b3`. It also proves that one backend can have its own short read timeout. No test covers `tcpkeepalive`, the error cases of the table, or a changed global setting." {
+    step "The new mode `betable` uses the same three labels, hosts and ports as the mode `start`, but gives them as tables with overrides. `b1` has a read timeout of 0.1 seconds and a failure limit of 0. `b2` and `b3` have a read timeout of 5 seconds. The routes are the same in the two modes." {
+        file "t/proxyconfig.lua" changed {
+            insert "    elseif mode == \"betable\" then\n        local b1 = mcp.backend({ label = \"b1\", host = \"127.0.0.1\", port = 11511,\n            connecttimeout = 2, retrytimeout = 5, readtimeout = 0.1,\n            failurelimit = 0 })\n        local b2 = mcp.backend({ label = \"b2\", host = \"127.0.0.1\", port = 11512,\n            connecttimeout = 2, retrytimeout = 5, readtimeout = 5 })\n        local b3 = mcp.backend({ label = \"b3\", host = \"127.0.0.1\", port = 11513,\n            connecttimeout = 5, retrytimeout = 5, readtimeout = 5 })\n\n        local pools = {\n            test = mcp.pool({b1, b2, b3})\n        }\n        return pools\n" after "        return pools\n"
+            replace "mode == \"start\" then\n        mcp.attach" => "mode == \"start\" or mode == \"betable\" then\n        mcp.attach"
+        }
+    }
+    step "Every mode now sets the global read timeout to 4 seconds. No assertion checks this value." {
+        file "t/proxyconfig.lua" changed {
+            insert "mcp.backend_read_timeout(4)\n\n" before "function mcp_config_pools(old)"
+        }
+    }
+    step "After the reload to `betable`, all three listeners must have a new connection. The mock servers do not answer for at least 0.5 seconds, so the watcher must report a timeout for port 11511. After a second reload with the same file, only one listener may be readable: `b1` reconnected after its timeout. The test checks the number of listeners, not which one it is." {
+        file "t/proxyconfig.t" changed {
+            insert "# Test backend table arguments and per-backend time overrides\n{\n    # This should create three new backend sockets\n    write_modefile('return \"betable\"');\n    $p_srv->reload();\n    wait_reload($watcher);\n\n    # sleep a short time; b1 should have a very short timeout and the\n    # others are long.\n    select(undef, undef, undef, 0.5);\n\n    my $s = IO::Select->new();\n    for my $msrv (@mocksrvs) {\n        $s->add($msrv);\n    }\n    my @readable = $s->can_read(0.25);\n    # All three backends should have changed despite having the same label,\n    # host, and port arguments.\n    is(scalar @readable, 3, \"all listeners became readable\");\n\n    like(<$watcher>, qr/ts=(\\S+) gid=\\d+ type=proxy_backend error=timeout name=\\S+ port=11511/, \"one backend timed out connecting\");\n\n    for my $msrv (@readable) {\n        my $be = $msrv->accept();\n        ok(defined $be, \"mock backend accepted\");\n        like(<$be>, qr/version/, \"received version command\");\n        print $be \"VERSION 1.0.0-mock\\r\\n\";\n    }\n\n    # reload again and ensure only the bad socket became available.\n    $p_srv->reload();\n    wait_reload($watcher);\n    @readable = $s->can_read(0.5);\n    is(scalar @readable, 1, \"only one listener became readable\");\n}\n\n" before "# TODO:\n# remove backends"
+        }
+    }
+    step "The existing request test waits at most 0.25 seconds for a backend to receive the command. The limit was 1 second." {
+        file "t/proxyconfig.t" changed "can_read(1)" => "can_read(0.25)"
+    }
+}

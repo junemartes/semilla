@@ -1,0 +1,79 @@
+step "Graphene now ships its own `DataLoader` in `graphene.utils.dataloader`. This class collects single-key loads into batches and caches the results. The message describes it as a copy from the `aiodataloader` package with one fix: `__init__` no longer asks asyncio for an event loop. It says that the early call tied loaders to a wrong loop and broke async tests in pytest." {
+    step "`DataLoader` finds its event loop at the first use of the `loop` property, which `load` and `prime` read. It then keeps that loop, so a load of a key that is not in the cache still fails under a different loop. A `loop` argument replaces the lookup. `load` returns the cached future of a key, or queues a new future, and a key of `None` raises `TypeError`. `load_many` gathers one `load` for each key. `clear` and `clear_all` drop cached futures, and `prime` stores a value only for a key that is not in the cache. A `batch_load_fn` that is not a coroutine function fails an `assert` in `__init__`. That `assert` runs before the `callable` check, so the `TypeError` of that check appears only when Python runs without asserts." {
+        file "graphene/utils/dataloader.py" { add class DataLoader }
+    }
+    step "With the default `batch=True`, the first load into an empty queue schedules one dispatch on the loop. Loads that arrive before this dispatch runs join the same batch. `dispatch_queue` empties the queue and starts one task for it. With a `max_batch_size` below the queue length, it starts one task for each chunk of at most that size." {
+        file "graphene/utils/dataloader.py" {
+            add fn enqueue_post_future_job
+            add fn get_chunks
+            add fn dispatch_queue
+        }
+    }
+    step "`dispatch_queue_batch` calls `batch_load_fn` with the queued keys and gives each future the value at its position. An `Exception` in the returned values rejects only its own key, and that failure stays in the cache. An error from the awaited batch, a result that is not iterable, or a wrong number of values rejects the full batch through `failed_dispatch`." {
+        file "graphene/utils/dataloader.py" { add fn dispatch_queue_batch }
+    }
+    step "`failed_dispatch` removes each key of the batch from the cache and rejects its future, so a later load tries again. Look twice at cancellation: `set_result` raises on a future that its caller cancelled. `failed_dispatch` then raises at the first future of the batch, because that future is already done. The futures after the cancelled one never resolve, and no test covers this." {
+        file "graphene/utils/dataloader.py" { add fn failed_dispatch }
+    }
+    step "The rest of the module is the imports, the `Loader` pair of key and future, and `iscoroutinefunctionorpartial`. This helper looks inside a `functools.partial`, so a partial of a coroutine function is a valid `batch_load_fn`. The file has no license notice, although the message says that the code is MIT-licensed work of Syrus Akbary." {
+        add file "graphene/utils/dataloader.py"
+    }
+}
+
+step "Graphene's `test` and `dev` extras no longer install `aiodataloader`, because the tests now use the vendored class. The user guide in `docs/execution/dataloader.rst` does not change. It still tells readers to import `DataLoader` from `aiodataloader`, so it does not mention the fixed class." {
+    file "setup.py" { remove { "aiodataloader<1" } }
+}
+
+step "The dataloader tests now run against the vendored class and cover batching, caching, and errors. No test covers the event loop fix: each test creates its loader inside a running loop, and none passes `loop`. The options `batch=False` and `cache=False` also have no test." {
+    step "The GraphQL test moves from `tests_asyncio/` into the package and imports the vendored `DataLoader`. Its assertions stay the same: a query with nested siblings makes one batch call and three character reads. The tox command runs only `graphene` and `examples`, so it did not collect this test before and now does." {
+        file "tests_asyncio/test_dataloader.py" => "graphene/utils/tests/test_dataloader.py" {
+            replace { from aiodataloader import DataLoader } => { from graphene.utils.dataloader import DataLoader }
+            move { from pytest import mark } to after { from aiodataloader import DataLoader }
+            in use pytest { add { raises } after { mark } }
+            add { from asyncio import gather } before { from collections import namedtuple }
+            add { from functools import partial } after { from collections import namedtuple }
+        }
+    }
+    step "The helper `id_loader` builds a loader that by default returns its keys, and records the keys of each batch call. The tests prove that a plain coroutine function and a `partial` both work, and that `load_many` accepts an empty list. Two loads in one `gather` make one batch call. With `max_batch_size=2`, three loads make the calls `[1, 2]` and `[3]`." {
+        file "graphene/utils/tests/test_dataloader.py" {
+            add fn id_loader
+            add fn test_build_a_simple_data_loader
+            add fn test_can_build_a_data_loader_from_a_partial
+            add fn test_supports_loading_multiple_keys_in_one_call
+            add fn test_batches_multiple_requests
+            add fn test_batches_multiple_requests_with_max_batch_sizes
+        }
+    }
+    step "The cache tests prove that two loads of one key return equal futures and that a repeated load makes no new batch call. After `clear`, only the cleared key loads again, and after `clear_all` every key does. A primed key needs no batch call. A second `prime` of a cached key does not change its value." {
+        file "graphene/utils/tests/test_dataloader.py" {
+            add fn test_coalesces_identical_requests
+            add fn test_caches_repeated_requests
+            add fn test_clears_single_value_in_loader
+            add fn test_clears_all_values_in_loader
+            add fn test_allows_priming_the_cache
+            add fn test_does_not_prime_keys_that_already_exist
+        }
+    }
+    step "The error tests prove that an `Exception` in the returned list rejects only its own key. A second load of a failed key raises the same error with no new batch call, and a primed `Exception` also raises. An error that the batch function raises itself reaches the caller of `load`. No test checks that such a key can load again." {
+        file "graphene/utils/tests/test_dataloader.py" {
+            add fn test_resolves_to_error_to_indicate_failure
+            add fn test_can_represent_failures_and_successes_simultaneously
+            add fn test_caches_failed_fetches
+            add fn test_caches_failed_fetches_2
+            add fn test_catches_error_if_loader_resolver_fails
+        }
+    }
+    step "The last tests prove that a load from a nested coroutine joins the batch of a direct load. Two loaders that call a third loader make one batch call on it. `clear` of a key that is not in the cache raises no error and returns the loader." {
+        file "graphene/utils/tests/test_dataloader.py" {
+            add fn test_batches_loads_occuring_within_promises
+            add fn test_can_call_a_loader_from_a_loader
+            add fn test_dataloader_clear_with_missing_key_works
+        }
+    }
+}
+
+step "Flake8 no longer reports E203, whitespace before `:`, in any file that it checks. Black writes such a space in the slice `iterable_obj[i : i + chunk_size]` of `get_chunks`." {
+    file "setup.cfg" changed {
+        insert "# This is a specific ignore for Black+Flake8\n# source: https://black.readthedocs.io/en/stable/guides/using_black_with_other_tools.html#id1\nextend-ignore = E203\n\n" before "[coverage:run]"
+    }
+}

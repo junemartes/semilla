@@ -1,0 +1,483 @@
+step "A constant division by zero, such as `1/0`, is now a runtime error and no longer a compile error. `try` can catch it, and an uncaught one exits with 5 instead of 3. `0/0` now fails with the same error instead of giving NaN. A constant division that overflows, such as `1e308/0.1`, now compiles." {
+    step "`constant_fold` computes an operator on two constants while the parser runs. For `/` with a zero divisor it now returns a no-op block. `gen_binop` then emits the normal call to `_divide`, so the error comes only when the program reaches the division." {
+        file "src/parser.y" changed {
+            replace " res = jv_number(na / nb); break;" => "\n      if (nb == 0.0) return gen_noop();\n      res = jv_number(na / nb);\n      break;" after "case '/':"
+        }
+        file "src/parser.c" {
+            in fn constant_fold { add { if (nb == 0.0) return gen_noop(); } before { res = jv_number(na / nb); } }
+        }
+    }
+    step "The grammar rules for `/` and `%` no longer reject an infinite constant result. The `/` check took each infinite quotient for a division by zero, so it also refused `1e308/0.1`. The `%` check never fired, because `%` was not folded." {
+        file "src/parser.y" changed {
+            delete "  if (block_is_const_inf($$))\n    FAIL(@$, \"Division by zero?\");\n"
+            delete "  if (block_is_const_inf($$))\n    FAIL(@$, \"Remainder by zero?\");\n"
+        }
+        file "src/parser.c" {
+            in fn yyparse {
+                remove { if (block_is_const_inf((yyval.blk))) FAIL((yyloc), "Division by zero?"); }
+                remove { if (block_is_const_inf((yyval.blk))) FAIL((yyloc), "Remainder by zero?"); }
+            }
+        }
+    }
+    step "`block_is_const_inf` goes away, because those two rules were its only callers. `compile.h` is not an installed header, so the public API of libjq does not change." {
+        file "src/compile.c" { remove fn block_is_const_inf }
+        file "src/compile.h" { remove { int block_is_const_inf(block b); } }
+    }
+    step "`f_divide`, the runtime code of `/`, now raises the zero-divisor error for each numeric dividend. Before, it let `0/0` through and returned NaN. This also changes programs with no constants, such as `. / $x` when both values are 0." {
+        file "src/builtin.c" {
+            in fn f_divide { replace { jv_number_value(b) == 0.0 && jv_number_value(a) != 0.0 } => { jv_number_value(b) == 0.0 } }
+        }
+    }
+}
+step "At runtime, `%` now returns NaN when one operand is NaN, and it limits large operands to the `intmax_t` range. Before, `f_mod` cast NaN, infinite, and too large doubles directly to `intmax_t`, which C does not define." {
+    step "The NaN test comes before the zero test. So `nan % 0` now returns NaN, but before it raised the zero-divisor error. No test covers this case." {
+        file "src/builtin.c" {
+            in fn f_mod {
+                add { double na = jv_number_value(a); … if (isnan(na) || isnan(nb)) { … } } before { intmax_t bi = (intmax_t)jv_number_value(b); }
+            }
+        }
+    }
+    step "The local macro `dtoi` converts both operands: a value below the range becomes `INTMAX_MIN`, and one above it becomes `INTMAX_MAX`. Exactly 2^63 passes both comparisons, so its cast is still undefined. A divisor between -1 and 1 still becomes 0 and raises the error." {
+        file "src/builtin.c" {
+            add macro dtoi
+            add { #undef dtoi }
+            in fn f_mod {
+                replace { (intmax_t)jv_number_value(b) } => { dtoi(nb) }
+                replace { (intmax_t)jv_number_value(a) } => { dtoi(na) }
+            }
+        }
+    }
+}
+step "The parser now folds `%` on two numeric constants, so `9%3` compiles to one constant. It leaves NaN, operands out of the `intmax_t` range, and a divisor that truncates to 0 to `f_mod`. Look twice: unlike `f_mod`, this code has no guard for the divisor -1. `(0-9223372036854775808) % (0-1)` folds to `INTMAX_MIN % -1`, which is undefined in C and can crash the parser." {
+    step "The grammar source `parser.y` names its range test `is_unsafe_to_int_cast`. The test also accepts exactly 2^63, whose cast is undefined." {
+        file "src/parser.y" changed {
+            insert "    case '%':\n#define is_unsafe_to_int_cast(n) (isnan(n) || (n) < INTMAX_MIN || -(n) < INTMAX_MIN)\n      if (is_unsafe_to_int_cast(na) || is_unsafe_to_int_cast(nb) || (intmax_t)nb == 0) return gen_noop();\n#undef is_unsafe_to_int_cast\n      res = jv_number((intmax_t)na % (intmax_t)nb);\n      break;\n" before "    case EQ:  res"
+        }
+    }
+    step "The committed `parser.c` has the same logic, but it names the macro `is_unsafe_double`. So this file is not the exact Bison output of the committed `parser.y`. The next generation will change the name." {
+        file "src/parser.c" {
+            in fn constant_fold { add { case '%': … break; } }
+        }
+    }
+}
+step "The tests in `jq.test` now expect the runtime errors, and `shtest` checks the folding of more operators. No test covers `1e308/0.1`, or `%` with the divisor -1 in the folding code." {
+    step "`1/0`, `0/0`, and `1%0` with constants must each give an error that `try` catches. The first replaces the test that expected the compile error for `1/0`. The second replaces the test that expected NaN for `0/0`, also with a variable as the dividend." {
+        file "tests/jq.test" changed {
+            replace "0/0, (0 as $x | $x/0) | isnan\n0\ntrue\ntrue\n" => "try (1/0) catch .\n0\n\"number (1) and number (0) cannot be divided because the divisor is zero\"\n\ntry (0/0) catch .\n0\n\"number (0) and number (0) cannot be divided because the divisor is zero\"\n"
+            replace "%%FAIL\n1/0\njq: error: Division by zero? at <top-level>, line 1:\n" => "try (1%0) catch .\n0\n\"number (1) and number (0) cannot be divided (remainder) because the divisor is zero\"\n"
+        }
+    }
+    step "With the divisor `infinite`, the remainder of `infinite` is 0 and that of `-infinite` is -1. The -1 comes from `INTMAX_MIN % INTMAX_MAX`. A new test expects NaN from `nan % 1` and `1 % nan`." {
+        file "tests/jq.test" changed {
+            insert ", infinite" after "[(infinite, -infinite) % (1, -1"
+            insert ",0,-1" after "[(infinite, -infinite) % (1, -1)]\nnull\n[0,0,0,0"
+            insert "[nan % 1, 1 % nan | isnan]\nnull\n[true,true]\n\n" before "1 + tonumber + (\"10\" | tonumber)\n"
+        }
+    }
+    step "`shtest` compares the length of the disassembly with that of a single constant. It now does this also for string `+` and for `%`, `<`, and `>` on numbers." {
+        file "tests/shtest" changed {
+            insert "n=$($VALGRIND $Q $JQ -n --debug-dump-disasm '\"foo\" + \"bar\"' | wc -l)\nif [ $n -ne $nref ]; then\n  echo \"Constant expression folding for strings didn't work\"\n  exit 1\nfi\n" after "nref=$($VALGRIND $Q $JQ -n --debug-dump-disasm '\"foo\"' | wc -l)\n"
+            insert "n=$($VALGRIND $Q $JQ -n --debug-dump-disasm '9%3' | wc -l)\nif [ $n -ne $nref ]; then\n  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\nfi\n" before "n=$($VALGRIND $Q $JQ -n --debug-dump-disasm '9==3' | wc -l)\n"
+            insert "n=$($VALGRIND $Q $JQ -n --debug-dump-disasm '9<3' | wc -l)\nif [ $n -ne $nref ]; then\n  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\nfi\nn=$($VALGRIND $Q $JQ -n --debug-dump-disasm '9>3' | wc -l)\nif [ $n -ne $nref ]; then\n  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\nfi\n" before "n=$($VALGRIND $Q $JQ -n --debug-dump-disasm '9<=3' | wc -l)\n"
+        }
+    }
+    step "The existing numeric checks now say `numbers` in their failure message instead of `strings`. Their conditions and exit code stay the same. The comment above them now says that they cover binary operators." {
+        file "tests/shtest" changed {
+            replace "not all ops yet" => "binary operators"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'1+1' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'1-1' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'2*3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'9/3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'9==3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'9!=3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'9<=3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+            replace "    echo \"Constant expression folding for strings didn't work\"\n    exit 1\n" => "  echo \"Constant expression folding for numbers didn't work\"\n  exit 1\n" after "'9>=3' | wc -l)\nif [ $n -ne $nref ]; then\n"
+        }
+    }
+}
+step "The other changes in the generated `parser.c` are line numbers only. `parser.y` grew by 9 lines before the grammar and lost 4 lines in it. So the numbers move by 9 before the two shorter rules and by 5 after them. No parser table that drives the parse changes." {
+    step "`yyrline` holds the `parser.y` line of each grammar rule. Its numbers follow the new positions." {
+        file "src/parser.c" { replace var yyrline }
+    }
+    step "A `#line` directive tells the compiler which source line to name in messages and debug data. Those that name `parser.c` itself move by 9 up to the rule for `*=`. The one after the rule for `/` moves by 7, and all later ones move by 5." {
+        file "src/parser.c" {
+            replace { #line 578 "src/parser.c" } => { #line 587 "src/parser.c" }
+            replace { #line 2199 "src/parser.c" } => { #line 2208 "src/parser.c" }
+            replace { #line 2205 "src/parser.c" } => { #line 2214 "src/parser.c" }
+            replace { #line 2211 "src/parser.c" } => { #line 2220 "src/parser.c" }
+            replace { #line 2217 "src/parser.c" } => { #line 2226 "src/parser.c" }
+            replace { #line 2223 "src/parser.c" } => { #line 2232 "src/parser.c" }
+            replace { #line 2229 "src/parser.c" } => { #line 2238 "src/parser.c" }
+            replace { #line 2235 "src/parser.c" } => { #line 2244 "src/parser.c" }
+            replace { #line 2241 "src/parser.c" } => { #line 2250 "src/parser.c" }
+            replace { #line 2247 "src/parser.c" } => { #line 2256 "src/parser.c" }
+            replace { #line 2253 "src/parser.c" } => { #line 2262 "src/parser.c" }
+            replace { #line 2259 "src/parser.c" } => { #line 2268 "src/parser.c" }
+            replace { #line 2265 "src/parser.c" } => { #line 2274 "src/parser.c" }
+            replace { #line 2271 "src/parser.c" } => { #line 2280 "src/parser.c" }
+            replace { #line 2277 "src/parser.c" } => { #line 2286 "src/parser.c" }
+            replace { #line 2283 "src/parser.c" } => { #line 2292 "src/parser.c" }
+            replace { #line 2289 "src/parser.c" } => { #line 2298 "src/parser.c" }
+            replace { #line 2295 "src/parser.c" } => { #line 2304 "src/parser.c" }
+            replace { #line 2301 "src/parser.c" } => { #line 2310 "src/parser.c" }
+            replace { #line 2307 "src/parser.c" } => { #line 2316 "src/parser.c" }
+            replace { #line 2313 "src/parser.c" } => { #line 2322 "src/parser.c" }
+            replace { #line 2319 "src/parser.c" } => { #line 2328 "src/parser.c" }
+            replace { #line 2325 "src/parser.c" } => { #line 2334 "src/parser.c" }
+            replace { #line 2331 "src/parser.c" } => { #line 2340 "src/parser.c" }
+            replace { #line 2337 "src/parser.c" } => { #line 2346 "src/parser.c" }
+            replace { #line 2343 "src/parser.c" } => { #line 2352 "src/parser.c" }
+            replace { #line 2349 "src/parser.c" } => { #line 2358 "src/parser.c" }
+            replace { #line 2355 "src/parser.c" } => { #line 2364 "src/parser.c" }
+            replace { #line 2361 "src/parser.c" } => { #line 2370 "src/parser.c" }
+            replace { #line 2367 "src/parser.c" } => { #line 2376 "src/parser.c" }
+            replace { #line 2373 "src/parser.c" } => { #line 2382 "src/parser.c" }
+            replace { #line 2379 "src/parser.c" } => { #line 2388 "src/parser.c" }
+            replace { #line 2385 "src/parser.c" } => { #line 2394 "src/parser.c" }
+            replace { #line 2391 "src/parser.c" } => { #line 2400 "src/parser.c" }
+            replace { #line 2699 "src/parser.c" } => { #line 2708 "src/parser.c" }
+            replace { #line 2707 "src/parser.c" } => { #line 2716 "src/parser.c" }
+            replace { #line 2715 "src/parser.c" } => { #line 2724 "src/parser.c" }
+            replace { #line 2733 "src/parser.c" } => { #line 2742 "src/parser.c" }
+            replace { #line 2741 "src/parser.c" } => { #line 2750 "src/parser.c" }
+            replace { #line 2749 "src/parser.c" } => { #line 2758 "src/parser.c" }
+            replace { #line 2757 "src/parser.c" } => { #line 2766 "src/parser.c" }
+            replace { #line 2765 "src/parser.c" } => { #line 2774 "src/parser.c" }
+            replace { #line 2773 "src/parser.c" } => { #line 2782 "src/parser.c" }
+            replace { #line 2781 "src/parser.c" } => { #line 2790 "src/parser.c" }
+            replace { #line 2789 "src/parser.c" } => { #line 2798 "src/parser.c" }
+            replace { #line 2797 "src/parser.c" } => { #line 2806 "src/parser.c" }
+            replace { #line 2805 "src/parser.c" } => { #line 2814 "src/parser.c" }
+            replace { #line 2813 "src/parser.c" } => { #line 2822 "src/parser.c" }
+            replace { #line 2822 "src/parser.c" } => { #line 2831 "src/parser.c" }
+            replace { #line 2830 "src/parser.c" } => { #line 2839 "src/parser.c" }
+            replace { #line 2838 "src/parser.c" } => { #line 2847 "src/parser.c" }
+            replace { #line 2847 "src/parser.c" } => { #line 2856 "src/parser.c" }
+            replace { #line 2858 "src/parser.c" } => { #line 2867 "src/parser.c" }
+            replace { #line 2866 "src/parser.c" } => { #line 2875 "src/parser.c" }
+            replace { #line 2874 "src/parser.c" } => { #line 2883 "src/parser.c" }
+            replace { #line 2882 "src/parser.c" } => { #line 2891 "src/parser.c" }
+            replace { #line 2890 "src/parser.c" } => { #line 2899 "src/parser.c" }
+            replace { #line 2898 "src/parser.c" } => { #line 2907 "src/parser.c" }
+            replace { #line 2906 "src/parser.c" } => { #line 2915 "src/parser.c" }
+            replace { #line 2914 "src/parser.c" } => { #line 2923 "src/parser.c" }
+            replace { #line 2922 "src/parser.c" } => { #line 2931 "src/parser.c" }
+            replace { #line 2930 "src/parser.c" } => { #line 2939 "src/parser.c" }
+            replace { #line 2938 "src/parser.c" } => { #line 2947 "src/parser.c" }
+            replace { #line 2946 "src/parser.c" } => { #line 2955 "src/parser.c" }
+            replace { #line 2954 "src/parser.c" } => { #line 2963 "src/parser.c" }
+            replace { #line 2962 "src/parser.c" } => { #line 2971 "src/parser.c" }
+            replace { #line 2970 "src/parser.c" } => { #line 2979 "src/parser.c" }
+            replace { #line 2978 "src/parser.c" } => { #line 2987 "src/parser.c" }
+            replace { #line 2986 "src/parser.c" } => { #line 2995 "src/parser.c" }
+            replace { #line 2996 "src/parser.c" } => { #line 3003 "src/parser.c" }
+            replace { #line 3006 "src/parser.c" } => { #line 3011 "src/parser.c" }
+            replace { #line 3014 "src/parser.c" } => { #line 3019 "src/parser.c" }
+            replace { #line 3022 "src/parser.c" } => { #line 3027 "src/parser.c" }
+            replace { #line 3030 "src/parser.c" } => { #line 3035 "src/parser.c" }
+            replace { #line 3038 "src/parser.c" } => { #line 3043 "src/parser.c" }
+            replace { #line 3046 "src/parser.c" } => { #line 3051 "src/parser.c" }
+            replace { #line 3054 "src/parser.c" } => { #line 3059 "src/parser.c" }
+            replace { #line 3062 "src/parser.c" } => { #line 3067 "src/parser.c" }
+            replace { #line 3070 "src/parser.c" } => { #line 3075 "src/parser.c" }
+            replace { #line 3078 "src/parser.c" } => { #line 3083 "src/parser.c" }
+            replace { #line 3086 "src/parser.c" } => { #line 3091 "src/parser.c" }
+            replace { #line 3106 "src/parser.c" } => { #line 3111 "src/parser.c" }
+            replace { #line 3120 "src/parser.c" } => { #line 3125 "src/parser.c" }
+            replace { #line 3132 "src/parser.c" } => { #line 3137 "src/parser.c" }
+            replace { #line 3143 "src/parser.c" } => { #line 3148 "src/parser.c" }
+            replace { #line 3157 "src/parser.c" } => { #line 3162 "src/parser.c" }
+            replace { #line 3166 "src/parser.c" } => { #line 3171 "src/parser.c" }
+            replace { #line 3175 "src/parser.c" } => { #line 3180 "src/parser.c" }
+            replace { #line 3183 "src/parser.c" } => { #line 3188 "src/parser.c" }
+            replace { #line 3191 "src/parser.c" } => { #line 3196 "src/parser.c" }
+            replace { #line 3200 "src/parser.c" } => { #line 3205 "src/parser.c" }
+            replace { #line 3209 "src/parser.c" } => { #line 3214 "src/parser.c" }
+            replace { #line 3217 "src/parser.c" } => { #line 3222 "src/parser.c" }
+            replace { #line 3226 "src/parser.c" } => { #line 3231 "src/parser.c" }
+            replace { #line 3232 "src/parser.c" } => { #line 3237 "src/parser.c" }
+            replace { #line 3241 "src/parser.c" } => { #line 3246 "src/parser.c" }
+            replace { #line 3249 "src/parser.c" } => { #line 3254 "src/parser.c" }
+            replace { #line 3257 "src/parser.c" } => { #line 3262 "src/parser.c" }
+            replace { #line 3265 "src/parser.c" } => { #line 3270 "src/parser.c" }
+            replace { #line 3273 "src/parser.c" } => { #line 3278 "src/parser.c" }
+            replace { #line 3281 "src/parser.c" } => { #line 3286 "src/parser.c" }
+            replace { #line 3289 "src/parser.c" } => { #line 3294 "src/parser.c" }
+            replace { #line 3297 "src/parser.c" } => { #line 3302 "src/parser.c" }
+            replace { #line 3305 "src/parser.c" } => { #line 3310 "src/parser.c" }
+            replace { #line 3313 "src/parser.c" } => { #line 3318 "src/parser.c" }
+            replace { #line 3321 "src/parser.c" } => { #line 3326 "src/parser.c" }
+            replace { #line 3329 "src/parser.c" } => { #line 3334 "src/parser.c" }
+            replace { #line 3342 "src/parser.c" } => { #line 3347 "src/parser.c" }
+            replace { #line 3351 "src/parser.c" } => { #line 3356 "src/parser.c" }
+            replace { #line 3359 "src/parser.c" } => { #line 3364 "src/parser.c" }
+            replace { #line 3367 "src/parser.c" } => { #line 3372 "src/parser.c" }
+            replace { #line 3375 "src/parser.c" } => { #line 3380 "src/parser.c" }
+            replace { #line 3383 "src/parser.c" } => { #line 3388 "src/parser.c" }
+            replace { #line 3391 "src/parser.c" } => { #line 3396 "src/parser.c" }
+            replace { #line 3399 "src/parser.c" } => { #line 3404 "src/parser.c" }
+            replace { #line 3407 "src/parser.c" } => { #line 3412 "src/parser.c" }
+            replace { #line 3415 "src/parser.c" } => { #line 3420 "src/parser.c" }
+            replace { #line 3424 "src/parser.c" } => { #line 3429 "src/parser.c" }
+            replace { #line 3434 "src/parser.c" } => { #line 3439 "src/parser.c" }
+            replace { #line 3442 "src/parser.c" } => { #line 3447 "src/parser.c" }
+            replace { #line 3450 "src/parser.c" } => { #line 3455 "src/parser.c" }
+            replace { #line 3458 "src/parser.c" } => { #line 3463 "src/parser.c" }
+            replace { #line 3466 "src/parser.c" } => { #line 3471 "src/parser.c" }
+            replace { #line 3474 "src/parser.c" } => { #line 3479 "src/parser.c" }
+            replace { #line 3482 "src/parser.c" } => { #line 3487 "src/parser.c" }
+            replace { #line 3490 "src/parser.c" } => { #line 3495 "src/parser.c" }
+            replace { #line 3498 "src/parser.c" } => { #line 3503 "src/parser.c" }
+            replace { #line 3506 "src/parser.c" } => { #line 3511 "src/parser.c" }
+            replace { #line 3514 "src/parser.c" } => { #line 3519 "src/parser.c" }
+            replace { #line 3522 "src/parser.c" } => { #line 3527 "src/parser.c" }
+            replace { #line 3530 "src/parser.c" } => { #line 3535 "src/parser.c" }
+            replace { #line 3538 "src/parser.c" } => { #line 3543 "src/parser.c" }
+            replace { #line 3546 "src/parser.c" } => { #line 3551 "src/parser.c" }
+            replace { #line 3554 "src/parser.c" } => { #line 3559 "src/parser.c" }
+            replace { #line 3562 "src/parser.c" } => { #line 3567 "src/parser.c" }
+            replace { #line 3570 "src/parser.c" } => { #line 3575 "src/parser.c" }
+            replace { #line 3578 "src/parser.c" } => { #line 3583 "src/parser.c" }
+            replace { #line 3586 "src/parser.c" } => { #line 3591 "src/parser.c" }
+            replace { #line 3594 "src/parser.c" } => { #line 3599 "src/parser.c" }
+            replace { #line 3606 "src/parser.c" } => { #line 3611 "src/parser.c" }
+            replace { #line 3615 "src/parser.c" } => { #line 3620 "src/parser.c" }
+            replace { #line 3624 "src/parser.c" } => { #line 3629 "src/parser.c" }
+            replace { #line 3632 "src/parser.c" } => { #line 3637 "src/parser.c" }
+            replace { #line 3649 "src/parser.c" } => { #line 3654 "src/parser.c" }
+            replace { #line 3659 "src/parser.c" } => { #line 3664 "src/parser.c" }
+            replace { #line 3665 "src/parser.c" } => { #line 3670 "src/parser.c" }
+            replace { #line 3671 "src/parser.c" } => { #line 3676 "src/parser.c" }
+            replace { #line 3677 "src/parser.c" } => { #line 3682 "src/parser.c" }
+            replace { #line 3683 "src/parser.c" } => { #line 3688 "src/parser.c" }
+            replace { #line 3691 "src/parser.c" } => { #line 3696 "src/parser.c" }
+            replace { #line 3699 "src/parser.c" } => { #line 3704 "src/parser.c" }
+            replace { #line 3707 "src/parser.c" } => { #line 3712 "src/parser.c" }
+            replace { #line 3715 "src/parser.c" } => { #line 3720 "src/parser.c" }
+            replace { #line 3723 "src/parser.c" } => { #line 3728 "src/parser.c" }
+            replace { #line 3731 "src/parser.c" } => { #line 3736 "src/parser.c" }
+            replace { #line 3739 "src/parser.c" } => { #line 3744 "src/parser.c" }
+            replace { #line 3748 "src/parser.c" } => { #line 3753 "src/parser.c" }
+            replace { #line 3756 "src/parser.c" } => { #line 3761 "src/parser.c" }
+            replace { #line 3764 "src/parser.c" } => { #line 3769 "src/parser.c" }
+            replace { #line 3772 "src/parser.c" } => { #line 3777 "src/parser.c" }
+            replace { #line 3780 "src/parser.c" } => { #line 3785 "src/parser.c" }
+            replace { #line 3788 "src/parser.c" } => { #line 3793 "src/parser.c" }
+            replace { #line 3796 "src/parser.c" } => { #line 3801 "src/parser.c" }
+            replace { #line 3804 "src/parser.c" } => { #line 3809 "src/parser.c" }
+            replace { #line 3812 "src/parser.c" } => { #line 3817 "src/parser.c" }
+            replace { #line 3820 "src/parser.c" } => { #line 3825 "src/parser.c" }
+            replace { #line 3828 "src/parser.c" } => { #line 3833 "src/parser.c" }
+            replace { #line 3836 "src/parser.c" } => { #line 3841 "src/parser.c" }
+            replace { #line 3849 "src/parser.c" } => { #line 3854 "src/parser.c" }
+            replace { #line 3858 "src/parser.c" } => { #line 3863 "src/parser.c" }
+            replace { #line 3866 "src/parser.c" } => { #line 3871 "src/parser.c" }
+            replace { #line 3874 "src/parser.c" } => { #line 3879 "src/parser.c" }
+            replace { #line 3882 "src/parser.c" } => { #line 3887 "src/parser.c" }
+            replace { #line 3890 "src/parser.c" } => { #line 3895 "src/parser.c" }
+            replace { #line 3898 "src/parser.c" } => { #line 3903 "src/parser.c" }
+            replace { #line 3906 "src/parser.c" } => { #line 3911 "src/parser.c" }
+            replace { #line 3914 "src/parser.c" } => { #line 3919 "src/parser.c" }
+            replace { #line 3922 "src/parser.c" } => { #line 3927 "src/parser.c" }
+            replace { #line 3930 "src/parser.c" } => { #line 3935 "src/parser.c" }
+            replace { #line 3938 "src/parser.c" } => { #line 3943 "src/parser.c" }
+            replace { #line 3946 "src/parser.c" } => { #line 3951 "src/parser.c" }
+            replace { #line 3954 "src/parser.c" } => { #line 3959 "src/parser.c" }
+            replace { #line 3962 "src/parser.c" } => { #line 3967 "src/parser.c" }
+            replace { #line 3970 "src/parser.c" } => { #line 3975 "src/parser.c" }
+            replace { #line 3978 "src/parser.c" } => { #line 3983 "src/parser.c" }
+            replace { #line 3986 "src/parser.c" } => { #line 3991 "src/parser.c" }
+            replace { #line 3994 "src/parser.c" } => { #line 3999 "src/parser.c" }
+            replace { #line 4002 "src/parser.c" } => { #line 4007 "src/parser.c" }
+            replace { #line 4010 "src/parser.c" } => { #line 4015 "src/parser.c" }
+            replace { #line 4016 "src/parser.c" } => { #line 4021 "src/parser.c" }
+            replace { #line 4022 "src/parser.c" } => { #line 4027 "src/parser.c" }
+            replace { #line 4028 "src/parser.c" } => { #line 4033 "src/parser.c" }
+            replace { #line 4036 "src/parser.c" } => { #line 4041 "src/parser.c" }
+            replace { #line 4044 "src/parser.c" } => { #line 4049 "src/parser.c" }
+            replace { #line 4052 "src/parser.c" } => { #line 4057 "src/parser.c" }
+            replace { #line 4061 "src/parser.c" } => { #line 4066 "src/parser.c" }
+            replace { #line 4071 "src/parser.c" } => { #line 4076 "src/parser.c" }
+            replace { #line 4080 "src/parser.c" } => { #line 4085 "src/parser.c" }
+            replace { #line 4089 "src/parser.c" } => { #line 4094 "src/parser.c" }
+            replace { #line 4098 "src/parser.c" } => { #line 4103 "src/parser.c" }
+            replace { #line 4107 "src/parser.c" } => { #line 4112 "src/parser.c" }
+            replace { #line 4120 "src/parser.c" } => { #line 4125 "src/parser.c" }
+            replace { #line 4129 "src/parser.c" } => { #line 4134 "src/parser.c" }
+            replace { #line 4133 "src/parser.c" } => { #line 4138 "src/parser.c" }
+        }
+    }
+    step "The directives that name `parser.y` move by 9 up to the rule for `/`. The one for the `%` rule moves by 7, and all later ones move by 5." {
+        file "src/parser.c" {
+            replace { #line 313 "src/parser.y" } => { #line 322 "src/parser.y" }
+            replace { #line 316 "src/parser.y" } => { #line 325 "src/parser.y" }
+            replace { #line 321 "src/parser.y" } => { #line 330 "src/parser.y" }
+            replace { #line 324 "src/parser.y" } => { #line 333 "src/parser.y" }
+            replace { #line 339 "src/parser.y" } => { #line 348 "src/parser.y" }
+            replace { #line 342 "src/parser.y" } => { #line 351 "src/parser.y" }
+            replace { #line 347 "src/parser.y" } => { #line 356 "src/parser.y" }
+            replace { #line 350 "src/parser.y" } => { #line 359 "src/parser.y" }
+            replace { #line 355 "src/parser.y" } => { #line 364 "src/parser.y" }
+            replace { #line 359 "src/parser.y" } => { #line 368 "src/parser.y" }
+            replace { #line 362 "src/parser.y" } => { #line 371 "src/parser.y" }
+            replace { #line 366 "src/parser.y" } => { #line 375 "src/parser.y" }
+            replace { #line 370 "src/parser.y" } => { #line 379 "src/parser.y" }
+            replace { #line 374 "src/parser.y" } => { #line 383 "src/parser.y" }
+            replace { #line 377 "src/parser.y" } => { #line 386 "src/parser.y" }
+            replace { #line 382 "src/parser.y" } => { #line 391 "src/parser.y" }
+            replace { #line 385 "src/parser.y" } => { #line 394 "src/parser.y" }
+            replace { #line 388 "src/parser.y" } => { #line 397 "src/parser.y" }
+            replace { #line 393 "src/parser.y" } => { #line 402 "src/parser.y" }
+            replace { #line 400 "src/parser.y" } => { #line 409 "src/parser.y" }
+            replace { #line 404 "src/parser.y" } => { #line 413 "src/parser.y" }
+            replace { #line 408 "src/parser.y" } => { #line 417 "src/parser.y" }
+            replace { #line 412 "src/parser.y" } => { #line 421 "src/parser.y" }
+            replace { #line 416 "src/parser.y" } => { #line 425 "src/parser.y" }
+            replace { #line 420 "src/parser.y" } => { #line 429 "src/parser.y" }
+            replace { #line 424 "src/parser.y" } => { #line 433 "src/parser.y" }
+            replace { #line 428 "src/parser.y" } => { #line 437 "src/parser.y" }
+            replace { #line 432 "src/parser.y" } => { #line 441 "src/parser.y" }
+            replace { #line 436 "src/parser.y" } => { #line 445 "src/parser.y" }
+            replace { #line 440 "src/parser.y" } => { #line 449 "src/parser.y" }
+            replace { #line 444 "src/parser.y" } => { #line 453 "src/parser.y" }
+            replace { #line 448 "src/parser.y" } => { #line 457 "src/parser.y" }
+            replace { #line 452 "src/parser.y" } => { #line 461 "src/parser.y" }
+            replace { #line 456 "src/parser.y" } => { #line 465 "src/parser.y" }
+            replace { #line 460 "src/parser.y" } => { #line 469 "src/parser.y" }
+            replace { #line 464 "src/parser.y" } => { #line 473 "src/parser.y" }
+            replace { #line 470 "src/parser.y" } => { #line 477 "src/parser.y" }
+            replace { #line 476 "src/parser.y" } => { #line 481 "src/parser.y" }
+            replace { #line 480 "src/parser.y" } => { #line 485 "src/parser.y" }
+            replace { #line 484 "src/parser.y" } => { #line 489 "src/parser.y" }
+            replace { #line 488 "src/parser.y" } => { #line 493 "src/parser.y" }
+            replace { #line 492 "src/parser.y" } => { #line 497 "src/parser.y" }
+            replace { #line 496 "src/parser.y" } => { #line 501 "src/parser.y" }
+            replace { #line 500 "src/parser.y" } => { #line 505 "src/parser.y" }
+            replace { #line 504 "src/parser.y" } => { #line 509 "src/parser.y" }
+            replace { #line 508 "src/parser.y" } => { #line 513 "src/parser.y" }
+            replace { #line 513 "src/parser.y" } => { #line 518 "src/parser.y" }
+            replace { #line 516 "src/parser.y" } => { #line 521 "src/parser.y" }
+            replace { #line 533 "src/parser.y" } => { #line 538 "src/parser.y" }
+            replace { #line 542 "src/parser.y" } => { #line 547 "src/parser.y" }
+            replace { #line 549 "src/parser.y" } => { #line 554 "src/parser.y" }
+            replace { #line 557 "src/parser.y" } => { #line 562 "src/parser.y" }
+            replace { #line 568 "src/parser.y" } => { #line 573 "src/parser.y" }
+            replace { #line 573 "src/parser.y" } => { #line 578 "src/parser.y" }
+            replace { #line 579 "src/parser.y" } => { #line 584 "src/parser.y" }
+            replace { #line 582 "src/parser.y" } => { #line 587 "src/parser.y" }
+            replace { #line 587 "src/parser.y" } => { #line 592 "src/parser.y" }
+            replace { #line 591 "src/parser.y" } => { #line 596 "src/parser.y" }
+            replace { #line 598 "src/parser.y" } => { #line 603 "src/parser.y" }
+            replace { #line 603 "src/parser.y" } => { #line 608 "src/parser.y" }
+            rewrite { #line 607 "src/parser.y" } => { #line 612 "src/parser.y" }
+            replace { #line 614 "src/parser.y" } => { #line 619 "src/parser.y" }
+            replace { #line 617 "src/parser.y" } => { #line 622 "src/parser.y" }
+            replace { #line 620 "src/parser.y" } => { #line 625 "src/parser.y" }
+            replace { #line 626 "src/parser.y" } => { #line 631 "src/parser.y" }
+            replace { #line 629 "src/parser.y" } => { #line 634 "src/parser.y" }
+            replace { #line 632 "src/parser.y" } => { #line 637 "src/parser.y" }
+            replace { #line 637 "src/parser.y" } => { #line 642 "src/parser.y" }
+            replace { #line 640 "src/parser.y" } => { #line 645 "src/parser.y" }
+            replace { #line 643 "src/parser.y" } => { #line 648 "src/parser.y" }
+            replace { #line 649 "src/parser.y" } => { #line 654 "src/parser.y" }
+            replace { #line 652 "src/parser.y" } => { #line 657 "src/parser.y" }
+            replace { #line 655 "src/parser.y" } => { #line 660 "src/parser.y" }
+            replace { #line 663 "src/parser.y" } => { #line 668 "src/parser.y" }
+            replace { #line 667 "src/parser.y" } => { #line 672 "src/parser.y" }
+            replace { #line 670 "src/parser.y" } => { #line 675 "src/parser.y" }
+            replace { #line 673 "src/parser.y" } => { #line 678 "src/parser.y" }
+            replace { #line 676 "src/parser.y" } => { #line 681 "src/parser.y" }
+            replace { #line 679 "src/parser.y" } => { #line 684 "src/parser.y" }
+            replace { #line 682 "src/parser.y" } => { #line 687 "src/parser.y" }
+            replace { #line 685 "src/parser.y" } => { #line 690 "src/parser.y" }
+            replace { #line 688 "src/parser.y" } => { #line 693 "src/parser.y" }
+            replace { #line 691 "src/parser.y" } => { #line 696 "src/parser.y" }
+            replace { #line 695 "src/parser.y" } => { #line 700 "src/parser.y" }
+            replace { #line 701 "src/parser.y" } => { #line 706 "src/parser.y" }
+            replace { #line 704 "src/parser.y" } => { #line 709 "src/parser.y" }
+            replace { #line 707 "src/parser.y" } => { #line 712 "src/parser.y" }
+            replace { #line 710 "src/parser.y" } => { #line 715 "src/parser.y" }
+            replace { #line 713 "src/parser.y" } => { #line 718 "src/parser.y" }
+            replace { #line 716 "src/parser.y" } => { #line 721 "src/parser.y" }
+            replace { #line 719 "src/parser.y" } => { #line 724 "src/parser.y" }
+            replace { #line 722 "src/parser.y" } => { #line 727 "src/parser.y" }
+            replace { #line 725 "src/parser.y" } => { #line 730 "src/parser.y" }
+            replace { #line 728 "src/parser.y" } => { #line 733 "src/parser.y" }
+            replace { #line 731 "src/parser.y" } => { #line 736 "src/parser.y" }
+            replace { #line 734 "src/parser.y" } => { #line 739 "src/parser.y" }
+            replace { #line 737 "src/parser.y" } => { #line 742 "src/parser.y" }
+            replace { #line 740 "src/parser.y" } => { #line 745 "src/parser.y" }
+            replace { #line 743 "src/parser.y" } => { #line 748 "src/parser.y" }
+            replace { #line 746 "src/parser.y" } => { #line 751 "src/parser.y" }
+            replace { #line 749 "src/parser.y" } => { #line 754 "src/parser.y" }
+            replace { #line 752 "src/parser.y" } => { #line 757 "src/parser.y" }
+            replace { #line 755 "src/parser.y" } => { #line 760 "src/parser.y" }
+            replace { #line 758 "src/parser.y" } => { #line 763 "src/parser.y" }
+            replace { #line 761 "src/parser.y" } => { #line 766 "src/parser.y" }
+            replace { #line 783 "src/parser.y" } => { #line 788 "src/parser.y" }
+            replace { #line 787 "src/parser.y" } => { #line 792 "src/parser.y" }
+            replace { #line 791 "src/parser.y" } => { #line 796 "src/parser.y" }
+            replace { #line 794 "src/parser.y" } => { #line 799 "src/parser.y" }
+            replace { #line 806 "src/parser.y" } => { #line 811 "src/parser.y" }
+            replace { #line 811 "src/parser.y" } => { #line 816 "src/parser.y" }
+            replace { #line 812 "src/parser.y" } => { #line 817 "src/parser.y" }
+            replace { #line 813 "src/parser.y" } => { #line 818 "src/parser.y" }
+            replace { #line 814 "src/parser.y" } => { #line 819 "src/parser.y" }
+            replace { #line 817 "src/parser.y" } => { #line 822 "src/parser.y" }
+            replace { #line 820 "src/parser.y" } => { #line 825 "src/parser.y" }
+            replace { #line 825 "src/parser.y" } => { #line 830 "src/parser.y" }
+            replace { #line 830 "src/parser.y" } => { #line 835 "src/parser.y" }
+            replace { #line 833 "src/parser.y" } => { #line 838 "src/parser.y" }
+            replace { #line 838 "src/parser.y" } => { #line 843 "src/parser.y" }
+            replace { #line 841 "src/parser.y" } => { #line 846 "src/parser.y" }
+            replace { #line 846 "src/parser.y" } => { #line 851 "src/parser.y" }
+            replace { #line 850 "src/parser.y" } => { #line 855 "src/parser.y" }
+            replace { #line 853 "src/parser.y" } => { #line 858 "src/parser.y" }
+            replace { #line 858 "src/parser.y" } => { #line 863 "src/parser.y" }
+            replace { #line 861 "src/parser.y" } => { #line 866 "src/parser.y" }
+            replace { #line 866 "src/parser.y" } => { #line 871 "src/parser.y" }
+            replace { #line 869 "src/parser.y" } => { #line 874 "src/parser.y" }
+            replace { #line 874 "src/parser.y" } => { #line 879 "src/parser.y" }
+            replace { #line 877 "src/parser.y" } => { #line 882 "src/parser.y" }
+            replace { #line 880 "src/parser.y" } => { #line 885 "src/parser.y" }
+            replace { #line 883 "src/parser.y" } => { #line 888 "src/parser.y" }
+            replace { #line 886 "src/parser.y" } => { #line 891 "src/parser.y" }
+            replace { #line 889 "src/parser.y" } => { #line 894 "src/parser.y" }
+            replace { #line 897 "src/parser.y" } => { #line 902 "src/parser.y" }
+            replace { #line 903 "src/parser.y" } => { #line 908 "src/parser.y" }
+            replace { #line 906 "src/parser.y" } => { #line 911 "src/parser.y" }
+            replace { #line 909 "src/parser.y" } => { #line 914 "src/parser.y" }
+            replace { #line 912 "src/parser.y" } => { #line 917 "src/parser.y" }
+            replace { #line 915 "src/parser.y" } => { #line 920 "src/parser.y" }
+            replace { #line 918 "src/parser.y" } => { #line 923 "src/parser.y" }
+            replace { #line 921 "src/parser.y" } => { #line 926 "src/parser.y" }
+            replace { #line 924 "src/parser.y" } => { #line 929 "src/parser.y" }
+            replace { #line 927 "src/parser.y" } => { #line 932 "src/parser.y" }
+            replace { #line 930 "src/parser.y" } => { #line 935 "src/parser.y" }
+            replace { #line 933 "src/parser.y" } => { #line 938 "src/parser.y" }
+            replace { #line 936 "src/parser.y" } => { #line 941 "src/parser.y" }
+            replace { #line 939 "src/parser.y" } => { #line 944 "src/parser.y" }
+            replace { #line 942 "src/parser.y" } => { #line 947 "src/parser.y" }
+            replace { #line 945 "src/parser.y" } => { #line 950 "src/parser.y" }
+            replace { #line 948 "src/parser.y" } => { #line 953 "src/parser.y" }
+            replace { #line 951 "src/parser.y" } => { #line 956 "src/parser.y" }
+            replace { #line 954 "src/parser.y" } => { #line 959 "src/parser.y" }
+            replace { #line 959 "src/parser.y" } => { #line 964 "src/parser.y" }
+            replace { #line 962 "src/parser.y" } => { #line 967 "src/parser.y" }
+            replace { #line 963 "src/parser.y" } => { #line 968 "src/parser.y" }
+            replace { #line 964 "src/parser.y" } => { #line 969 "src/parser.y" }
+            replace { #line 967 "src/parser.y" } => { #line 972 "src/parser.y" }
+            replace { #line 970 "src/parser.y" } => { #line 975 "src/parser.y" }
+            replace { #line 973 "src/parser.y" } => { #line 978 "src/parser.y" }
+            replace { #line 976 "src/parser.y" } => { #line 981 "src/parser.y" }
+            replace { #line 980 "src/parser.y" } => { #line 985 "src/parser.y" }
+            replace { #line 985 "src/parser.y" } => { #line 990 "src/parser.y" }
+            replace { #line 989 "src/parser.y" } => { #line 994 "src/parser.y" }
+            replace { #line 993 "src/parser.y" } => { #line 998 "src/parser.y" }
+            replace { #line 997 "src/parser.y" } => { #line 1002 "src/parser.y" }
+            replace { #line 1001 "src/parser.y" } => { #line 1006 "src/parser.y" }
+            replace { #line 1009 "src/parser.y" } => { #line 1014 "src/parser.y" }
+            replace { #line 1013 "src/parser.y" } => { #line 1018 "src/parser.y" }
+        }
+    }
+}

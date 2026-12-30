@@ -1,0 +1,190 @@
+step "The 19 debug dump flags become public constants in `quickjs.h`, so an embedder can pass names to `JS_SetDumpFlags`. Before, they were private to `quickjs.c`. Each name gets the prefix `JS_`, and each bit value stays the same. The `qjs` help text and `docs/docs/cli.md` still show the old `DUMP_*` names." {
+    step "The definitions move out of the `#ifndef NDEBUG` block, so the names exist in release builds too. A defined name therefore no longer means that the library can print the dump. The moved comments say that `MEM`, `OBJECTS`, `ATOMS`, and `SHAPES` dump in `JS_FreeRuntime`, but the code dumps them in `JS_FreeContext`." {
+        file "quickjs.c" {
+            move {
+                #define DUMP_BYTECODE_FINAL 0x01
+                …
+                #define DUMP_SHAPES 0x80000
+            } to file "quickjs.h" before { typedef void JSRuntimeFinalizer(JSRuntime *rt, void *arg); } {
+                add comment "// Debug trace system: the debug output will be produced to the dump stream (currently\n// stdout) if dumps are enabled and JS_SetDumpFlags is invoked with the corresponding\n// bit set." before { #define DUMP_BYTECODE_FINAL 0x01 }
+            }
+        }
+    }
+    step "The comment above the flags leaves `quickjs.c`, and `quickjs.h` gets a new version of it. The new version names two conditions for output: a build with dumps, and a call of `JS_SetDumpFlags` with the bit. It no longer mentions `qjs -D`, which still works with the same masks." {
+        file "quickjs.c" {
+            comment "Debug trace system" => ""
+        }
+    }
+    step "Each runtime test `check_dump_flag` uses the new name of the same flag. The condition for each dump stays the same." {
+        file "quickjs.c" {
+            rename DUMP_BYTECODE_FINAL => JS_DUMP_BYTECODE_FINAL
+            rename DUMP_BYTECODE_PASS2 => JS_DUMP_BYTECODE_PASS2
+            rename DUMP_BYTECODE_PASS1 => JS_DUMP_BYTECODE_PASS1
+            rename DUMP_BYTECODE_HEX => JS_DUMP_BYTECODE_HEX
+            rename DUMP_BYTECODE_PC2LINE => JS_DUMP_BYTECODE_PC2LINE
+            rename DUMP_BYTECODE_STACK => JS_DUMP_BYTECODE_STACK
+            rename DUMP_BYTECODE_STEP => JS_DUMP_BYTECODE_STEP
+            rename DUMP_READ_OBJECT => JS_DUMP_READ_OBJECT
+            rename DUMP_FREE => JS_DUMP_FREE
+            rename DUMP_GC => JS_DUMP_GC
+            rename DUMP_GC_FREE => JS_DUMP_GC_FREE
+            rename DUMP_MODULE_RESOLVE => JS_DUMP_MODULE_RESOLVE
+            rename DUMP_PROMISE => JS_DUMP_PROMISE
+            rename DUMP_LEAKS => JS_DUMP_LEAKS
+            rename DUMP_ATOM_LEAKS => JS_DUMP_ATOM_LEAKS
+            rename DUMP_MEM => JS_DUMP_MEM
+            rename DUMP_OBJECTS => JS_DUMP_OBJECTS
+            rename DUMP_ATOMS => JS_DUMP_ATOMS
+            rename DUMP_SHAPES => JS_DUMP_SHAPES
+            text "used for DUMP_READ_OBJECT" => "used for JS_DUMP_READ_OBJECT"
+        }
+    }
+}
+
+step "The new public function `JS_GetDumpFlags` returns the current dump flags of a runtime. In a build without dumps, it always returns 0, and `JS_SetDumpFlags` now ignores its argument without an error. No test covers the new function." {
+    step "`JS_GetDumpFlags` returns a `uint64_t`, but the runtime stores only 24 bits. Bits above these are lost between a set and a get. All 19 flags fit." {
+        file "quickjs.c" {
+            replace { size_t JS_GetGCThreshold(JSRuntime *rt) { $..body } } => {
+                uint64_t JS_GetDumpFlags(JSRuntime *rt)
+                {
+                #ifdef ENABLE_DUMPS
+                    return rt->dump_flags;
+                #else
+                    return 0;
+                #endif
+                }
+
+                size_t JS_GetGCThreshold(JSRuntime *rt) {
+                    $..body
+                }
+            }
+        }
+        file "quickjs.h" { add { JS_EXTERN uint64_t JS_GetDumpFlags(JSRuntime *rt); } }
+    }
+    step "Before, `JS_SetDumpFlags` stored the flags in every build, although a release build had no code that read them. The store now needs `ENABLE_DUMPS`, the new build switch for all dumps." {
+        file "quickjs.c" {
+            in fn JS_SetDumpFlags {
+                wrap { rt->dump_flags = flags; } => {
+                    #ifdef ENABLE_DUMPS
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "One build switch, `ENABLE_DUMPS`, now decides whether the dump code is compiled. Before, the guards depended on whether the flag constants were defined, which cannot work now that the constants always exist. A build can no longer include or leave out one kind of dump alone. The default stays the same: dumps are compiled unless `NDEBUG` is defined." {
+    step "`quickjs.c` defines `ENABLE_DUMPS` in the `#ifndef NDEBUG` block that held the flags." {
+        file "quickjs.c" {
+            replace {
+                #endif
+                //#define FORCE_GC_AT_MALLOC  /* test the GC by forcing it before each object allocation */
+                #define check_dump_flag(rt, flag) $body
+            } => {
+                #define ENABLE_DUMPS
+                #endif
+                //#define FORCE_GC_AT_MALLOC  /* test the GC by forcing it before each object allocation */
+                #define check_dump_flag(rt, flag) $body
+            }
+        }
+    }
+    step "The guards of the leak checks change. They also cover `string_list` in `JSRuntime` and the `link` field in `JSString`, so `ENABLE_DUMPS` now decides the layout of both structs. Each place that links or unlinks a string must use the same guard." {
+        file "quickjs.c" {
+            rewrite { #ifdef DUMP_LEAKS } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_LEAKS
+            }
+            rewrite { #ifdef DUMP_ATOM_LEAKS } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_ATOM_LEAKS
+            }
+        }
+    }
+    step "The guards of the bytecode dumps change. `DUMP_BYTECODE`, which was defined when at least one of six flags existed, is gone. The dump functions and the opcode names in `JSOpCode` now depend on `ENABLE_DUMPS` directly." {
+        file "quickjs.c" {
+            remove {
+                #if defined(DUMP_BYTECODE_FINAL) || defined(DUMP_BYTECODE_PASS2) || defined(DUMP_BYTECODE_PASS1) || defined(DUMP_BYTECODE_STACK) || defined(DUMP_BYTECODE_STEP) || defined(DUMP_READ_OBJECT)
+                #define DUMP_BYTECODE
+                #endif
+            }
+            rewrite { #ifdef DUMP_BYTECODE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_*
+            }
+            in fn JS_CallInternal {
+                replace {
+                    #ifdef DUMP_BYTECODE_STEP
+                    #define DUMP_BYTECODE_OR_DONT(pc) \
+                        $body
+                    #else
+                } => {
+                    #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_STEP
+                    #define DUMP_BYTECODE_OR_DONT(pc) \
+                        $body
+                    #else
+                }
+                replace {
+                    #ifdef DUMP_BYTECODE_STEP
+                    if ($c)
+                        print_func_name(b);
+                    #endif
+                } => {
+                    #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_STEP
+                    if ($c)
+                        print_func_name(b);
+                    #endif
+                }
+            }
+            rewrite { #ifdef DUMP_BYTECODE_HEX } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_HEX
+            }
+            rewrite { #ifdef DUMP_BYTECODE_PC2LINE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_PC2LINE
+            }
+            rewrite { #ifdef DUMP_BYTECODE_STACK } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_STACK
+            }
+            rewrite { #ifdef DUMP_BYTECODE_PASS1 } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_PASS1
+            }
+            rewrite { #ifdef DUMP_BYTECODE_PASS2 } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_PASS2
+            }
+            rewrite { #ifdef DUMP_BYTECODE_FINAL } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_FINAL
+            }
+        }
+    }
+    step "The guards of the other dumps change: garbage collection, object frees, context teardown, module resolution, object reading, and promises. The comment after each guard names the runtime flag that the code below it serves." {
+        file "quickjs.c" {
+            rewrite { #ifdef DUMP_GC } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_GC
+            }
+            rewrite { #ifdef DUMP_GC_FREE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_GC_FREE
+            }
+            rewrite { #ifdef DUMP_FREE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_FREE
+            }
+            rewrite { #ifdef DUMP_ATOMS } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_ATOMS
+            }
+            rewrite { #ifdef DUMP_SHAPES } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_SHAPES
+            }
+            rewrite { #ifdef DUMP_OBJECTS } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_OBJECTS
+            }
+            rewrite { #ifdef DUMP_MEM } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_MEM
+            }
+            rewrite { #ifdef DUMP_MODULE_RESOLVE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_MODULE_RESOLVE
+            }
+            rewrite { #ifdef DUMP_READ_OBJECT } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_READ_OBJECT
+            }
+            rewrite { #ifdef DUMP_PROMISE } => {
+                #ifdef ENABLE_DUMPS // JS_DUMP_PROMISE
+            }
+        }
+    }
+}

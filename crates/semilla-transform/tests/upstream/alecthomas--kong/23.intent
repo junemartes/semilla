@@ -1,0 +1,175 @@
+step "`--help` now prints help for the command that the user selected, with its own flags and the commands below it. Before, it always printed the flags of the application and the names of its top-level commands. Go code replaces the `raymond` template that made the text. The exit status of `--help` changes from 0 to 1." {
+    step "The hook of the built-in `--help` flag calls `PrintHelp` and then `k.Exit(1)`. The old hook called `Exit(0)`, so a script that tests the status of `--help` now sees a failure. A failed write to `Stdout` is now returned from `Parse`, and there is no exit. The old hook ignored that error." {
+        file "kong.go" {
+            in fn extraFlags {
+                replace { Help(defaultHelpTemplate, nil) } => {
+                    func(ctx *Context, path *Path) error {
+                        err := PrintHelp(ctx)
+                        if err != nil {
+                            return err
+                        }
+                        k.Exit(1)
+                        return nil
+                    }
+                } unlike { if err != nil { … } }: "the old check was for the error of the template; this one is for the error of PrintHelp"
+            }
+        }
+    }
+    step "`Selected` returns the last command or branching argument in the parsed path, or nil when there is none. A branching argument is an argument that can have commands and flags below it. `PrintHelp` prints the application for nil, and the selected node otherwise. The hooks run after the trace of the command line, so `--help one` also prints the help of `one`." {
+        file "context.go" { add fn Selected }
+        file "help.go" {
+            add fn PrintHelp after { const ( … ) } unlike { guessWidth(ctx.App.Stdout) }: "the same width source, but it now sizes a helpWriter and not a template frame"
+            add fn printApp after { const ( … ) }
+            add fn printCommand after { const ( … ) }
+        }
+    }
+    step "`printNodeDetail` prints the help text, the flags, and each leaf command below the node, and omits each part that is empty. A leaf command is a command or branching argument with no command or branching argument below it. The flags are only those of the node itself, so the help of a command does not show the flags of its parents. Positional arguments get no list, so their help text does not appear." {
+        file "help.go" {
+            add fn printNodeDetail after { const ( … ) }
+            add fn printCommandSummary after { const ( … ) }
+        }
+    }
+    step "`helpWriter` collects the output lines and writes them all at the end. `Indent` returns a writer that adds to the same lines, two columns further right and two columns narrower. `Wrap` breaks a text at the remaining width. `Print` removes the spaces at the end of each line." {
+        file "help.go" {
+            add struct helpWriter after { const ( … ) }
+            add fn newHelpWriter after { const ( … ) }
+            add fn Printf after { const ( … ) } unlike fn Printf: "a method of helpWriter that collects a line; Kong.Printf stays and writes to Stdout"
+            add fn Print after { const ( … ) }
+            add fn Indent after { const ( … ) }
+            add fn String after { const ( … ) }
+            add fn Write after { const ( … ) } unlike { if err != nil { … } }: "the old check was for the error of the template; this one is for the error of each line that is written"
+            add fn Wrap after { const ( … ) } unlike { w := bytes.NewBuffer(nil) }: "only the buffer line is equal; Wrap also trims the text and prints it line by line with the indent"
+        }
+    }
+    step "`writeFlags` takes the row code of the old `formatFlags` template helper. It still skips hidden flags and still aligns the names when one flag has a short form." {
+        file "help.go" {
+            add {
+                func writeFlags(w *helpWriter, flags []*Flag) {
+                    $..collect
+                    writeTwoColumns(w, 2, rows)
+                }
+            } {
+                move {
+                    rows := [][2]string{}
+                    …
+                    for _, flag := range flags { if !flag.Hidden { … } }
+                } to $collect
+            }
+        }
+    }
+    step "`writeTwoColumns`, before `formatTwoColumns`, prints the flag table through the `helpWriter`, which now supplies the indent and the width. The layout stays: a name of 30 or more characters stands alone on its line, and its help starts on the next line." {
+        file "help.go" {
+            rename fn formatTwoColumns => writeTwoColumns
+            in fn formatTwoColumns {
+                rename local s => leftSize
+                replace { w io.Writer, indent, padding, width int } => { w *helpWriter, padding int }
+                remove { indentStr := strings.Repeat(" ", indent) }
+                replace { width-s-padding-indent } => { w.width-leftSize-padding }
+                replace { fmt.Fprintf(w, "%s%-*s%*s", indentStr, s, $name, padding, "") } => { line := fmt.Sprintf("%-*s", leftSize, $name) }
+                replace {
+                    if $length >= 30 {
+                        fmt.Fprintf(w, "\n%s%s", indentStr, offsetStr)
+                    }
+                    fmt.Fprintf(w, "%s\n", lines[0])
+                } => {
+                    if $length < 30 {
+                        line += fmt.Sprintf("%*s%s", padding, "", lines[0])
+                        lines = lines[1:]
+                    }
+                    w.Print(line)
+                }
+                replace { range lines[1:] } => { range lines }
+                replace { fmt.Fprintf(w, "%s%s%s\n", indentStr, offsetStr, line) } => { w.Printf("%s%s", offsetStr, line) }
+            }
+        }
+    }
+    step "The template, its helpers, and the `raymond` import go. The public function `Help(tmpl, tmplctx)`, which made a hook from a template, goes too. Code that passes its own template to `Help` no longer compiles." {
+        file "help.go" {
+            remove { "github.com/aymerick/raymond" }
+            remove const defaultTemplate
+            remove var defaultHelpTemplate
+            remove fn init
+            remove fn Help
+        }
+    }
+}
+
+step "The new option `Help(fn)` stores a custom help function, but it has no effect. Nothing reads the field `k.help`: the `--help` hook always calls `PrintHelp`. No test uses the option." {
+    step "`Help` sets the field `help` of `Kong`, and `New` sets the default `PrintHelp`. The new public type `HelpFunction` has the same signature, but no code uses it." {
+        file "options.go" {
+            add type HelpFunction
+            add fn Help
+        }
+        file "kong.go" {
+            in struct Kong { add { help func(*Context) error } }
+            in fn New { add { help: PrintHelp } }
+        }
+    }
+}
+
+step "`Summary` of a command now starts with its full path below the application, such as `one two`, and not only with its own name. For a branching argument the result is wrong. `Path` already writes `<name>`, and `Summary` puts a second pair of brackets around the full path. Help then shows `<<name>>`, or `<one <name>>` below a command `one`, and no test covers this." {
+    file "model.go" {
+        in fn Summary { replace { n.Name } => { n.Path() } }
+    }
+}
+
+step "`Leaves` moves from `Application` to `Node`, so the help can list the leaf commands below any command. It now starts at the children, so a command with no children returns an empty list and not itself. `Application` embeds `Node`, so `app.Leaves()` still compiles and gives the same result." {
+    file "model.go" {
+        move { func (a *Application) Leaves() (out []*Node) { … } } to after { type Node struct { … } } {
+            replace { (a *Application) } => { (n *Node) }
+            replace { walk(&a.Node) } => {
+                for _, child := range n.Children {
+                    walk(child)
+                }
+            }
+            text "in the command-line grammar" => "under Node"
+        }
+    }
+}
+
+step "The public type `Before`, the callback that `Hook` takes, is now `HookFunction` and stands beside `Hook` in `options.go`. Its signature stays. Code that uses the name `Before` no longer compiles." {
+    rename Before => HookFunction
+    file "kong.go" {
+        move { type Before func(ctx *Context, path *Path) error } to file "options.go" {
+            text "Before is" => "HookFunction is"
+        }
+    }
+}
+
+step "`Context` loses the public fields `Stdout` and `Stderr`. `Trace` never set them, and the help writes to `ctx.App.Stdout`." {
+    file "context.go" {
+        remove { "io" }
+        in struct Context {
+            remove field Stdout
+            remove field Stderr
+        }
+    }
+}
+
+step "`TestHelp` now compares the full help text, where it only printed the text before. Its exit function ignores the status, so no test shows the change from 0 to 1." {
+    step "The test grammar gets a long flag help, a second command, and a flag in each command. The tags use the bare form `help:\"…\"` and not `kong:\"…\"`." {
+        file "help_test.go" {
+            in fn TestHelp {
+                replace { `kong:"help='A string flag.'"` } => { `help:"A string flag."` }
+                replace { `kong:"help='A bool flag.'"` } => { `help:"A bool flag with very long help that wraps a lot and is verbose and is really verbose."` }
+                replace { One struct { } `kong:"cmd"` } => { One struct { Flag string `help:"Nested flag."` } `cmd help:"A subcommand."` }
+                add { Two struct { Flag string `help:"Nested flag under two."` } `cmd help:"Another subcommand."` } after { One struct { } `kong:"cmd"` }
+            }
+        }
+    }
+    step "`--help` must print the application flags, a wrapped flag help, and the commands `one` and `two`. `one --help` must print the usage line, the help, and the flag of `one`, without the application flags. Both must call the exit function. The expected line breaks fit the default width of 80. The test fails when the environment variable `COLUMNS` sets a very different width." {
+        file "help_test.go" {
+            remove { "fmt" }
+            in fn TestHelp {
+                remove { fmt.Println(w.String()) }
+                add { require.Equal(t, …, w.String()) … require.Equal(t, …, w.String()) } after { require.True(t, exited) }
+            }
+        }
+    }
+}
+
+step "When a test exits without expecting it, the failure now names the line that calls the exit function. Before, it named the `t.Fatalf` line in the test helper `mustNew`." {
+    file "kong_test.go" {
+        in fn mustNew { add { t.Helper() } before { t.Fatalf("unexpected exit()") } }
+    }
+}

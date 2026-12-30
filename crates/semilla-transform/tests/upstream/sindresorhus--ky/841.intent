@@ -1,0 +1,119 @@
+step "Callers can now set `hooks.init`, a list of synchronous functions that change the options of a call before Ky builds the `Request`. Ky runs them once for each call and not again for a retry. An error from such a hook leaves `ky()` as a synchronous throw, not as a rejected promise." {
+    step "`Ky.create` calls each hook in order with the merged options object, then passes the same object to the constructor. The loop ignores the return value, so it does not wait for an async hook. Look twice: the merge can keep a nested value by reference. When only the instance sets `retry` or `searchParams`, an in-place edit such as `options.searchParams.append()` also changes later calls." {
+        file "source/core/Ky.ts" {
+            in fn create in class Ky {
+                add { for (const hook of options.hooks?.init ?? []) { … } } before { const ky = new Ky(input, options); }
+            }
+        }
+    }
+    step "`mergeHooks` combines the hooks of two option objects, and it drops each hook name that it does not list. With this entry, `init` hooks of a parent instance run before those of `extend` and of the call. An explicit `init: undefined` clears the inherited hooks." {
+        file "source/utils/merge.ts" {
+            add { init: newHookValue(original, incoming, 'init') } before { beforeRequest: newHookValue(original, incoming, 'beforeRequest') }
+        }
+    }
+    step "The constructor lists `init` with the other empty hook lists. This has no effect on a request, because the `init` hooks already ran and nothing reads this copy." {
+        file "source/core/Ky.ts" {
+            in fn constructor in class Ky {
+                add { init: [] } before { beforeRequest: [] }
+            }
+        }
+    }
+}
+
+step "TypeScript users can declare `init` hooks and import the new public type `InitHook`." {
+    step "`InitHook` takes the mutable `Options` and returns `void`. The other hooks get a state object with `NormalizedOptions` instead. An `init` hook does not see the defaults that the constructor adds later, such as the timeout of 10 seconds. TypeScript also accepts an async function for this type, although Ky does not wait for it." {
+        file "source/types/hooks.ts" {
+            in use "./options.js" { add { Options } after { NormalizedOptions } }
+            add type InitHook
+        }
+    }
+    step "`Hooks` gets the optional member `init`. Its comment says that errors propagate synchronously and skip the `beforeError` hooks. Its example promises to add a search parameter, but the assignment to `options.searchParams` replaces all parameters that the caller gave." {
+        file "source/types/hooks.ts" {
+            in type Hooks { add { init?: InitHook[]; } before { beforeRequest?: BeforeRequestHook[]; } }
+        }
+    }
+    step "The package entry point exports the type." {
+        file "source/index.ts" {
+            in use "./types/hooks.js" { add { InitHook } after { Hooks } }
+        }
+    }
+}
+
+step "The tests prove which options a hook can change, the order of the hooks, the synchronous error, and the number of runs. No test covers an async hook, an in-place edit of a shared default, or a hook that replaces search parameters of the caller." {
+    step "A hook can set `searchParams`, `json`, `headers`, `timeout`, `retry`, and `context`, and the request uses the new value. A timeout of 50 ms gives a `TimeoutError`. With `retry = 0`, a response with status 500 causes only one fetch. A `beforeRequest` hook sees the new `context`." {
+        file "test/hooks.ts" {
+            add comment "// Init hook tests" after { test('second afterResponse hook does not run when first throws, and no retry occurs', …); }
+            add { test('init hook can modify searchParams', …); }
+            add { test('init hook can modify json body', …); }
+            add { test('init hook can modify headers', …); }
+            add { test('init hook can modify timeout', …); }
+            add { test('init hook can modify retry', …); }
+            add { test('init hook can modify context visible to other hooks', …); }
+        }
+    }
+    step "Hooks from two `extend` calls run parent first, and all `init` hooks run before `beforeRequest`. A hook sees the changes of the hook before it, and the headers of the instance merged with those of the call. Hooks set with `ky.create()` run, and `init: undefined` in `extend` removes the inherited hooks." {
+        file "test/hooks.ts" {
+            add { test('init hooks run in order from extend chain', …); }
+            add { test('init hooks run before beforeRequest hooks', …); }
+            add { test('init hook works with ky.create()', …); }
+            add { test('init hooks can be cleared by extending with undefined', …); }
+            add { test('multiple init hooks on the same call see each other\'s mutations', …); }
+            add { test('init hook sees per-request options merged with defaults', …); }
+        }
+    }
+    step "When a hook throws, `ky.get()` itself throws the same error before it returns a promise. The `beforeError` hook does not run." {
+        file "test/hooks.ts" {
+            add { test('init hook that throws propagates synchronously', …); }
+            add { test('init hook error is not caught by beforeError hooks', …); }
+        }
+    }
+    step "Two calls on one instance run the hook two times. One call with two retries fetches three times but runs the hook once. A direct `ky()` call runs the hook too." {
+        file "test/hooks.ts" {
+            add { test('init hook runs on every request from the same instance', …); }
+            add { test('init hook runs only once even with retries', …); }
+            add { test('init hook works with ky() direct call', …); }
+        }
+    }
+}
+
+step "The readme documents `hooks.init`." {
+    step "The new section says that the hook is synchronous and that `beforeError` does not catch its errors. Its example has the same trap as the type comment: it replaces the search parameters of the caller instead of adding one." {
+        file "readme.md" changed {
+            insert "###### hooks.init
+
+Type: `Function[]`\\
+Default: `[]`
+
+This hook enables you to modify the options before they are used to construct the request. The hook function receives the mutable options object and can modify it in place. You could, for example, modify `searchParams`, `headers`, or `json` here.
+
+Unlike other hooks, `init` hooks are synchronous. Any error thrown will propagate synchronously and will not be caught by `beforeError` hooks.
+
+A common use case is to add a search parameter to every request:
+
+```js
+import ky from 'ky';
+
+const api = ky.extend({
+	hooks: {
+		init: [
+			options => {
+				options.searchParams = {apiKey: getApiKey()};
+			},
+		],
+	},
+});
+
+const response = await api.get('https://example.com/api/users');
+// URL: https://example.com/api/users?apiKey=123
+```
+
+" before "###### hooks.beforeRequest\n"
+        }
+    }
+    step "The overview of `hooks` lists `init` in the default value. It now limits the statement that hooks can be async, because `init` hooks cannot be." {
+        file "readme.md" changed {
+            insert "init: [], " before "beforeRequest: [], beforeRetry: [], beforeError: [], afterResponse: []}`"
+            insert ", unless otherwise noted" after "Hook functions may be async and are run serially"
+        }
+    }
+}

@@ -1,0 +1,339 @@
+step "A `#` comment in a jq program now always ends at the end of its line. Before, an odd number of backslashes at the end of the line continued the comment on the next line. A program that relies on this now has its next line read as code, so it can give a different result or fail to compile. The message calls this a temporary revert for the 1.7.1 patch release." {
+    step "One lexer rule now takes `#` and everything up to the newline, in place of the separate lexer state `IN_COMMENT`. The rule excludes only `\\n`, so a carriage return still does not end a comment." {
+        file "src/lexer.l" changed {
+            delete "%x IN_COMMENT\n"
+            replace "\"#\" { yy_push_state(IN_COMMENT, yyscanner); }\n<IN_COMMENT>{\n  \\\\[\\\\\\n]|. { }\n  \\n { yy_pop_state(yyscanner); }\n}\n<IN_COMMENT><<EOF>> { yy_pop_state(yyscanner); }\n" => "\"#\"[^\\n]* { /* comments */ }\n"
+        }
+    }
+}
+step "`jq -f FILE` still accepts one form of shell script that relied on the continued comment. In this form, line 1 starts with `#!`, line 2 is a comment that ends with a backslash, and line 3 is the shell command that starts jq. Other scripts that hide a shell line behind a backslash no longer work." {
+    step "`skip_shebang` returns the program text after line 3 when the text has this form, and the unchanged text otherwise. It does not skip when line 2 ends with two or more backslashes, although the old lexer continued a comment after any odd number. It also does not skip when line 3 starts with `#`, or when line 2 or line 3 has no newline. A `\\r\\n` line end on line 2 prevents the skip too, because the character before the newline is then not a backslash." {
+        file "src/main.c" { add fn skip_shebang }
+    }
+    step "Only the main program from `-f` goes through `skip_shebang`. After a skip, the compiler does not see the first three lines. Thus the line numbers in compile errors and in `$__loc__` are 3 lower than in the file." {
+        file "src/main.c" {
+            replace { jq_compile_args(jq, jv_string_value($d), …) } => { jq_compile_args(jq, skip_shebang(jv_string_value($d)), …) }
+        }
+    }
+}
+step "The checked-in C scanner, which flex generates from `src/lexer.l`, now has the one-line comment rule. The actions of all other rules stay the same." {
+    step "Rule 1 now matches the full comment and does nothing. The two rules inside a comment, the end-of-file case of the comment state, and the constant `IN_COMMENT` are gone from the scanner. The generated header loses the constant too." {
+        file "src/lexer.c" {
+            replace {
+                #line 41 "src/lexer.l"
+                { yy_push_state(IN_COMMENT, yyscanner); }
+            } => {
+                #line 40 "src/lexer.l"
+                { /* comments */ }
+            }
+            remove { case 2: … YY_BREAK }
+            remove { case 3: … YY_BREAK }
+            remove { case YY_STATE_EOF(IN_COMMENT): … YY_BREAK }
+            remove macro IN_COMMENT
+        }
+        file "src/lexer.h" { remove macro IN_COMMENT }
+    }
+    step "The state tables of the scanner are generated again for the smaller rule set. The matching loops use the new table limits: 163 for the first template state, 162 for the jam state, and 329 for the end of a match." {
+        file "src/lexer.c" {
+            replace var yy_accept
+            replace var yy_base
+            replace var yy_def
+            replace var yy_nxt
+            replace var yy_chk
+            rewrite { yy_current_state >= 168 } => { yy_current_state >= 163 }
+            replace { yy_base[yy_current_state] != 332 } => { yy_base[yy_current_state] != 329 }
+            replace { yy_current_state == 167 } => { yy_current_state == 162 }
+        }
+    }
+    step "`yy_meta` groups the character classes for the compressed tables. The newline now has a group of its own, because the comment rule accepts each character except the newline. Each later group number is 1 higher." {
+        file "src/lexer.c" {
+            in var yy_meta {
+                replace { 0, 1, 1, 1 } => { 0, 1, 1, 2 }
+                rewrite { 2 } => { 3 }
+                rewrite { 3 } => { 4 }
+                rewrite { 4 } => { 5 }
+                rewrite { 5 } => { 6 }
+                rewrite { 6 } => { 7 }
+                rewrite { 7 } => { 8 }
+                rewrite { 8 } => { 9 }
+            }
+        }
+    }
+    step "The scanner has 51 rules in place of 53, so the number of each rule after the comment rules is 2 lower. The `#line` directive of each of these rules names a line of `src/lexer.l` that is 6 lines earlier." {
+        file "src/lexer.c" {
+            replace { #define YY_NUM_RULES 53 } => { #define YY_NUM_RULES 51 }
+            replace { #define YY_END_OF_BUFFER 54 } => { #define YY_END_OF_BUFFER 52 }
+            replace { case 4: } => { case 2: }
+            replace { #line 48 "src/lexer.l" } => { #line 42 "src/lexer.l" }
+            replace { case 5: } => { case 3: }
+            replace { #line 49 "src/lexer.l" } => { #line 43 "src/lexer.l" }
+            replace { case 6: } => { case 4: }
+            replace { #line 50 "src/lexer.l" } => { #line 44 "src/lexer.l" }
+            replace { case 7: } => { case 5: }
+            replace { #line 51 "src/lexer.l" } => { #line 45 "src/lexer.l" }
+            replace { case 8: } => { case 6: }
+            replace { #line 52 "src/lexer.l" } => { #line 46 "src/lexer.l" }
+            replace { case 9: } => { case 7: }
+            replace { #line 53 "src/lexer.l" } => { #line 47 "src/lexer.l" }
+            replace { case 10: } => { case 8: }
+            replace { #line 54 "src/lexer.l" } => { #line 48 "src/lexer.l" }
+            replace { case 11: } => { case 9: }
+            replace { #line 55 "src/lexer.l" } => { #line 49 "src/lexer.l" }
+            replace { case 12: } => { case 10: }
+            replace { #line 56 "src/lexer.l" } => { #line 50 "src/lexer.l" }
+            replace { case 13: } => { case 11: }
+            replace { #line 57 "src/lexer.l" } => { #line 51 "src/lexer.l" }
+            replace { case 14: } => { case 12: }
+            replace { #line 58 "src/lexer.l" } => { #line 52 "src/lexer.l" }
+            replace { case 15: } => { case 13: }
+            replace { #line 59 "src/lexer.l" } => { #line 53 "src/lexer.l" }
+            replace { case 16: } => { case 14: }
+            replace { #line 60 "src/lexer.l" } => { #line 54 "src/lexer.l" }
+            replace { case 17: } => { case 15: }
+            replace { #line 61 "src/lexer.l" } => { #line 55 "src/lexer.l" }
+            replace { case 18: } => { case 16: }
+            replace { #line 62 "src/lexer.l" } => { #line 56 "src/lexer.l" }
+            replace { case 19: } => { case 17: }
+            replace { #line 63 "src/lexer.l" } => { #line 57 "src/lexer.l" }
+            replace { case 20: } => { case 18: }
+            replace { #line 64 "src/lexer.l" } => { #line 58 "src/lexer.l" }
+            replace { case 21: } => { case 19: }
+            replace { #line 65 "src/lexer.l" } => { #line 59 "src/lexer.l" }
+            replace { case 22: } => { case 20: }
+            replace { #line 66 "src/lexer.l" } => { #line 60 "src/lexer.l" }
+            replace { case 23: } => { case 21: }
+            replace { #line 67 "src/lexer.l" } => { #line 61 "src/lexer.l" }
+            replace { case 24: } => { case 22: }
+            replace { #line 68 "src/lexer.l" } => { #line 62 "src/lexer.l" }
+            replace { case 25: } => { case 23: }
+            replace { #line 69 "src/lexer.l" } => { #line 63 "src/lexer.l" }
+            replace { case 26: } => { case 24: }
+            replace { #line 70 "src/lexer.l" } => { #line 64 "src/lexer.l" }
+            replace { case 27: } => { case 25: }
+            replace { #line 71 "src/lexer.l" } => { #line 65 "src/lexer.l" }
+            replace { case 28: } => { case 26: }
+            replace { #line 72 "src/lexer.l" } => { #line 66 "src/lexer.l" }
+            replace { case 29: } => { case 27: }
+            replace { #line 73 "src/lexer.l" } => { #line 67 "src/lexer.l" }
+            replace { case 30: } => { case 28: }
+            replace { #line 74 "src/lexer.l" } => { #line 68 "src/lexer.l" }
+            replace { case 31: } => { case 29: }
+            replace { #line 75 "src/lexer.l" } => { #line 69 "src/lexer.l" }
+            replace { case 32: } => { case 30: }
+            replace { #line 76 "src/lexer.l" } => { #line 70 "src/lexer.l" }
+            replace { case 33: } => { case 31: }
+            replace { #line 77 "src/lexer.l" } => { #line 71 "src/lexer.l" }
+            replace { case 34: } => { case 32: }
+            replace { #line 78 "src/lexer.l" } => { #line 72 "src/lexer.l" }
+            replace { case 35: } => { case 33: }
+            replace { #line 79 "src/lexer.l" } => { #line 73 "src/lexer.l" }
+            replace { case 36: } => { case 34: }
+            replace { #line 80 "src/lexer.l" } => { #line 74 "src/lexer.l" }
+            replace { case 37: } => { case 35: }
+            replace { #line 81 "src/lexer.l" } => { #line 75 "src/lexer.l" }
+            replace { case 38: } => { case 36: }
+            replace { #line 83 "src/lexer.l" } => { #line 77 "src/lexer.l" }
+            replace { case 39: } => { case 37: }
+            replace { #line 87 "src/lexer.l" } => { #line 81 "src/lexer.l" }
+            replace { case 40: } => { case 38: }
+            replace { #line 91 "src/lexer.l" } => { #line 85 "src/lexer.l" }
+            replace { case 41: } => { case 39: }
+            replace { #line 95 "src/lexer.l" } => { #line 89 "src/lexer.l" }
+            replace { case 42: } => { case 40: }
+            replace { #line 99 "src/lexer.l" } => { #line 93 "src/lexer.l" }
+            replace { case 43: } => { case 41: }
+            replace { #line 105 "src/lexer.l" } => { #line 99 "src/lexer.l" }
+            replace { case 44: } => { case 42: }
+            replace { #line 108 "src/lexer.l" } => { #line 102 "src/lexer.l" }
+            replace { case 45: } => { case 43: }
+            comment "rule 45 can match eol" => "/* rule 43 can match eol */"
+            replace { #line 112 "src/lexer.l" } => { #line 106 "src/lexer.l" }
+            replace { case 46: } => { case 44: }
+            comment "rule 46 can match eol" => "/* rule 44 can match eol */"
+            replace { #line 119 "src/lexer.l" } => { #line 113 "src/lexer.l" }
+            replace { case 47: } => { case 45: }
+            replace { #line 123 "src/lexer.l" } => { #line 117 "src/lexer.l" }
+            replace { case 48: } => { case 46: }
+            replace { #line 129 "src/lexer.l" } => { #line 123 "src/lexer.l" }
+            replace { case 49: } => { case 47: }
+            replace { #line 130 "src/lexer.l" } => { #line 124 "src/lexer.l" }
+            replace { case 50: } => { case 48: }
+            replace { #line 131 "src/lexer.l" } => { #line 125 "src/lexer.l" }
+            replace { case 51: } => { case 49: }
+            comment "rule 51 can match eol" => "/* rule 49 can match eol */"
+            replace { #line 133 "src/lexer.l" } => { #line 127 "src/lexer.l" }
+            replace { case 52: } => { case 50: }
+            replace { #line 135 "src/lexer.l" } => { #line 129 "src/lexer.l" }
+            replace { case 53: } => { case 51: }
+        }
+    }
+    step "The other `#line` directives follow the new line positions in `src/lexer.l`, `src/lexer.c`, and `src/lexer.h`. They do not change how the scanner reads a program." {
+        file "src/lexer.c" {
+            replace { #line 813 "src/lexer.c" } => { #line 811 "src/lexer.c" }
+            replace { #line 26 "src/lexer.l" } => { #line 25 "src/lexer.l" }
+            replace { #line 818 "src/lexer.c" } => { #line 816 "src/lexer.c" }
+            replace { #line 820 "src/lexer.c" } => { #line 818 "src/lexer.c" }
+            replace { #line 39 "src/lexer.l" } => { #line 38 "src/lexer.l" }
+            replace { #line 1115 "src/lexer.c" } => { #line 1112 "src/lexer.c" }
+            replace { #line 1477 "src/lexer.c" } => { #line 1456 "src/lexer.c" }
+            rewrite { #line 137 "src/lexer.l" } => { #line 131 "src/lexer.l" }
+        }
+        file "src/lexer.h" {
+            replace { #line 137 "src/lexer.l" } => { #line 131 "src/lexer.l" }
+            replace { #line 738 "src/lexer.h" } => { #line 737 "src/lexer.h" }
+        }
+    }
+}
+step "`tests/shtest` no longer expects `[1,3,4,7]` from an array with comments that end in backslashes. No new test checks that such a comment now ends at its line. The existing script `tests/jq-f-test.sh`, which `tests/shtest` runs, has the form that `skip_shebang` accepts. No test covers a `#!` script that it refuses." {
+    file "tests/shtest" changed {
+        delete "if ! x=$($JQ -cn '[\n  1,\n  # foo \\\n  2,\n  # bar \\\\\n  3,\n  4, # baz \\\\\\\n  5, \\\n  6,\n  7\n  # comment \\\n    comment \\\n    comment\n]') || [ \"$x\" != '[1,3,4,7]' ]; then\n  echo 'multiline comment was not handled correctly'\n  exit 1\nfi\n\n"
+    }
+}
+step "The manual and the prebuilt man page no longer describe continued comments. A short sentence at the `-f` option is now the only text about `#` comments." {
+    step "The section \"Comments\" goes away with its rule for backslashes and its shebang script `sum`. That script does not work with the new code: its line 2 does not end with a backslash, so `skip_shebang` does not skip its `exec` line." {
+        file "docs/content/manual/manual.yml" changed {
+            delete "  - title: Comments
+
+    body: |
+
+      You can write comments in your jq filters using `#`.
+
+      A `#` character (not part of a string) starts a comment.
+      All characters from `#` to the end of the line are ignored.
+
+      If the end of the line is preceded by an odd number of backslash
+      characters, the following line is also considered part of the
+      comment and is ignored.
+
+      For example, the following code outputs `[1,3,4,7]`
+
+          [
+            1,
+            # foo \\
+            2,
+            # bar \\\\
+            3,
+            4, # baz \\\\\\
+            5, \\
+            6,
+            7
+            # comment \\
+              comment \\
+              comment
+          ]
+
+      Backslash continuing the comment on the next line can be useful
+      when writing the \"shebang\" for a jq script:
+
+          #!/bin/sh --
+          # sum - Output the sum of the given arguments (or stdin)
+          # usage: sum [numbers...]
+          # \\
+          exec jq --args -MRnf \"$0\" -- \"$@\"
+
+          $ARGS.positional |
+          reduce (
+            if . == []
+              then inputs
+              else .[]
+            end |
+            . as $dot |
+            try tonumber catch false |
+            if not or isnan then
+              @json \"sum: Invalid number \\($dot).\\n\" | halt_error(1)
+            end
+          ) as $n (0; . + $n)
+
+      The `exec` line is considered a comment by jq, so it is ignored.
+      But it is not ignored by `sh`, since in `sh` a backslash at the
+      end of the line does not continue the comment.
+      With this trick, when the script is invoked as `sum 1 2`,
+      `/bin/sh -- /path/to/sum 1 2` will be run, and `sh` will then
+      run `exec jq --args -MRnf /path/to/sum -- 1 2` replacing itself
+      with a `jq` interpreter invoked with the specified options (`-M`,
+      `-R`, `-n`, `--args`), that evaluates the current file (`$0`),
+      with the arguments (`$@`) that were passed to `sh`.
+
+"
+        }
+        file "jq.1.prebuilt" changed {
+            delete ".SH \"COMMENTS\"
+You can write comments in your jq filters using \\fB#\\fR\\.
+.
+.P
+A \\fB#\\fR character (not part of a string) starts a comment\\. All characters from \\fB#\\fR to the end of the line are ignored\\.
+.
+.P
+If the end of the line is preceded by an odd number of backslash characters, the following line is also considered part of the comment and is ignored\\.
+.
+.P
+For example, the following code outputs \\fB[1,3,4,7]\\fR
+.
+.IP \"\" 4
+.
+.nf
+
+[
+  1,
+  # foo \\e
+  2,
+  # bar \\e\\e
+  3,
+  4, # baz \\e\\e\\e
+  5, \\e
+  6,
+  7
+  # comment \\e
+    comment \\e
+    comment
+]
+.
+.fi
+.
+.IP \"\" 0
+.
+.P
+Backslash continuing the comment on the next line can be useful when writing the \"shebang\" for a jq script:
+.
+.IP \"\" 4
+.
+.nf
+
+#!/bin/sh \\-\\-
+# sum \\- Output the sum of the given arguments (or stdin)
+# usage: sum [numbers\\.\\.\\.]
+# \\e
+exec jq \\-\\-args \\-MRnf \"$0\" \\-\\- \"$@\"
+
+$ARGS\\.positional |
+reduce (
+  if \\. == []
+    then inputs
+    else \\.[]
+  end |
+  \\. as $dot |
+  try tonumber catch false |
+  if not or isnan then
+    @json \"sum: Invalid number \\e($dot)\\.\\en\" | halt_error(1)
+  end
+) as $n (0; \\. + $n)
+.
+.fi
+.
+.IP \"\" 0
+.
+.P
+The \\fBexec\\fR line is considered a comment by jq, so it is ignored\\. But it is not ignored by \\fBsh\\fR, since in \\fBsh\\fR a backslash at the end of the line does not continue the comment\\. With this trick, when the script is invoked as \\fBsum 1 2\\fR, \\fB/bin/sh \\-\\- /path/to/sum 1 2\\fR will be run, and \\fBsh\\fR will then run \\fBexec jq \\-\\-args \\-MRnf /path/to/sum \\-\\- 1 2\\fR replacing itself with a \\fBjq\\fR interpreter invoked with the specified options (\\fB\\-M\\fR, \\fB\\-R\\fR, \\fB\\-n\\fR, \\fB\\-\\-args\\fR), that evaluates the current file (\\fB$0\\fR), with the arguments (\\fB$@\\fR) that were passed to \\fBsh\\fR\\.
+.
+"
+        }
+    }
+    step "The text of `-f` now says that `#` makes comments. It does not say that a program on the command line can have comments too." {
+        file "docs/content/manual/manual.yml" changed {
+            insert " You can also use '#' to make comments." after "awk's -f option."
+        }
+        file "jq.1.prebuilt" changed {
+            insert " You can also use \\'#\\' to make comments\\." after "like awk\\'s \\-f option\\."
+        }
+    }
+}

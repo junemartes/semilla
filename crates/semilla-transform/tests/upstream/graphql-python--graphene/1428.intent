@@ -1,0 +1,144 @@
+step "A Relay node interface can now choose the format and the GraphQL type of its global IDs. A subclass of `Node` sets `global_id_type` in its `Meta` to an ID type, which is a class that reads and writes the IDs. Before, the type was always `ID`, and the format was base64 unless the subclass overrode the conversion methods. The default keeps that type and that format." {
+    step "`global_id_type` is a new `Meta` option, and its default is `DefaultGlobalIDType`. A class that does not extend `BaseGlobalIDType` fails an assertion when Python creates the interface. The option is not inherited: a subclass of a custom node interface goes back to the default unless it sets the option again. No test covers that case." {
+        file "graphene/relay/node.py" {
+            add { from .id_type import BaseGlobalIDType, DefaultGlobalIDType }
+            in fn __init_subclass_with_meta__ in class AbstractNode {
+                add { global_id_type=DefaultGlobalIDType }
+                add { assert issubclass(global_id_type, BaseGlobalIDType), … } before { _meta = InterfaceOptions(cls) }
+                add { _meta.global_id_type = global_id_type } after { _meta = InterfaceOptions(cls) }
+            }
+        }
+    }
+    step "The `id` field of the interface gets the GraphQL type of the ID type, for example `UUID!`. `GlobalID` takes the new parameter `global_id_type` for this. The parameter stands before `*args`, so a fourth positional argument no longer reaches `Field` as `args`. The parameter sets only the GraphQL type: the resolver still encodes with the ID type of `node`, so the two can differ." {
+        file "graphene/relay/node.py" {
+            in fn __init_subclass_with_meta__ in class AbstractNode {
+                add { global_id_type=global_id_type } before { description="The ID of the object" }
+            }
+            in fn __init__ in class GlobalID {
+                add { global_id_type=DefaultGlobalIDType }
+                replace { ID } => { global_id_type.graphene_type }
+            }
+            in use "..types" { remove { ID } }
+        }
+    }
+    step "The `id` argument of a field from `Node.Field()` gets the same GraphQL type as the `id` field. Before, the argument was always `ID!`. The comment in the call gets a spelling correction and now fits on one line." {
+        file "graphene/relay/node.py" {
+            in fn __init__ in class NodeField {
+                add { global_id_type = node._meta.global_id_type } after { self.field_type = type_ }
+                replace { ID } => { global_id_type.graphene_type }
+                text "don's" => "don't"
+                text "the node\ninterface" => "the node interface"
+            }
+        }
+    }
+    step "`Node` delegates both conversions to the ID type. `to_global_id` makes the ID that a client receives. The new method `resolve_global_id` turns a received ID into a type name and a local ID, and it also gets the resolver `info`." {
+        file "graphene/relay/node.py" {
+            add fn resolve_global_id in class AbstractNode
+            in fn to_global_id in class Node {
+                replace { to_global_id($..args) } => { cls._meta.global_id_type.to_global_id($..args) }
+            }
+        }
+    }
+}
+
+step "The new module `id_type.py` holds the contract for an ID type and three implementations. An ID type has a `graphene_type`, a `resolve_global_id` that reads an ID, and a `to_global_id` that writes one." {
+    step "`BaseGlobalIDType` is the base class for custom ID types, and its `graphene_type` is `ID`. Both of its methods raise `NotImplementedError`. A missing method therefore fails when a query needs it, not when the schema is built." {
+        add file "graphene/relay/id_type.py"
+        file "graphene/relay/id_type.py" { add class BaseGlobalIDType }
+    }
+    step "`DefaultGlobalIDType` keeps the old format: the base64 form of `TypeName:id`, with the type `ID`." {
+        file "graphene/relay/id_type.py" { add class DefaultGlobalIDType }
+    }
+    step "`SimpleGlobalIDType` sends the ID of the object unchanged, with the type `ID`. The application must make sure that these IDs are unique across all types. The ID holds no type name, so the class reads the name from the return type of the field. `CustomNode.Field()` without an object type returns the interface, so each lookup fails with a \"does not implement\" error. A required field also fails, because its non-null return type has no `graphene_type`. No test covers these two cases." {
+        file "graphene/relay/id_type.py" { add class SimpleGlobalIDType }
+    }
+    step "`UUIDGlobalIDType` sends the UUID of the object unchanged, with the type `UUID`. `get_node` receives a Python `UUID` object, not a string. The type name comes from the return type of the field, with the same two limits as in `SimpleGlobalIDType`." {
+        file "graphene/relay/id_type.py" { add class UUIDGlobalIDType }
+    }
+}
+
+step "`Node.get_node_from_global_id` no longer decodes the ID itself, and the public method `Node.from_global_id` is gone. A direct call to `from_global_id` now raises `AttributeError`. An override of it in a subclass is silently ignored. The message of the pull request does not mention this." {
+    step "The decoding moves to `DefaultGlobalIDType.resolve_global_id`. An invalid ID still raises the same \"Unable to parse global ID\" error. A custom ID type does not get this error text, because its own errors pass through unchanged." {
+        file "graphene/relay/node.py" {
+            in fn get_node_from_global_id in class Node {
+                move {
+                    try:
+                        …
+                    except Exception as e:
+                        …
+                } => { _type, _id = cls.resolve_global_id(info, global_id) } to fn resolve_global_id in class DefaultGlobalIDType in file "graphene/relay/id_type.py" {
+                    replace { cls.from_global_id(global_id) } => { from_global_id(global_id) }
+                    add { return _type, _id }
+                }
+            }
+        }
+    }
+    step "The method `Node.from_global_id` only called the function of the same name in `graphql_relay`. The default type now calls that function directly. The import of `graphql_relay` moves to `id_type.py` with the code." {
+        file "graphene/relay/node.py" {
+            remove fn from_global_id in class Node
+            move { from graphql_relay import from_global_id, to_global_id } to file "graphene/relay/id_type.py"
+        }
+    }
+}
+
+step "The four ID type classes are public: users can import them from `graphene` and from `graphene.relay`." {
+    step "`graphene.relay` exports the four classes. Its `__all__` is now in alphabetical order, and no old name leaves it." {
+        file "graphene/relay/__init__.py" {
+            add { from .id_type import … }
+            add { "BaseGlobalIDType" }
+            add { "DefaultGlobalIDType" }
+            add { "SimpleGlobalIDType" }
+            add { "UUIDGlobalIDType" }
+            move { "GlobalID" } to after { "ConnectionField" }
+            move { "Node" } to before { "PageInfo" }
+            move { "is_node" } to after { "PageInfo" }
+        }
+    }
+    step "The top-level package `graphene` exports the same four classes. In its `__all__`, `UUID` now stands after `Union`, with no effect on users." {
+        file "graphene/__init__.py" {
+            in use ".relay" {
+                add { BaseGlobalIDType }
+                add { DefaultGlobalIDType }
+                add { SimpleGlobalIDType }
+                add { UUIDGlobalIDType }
+            }
+            add { "BaseGlobalIDType" }
+            add { "DefaultGlobalIDType" }
+            add { "SimpleGlobalIDType" }
+            add { "UUIDGlobalIDType" } before { "is_node" }
+            move { "UUID" } to after { "Union" }
+        }
+    }
+}
+
+step "New tests run schemas with the UUID, the simple, and custom ID types. The existing tests in `test_node.py` cover the default type. The new tests check the printed GraphQL types and the lookup of an object by its ID. Each lookup field names its object type, so no test uses a custom ID type with a plain `CustomNode.Field()`." {
+    step "With `UUIDGlobalIDType`, the interface and the object type print `id: UUID!`. A query with a UUID string as a variable finds the user and returns the same UUID." {
+        add file "graphene/relay/tests/test_custom_global_id.py"
+        file "graphene/relay/tests/test_custom_global_id.py" { add class TestUUIDGlobalID }
+    }
+    step "With `SimpleGlobalIDType`, the schema prints `id: ID!`, and a query finds the user by its plain string ID. The docstring of the schema test says that the types use UUIDs, but the test checks `ID!`." {
+        file "graphene/relay/tests/test_custom_global_id.py" { add class TestSimpleGlobalID }
+    }
+    step "A custom subclass of `BaseGlobalIDType` with `Int` gives `id: Int!`, and a query finds the user by the number 2. The docstring of the schema test also names UUIDs by mistake." {
+        file "graphene/relay/tests/test_custom_global_id.py" { add class TestCustomGlobalID }
+    }
+    step "An ID type without `to_global_id` can find the user, but a query for `id` gives one error at `user.id`. An ID type without `resolve_global_id` gives one error at `user`. The tests check the paths of the errors, not their type or text." {
+        file "graphene/relay/tests/test_custom_global_id.py" { add class TestIncompleteCustomGlobalID }
+    }
+}
+
+step "`test_node_good` now also checks that `is_node` returns `False` for a string, which is not a class. The code of `is_node` does not change." {
+    file "graphene/relay/tests/test_node.py" {
+        in fn test_node_good { add { assert not is_node("node") } }
+    }
+}
+
+step "`make help` now lists the `test` target, because the help text comes from `.PHONY` lines with a `##` comment. `make test` also runs when a file with the name `test` exists." {
+    file "Makefile" changed {
+        insert ".PHONY: test ## Run tests\n" before "test:\n"
+    }
+}
+
+step "The CI job uploads its coverage report as `graphene-coverage`. The old artifact name was `graphene-sqlalchemy-coverage`, the name of a different project." {
+    file ".github/workflows/tests.yml" changed "graphene-sqlalchemy-coverage" => "graphene-coverage"
+}

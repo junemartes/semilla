@@ -1,0 +1,325 @@
+step "`swarmplot` now spreads its points each time matplotlib draws the figure, not once during the call. The swarm therefore follows later changes of the axis limits, the scale, and the layout. Until the first draw, `get_offsets()` returns points on the center line of each swarm. No test changes the axes after the call and draws again." {
+    file "seaborn/categorical.py" {
+        in fn draw_swarmplot in class _SwarmPlotter {
+            step "Each scatter artist that has points gets its own `draw` method. It calls `Beeswarm`, the new class that computes the layout, and then the `draw` of the parent of the artist class. `center=center` binds the center of each swarm at definition time, so the loop does not give all artists the last center." {
+                add { beeswarm = Beeswarm(width=width, orient=self.orient) } before { for center, swarm in zip(centers, swarms): … }
+                comment "Update the position of each point" => ""
+                replace { self.swarm_points(ax,swarm, center, width, s, **kws) } => {
+                    def draw(points, renderer, *, center=center):
+                        beeswarm(points, center)
+                        super(points.__class__, points).draw(renderer)
+                    swarm.draw = draw.__get__(swarm)
+                }
+            }
+            step "The function no longer fixes the axis limits before it computes positions, because the draw uses the final limits. `annotate_axes` still sets the same categorical limits after the points are plotted. The call no longer turns off autoscale on the categorical axis, so an artist added later can change these limits. The value axis now relies on the normal autoscale of matplotlib." {
+                remove {
+                    if self.orient == "v":
+                        ax.set_xlim(-.5, len(self.plot_data) - .5)
+                    else:
+                        ax.set_ylim(-.5, len(self.plot_data) - .5)
+                }
+                remove { ax.autoscale_view(scalex=self.orient == "h", scaley=self.orient == "v") }
+            }
+        }
+    }
+}
+step "The points of each swarm artist now keep the order of the input data. Before, `swarmplot` sorted the values and their colors, so `get_offsets()` and `get_facecolors()` returned sorted rows. Code that relies on the sorted order of these arrays gets a different order." {
+    file "seaborn/categorical.py" {
+        in fn draw_swarmplot in class _SwarmPlotter {
+            rewrite {
+                # Sort the points for the beeswarm algorithm
+                sorter = np.argsort(swarm_data)
+                swarm_data = swarm_data[sorter]
+                point_colors = point_colors[sorter]
+            } => { }
+        }
+    }
+}
+step "The layout algorithm moves from `_SwarmPlotter` to the new class `Beeswarm` and uses one radius for each point instead of one diameter for all. An artist can thus have points of different sizes. Look twice at `could_overlap`: its early stop can miss an overlap when the sizes differ. No test lays out a full swarm with different sizes." {
+    file "seaborn/categorical.py" {
+        step "`Beeswarm` keeps the orientation, the width of a swarm, and the warning limit `warn_gutter_prop`. The limit was a fixed 5 % and is now a parameter with the same default. `swarmplot` does not expose it." {
+            add class Beeswarm
+        }
+        step "`swarm_points` becomes `__call__`, which first resets the points to the center line, so a second draw does not start from the result of the first. It reads the sizes and the line width from the artist, and more than one line width raises an error at draw time. It sorts a copy along the value axis and writes the results back in the input order. The value coordinates stay the original data, where the old code transformed them to pixels and back." {
+            move fn swarm_points in class _SwarmPlotter to class Beeswarm {
+                rename fn swarm_points => __call__
+                replace { (self, ax, points, center, width, s, **kws) } => { (self, points, center) }
+                doc fn swarm_points
+                replace {
+                    default_lw = mpl.rcParams["patch.linewidth"]
+                    lw = kws.get("linewidth", kws.get("lw", default_lw))
+                } => { ax = points.axes }
+                replace { d = (np.sqrt(s) + lw) * (dpi / 72) } => {
+                    # Get the original positions of the points
+                    orig_xy_data = points.get_offsets()
+
+                    # Reset the categorical positions to the center line
+                    cat_idx = 1 if self.orient == "h" else 0
+                    orig_xy_data[:, cat_idx] = center
+                }
+                replace { orig_xy = ax.transData.transform(points.get_offsets()) } => {
+                    orig_x_data, orig_y_data = orig_xy_data.T
+                    orig_xy = ax.transData.transform(orig_xy_data)
+                }
+                add { sizes = points.get_sizes() … orig_xyr = orig_xy[sorter] } after { if self.orient == "h": orig_xy = orig_xy[:, [1, 0]] }
+                replace {
+                    # Do the beeswarm in point coordinates
+                    new_xy = self.beeswarm(orig_xy, d)
+                } => {
+                    # Adjust points along the categorical axis to prevent overlaps
+                    new_xyr = np.empty_like(orig_xyr)
+                    new_xyr[sorter] = self.beeswarm(orig_xyr)
+                }
+                replace {
+                    if self.orient == "h":
+                        new_xy = new_xy[:, [1, 0]]
+                } => {
+                    if self.orient == "h":
+                        new_xy = new_xyr[:, [1, 0]]
+                    else:
+                        new_xy = new_xyr[:, :2]
+                }
+                rename new_x => new_x_data
+                rename new_y => new_y_data
+                replace {
+                    if self.orient == "v":
+                        self.add_gutters(new_x, center, width)
+                    else:
+                        self.add_gutters(new_y, center, width)
+                } => {
+                    if self.orient == "h":
+                        self.add_gutters(new_y_data, center)
+                    else:
+                        self.add_gutters(new_x_data, center)
+                }
+                replace { points.set_offsets(np.c_[new_x, new_y]) } => {
+                    if self.orient == "h":
+                        points.set_offsets(np.c_[orig_x_data, new_y_data])
+                    else:
+                        points.set_offsets(np.c_[new_x_data, orig_y_data])
+                }
+            }
+        }
+        step "`beeswarm` places the points one after the other as before, now on rows of x, y, and radius. The swarm is an array that grows by one row for each point, not a list." {
+            move fn beeswarm in class _SwarmPlotter to class Beeswarm {
+                replace { (self, orig_xy, d) } => { (self, orig_xyr) }
+                comment "In this method" => "# In this method, `x` is always the categorical axis\n# Center of the swarm, in point coordinates"
+                replace { midline = orig_xy[0, 0] } => { midline = orig_xyr[0, 0] }
+                replace { swarm = [orig_xy[0]] } => { swarm = np.atleast_2d(orig_xyr[0]) }
+                replace { orig_xy[1:] } => { orig_xyr[1:] }
+                rename xy_i => xyr_i
+                replace { self.could_overlap($a, swarm, d) } => { self.could_overlap($a, swarm) }
+                replace { self.position_candidates($a, neighbors, d) } => { self.position_candidates($a, neighbors) }
+                text "neighbours" => "neighbors"
+                rename new_xy_i => new_xyr_i
+                replace { self.first_non_overlapping_candidate(candidates, neighbors, d) } => { self.first_non_overlapping_candidate(candidates, neighbors) }
+                replace { swarm.append($a) } => { swarm = np.vstack([swarm, $a]) }
+                replace { np.array(swarm) } => { swarm }
+            }
+        }
+        step "`could_overlap` compares the distance on the value axis with the sum of the two radii. It still walks back through the sorted swarm and stops at the first point that is too far. With one size this is correct. With different sizes, a small near point can stop the search before a large point that is farther away, and that overlap stays." {
+            in fn could_overlap in class _SwarmPlotter {
+                replace {
+                    """Return a list of all swarm points that could overlap with target.
+
+                    Assumes that swarm is a sorted list of all points below xy_i.
+                    """
+                } => {
+                    """Return a list of all swarm points that could overlap with target."""
+                }
+            }
+            move fn could_overlap in class _SwarmPlotter to class Beeswarm {
+                replace { (self, $a, swarm, d) } => { (self, $a, swarm) }
+                rename xy_i => xyr_i
+                rename xy_j => xyr_j
+                add comment "# Because we work backwards through the swarm and can short-circuit,\n# the for-loop is faster than vectorization" before { _, y_i = xy_i }
+                replace { _, y_i = $a } => { _, y_i, r_i = $a }
+                replace { _, y_j = $a } => { _, y_j, r_j = $a }
+                replace { ($a) < d } => { ($a) < (r_i + r_j) }
+                replace { np.array(list(reversed(neighbors))) } => { np.array(neighbors)[::-1] }
+            }
+        }
+        step "`position_candidates` offers the original place and one place on each side of each neighbor. The side distance now comes from the sum of the two radii, still with 5 % extra. Each candidate carries the radius of the point." {
+            move fn position_candidates in class _SwarmPlotter to class Beeswarm {
+                replace { (self, $a, neighbors, d) } => { (self, $a, neighbors) }
+                doc fn position_candidates
+                rename xy_i => xyr_i
+                replace { x_i, y_i = $a } => { x_i, y_i, r_i = $a }
+                replace { x_j, y_j } => { x_j, y_j, r_j }
+                replace { d ** 2 } => { (r_i + r_j) ** 2 }
+                replace { (x_j - dx, y_i) } => { (x_j - dx, y_i, r_i) }
+                replace { (x_j + dx, y_i) } => { (x_j + dx, y_i, r_i) }
+            }
+        }
+        step "`first_non_overlapping_candidate` accepts a candidate when its distance to each neighbor is at least the sum of the two radii. When no candidate fits, it raises `RuntimeError` instead of a plain `Exception`, with the same message." {
+            move fn first_non_overlapping_candidate in class _SwarmPlotter to class Beeswarm {
+                replace { (self, candidates, neighbors, d) } => { (self, candidates, neighbors) }
+                doc fn first_non_overlapping_candidate
+                comment "IF we have no" => "# If we have no neighbors, all candidates are good."
+                rename xy_i => xyr_i
+                replace { d_square = d ** 2 } => { neighbors_r = neighbors[:, 2] }
+                replace { x_i, y_i = $a } => { x_i, y_i, r_i = $a }
+                rewrite { np.power($a, 2.0) } => { np.square($a) }
+                add { sep_needed = np.square(neighbors_r + r_i) } after { sq_distances = … }
+                comment "good candidate does not" => "# Good candidate does not overlap any of neighbors which means that\n# squared distance between candidate and any of the neighbors has\n# to be at least square of the summed radii"
+                replace { sq_distances >= d_square } => { sq_distances >= sep_needed }
+                replace {
+                    # If `position_candidates` works well
+                    # this should never happen
+                    raise Exception('No non-overlapping candidates found. '
+                                    'This should not happen.')
+                } => {
+                    raise RuntimeError(
+                        "No non-overlapping candidates found. This should not happen."
+                    )
+                }
+            }
+        }
+        step "`add_gutters` still clips points at the edges of the swarm width and warns when more than the limit are clipped. It now runs at draw time. Each draw therefore issues the `UserWarning` for each swarm with too many clipped points. The `swarmplot` call itself no longer issues it." {
+            move fn add_gutters in class _SwarmPlotter to class Beeswarm {
+                replace { (self, points, center, width) } => { (self, points, center) }
+                replace { width / 2 } => { self.width / 2 }
+                replace { gutter_prop > .05 } => { gutter_prop > self.warn_gutter_prop }
+            }
+        }
+    }
+}
+step "The mask that keeps only the points with a level in `hue_names` now comes from `np.in1d` instead of a Python loop. It selects the same points when all hue levels have one type. The old comment avoided `np.in1d` because of old NumPy versions." {
+    file "seaborn/categorical.py" {
+        in fn draw_swarmplot in class _SwarmPlotter {
+            replace {
+                hue_mask = np.array([h in self.hue_names
+                                     for h in self.plot_hues[i]], bool)
+            } => { hue_mask = np.in1d(self.plot_hues[i], self.hue_names) }
+            comment "Broken on older numpys" => ""
+        }
+    }
+}
+step "The plot tests now draw the figure before they check positions, and they expect the values in the input order. The old checks of the point colors and of data with an unaligned index have no replacement for `swarmplot`." {
+    file "seaborn/tests/test_categorical.py" {
+        step "The test module imports `Beeswarm`, `swarmplot`, `assert_array_less`, and `warnings` for the new tests." {
+            add { import warnings }
+            in use numpy.testing { add { assert_array_less } after { assert_array_almost_equal } }
+            in use "..categorical" {
+                add { Beeswarm } after { _CategoricalPlotterNew }
+                add { swarmplot } after { stripplot }
+            }
+        }
+        step "`TestSwarmPlot` replaces `TestSwarmPlotter` and uses the shared `long_df` fixture, not `CategoricalFixture`. The old tests for vertical, horizontal, nested, and dodged plots go. They compared sorted values and point colors, and `test_unaligned_index` compared plots of permuted data." {
+            rename class TestSwarmPlotter => TestSwarmPlot
+            in class TestSwarmPlotter {
+                remove { (CategoricalFixture) }
+                remove field default_kws
+                remove fn test_swarmplot_vertical
+                remove fn test_swarmplot_horizontal
+                remove fn test_dodge_nested_swarmplot_vertical
+                remove fn test_dodge_nested_swarmplot_horizontal
+                remove fn test_nested_swarmplot_vertical
+                remove fn test_nested_swarmplot_horizontal
+                remove fn test_unaligned_index unlike fn test_unaligned_index: "the similar tests of the same name check other plot functions and stay; the one for swarmplot is really removed"
+            }
+        }
+        step "`test_positions` is a copy of the `stripplot` test. It checks that the values keep the input order and that each swarm is at most 0.8 wide. The two cases with a date as the category are marked as expected failures. The second mark misspells `strict` as `struct`, so an unexpected pass there does not fail the run." {
+            copy { def test_positions(self, long_df, variables, orient): … } to before { def test_swarmplot_vertical(self): … } {
+                replace { ({"cat": "d", "val": "y", "hue": None}, None) } => {
+                    pytest.param(
+                        {"cat": "d", "val": "y", "hue": None}, None,
+                        marks=pytest.mark.xfail(strict=True),
+                    )
+                }
+                replace { ({"val": "y", "cat": "d", "hue": None}, None) } => {
+                    pytest.param(
+                        {"val": "y", "cat": "d", "hue": None}, None,
+                        marks=pytest.mark.xfail(struct=True),
+                    )
+                }
+                replace { stripplot($..a, jitter=False) } => { swarmplot($..a) }
+                wrap { _draw_figure(ax.figure) } => {
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")  # Ignore gutter warnings
+                        …
+                }
+                replace { assert_array_equal(cat_points, np.full(len(cat_points), i)) } => { assert 0 <= np.ptp(cat_points) <= .8 }
+            }
+        }
+        step "`test_positions_dodged`, also copied from the `stripplot` tests, checks the same order for each hue level with `dodge=True`. It also checks that a swarm stays in its share of the width and that its median is at the center of that share." {
+            copy { def test_positions_dodged(self, long_df, variables): … } to after { def test_nested_swarmplot_horizontal(self): … } {
+                replace { stripplot($..a, jitter=False) } => { swarmplot($..a) }
+                replace { cat_vals = $a } => {
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")  # Ignore gutter warnings
+                        _draw_figure(ax.figure)
+                    cat_vals = $a
+                }
+                replace { n_hue = $a } => {
+                    width = .8
+                    n_hue = $a
+                }
+                replace { np.linspace(0, .8, n_hue + 1) } => { np.linspace(0, width, n_hue + 1) }
+                replace { cat_points = points[var_names.index(cat_var)] } => { cat_points = np.asarray(points[var_names.index(cat_var)]) }
+                replace { val_points = points[var_names.index(val_var)] } => { val_points = np.asarray(points[var_names.index(val_var)]) }
+                replace {
+                    expected = np.full(len(cat_points), i + offsets[j])
+                    assert_array_almost_equal(cat_points, expected)
+                } => {
+                    assert 0 <= np.ptp(cat_points) <= (width / n_hue)
+                    assert np.median(cat_points) == approx(i + offsets[j])
+                }
+            }
+        }
+        step "The unit tests of the algorithm move to `TestBeeswarm`. All but the gutter test now pass a radius with each point. Only `test_could_overlap` uses points with different radii." {
+            add class TestBeeswarm
+            step "`test_could_overlap` expects only the point that is nearer on the value axis than the sum of the two radii. The point at y = 0.1 has the smaller radius 0.2 and is left out." {
+                move fn test_could_overlap in class TestSwarmPlotter to class TestBeeswarm {
+                    replace { cat._SwarmPlotter(**self.default_kws) } => { Beeswarm() }
+                    replace { p.could_overlap((1, 1), [(0, 0), (1, .5), (.5, .5)], 1) } => {
+                        p.could_overlap((1, 1, .5), [(0, 0, .5), (1, .1, .2), (.5, .5, .5)])
+                    }
+                    replace { npt.assert_array_equal(neighbors, [(1, .5), (.5, .5)]) } => { assert_array_equal(neighbors, [(.5, .5, .5)]) }
+                }
+            }
+            step "The two candidate tests keep their positions and expected results. A radius of 0.5 for each point replaces the common diameter of 1." {
+                move fn test_position_candidates in class TestSwarmPlotter to class TestBeeswarm {
+                    replace { cat._SwarmPlotter(**self.default_kws) } => { Beeswarm() }
+                    replace { xy_i = (0, 1) } => { xy_i = (0, 1, .5) }
+                    replace { [(0, 1), (0, 1.5)] } => { [(0, 1, .5), (0, 1.5, .5)] }
+                    replace { p.position_candidates(xy_i, neighbors, 1) } => { p.position_candidates(xy_i, neighbors) }
+                    replace { npt.assert_array_equal } => { assert_array_equal }
+                    replace { [(0, 1), (-dx1, 1), (dx1, 1), (dx2, 1), (-dx2, 1)] } => { [(0, 1, .5), (-dx1, 1, .5), (dx1, 1, .5), (dx2, 1, .5), (-dx2, 1, .5)] }
+                }
+                move fn test_find_first_non_overlapping_candidate in class TestSwarmPlotter to class TestBeeswarm {
+                    replace { cat._SwarmPlotter(**self.default_kws) } => { Beeswarm() }
+                    replace { [(.5, 1), (1, 1), (1.5, 1)] } => { [(.5, 1, .5), (1, 1, .5), (1.5, 1, .5)] }
+                    replace { [(0, 1)] } => { [(0, 1, .5)] }
+                    replace { p.first_non_overlapping_candidate(candidates, neighbors, 1) } => { p.first_non_overlapping_candidate(candidates, neighbors) }
+                    replace { npt.assert_array_equal(first, (1, 1)) } => { assert_array_equal(first, (1, 1, .5)) }
+                }
+            }
+            step "`test_beeswarm` checks that the values stay and that all points are more than `d` apart. It now passes `d` as the radius, so the algorithm needs a distance of `2 * d` and the check is weaker than that." {
+                move fn test_beeswarm in class TestSwarmPlotter to class TestBeeswarm {
+                    replace { (self) } => { (self, long_df) }
+                    replace { cat._SwarmPlotter(**self.default_kws) } => { Beeswarm() }
+                    add { data = long_df["y"] } before { d = self.y.diff().mean() * 1.5 }
+                    rewrite { self.y } => { data }
+                    add { r = np.full_like(y, d) } after { y = np.sort(self.y) }
+                    replace { orig_xy = np.c_[x, y] } => { orig_xyr = np.c_[x, y, r] }
+                    replace { p.beeswarm(orig_xy, d) } => { p.beeswarm(orig_xyr)[:, :2] }
+                    replace { npt.assert_array_less } => { assert_array_less }
+                    replace { npt.assert_array_equal } => { assert_array_equal }
+                }
+            }
+            step "`test_add_gutters` sets the width in the constructor and keeps the clipped positions and the 50 % warning." {
+                move fn test_add_gutters in class TestSwarmPlotter to class TestBeeswarm {
+                    replace { cat._SwarmPlotter(**self.default_kws) } => { Beeswarm(width=1) }
+                    rewrite { p.add_gutters($a, $b, 1) } => { p.add_gutters($a, $b) }
+                    rewrite { assert np.array_equal($a, $b) } => { assert_array_equal($a, $b) }
+                }
+            }
+        }
+    }
+}
+step "The release notes for v0.12.0 announce the layout at draw time and the unsorted order of the points. They do not mention points of different sizes." {
+    file "doc/releases/v0.12.0.txt" changed {
+        insert "  - In :func:`swarmplot`, the points are now swarmed at draw time, meaning that the plot will adapt to further changes in axes scaling or tweaks to the plot layout (:pr:`2443`).\n\n  - In :func:`swarmplot`, the order of the points in each swarm now matches the order in the original dataset; previously they were sorted. This affects only the underlying data stored in the matplotlib artist, not the visual representation (:pr:`2443`).\n\n\n" before "- Made `scipy` an optional"
+    }
+}

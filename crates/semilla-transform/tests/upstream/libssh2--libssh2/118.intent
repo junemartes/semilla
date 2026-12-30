@@ -1,0 +1,143 @@
+step "On OS/400, the Diffie-Hellman key exchange now uses the system crypto library Qc3 directly. Before, the backend emulated the modular exponentiation with an RSA encryption. The message says that the CVE-2016-0787 fixes broke this backend. Look twice at the buffer size in the shared-secret function." {
+    step "The Diffie-Hellman context on OS/400 is an 8-byte Qc3 token. The private key stays inside Qc3, and libssh2 never sees its value." {
+        file "src/os400qc3.h" {
+            add { typedef struct { char token[8]; } _libssh2_os400qc3_dh_ctx; }
+        }
+    }
+    step "`_libssh2_os400qc3_dh_init` sets the token to zero, which means that no Qc3 context exists yet." {
+        file "src/os400qc3.c" {
+            add comment "/*******************************************************************\n *\n * OS/400 QC3 crypto-library backend: Diffie-Hellman support.\n *\n *******************************************************************/" after { int _libssh2_rsa_new(…) { … } }
+            add fn _libssh2_os400qc3_dh_init
+        }
+    }
+    step "`_libssh2_os400qc3_dh_key_pair` encodes `p` and `g` as a PKCS#3 structure and lets Qc3 generate the key pair. It returns the public key in `public`. It returns -1 when an allocation or the Qc3 call fails. It ignores `group_order`, so the caller no longer controls the size of the private key on OS/400." {
+        file "src/os400qc3.c" {
+            add { #include <qc3dh.h> }
+            add { static unsigned char OID_dhKeyAgreement[] = …; }
+            add fn _libssh2_os400qc3_dh_key_pair unlike { set_EC_length ( errcode , sizeof errcode … ) }: "each Qc3 call prepares its own error structure; no exponentiation code moves here"
+        }
+    }
+    step "`_libssh2_os400qc3_dh_secret` computes the shared secret from the token and the public value `f` of the server. It returns -1 when Qc3 reports an error. The result buffer has the byte length of `f`, but the code tells Qc3 that it has the length of `p`. When `f` is shorter than `p`, Qc3 can write past the end of this stack buffer." {
+        file "src/os400qc3.c" {
+            add fn _libssh2_os400qc3_dh_secret unlike { set_EC_length ( errcode , sizeof errcode … ) }: "each Qc3 call prepares its own error structure; no exponentiation code moves here"
+        }
+    }
+    step "`_libssh2_os400qc3_dh_dtor` destroys the Qc3 context and clears the token. It does nothing when the token is zero, so a second call is safe." {
+        file "src/os400qc3.c" {
+            add fn _libssh2_os400qc3_dh_dtor
+        }
+    }
+    step "These macros connect the generic `libssh2_dh_*` names to the OS/400 functions. The definition of `libssh2_dh_key_pair` also turns off the generic code in `kex.c`." {
+        file "src/os400qc3.h" {
+            add macro _libssh2_dh_ctx
+            add macro libssh2_dh_init
+            add macro libssh2_dh_key_pair
+            add macro libssh2_dh_secret
+            add macro libssh2_dh_dtor
+        }
+    }
+    step "The header declares the four OS/400 functions, because `kex.c` calls them through the macros." {
+        file "src/os400qc3.h" {
+            add { extern void _libssh2_os400qc3_dh_init(_libssh2_dh_ctx *dhctx); }
+            add { extern int _libssh2_os400qc3_dh_key_pair(_libssh2_dh_ctx *dhctx, _libssh2_bn *public, _libssh2_bn *g, _libssh2_bn *p, int group_order); } unlike fn _libssh2_os400qc3_bn_mod_exp: "it generates a key pair into a context; it is not an exponentiation"
+            add { extern int _libssh2_os400qc3_dh_secret(_libssh2_dh_ctx *dhctx, _libssh2_bn *secret, _libssh2_bn *f, _libssh2_bn *p); } unlike fn _libssh2_os400qc3_bn_mod_exp: "it takes the private key from an opaque context, not as a number"
+            add { extern void _libssh2_os400qc3_dh_dtor(_libssh2_dh_ctx *dhctx); }
+        }
+    }
+}
+
+step "The SHA-1 and SHA-256 key exchanges now call four `libssh2_dh_*` operations, which a crypto backend can replace. OpenSSL, libgcrypt, and WinCNG keep the same computation through generic functions. The mbedTLS backend gets no `_libssh2_dh_ctx` definition, so a build with mbedTLS fails to compile. The message claims a successful test with all backends except WinCNG." {
+    step "When a backend does not define `libssh2_dh_key_pair`, these generic functions do the old computation. The private key is a random big number of `group_order * 8 - 1` bits. The key pair and secret functions always return 0, so they hide a failure of the big number calls." {
+        file "src/kex.c" {
+            add comment "/*\n * Generic Diffie-Hellman computation support.\n *\n * DH context should be a _libssh2_bn *.\n */" after { #define LIBSSH2_KEX_METHOD_DIFFIE_HELLMAN_SHA256_HASH(value, reqlen, version) … }
+            add { #ifndef libssh2_dh_key_pair } after { #define LIBSSH2_KEX_METHOD_DIFFIE_HELLMAN_SHA256_HASH(value, reqlen, version) … }
+            add fn libssh2_dh_init
+            add fn libssh2_dh_key_pair
+            add fn libssh2_dh_secret
+            add fn libssh2_dh_dtor
+            add { #endif } before { static int diffie_hellman_sha1(…) { … } }
+        }
+    }
+    step "Both key exchange functions create, use, and release the private key `x` only through the new operations. They ignore the return values of `libssh2_dh_key_pair` and `libssh2_dh_secret`. When Qc3 fails on OS/400, the exchange continues with an empty public key or an empty secret." {
+        file "src/kex.c" {
+            rewrite { exchange_state->x = _libssh2_bn_init(); } => { libssh2_dh_init(&exchange_state->x); }
+            rewrite { _libssh2_bn_rand(exchange_state->x, group_order * 8 - 1, 0, -1); _libssh2_bn_mod_exp(exchange_state->e, g, exchange_state->x, p, exchange_state->ctx); } => { libssh2_dh_key_pair(&exchange_state->x, exchange_state->e, g, p, group_order, exchange_state->ctx); }
+            rewrite { _libssh2_bn_mod_exp(exchange_state->k, exchange_state->f, exchange_state->x, p, exchange_state->ctx); } => { libssh2_dh_secret(&exchange_state->x, exchange_state->k, exchange_state->f, p, exchange_state->ctx); }
+            rewrite { _libssh2_bn_free(exchange_state->x) } => { libssh2_dh_dtor(&exchange_state->x) }
+            rewrite { exchange_state->x = NULL; } => { }
+            comment "Random from client" => ""
+        }
+    }
+    step "The private key `x` in the key exchange state now has the type `_libssh2_dh_ctx`, which each backend must define. OpenSSL, libgcrypt, and WinCNG define it as `_libssh2_bn *`, the old type of the field." {
+        file "src/libssh2_priv.h" { replace { _libssh2_bn *x; } => { _libssh2_dh_ctx x; } }
+        file "src/openssl.h", "src/libgcrypt.h", "src/wincng.h" { add macro _libssh2_dh_ctx }
+    }
+}
+
+step "The OS/400 backend loses the big number code that only the emulated key exchange used. The static helper `_libssh2_bn_from_bn` stays, but nothing calls it now." {
+    step "The RSA-based modular exponentiation goes away with its shift, swap, and subtract helpers. Its macro and its prototype go too." {
+        file "src/os400qc3.c" {
+            remove fn _libssh2_bn_lshift
+            remove fn _libssh2_bn_rshift
+            remove fn _libssh2_bn_swap
+            remove fn _libssh2_bn_subtract
+            remove fn _libssh2_os400qc3_bn_mod_exp
+        }
+        file "src/os400qc3.h" {
+            remove macro _libssh2_bn_mod_exp unlike macro _libssh2_bn_mod_exp: "the similar macro is the one of the libgcrypt backend, which stays as it was"
+            remove { extern int _libssh2_os400qc3_bn_mod_exp(_libssh2_bn *r, _libssh2_bn *a, _libssh2_bn *p, _libssh2_bn *m); }
+        }
+    }
+    step "The backend no longer has `_libssh2_bn_rand`, because Qc3 now generates the private key." {
+        file "src/os400qc3.c" { remove fn _libssh2_bn_rand }
+        file "src/os400qc3.h" { remove { extern int _libssh2_bn_rand(_libssh2_bn *bn, int bits, int top, int bottom); } }
+    }
+}
+
+step "The OS/400 build script changes two compilation settings. The message explains neither of them." {
+    step "The default target release rises from V5R3M0 to V6R1M0. The default build no longer targets systems older than V6R1M0." {
+        file "os400/initscript.sh" changed "'V5R3M0'" => "'V6R1M0'"
+    }
+    step "Each C module now compiles with `FLAG(10)`, which sets the lowest severity of the compiler messages in the output." {
+        file "os400/initscript.sh" changed "LOCALETYPE(*LOCALE)" => "LOCALETYPE(*LOCALE) FLAG(10)"
+    }
+}
+
+step "`docs/HACKING.CRYPTO`, the guide for authors of a crypto backend, now describes the Diffie-Hellman operations." {
+    step "The new section 5 says that a backend must always define `_libssh2_dh_ctx`. The other symbols apply only when the backend defines `libssh2_dh_key_pair` as a macro. Otherwise the context must be `_libssh2_bn *`, and libssh2 uses the big number functions." {
+        file "docs/HACKING.CRYPTO" changed {
+            insert "5) Diffie-Hellman support.\nIf the crypto-library supports opaque Diffie-Hellman computations, symbol\n`libssh2_dh_key_pair' should be #defined as described below and the rest of\nthis section applies.\nElse, the Diffie-Hellman context MUST be defined as `_libssh2_bn *' and\nthe computation is emulated via calls to _libssh2_bn_rand() and\n_libssh2_bn_mod_exp(): all other symbols in this section are unused in this\ncase.\n\n5.1) Diffie-Hellman context.\n_libssh2_dh_ctx\nType of a Diffie-Hellman computation context.\nMust always be defined.\n\n5.2) Diffie-Hellman computation procedures.\nvoid libssh2_dh_init(_libssh2_dh_ctx *dhctx);\nInitializes the Diffie-Hellman context at `dhctx'. No effective context\ncreation needed here.\n\nint libssh2_dh_key_pair(_libssh2_dh_ctx *dhctx, _libssh2_bn *public,\n                        _libssh2_bn *g, _libssh2_bn *p, int group_order,\n                        _libssh2_bn_ctx *bnctx);\nGenerates a Diffie-Hellman key pair using base `g', prime `p' and the given\n`group_order'. Can use the given big number context `bnctx' if needed.\nThe private key is stored as opaque in the Diffie-Hellman context `*dhctx' and\nthe public key is returned in `public'.\n0 is returned upon success, else -1.\nIf defined, this procedure MUST be implemented as a #define'd macro.\n\nint libssh2_dh_secret(_libssh2_dh_ctx *dhctx, _libssh2_bn *secret,\n                      _libssh2_bn *f, _libssh2_bn *p, _libssh2_bn_ctx * bnctx)\nComputes the Diffie-Hellman secret from the previouly created context `*dhctx',\nthe public key `f' from the other party and the same prime `p' used at\ncontext creation. The result is stored in `secret'.\n0 is returned upon success, else -1.\n\nvoid libssh2_dh_dtor(_libssh2_dh_ctx *dhctx)\nDestroys Diffie-Hellman context at `dhctx' and resets its storage.\n\n\n" before "5) Big numbers.\n"
+        }
+    }
+    step "The guide now says that `_libssh2_bn_rand` and `_libssh2_bn_mod_exp` are only needed when the backend has no Diffie-Hellman support of its own." {
+        file "docs/HACKING.CRYPTO" changed {
+            insert "This procedure is only needed if no specific Diffie-Hellman support is provided.\n" after "the number will be odd.\n"
+            insert "This procedure is only needed if no specific Diffie-Hellman support is provided.\n" after "stores the result into r (r=a^p % m).\nMay use the given context.\n"
+        }
+    }
+    step "The sections after the new one move up by one number: big numbers to 6, private keys to 7, and miscellaneous to 8." {
+        file "docs/HACKING.CRYPTO" changed {
+            replace "5) Big numbers." => "6) Big numbers."
+            replace "5.1) Computation contexts." => "6.1) Computation contexts."
+            replace "5.2) Computation support." => "6.2) Computation support."
+            replace "6) Private key algorithms." => "7) Private key algorithms."
+            replace "6.1) RSA" => "7.1) RSA"
+            replace "6.2) DSA" => "7.2) DSA"
+            replace "7) Miscellaneous" => "8) Miscellaneous"
+        }
+    }
+    step "Small corrections in the older text: two places write SHA-1 with its hyphen, and one heading loses a capital letter. The `libssh2_sha1_final` prototype now uses `SHA_DIGEST_LEN`. This is still not the real constant, which is `SHA_DIGEST_LENGTH`." {
+        file "docs/HACKING.CRYPTO" changed {
+            replace "Type of an SHA1 computation" => "Type of an SHA-1 computation"
+            replace "output[SHA1_DIGEST_LEN]" => "output[SHA_DIGEST_LEN]"
+            replace "4) Bidirectional Key ciphers." => "4) Bidirectional key ciphers."
+            replace "using an SHA1 hash" => "using an SHA-1 hash"
+        }
+    }
+}
+
+step "The copyright years of the two OS/400 backend files now include 2016." {
+    file "src/os400qc3.c", "src/os400qc3.h" {
+        text "(C) 2015 Patrick" => "(C) 2015-2016 Patrick"
+    }
+}

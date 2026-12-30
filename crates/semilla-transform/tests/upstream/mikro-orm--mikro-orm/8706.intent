@@ -1,0 +1,331 @@
+step "To be faster, `toObject()` and `serialize()` now compute the property order, default visibility and output names once per entity type. Before, they computed them again for each entity instance. For normal use the output stays the same. A direct change such as `prop.hidden = true` can now stay without effect until `meta.sync()` runs." {
+    step "`getPlan` returns the `SerializationPlan` of an entity type: its primary keys, its other properties and the names visible by default. If a non-composite key has a `serializedPrimaryKey`, that property takes the place of the primary keys. `getPlan` caches the plan per metadata object and builds a new one when `meta.props` is a different array. `meta.sync()` always creates a new array. The flag `scalar` of a `PlanEntry` marks a scalar property with no serializer, getter or accessor." {
+        file "packages/core/src/serialization/SerializationPlan.ts" {
+            add interface PlanEntry
+            add interface SerializationPlan
+            add const plans
+            add fn getPlan unlike { meta . serializedPrimaryKey & & ! }: "the choice of the primary keys was in both serializers; it is now once in the plan"
+        }
+    }
+    step "`toObject()` loops over the plan: first the primary keys, then the other properties. An entity that is not initialized but has a primary key still gives only its primary keys. The loop now tests whether the entity has a property when it reaches that property. Before, it collected all properties first, so a property that a serializer adds during the loop can now appear in the output." {
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            in fn toObject {
+                replace {
+                    const pks = meta.serializedPrimaryKey && !meta.compositePK ? [meta.serializedPrimaryKey] : meta.primaryKeys;
+                    const props: EntityProperty<Entity>[] = [];
+                    for (const pk of pks) {
+                        if (meta.properties[pk]) {
+                            props.push(meta.properties[pk]);
+                        }
+                    }
+                    // own keys that are not entity properties are never visible, so only the metadata properties are collected
+                    if ($complete) {
+                        for (const prop of meta.props) {
+                            if ((Object.prototype.propertyIsEnumerable.call(entity, prop.name) || (prop.getter && prop.accessor === prop.name)) && !pks.includes(prop.name)) {
+                                props.push(prop);
+                            }
+                        }
+                    }
+                } => {
+                    const plan = getPlan(meta);
+                    const pkCount = plan.pks.length;
+                    // own keys that are not entity properties are never visible, so only the metadata properties are iterated
+                    const total = $complete ? pkCount + plan.rest.length : pkCount;
+                }
+                replace {
+                    for (const property of props) {
+                        const prop = property.name;
+                        $..body
+                    }
+                } => {
+                    for (let i = 0; i < total; i++) {
+                        const entry = i < pkCount ? plan.pks[i] : plan.rest[i - pkCount];
+                        const property = entry.prop;
+                        const prop = property.name;
+                        if (i >= pkCount && !Object.prototype.propertyIsEnumerable.call(entity, prop) && !(property.getter && property.accessor === prop)) {
+                            continue;
+                        }
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+    step "`toObject()` reads the default visibility and the output key from the plan entry. It tests `ignoreFields` only when that list is not empty. Raw mode still skips both visibility tests and uses the property name as key. `isVisible`, which filters related entities and the keys of references, now looks up the name in the plan." {
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            in fn toObject {
+                add { const checkIgnored = ignoreFields.length > 0; }
+                replace { !isPropertyVisible(property, ignoreFields) } => { (!entry.visible || (checkIgnored && ignoreFields.includes(prop as Ignored))) }
+                replace { ret[this.propertyName(meta, property, raw)] = val; } => { ret[raw ? prop : entry.key] = val; }
+            }
+            in fn isVisible {
+                replace {
+                    const prop = meta.properties[propName];
+                    return !!prop && isPropertyVisible(prop);
+                } => { return getPlan(meta).visible.has(propName); }
+            }
+        }
+    }
+    step "`serialize()` takes the property order from the same plan and no longer collects the names in a `Set`. It tests for own properties during the output, as `toObject()` does. An entity that is not initialized but has a primary key still gives only its primary keys." {
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            in fn serialize in class EntitySerializer {
+                replace {
+                    const props = new Set<EntityKey<T>>();
+                    if (meta.serializedPrimaryKey && !meta.compositePK) {
+                        props.add(meta.serializedPrimaryKey);
+                    } else {
+                        meta.primaryKeys.forEach(pk => props.add(pk));
+                    }
+                    if ($complete) {
+                        for (const prop of meta.props) {
+                            if (Object.prototype.propertyIsEnumerable.call(entity, prop.name) || (prop.getter && prop.accessor === prop.name)) {
+                                props.add(prop.name);
+                            }
+                        }
+                        for (const key of Object.keys(entity) as EntityKey<T>[]) {
+                            if (!meta.properties[key as EntityKey]) {
+                                props.add(key);
+                            }
+                        }
+                    }
+                } => {
+                    const plan = getPlan(meta);
+                    const visibility = this.getVisibility(meta, plan, options);
+                    const pkCount = plan.pks.length;
+                    const complete = $complete;
+                    const total = complete ? pkCount + plan.rest.length : pkCount;
+                }
+            }
+        }
+    }
+    step "In `serialize()`, one loop uses the plan, and a second loop handles own keys that are not entity properties. Such keys still come after the plan entries, and they still appear only when `populate` names them. The old loop body becomes `serializeProperty`, which both loops call with the output key. The cycle check, the `skipNull` handling and the error for a raw SQL fragment stay the same." {
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            in fn serialize in class EntitySerializer {
+                move { for (const prop of props) { … } } => {
+                    for (let i = 0; i < total; i++) {
+                        const entry = i < pkCount ? plan.pks[i] : plan.rest[i - pkCount];
+                        const prop = entry.prop.name;
+                        if (i >= pkCount && !Object.prototype.propertyIsEnumerable.call(entity, prop) && !(entry.prop.getter && entry.prop.accessor === prop)) {
+                            continue;
+                        }
+                        if (visibility ? visibility[i] : entry.visible) {
+                            this.serializeProperty(ret, entity, wrapped, root, visited, options, prop, entry.key, entry.scalar);
+                        }
+                    }
+                    if (complete) {
+                        for (const key of Object.keys(entity) as EntityKey<T>[]) {
+                            if (!meta.properties[key] && isVisible(meta, key, options)) {
+                                this.serializeProperty(ret, entity, wrapped, root, visited, options, key, key, false);
+                            }
+                        }
+                    }
+                } to fn serializeProperty in class EntitySerializer {
+                    replace {
+                        for (const prop of props) {
+                            if (!isVisible<T>(meta, prop, options)) {
+                                continue;
+                            }
+                            $..body
+                        }
+                    } => {
+                        const meta = wrapped.__meta;
+                        $..body
+                    }
+                    in stmt { if (cycle && visited) { … } } { replace { continue; } => { return; } }
+                    replace { const visible = $shown; if (visible) { ret[this.propertyName(meta, prop)] = $value; } } => { if ($shown) { ret[key] = $value; } }
+                } unlike { Object . keys ( entity ) }: "the old loop only collected the names; the new loop writes the values"
+            }
+            add { IWrappedEntityInternal } after { IPrimaryKey }
+        }
+    }
+}
+
+step "`serialize()` computes the visibility that depends on the options once per entity type and options object. Before, it called `isVisible` for each property of each entity. Child options objects are cached per property, so each nested level has its own result. This path reads the current `prop.hidden`, so a direct change can take effect here without `meta.sync()`, unlike on the default path." {
+    file "packages/core/src/serialization/EntitySerializer.ts" {
+        step "`getVisibility` returns `undefined` without `groups`, `includeHidden`, an array `populate`, or a non-empty `fields` or `exclude`. The loop then uses the default visibility of the plan. Otherwise `getVisibility` returns one boolean per plan entry, with the primary keys first." {
+            add fn getVisibility
+            in interface PreparedOptions { add { visibility?: Map<SerializationPlan<any>, boolean[]>; } }
+        }
+        step "`isVisible` uses the shared visibility rules for its last test. `includeHidden` still shows hidden properties. It still does not show a property with the prefix `_`, unless that property is a primary key or has an accessor." {
+            in fn isVisible {
+                replace {
+                    const visible = prop && !(prop.hidden && !options.includeHidden);
+                    const prefixed = prop && !prop.primary && !prop.accessor && propName.startsWith('_'); // ignore prefixed properties, if it's not a PK
+                    return visible && !prefixed;
+                } => { return !!prop && (options.includeHidden ? !isPrefixed(prop) : isPropertyVisible(prop)); }
+            }
+        }
+    }
+}
+
+step "Plain values of `scalar` plan entries skip the checks for getters, serializers, collections, entities, scalar references and embeddables. The result is the same. The flag `scalar` excludes properties with a serializer and embeddables, and a plain value cannot match the other checks. A scalar property that holds an entity, a function or another object still uses `processProperty`." {
+    step "`isPlainValue` accepts null, undefined, each primitive and `Date`. Arrays, buffers and other objects are not plain." {
+        file "packages/core/src/serialization/SerializationPlan.ts" { add fn isPlainValue }
+    }
+    step "In `toObject()`, `processScalar` holds the last part of `processProperty`. It calls `toJSON()` of a custom type, normalizes a primary key and returns each other value as it is." {
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            in fn toObject {
+                wrap { val = EntityTransformer.processProperty<Entity>(prop, entity, raw, populated); } => {
+                    const value = entry.scalar ? entity[prop] : undefined;
+                    if (entry.scalar && isPlainValue(value)) {
+                        val = EntityTransformer.processScalar(property, value, wrapped.__platform);
+                    } else {
+                        …
+                    }
+                }
+            }
+            in fn processProperty {
+                move {
+                    const customType = property?.customType;
+                    …
+                    return value;
+                } => { return EntityTransformer.processScalar(property as EntityProperty<Entity>, value, wrapped.__platform); } to fn processScalar in class EntityTransformer {
+                    remove { const customType = property?.customType; }
+                    replace { if (customType) { return customType.toJSON($v, wrapped.__platform); } } => { if (prop.customType) { return prop.customType.toJSON($v, platform); } }
+                    replace { property?.primary } => { prop.primary }
+                    replace { wrapped.__platform.normalizePrimaryKey(value as unknown as IPrimaryKey) as unknown as EntityValue<Entity> } => { platform.normalizePrimaryKey(value as IPrimaryKey) as EntityValue<Entity> }
+                    replace { return value; } => { return value as EntityValue<Entity>; }
+                }
+            }
+        }
+    }
+    step "In `serialize()`, `processScalar` converts a custom type as `convertCustomTypes` asks. It passes each other value to `normalizePrimaryKey`, also when the property is not a primary key, as before." {
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            in fn serialize in class EntitySerializer {
+                wrap { val = this.processProperty<T>(prop, entity, options); } => {
+                    const value = scalar ? entity[prop] : undefined;
+                    if (scalar && isPlainValue(value)) {
+                        val = this.processScalar(meta.properties[prop], value, wrapped.__platform, options);
+                    } else {
+                        …
+                    }
+                }
+            }
+            in fn processProperty {
+                move {
+                    if (property.customType) { … }
+                    return wrapped.__platform.normalizePrimaryKey(value as unknown as IPrimaryKey) as unknown as EntityValue<T>;
+                } => { return this.processScalar(property as EntityProperty<T>, value, wrapped.__platform, options); } to fn processScalar in class EntitySerializer {
+                    replace { property.customType } => { prop.customType }
+                    replace { this.processCustomType($v, property, wrapped.__platform, $convert) } => { convertCustomType(prop, $v, platform, $convert) as EntityValue<T> }
+                    replace { wrapped.__platform.normalizePrimaryKey(value as unknown as IPrimaryKey) } => { platform.normalizePrimaryKey(value as IPrimaryKey) }
+                }
+            }
+        }
+    }
+}
+
+step "The new internal file `SerializationPlan.ts` holds the rules that `EntityTransformer` (`toObject()`) and `EntitySerializer` (`serialize()`) both had. The rules stay the same. `serialization/index.ts` does not export the file." {
+    step "`isPropertyVisible` moves out of `EntityTransformer` and loses its parameter `ignoreFields`. `isPrefixed` holds the rule for the prefix `_`: such a property is hidden unless it is a primary key or has an accessor." {
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            move { function isPropertyVisible<Entity>(…): boolean { … } } to file "packages/core/src/serialization/SerializationPlan.ts" {
+                add { export } before { function isPropertyVisible<Entity>(…): boolean { … } }
+                remove { ignoreFields?: readonly string[] }
+                remove { const prefixed = …; }
+                replace { !prop.hidden && !prefixed && !ignoreFields?.includes(prop.name) } => { !prop.hidden && !isPrefixed(prop) }
+                doc fn isPropertyVisible
+            }
+        }
+        file "packages/core/src/serialization/SerializationPlan.ts" {
+            add { export function isPrefixed<Entity>(prop: EntityProperty<Entity>): boolean { return $rule; } } {
+                in fn isPropertyVisible in file "packages/core/src/serialization/EntityTransformer.ts" { move { !prop.primary && !prop.accessor && prop.name.startsWith('_') } to $rule }
+            }
+        }
+    }
+    step "`getPropertyKey` chooses the output key: `serializedName` first, then the serialized primary key name for a primary key, then the property name. It replaces `propertyName` of `EntitySerializer`. In `EntityTransformer`, `propertyName` stays for the getters and adds only the raw mode." {
+        file "packages/core/src/serialization/SerializationPlan.ts" { add fn getPropertyKey unlike { prop . primary & & meta }: "one expression with the rule that both propertyName methods wrote as if statements" }
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            remove fn propertyName
+            in fn serialize in class EntitySerializer {
+                replace { this.propertyName(meta, prop.name) as any } => { getPropertyKey(meta, prop) }
+                replace { ret[this.propertyName(meta, prop.name)] } => { ret[getPropertyKey(meta, prop)] }
+            }
+        }
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            in fn propertyName {
+                replace {
+                    if (raw) { return prop.name; }
+                    if (prop.serializedName) { return prop.serializedName as EntityKey<Entity>; }
+                    if (prop.primary && meta.serializedPrimaryKey) { return meta.serializedPrimaryKey; }
+                    return prop.name;
+                } => { return (raw ? prop.name : getPropertyKey(meta, prop)) as EntityKey<Entity>; }
+            }
+        }
+    }
+    step "`processCustomType` of `EntitySerializer` becomes the shared function `convertCustomType`, with the property as first parameter. It calls `toJSON()`, or `convertToDatabaseValue()` when `convertCustomTypes` is true." {
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            move { private static processCustomType<T, V>(…): V { … } } to file "packages/core/src/serialization/SerializationPlan.ts" {
+                replace { private static processCustomType<T, V>(value: V, prop: EntityProperty<T>, platform: Platform, convertCustomTypes?: boolean): V { $..b } } => { export function convertCustomType<Entity, V>(prop: EntityProperty<Entity>, value: V, platform: Platform, convertCustomTypes?: boolean): V { $..b } }
+                doc fn convertCustomType
+            }
+            rewrite { this.processCustomType($pk, prop, $platform, $convert) } => { convertCustomType(prop, $pk, $platform, $convert) }
+        }
+    }
+    step "`referencePrimaryKey` holds the code of both `processEntity` methods for a reference that is not expanded. `forceObject` gives an object with the visible primary keys. Without it, a composite key keeps only its visible parts, and a single visible part gives its plain value. `processEntity` no longer computes the visible primary keys for a reference that it expands." {
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            in fn processEntity {
+                move { const visible = meta.primaryKeys.filter(…); } to after { const pk = …; }
+                move { options.forceObject ?? wrapped.__config.get('serialization').forceObject } => { forceObject } to let forceObject
+                move {
+                    if (options.forceObject ?? wrapped.__config.get('serialization').forceObject) { … }
+                    …
+                    return platform.normalizePrimaryKey(pk as IPrimaryKey) as EntityValue<T>;
+                } => { return referencePrimaryKey(meta, pk, visible, platform, forceObject) as EntityValue<T>; } to fn referencePrimaryKey in file "packages/core/src/serialization/SerializationPlan.ts" {
+                    rewrite { Utils.primaryKeyToObject(meta, pk, visible) as EntityValue<T> } => { Utils.primaryKeyToObject(meta, pk, visible as any) }
+                    replace { platform.normalizePrimaryKey(pruned[visible[0] as keyof typeof pruned] as IPrimaryKey) as EntityValue<T> } => { platform.normalizePrimaryKey(pruned[visible[0] as keyof typeof pruned] as IPrimaryKey) } unlike { pruned [ visible [ 0 ] … ] }: "the shared code comes from EntitySerializer; EntityTransformer drops its equal copy"
+                    replace { platform.normalizePrimaryKey(pk as IPrimaryKey) as EntityValue<T> } => { platform.normalizePrimaryKey(pk as IPrimaryKey) } unlike { platform . normalizePrimaryKey ( pk as … ) }: "the shared code comes from EntitySerializer; EntityTransformer drops its equal copy"
+                }
+            }
+        }
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            in fn processEntity {
+                move { const visible = meta.primaryKeys.filter(…); } to before { if (wrapped.__config.get('serialization').forceObject) { … } }
+                replace {
+                    let pk = $key;
+                    if (prop.customType) { pk = prop.customType.toJSON(pk, $platform); }
+                } => { const pk = convertCustomType(prop, $key, $platform); }
+                replace {
+                    if ($force) {
+                        return Utils.primaryKeyToObject(meta, pk, visible) as EntityValue<Entity>;
+                    }
+                    if (Utils.isPlainObject(pk)) {
+                        const pruned = Utils.primaryKeyToObject(meta, pk, visible) as EntityValue<Entity>;
+                        if (visible.length === 1) {
+                            return platform.normalizePrimaryKey(pruned[visible[0] as keyof typeof pruned] as IPrimaryKey) as EntityValue<Entity>;
+                        }
+                        return pruned;
+                    }
+                    return platform.normalizePrimaryKey(pk as IPrimaryKey) as EntityValue<Entity>;
+                } => {
+                    const forceObject = $force;
+                    return referencePrimaryKey(meta, pk, visible, platform, forceObject) as EntityValue<Entity>;
+                }
+            }
+        }
+    }
+    step "The new file imports only types, `ReferenceKind` and `Utils`. Both serializers import the plan and the helpers from it." {
+        add file "packages/core/src/serialization/SerializationPlan.ts"
+        file "packages/core/src/serialization/EntitySerializer.ts" {
+            add { import { convertCustomType, … } from './SerializationPlan.js'; }
+        }
+        file "packages/core/src/serialization/EntityTransformer.ts" {
+            add { import { convertCustomType, … } from './SerializationPlan.js'; }
+        }
+    }
+}
+
+step "In `serialize()`, the callback for `SerializationContext.propagate` becomes the module function `isRelation`. `propagate` shares the cycle-tracking context with the related entities of an entity. The test stays the same: each key that is not a scalar property passes. `serialize()` no longer creates a function for each entity." {
+    file "packages/core/src/serialization/EntitySerializer.ts" {
+        add fn isRelation
+        in fn serialize in class EntitySerializer { replace { (meta, prop) => meta.properties[prop]?.kind !== ReferenceKind.SCALAR } => { isRelation } }
+    }
+}
+
+step "New SQLite tests check the output of both functions for scalar properties. No new test covers a metadata change with `serialize()`, or a change of `prop.hidden` without `sync()`." {
+    step "The `serialize()` tests check custom types with and without `convertCustomTypes`, and null values with and without `skipNull`. They check `fields`, `exclude`, `groups` and `includeHidden`. One test puts an entity and a function into scalar properties and expects the primary key and the return value. It also checks the key order, with the unknown key `extra` last and present only when `populate` names it." {
+        add file "tests/features/serialization/serialize-scalar-values.test.ts"
+    }
+    step "The `toObject()` tests check a custom type, a `Date`, a null value, and an entity or a function in a scalar property. Another test hides `code` and adds the property `nick` after a first `toObject()` call. It expects both changes in the next output, because `addProperty` calls `meta.sync()`." {
+        add file "tests/features/serialization/to-object-scalar-values.test.ts"
+    }
+}

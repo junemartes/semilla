@@ -1,0 +1,109 @@
+step "A `LOGICAL_DNS` xDS cluster now uses the load balancing policy from the cluster resource. Before, its child policy was always `pick_first`. All addresses that DNS returns now form one endpoint, so a policy such as `round_robin` sees one backend and does not rotate between the addresses." {
+    file "internal/xds/balancer/clusterresolver/configbuilder.go" {
+        step "`buildClusterImplConfigForDNS` builds the `cluster_impl` policy configuration and the endpoints of one DNS cluster. It now receives `xdsLBPolicy` and sets it as the child policy, as the EDS path does. For a DNS cluster under an aggregate cluster, this is the policy of the root cluster." {
+            replace { := buildClusterImplConfigForDNS($..args) } => { := buildClusterImplConfigForDNS($..args, xdsLBPolicy) }
+            in fn buildClusterImplConfigForDNS {
+                add { xdsLBPolicy *internalserviceconfig.BalancerConfig } after { mechanism DiscoveryMechanism }
+                remove { const childPolicy = "pick_first" }
+                replace { &internalserviceconfig.BalancerConfig{Name: childPolicy} } => { xdsLBPolicy }
+            }
+        }
+        step "The function now joins the addresses of all resolved endpoints, in order, into one new endpoint. Before, it returned one endpoint for each resolved endpoint. The new endpoint does not keep the attributes of the resolved endpoints. The message places this grouping in the DNS update handler, but that handler does not change." {
+            in fn buildClusterImplConfigForDNS {
+                remove { retEndpoints := make([]resolver.Endpoint, len(endpoints)) }
+                add { var retEndpoint resolver.Endpoint } before { for i, e := range endpoints { … } }
+                replace { i, e } => { _, e }
+                comment "Copy the nested address field" => "// LOGICAL_DNS requires all resolved addresses to be grouped into a\n// single logical endpoint. We iterate over the input endpoints and\n// aggregate their addresses into a new endpoint variable."
+                replace { retEndpoints[i].Addresses } => { retEndpoint.Addresses }
+                replace { []resolver.Address{} } => { retEndpoint.Addresses }
+                in stmt { return pName, … } { replace { retEndpoints } => { []resolver.Endpoint{retEndpoint} } }
+            }
+        }
+        step "The one endpoint gets the attributes that a locality-aware policy needs. The hostname attribute is still the DNS name of the cluster, and it is now set once, after the loop." {
+            step "The hierarchy path of the endpoint now has a second element, the string of an empty locality. The path tells each parent policy which child gets the endpoint. `xds_wrr_locality`, the policy that splits traffic by locality, names its target with the same string. So the endpoint reaches that target." {
+                add { "google.golang.org/grpc/internal/xds/clients" }
+                in fn buildClusterImplConfigForDNS {
+                    add { localityStr := xdsinternal.LocalityString(clients.Locality{}) } after { for i, e := range endpoints { … } }
+                    remove { retEndpoints[i] = xdsresource.SetHostname(…) }
+                    add { retEndpoint = xdsresource.SetHostname($endpoint, mechanism.DNSHostname) } after { for i, e := range endpoints { … } } {
+                        move { hierarchy.SetInEndpoint(…) } to $endpoint {
+                            replace { SetInEndpoint(e, []string{$name}) } => { SetInEndpoint(retEndpoint, []string{$name, localityStr}) }
+                        }
+                    }
+                }
+            }
+            step "The endpoint gets the locality weight 1. `xds_wrr_locality` returns an error for an endpoint with no weight, and the new comment warns that a weight of 0 can drop traffic." {
+                in fn buildClusterImplConfigForDNS {
+                    add { retEndpoint = wrrlocality.SetAddrInfo(retEndpoint, wrrlocality.AddrInfo{LocalityWeight: 1}) } before { return … }
+                }
+            }
+        }
+        step "When DNS gives no endpoints, for example after a first DNS error, the function returns the configuration with no endpoints. It does not build one endpoint with no addresses. The configuration moves into the variable `lbconfig` because two returns now use it." {
+            in fn buildClusterImplConfigForDNS {
+                move { &clusterimpl.LBConfig{ … } } => { lbconfig } to let lbconfig before { for i, e := range endpoints { … } }
+                add { if len(endpoints) == 0 { return pName, lbconfig, nil } } before { for i, e := range endpoints { … } }
+            }
+        }
+    }
+}
+
+step "Two existing end-to-end tests change their expectations, because their DNS clusters now run `round_robin` under `xds_wrr_locality` and not `pick_first`. An application can see both effects: a different RPC error text, and a channel that reconnects without an RPC." {
+    step "When the EDS cluster is empty and DNS reports an error, RPCs still fail with `Unavailable`. The error text is now `no targets to pick from`, from `weighted_target`. Before, it was `produced zero addresses`, from `pick_first`." {
+        file "internal/xds/balancer/cdsbalancer/e2e_test/aggregate_cluster_test.go" {
+            in fn TestAggregateCluster_BadEDS_BadDNS {
+                replace { "produced zero addresses" } => { "no targets to pick from" }
+            }
+        }
+    }
+    step "When the only backend stops, the test now waits for the channel to reach `TRANSIENT_FAILURE`. The new policy tries to reconnect at once, without an RPC. Before, the test waited for `IDLE` and then checked that an RPC fails with `Unavailable`. That RPC check is gone." {
+        file "internal/xds/balancer/clusterimpl/tests/balancer_test.go" {
+            in fn TestReResolutionAfterTransientFailure {
+                text "moving to IDLE" => "moving to TRANSIENT_FAILURE"
+                replace { connectivity.Idle } => { connectivity.TransientFailure }
+                remove { if _, err = client.EmptyCall(ctx, &testpb.Empty{}); status.Code(err) != codes.Unavailable { … } }
+            }
+        }
+    }
+}
+
+step "A new end-to-end test, `TestLogicalDNS_MultipleEndpoints`, proves that `round_robin` does not rotate between the addresses of a DNS cluster. A fake `dns` resolver returns one endpoint with the addresses of two servers. Ten RPCs in sequence must all reach the first server. The resolver already returns one endpoint, so this test does not cover the grouping of several endpoints." {
+    add file "internal/xds/balancer/cdsbalancer/e2e_test/dns_impl_test.go"
+}
+
+step "The unit tests of the configuration builder now expect the given policy and one endpoint for a DNS cluster. No unit case covers an empty endpoint list or the hostname attribute." {
+    file "internal/xds/balancer/clusterresolver/configbuilder_test.go" {
+        step "`TestBuildClusterImplConfigForDNS` is now a table of four cases: one or two endpoints, with one or two addresses each. Each case expects the name `priority-3`, the policy that the case passes, and one endpoint with all addresses. The helper `testEndpointForDNS` builds that endpoint with the locality weight 1 and the path of the priority and the empty locality." {
+            add { "google.golang.org/grpc/balancer/pickfirst" }
+            add fn testEndpointForDNS
+            replace fn TestBuildClusterImplConfigForDNS
+        }
+        step "`TestBuildPriorityConfig` passes a nil policy, so it now expects no child policy for the DNS priority. Before, it expected `pick_first` there." {
+            in fn TestBuildPriorityConfig {
+                remove { ChildPolicy: &iserviceconfig.BalancerConfig{Name: "pick_first"} }
+            }
+        }
+    }
+}
+
+step "Test cleanup in the same file, with no change to what the tests accept." {
+    file "internal/xds/balancer/clusterresolver/configbuilder_test.go" {
+        step "Three more tests become methods of the suite type `s`. They now run as subtests of `Test`, through `grpctest.RunSubTests`. A filter on the full name of one of them, such as `-run TestBuildPriorityConfig`, now selects no test." {
+            rewrite { func $name(t *testing.T) { $..body } } => { func (s) $name(t *testing.T) { $..body } } where $name in { TestBuildPriorityConfigJSON, TestBuildPriorityConfig, TestConvertClusterImplMapToOutlierDetection }
+        }
+        step "Three tests now pass the wanted value first to `cmp.Diff`, and their messages say `-want +got`. In a failure, `-` now marks the wanted value. Other tests in the file, such as `TestBuildPriorityConfig`, keep the old order." {
+            in fn TestBuildClusterImplConfigForEDS_PickFirstWeightedShuffling_Disabled {
+                rewrite { cmp.Diff($got, $want) } => { cmp.Diff($want, $got) }
+                replace { cmp.Diff($got, $want, endpointCmpOpts) } => { cmp.Diff($want, $got, endpointCmpOpts) }
+                text "-got +want" => "-want +got"
+            }
+            in fn TestGroupLocalitiesByPriority {
+                replace { cmp.Diff($got, $want) } => { cmp.Diff($want, $got) }
+                text "-got +want" => "-want +got"
+            }
+            in fn TestConvertClusterImplMapToOutlierDetection {
+                replace { cmp.Diff($got, $want) } => { cmp.Diff($want, $got) }
+                text "-got +want" => "-want +got"
+            }
+        }
+    }
+}

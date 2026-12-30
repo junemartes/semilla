@@ -1,0 +1,300 @@
+step "Callers can now reorder the axes of an expression with `xt::swapaxes` and `xt::moveaxis`, as in NumPy. Both return a strided view through the existing `transpose`, so they copy no elements. Both accept negative axes and throw `std::out_of_range` for an axis outside `[-dim, dim)`. `transpose` with a permutation reads `e.strides()`, so a lazy expression such as `a + b` does not compile with them." {
+    step "The header declares `swapaxes(e, axis1, axis2)` at the top, with the older functions. `moveaxis(e, src, dest)` has no such declaration. It moves one axis for each call, and has no overload for a list of axes." {
+        file "include/xtensor/xmanipulation.hpp" {
+            replace {
+                template <layout_type L = XTENSOR_DEFAULT_TRAVERSAL, class E>
+                auto ravel(E&& e);
+            } => {
+                template <class E>
+                auto swapaxes(E&& e, std::ptrdiff_t axis1, std::ptrdiff_t axis2);
+
+                template <layout_type L = XTENSOR_DEFAULT_TRAVERSAL, class E>
+                auto ravel(E&& e);
+            }
+        }
+    }
+    step "Each function checks its axes, builds a permutation in a `detail` helper, and passes it to `transpose`. `swapaxes_perm` exchanges two entries of the identity permutation. `moveaxis_perm` puts `src` at position `dest` and keeps the order of the other axes. If `dest` is the last axis and `src` is not, only the initial fill of the permutation supplies `src`." {
+        file "include/xtensor/xmanipulation.hpp" {
+            replace {
+    /// @endcond
+
+    /************************************
+     * ravel and flatten implementation *
+     ************************************/
+
+    namespace detail
+    {
+        template <class E, layout_type L>
+        struct expression_iterator_getter
+        {
+            $..getter
+        };
+    }
+            } => {
+    /// @endcond
+
+    /*****************************
+     *  swapaxes implementation  *
+     *****************************/
+
+    namespace detail
+    {
+        template <class S>
+        inline S swapaxes_perm(std::size_t dim, std::ptrdiff_t axis1, std::ptrdiff_t axis2)
+        {
+            const std::size_t ax1 = normalize_axis(dim, axis1);
+            const std::size_t ax2 = normalize_axis(dim, axis2);
+            auto perm = xtl::make_sequence<S>(dim, 0);
+            using id_t = typename S::value_type;
+            std::iota(perm.begin(), perm.end(), id_t(0));
+            perm[ax1] = ax2;
+            perm[ax2] = ax1;
+            return perm;
+        }
+    }
+
+    /**
+     * Return a new expression with two axes interchanged.
+     *
+     * The two axis parameter @p axis and @p axis2 are interchangable.
+     *
+     * @ingroup xt_xmanipulation
+     * @param e The input expression
+     * @param axis1 First axis to swap
+     * @param axis2 Second axis to swap
+     */
+    template <class E>
+    inline auto swapaxes(E&& e, std::ptrdiff_t axis1, std::ptrdiff_t axis2)
+    {
+        const auto dim = e.dimension();
+        check_axis_in_dim(axis1, dim, "Parameter axis1");
+        check_axis_in_dim(axis2, dim, "Parameter axis2");
+
+        using strides_t = get_strides_t<typename std::decay_t<E>::shape_type>;
+        return transpose(std::forward<E>(e), detail::swapaxes_perm<strides_t>(dim, axis1, axis2));
+    }
+
+    /*****************************
+     *  moveaxis implementation  *
+     *****************************/
+
+    namespace detail
+    {
+        template <class S>
+        inline S moveaxis_perm(std::size_t dim, std::ptrdiff_t src, std::ptrdiff_t dest)
+        {
+            using id_t = typename S::value_type;
+
+            const std::size_t src_norm = normalize_axis(dim, src);
+            const std::size_t dest_norm = normalize_axis(dim, dest);
+
+            // Initializing to src_norm handles case where `dest == -1` and the loop
+            // does not go check `perm_idx == dest_norm` a `dim+1`th time.
+            auto perm = xtl::make_sequence<S>(dim, src_norm);
+            id_t perm_idx = 0;
+            for (id_t i = 0; xtl::cmp_less(i, dim); ++i)
+            {
+                if (xtl::cmp_equal(perm_idx, dest_norm))
+                {
+                    perm[perm_idx] = src_norm;
+                    ++perm_idx;
+                }
+                if (xtl::cmp_not_equal(i, src_norm))
+                {
+                    perm[perm_idx] = i;
+                    ++perm_idx;
+                }
+            }
+            return perm;
+        }
+    }
+
+    /**
+     * Return a new expression with an axis move to a new position.
+     *
+     * @ingroup xt_xmanipulation
+     * @param e The input expression
+     * @param src Original position of the axis to move
+     * @param dest Destination position for the original axis.
+     */
+    template <class E>
+    inline auto moveaxis(E&& e, std::ptrdiff_t src, std::ptrdiff_t dest)
+    {
+        auto const dim = e.dimension();
+        check_axis_in_dim(src, dim, "Parameter src");
+        check_axis_in_dim(dest, dim, "Parameter dest");
+
+        using strides_t = get_strides_t<typename std::decay_t<E>::shape_type>;
+        return xt::transpose(std::forward<E>(e), detail::moveaxis_perm<strides_t>(e.dimension(), src, dest));
+    }
+
+    /************************************
+     * ravel and flatten implementation *
+     ************************************/
+
+    namespace detail
+    {
+        template <class E, layout_type L>
+        struct expression_iterator_getter
+        {
+            $..getter
+        };
+    }
+            }
+        }
+    }
+    step "`check_axis_in_dim` is the new shared range check. It throws `std::out_of_range` when `axis >= dim` or `axis < -dim`, and the message names the parameter, the axis, and the dimension. The check always runs, also without `XTENSOR_ENABLE_ASSERT`. `xtl::cmp_greater_equal` compares the signed axis with the unsigned dimension." {
+        file "include/xtensor/xexception.hpp" {
+            add comment "/*******************************\n     *  check_axis implementation  *\n     *******************************/" after { template <class S, class... Args> inline void check_dimension(…) { … } }
+            add { template <class A, class D> inline void check_axis_in_dim(…) { … } } after { template <class S, class... Args> inline void check_dimension(…) { … } }
+            add { #include <type_traits> }
+            add { #include <xtl/xcompare.hpp> }
+        }
+    }
+    step "`xmanipulation.hpp` now includes the headers for the comparisons, the sequence helper, and the axis check directly. It also includes `<algorithm>` and `<utility>`, whose functions the older code already uses." {
+        file "include/xtensor/xmanipulation.hpp" {
+            add { #include <algorithm> }
+            add { #include <utility> }
+            add { #include <xtl/xcompare.hpp> }
+            add { #include <xtl/xsequence.hpp> }
+            add { #include "xexception.hpp" }
+        }
+    }
+}
+
+step "The development environment and the Windows CI job move from `xtl` 0.7.4 to 0.7.5. `xtl` is the base library that supplies the new include `xtl/xcompare.hpp`. The README raises the minimum for `master` from 0.7.0 to 0.7.5. Look twice here: `CMakeLists.txt` does not change and still accepts `xtl` 0.7.0." {
+    file ".azure-pipelines/azure-pipelines-win.yml" changed "xtl==0.7.4" => "xtl==0.7.5"
+    file "environment-dev.yml" changed "xtl=0.7.4" => "xtl=0.7.5"
+    file "README.md" changed "|  master   | ^0.7.0" => "|  master   | ^0.7.5"
+}
+
+step "The helper `rot90_impl` moves from `xt` into `xt::detail`, and `rot90` calls it there. The four specializations and the result of `rot90` stay the same. External code that names `xt::rot90_impl` no longer compiles." {
+    file "include/xtensor/xmanipulation.hpp" {
+        wrap { template <std::ptrdiff_t N> struct rot90_impl; … template <> struct rot90_impl<3> { … }; } => {
+            namespace detail
+            {
+                …
+            }
+        }
+        replace { rot90_impl<n>() } => { detail::rot90_impl<n>() }
+    }
+}
+
+step "Two new tests check the result shapes of `swapaxes` and `moveaxis` on an array of shape `{1, 2, 3, 4, 5}`. No test compares element values, and no test covers the `std::out_of_range` error." {
+    file "test/test_xmanipulation.cpp" {
+        step "The `swapaxes` test covers positive and negative axes. It also checks that the argument order does not change the shape, and that equal axes keep it." {
+            add { TEST(xmanipulation, swapaxes) { … } }
+        }
+        step "The `moveaxis` test covers moves in both directions, with positive and negative axes. This includes a move to the last axis, which depends on the initial fill. Equal axes keep the shape." {
+            add { TEST(xmanipulation, moveaxis) { … } }
+        }
+    }
+}
+
+step "The API page of `xmanipulation.hpp` now lists the Doxygen group `xt_xmanipulation` instead of one directive for each function. A function appears on the page only when its comment has `@ingroup xt_xmanipulation`. Look twice here: `flatnonzero` was on the old page, but its comment does not join the group. The NumPy comparison page still links to it." {
+    step "The page replaces the list of `doxygenfunction` directives with one `doxygengroup`, inside the C++ namespace `xt`." {
+        file "docs/source/api/xmanipulation.rst" changed {
+            replace ".. doxygenfunction:: xt::atleast_Nd\n\n.. doxygenfunction:: xt::atleast_1d\n\n.. doxygenfunction:: xt::atleast_2d\n\n.. doxygenfunction:: xt::atleast_3d\n\n.. doxygenfunction:: xt::expand_dims\n\n.. doxygenfunction:: xt::flatten\n\n.. doxygenfunction:: xt::flatnonzero\n\n.. doxygenfunction:: xt::flip\n\n.. doxygenfunction:: xt::ravel\n\n.. doxygenfunction:: xt::repeat(E&&, std::size_t, std::size_t)\n\n.. doxygenfunction:: xt::repeat(E&&, const std::vector<std::size_t>&, std::size_t)\n\n.. doxygenfunction:: xt::repeat(E&&, std::vector<std::size_t>&&, std::size_t)\n\n.. doxygenfunction:: xt::roll(E&&, std::ptrdiff_t)\n\n.. doxygenfunction:: xt::roll(E&&, std::ptrdiff_t, std::ptrdiff_t)\n\n.. doxygenfunction:: xt::rot90\n\n.. doxygenfunction:: xt::split\n\n.. doxygenfunction:: xt::hsplit\n\n.. doxygenfunction:: xt::vsplit\n\n.. doxygenfunction:: xt::squeeze(E&&)\n\n.. doxygenfunction:: xt::squeeze(E&&, S&&, Tag)\n\n.. doxygenfunction:: xt::transpose(E&&)\n\n.. doxygenfunction:: xt::transpose(E&&, S&&, Tag)\n\n.. doxygenfunction:: xt::trim_zeros\n" => ".. cpp:namespace-push:: xt\n\n.. doxygengroup:: xt_xmanipulation\n\n.. cpp:namespace-pop::\n"
+        }
+    }
+    step "The header defines the group, and the comments of the existing functions join it. The comments also drop `@brief`, split the summary from the details, and use `@p` for some parameter names. The `flatnonzero` comment changes its wording only." {
+        file "include/xtensor/xmanipulation.hpp" {
+            replace { namespace check_policy { $..policies } } => {
+    /**
+     * @defgroup xt_xmanipulation
+     */
+
+    namespace check_policy
+    {
+        $..policies
+    }
+            }
+            text "reversing the dimensions of xexpression e\n" => "reversing the dimensions of xexpression e\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "permuting the xexpression e with @p permutation.\n" => "permuting the xexpression e with @p permutation.\n     *\n     * @ingroup xt_xmanipulation\n"
+            doc fn ravel
+            doc fn flatten
+            doc fn flatnonzero
+            doc fn trim_zeros
+            text "given expression. No copy is made.\n     * Squeezing an expression removes dimensions of extent 1.\n     *\n" => "given expression.\n     *\n     * No copy is made. Squeezing an expression removes dimensions of extent 1.\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "@brief Remove single-dimensional entries from the shape of an xexpression\n     *\n" => "Remove single-dimensional entries from the shape of an xexpression\n     *\n     * @ingroup xt_xmanipulation\n"
+            doc fn expand_dims
+            doc fn atleast_Nd
+            doc fn atleast_1d
+            doc fn atleast_2d
+            doc fn atleast_3d
+            doc fn split
+            doc fn hsplit
+            doc fn vsplit
+            text "@brief Reverse the order of elements in an xexpression along every axis.\n     *\n     * @param e the input xexpression\n     *\n" => "Reverse the order of elements in an xexpression along every axis.\n     *\n     * @ingroup xt_xmanipulation\n     * @param e the input xexpression\n"
+            text "@brief Reverse the order of elements in an xexpression along the given axis.\n" => "Reverse the order of elements in an xexpression along the given axis.\n     *\n"
+            text "`fliplr(arr)` to `xt::flip(arr, 1)`.\n     *\n" => "`fliplr(arr)` to `xt::flip(arr, 1)`.\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "@param axis the axis along which elements should be reversed\n     *\n" => "@param axis the axis along which elements should be reversed\n"
+            doc fn rot90
+            text "@brief Roll an expression.\n" => "Roll an expression.\n     *\n"
+            text "This function does not change the input\n     * expression.\n     *\n" => "This function does not change the input\n     * expression.\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "@param shift the number of places by which elements are shifted\n     *\n" => "@param shift the number of places by which elements are shifted\n"
+            text "@brief Roll an expression along a given axis.\n" => "Roll an expression along a given axis.\n     *\n"
+            text "This function does not change the input expression.\n     *\n" => "This function does not change the input expression.\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "@param axis the axis along which elements are shifted.\n     *\n" => "@param axis the axis along which elements are shifted.\n"
+            text "@brief Repeats elements of an expression along a given axis.\n     *\n" => "Repeat elements of an expression along a given axis.\n     *\n     * @ingroup xt_xmanipulation\n"
+            text "elements. \\ref repeats is broadcasted to\n     * fit the shape of the given \\ref axis.\n     * @param axis the axis along which to repeat the value\n     *\n" => "elements.\n     *     @p repeats is broadcasted to fit the shape of the given @p axis.\n     * @param axis the axis along which to repeat the value\n"
+            text "elements. The size of \\ref repeats\n     * must match the shape of the given \\ref axis.\n" => "elements.\n     *     The size of @p repeats must match the shape of the given @p axis.\n"
+            replace {
+    /**
+     * @brief Repeats elements of an expression along a given axis.
+     *
+     * @param e the input xexpression
+     * @param repeats The number of repetition of each elements. The size of \ref repeats
+     * must match the shape of the given \ref axis.
+     * @param axis the axis along which to repeat the value
+     *
+     * @return an expression which as the same shape as \ref e, except along the given \ref axis
+     */
+    template <class E>
+    inline auto repeat(E&& e, std::vector<std::size_t>&& repeats, std::size_t axis) { $..body }
+            } => {
+    /**
+     * Repeat elements of an expression along a given axis.
+     *
+     * @ingroup xt_xmanipulation
+     * @param e the input xexpression
+     * @param repeats The number of repetition of each elements.
+     *     The size of @p repeats must match the shape of the given @p axis.
+     * @param axis the axis along which to repeat the value
+     * @return an expression which as the same shape as \ref e, except along the given \ref axis
+     */
+    template <class E>
+    inline auto repeat(E&& e, std::vector<std::size_t>&& repeats, std::size_t axis)
+    {
+        $..body
+    }
+            }
+        }
+    }
+}
+
+step "The \"Rearrange elements\" table of the NumPy comparison page gets rows for `swapaxes`, `moveaxis`, and `nan_to_num`. The table changes from a drawn grid to a `list-table`; the other rows keep their content. `nan_to_num` replaces values and does not rearrange elements, and a later table of the page already lists it." {
+    step "Three rows are new. The example for `swapaxes` and for `moveaxis` uses the axes `0` and `-1`." {
+        file "docs/source/numpy.rst" changed {
+            insert "   * - :any:`np.nan_to_num(a) <numpy.nan_to_num>`\n     - :cpp:func:`xt::nan_to_num(a) <xt::nan_to_num>`\n" before "   | :any:`np.diag(a) <numpy.diag>`                      | "
+            insert "   * - :any:`np.swapaxes(a, 0, -1) <numpy.swapaxes>`\n     - :cpp:func:`xt::swapaxes(a, 0, -1) <xt::swapaxes>`\n   * - :any:`np.moveaxis(a, 0, -1) <numpy.moveaxis>`\n     - :cpp:func:`xt::moveaxis(a, 0, -1) <xt::moveaxis>`\n" before "   | :any:`np.ravel(a, order='F') <numpy.ravel>`"
+        }
+    }
+    step "The heading and each old row take the `list-table` syntax. The heading now reads `Python3` and `C++14`, without the space." {
+        file "docs/source/numpy.rst" changed {
+            replace ".. table::\n   :widths: 50 50\n\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n   |            Python 3 - NumPy                         |                C++ 14 - xtensor                                       |\n   +=====================================================+=======================================================================+\n" => ".. list-table::\n   :widths: 50 50\n   :header-rows: 1\n\n   * - Python3 - NumPy\n     - C++14 - xtensor\n"
+            replace "   | :any:`np.diag(a) <numpy.diag>`                      | :cpp:func:`xt::diag(a) <xt::diag>`                                    |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.diag(a) <numpy.diag>`\n     - :cpp:func:`xt::diag(a) <xt::diag>`\n"
+            replace "   | :any:`np.diagonal(a) <numpy.diagonal>`              | :cpp:func:`xt::diagonal(a) <xt::diagonal>`                            |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.diagonal(a) <numpy.diagonal>`\n     - :cpp:func:`xt::diagonal(a) <xt::diagonal>`\n"
+            replace "   | :any:`np.triu(a) <numpy.triu>`                      | :cpp:func:`xt::triu(a) <xt::triu>`                                    |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.triu(a) <numpy.triu>`\n     - :cpp:func:`xt::triu(a) <xt::triu>`\n"
+            replace "   | :any:`np.tril(a, k=1) <numpy.tril>`                 | :cpp:func:`xt::tril(a, 1) <xt::tril>`                                 |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.tril(a, k=1) <numpy.tril>`\n     - :cpp:func:`xt::tril(a, 1) <xt::tril>`\n"
+            replace "   | :any:`np.flip(a, axis=3) <numpy.flip>`              | :cpp:func:`xt::flip(a, 3) <xt::flip>`                                 |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.flip(a, axis=3) <numpy.flip>`\n     - :cpp:func:`xt::flip(a, 3) <xt::flip>`\n"
+            replace "   | :any:`np.flipud(a) <numpy.flipud>`                  | :cpp:func:`xt::flip(a, 0) <xt::flip>`                                 |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.flipud(a) <numpy.flipud>`\n     - :cpp:func:`xt::flip(a, 0) <xt::flip>`\n"
+            replace "   | :any:`np.fliplr(a) <numpy.fliplr>`                  | :cpp:func:`xt::flip(a, 1) <xt::flip>`                                 |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.fliplr(a) <numpy.fliplr>`\n     - :cpp:func:`xt::flip(a, 1) <xt::flip>`\n"
+            replace "   | :any:`np.transpose(a, (1, 0, 2)) <numpy.transpose>` | :cpp:func:`xt::transpose(a, {1, 0, 2}) <xt::transpose>`               |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.transpose(a, (1, 0, 2)) <numpy.transpose>`\n     - :cpp:func:`xt::transpose(a, {1, 0, 2}) <xt::transpose>`\n"
+            replace "   | :any:`np.ravel(a, order='F') <numpy.ravel>`         | :cpp:func:`xt::ravel\\<xt::layout_type::column_major\\>(a) <xt::ravel>` |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.ravel(a, order='F') <numpy.ravel>`\n     - :cpp:func:`xt::ravel\\<xt::layout_type::column_major\\>(a) <xt::ravel>`\n"
+            replace "   | :any:`np.rot90(a) <numpy.rot90>`                    | :cpp:func:`xt::rot90(a) <xt::rot90>`                                  |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.rot90(a) <numpy.rot90>`\n     - :cpp:func:`xt::rot90(a) <xt::rot90>`\n"
+            replace "   | :any:`np.rot90(a, 2, (1, 2)) <numpy.rot90>`         | :cpp:func:`xt::rot90\\<2\\>(a, {1, 2}) <xt::rot90>`                     |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.rot90(a, 2, (1, 2)) <numpy.rot90>`\n     - :cpp:func:`xt::rot90\\<2\\>(a, {1, 2}) <xt::rot90>`\n"
+            replace "   | :any:`np.roll(a, 2, axis=1) <numpy.roll>`           | :cpp:func:`xt::roll(a, 2, 1) <xt::roll>`                              |\n   +-----------------------------------------------------+-----------------------------------------------------------------------+\n" => "   * - :any:`np.roll(a, 2, axis=1) <numpy.roll>`\n     - :cpp:func:`xt::roll(a, 2, 1) <xt::roll>`\n"
+        }
+    }
+}

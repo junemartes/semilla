@@ -1,0 +1,132 @@
+step "`==` and `!=` now give a result when no operand is a string or a number, such as two arrays or two booleans. Before, the generators `equal` and `notEqual` had no case for these types and left the syntax node without code to run. Execution then stopped at the comparison, normally with no error." {
+    step "`equal` compares the two values as Go interfaces in a new `default` case. In a condition, the result also selects the true or the false branch. A constant operand is read one time, when the code is generated. Look twice at interpreted interface variables: `Interface()` returns their internal wrapper `valueInterface`. The code then compares the wrappers, not the values in them." {
+        file "interp/op.go" {
+            in fn equal {
+                add { default: switch { case c0.rval.IsValid(): i0 := … } }
+            }
+        }
+    }
+    step "`notEqual` gets the same case with `!=`. No new test program uses `!=`." {
+        file "interp/op.go" {
+            in fn notEqual {
+                add { default: switch { case c0.rval.IsValid(): i0 := … } }
+            }
+        }
+    }
+    step "`genop.go` holds the template that generates `op.go`, so the template gets the same case. The case is inside the `$op.Complex` condition, which is true only for `==` and `!=`. The order operators, such as `<`, still have no case for other types." {
+        file "cmd/genop/genop.go" {
+            text "\t\t{{- end}}\n\tcase isFloat(t0) || isFloat(t1):" => "\tdefault:
+		switch {
+		case c0.rval.IsValid():
+			i0 := c0.rval.Interface()
+			v1 := genValue(c1)
+			if n.fnext != nil {
+				fnext := getExec(n.fnext)
+				n.exec = func(f *Frame) Builtin {
+					i1 := v1(f).Interface()
+					if i0 {{$op.Name}} i1 {
+						dest(f).SetBool(true)
+						return tnext
+					}
+					dest(f).SetBool(false)
+					return fnext
+				}
+			} else {
+				dest := genValue(n)
+				n.exec = func(f *Frame) Builtin {
+					i1 := v1(f).Interface()
+					dest(f).SetBool(i0 {{$op.Name}} i1)
+					return tnext
+				}
+			}
+		case c1.rval.IsValid():
+			i1 := c1.rval.Interface()
+			v0 := genValue(c0)
+			if n.fnext != nil {
+				fnext := getExec(n.fnext)
+				n.exec = func(f *Frame) Builtin {
+					i0 := v0(f).Interface()
+					if i0 {{$op.Name}} i1 {
+						dest(f).SetBool(true)
+						return tnext
+					}
+					dest(f).SetBool(false)
+					return fnext
+				}
+			} else {
+				dest := genValue(n)
+				n.exec = func(f *Frame) Builtin {
+					i0 := v0(f).Interface()
+					dest(f).SetBool(i0 {{$op.Name}} i1)
+					return tnext
+				}
+			}
+		default:
+			v0 := genValue(c0)
+			v1 := genValue(c1)
+			if n.fnext != nil {
+				fnext := getExec(n.fnext)
+				n.exec = func(f *Frame) Builtin {
+					i0 := v0(f).Interface()
+					i1 := v1(f).Interface()
+					if i0 {{$op.Name}} i1 {
+						dest(f).SetBool(true)
+						return tnext
+					}
+					dest(f).SetBool(false)
+					return fnext
+				}
+			} else {
+				dest := genValue(n)
+				n.exec = func(f *Frame) Builtin {
+					i0 := v0(f).Interface()
+					i1 := v1(f).Interface()
+					dest(f).SetBool(i0 {{$op.Name}} i1)
+					return tnext
+				}
+			}
+		}
+	{{- end}}
+	case isFloat(t0) || isFloat(t1):"
+        }
+    }
+}
+
+step "A boolean variable alone as the condition of an `if` or a `for` now selects the branch by its value. Before, `if a` and `for a` always took the true branch, also when `a` was false. The message does not name this fix." {
+    step "`branch` reads the value at each run and continues at the true or the false successor." {
+        file "interp/run.go" {
+            add fn branch
+        }
+    }
+    step "`Cfg`, which builds the control flow graph, now gives an identifier the generator `branch` instead of `nop`. This applies only to a boolean variable directly under an `if` or a `for` with a condition. A condition in parentheses, `if (a)`, and the constant in `if false` keep `nop` and still take the true branch. The type test runs for each variable identifier, also outside a condition." {
+        file "interp/cfg.go" {
+            in fn Cfg {
+                add { if sym.kind == Var && sym.typ != nil && … { … } }
+            }
+        }
+    }
+}
+
+step "A comparison of a `bool` variable with `true` or `false`, such as `exists == true`, no longer fails with a `mismatched types` error. The type check compares type names, and the two constants had a type with no name. They now have the name `bool`. As a result, `true` no longer matches an operand of an unnamed type, such as `interface{}`: that comparison now gives the error." {
+    file "interp/interp.go" {
+        in fn initUniverse {
+            rewrite { &Type{cat: BoolT} } => { &Type{cat: BoolT, name: "bool"} }
+        }
+    }
+}
+
+step "Five new programs in `_test/` check the results. `TestFile` runs each one in the interpreter and compares its output with the `Output:` comment." {
+    step "`a26.go` proves that two equal arrays give `true`. It does not test arrays that differ." {
+        add file "_test/a26.go"
+    }
+    step "`for5.go` and `if0.go` prove that a false variable skips the body of a `for` and selects the `else` of an `if`." {
+        add file "_test/for5.go"
+        add file "_test/if0.go"
+    }
+    step "`map16.go` reads a missing key with `v, exists := users[\"a\"]`. It proves that `exists == true` compiles and selects the `else` branch." {
+        add file "_test/map16.go"
+    }
+    step "`map15.go` proves that a missing key gives the empty string in the form with one result. This change does not touch the code for that lookup." {
+        add file "_test/map15.go"
+    }
+}

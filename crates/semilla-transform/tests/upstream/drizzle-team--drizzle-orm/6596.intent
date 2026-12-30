@@ -1,0 +1,131 @@
+step "The CI test jobs for Neon, Netlify DB, SQLite Cloud, PlanetScale, and Turso now create their own databases and drop them at the end. Before, parallel runs shared one database per service and failed with \"no such table\" or \"table already exists\". Without the new API secrets, PlanetScale and Turso keep the shared database and the job logs a warning." {
+    step "In the feature pipeline, `cloud` lists the hosted services of a shard, which is one entry of the test matrix. `int:neon` gets Neon and Netlify DB, and three more shards get one service each. `int:other` has no `cloud`, so `tests/utils/is-config.test.ts` still gets the shared Neon and PlanetScale connection strings." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "            cloud: [neon, netlify]\n" after "          - shard: int:neon\n            dbs: []\n"
+            insert "            cloud: [sqlitecloud]\n" after "          - shard: int:sqlite\n            dbs: []\n"
+            insert "            cloud: [turso]\n" after "          - shard: int:turso-serverless\n            dbs: []\n"
+            insert "            cloud: [planetscale]\n" after "          - shard: int:planetscale\n            dbs: []\n"
+        }
+    }
+    step "The create step runs `scripts/ci-databases.ts create` for the services in `cloud`. It is skipped for shards without `cloud` and for pull requests from forks, which get no secrets. A failure of this step fails the job before the tests start." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "      # Fork PRs get no secrets and skip the hosted databases.\n      - name: Create this job's hosted databases\n        id: hosted-databases\n        if: ${{ matrix.cloud && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}\n        working-directory: integration-tests\n        env:\n          NEON_CONNECTION_STRING: ${{ secrets.NEON_CONNECTION_STRING }}\n          NETLIFY_DB_URL: ${{ secrets.NETLIFY_DB_URL }}\n          PLANETSCALE_CONNECTION_STRING: ${{ secrets.PLANETSCALE_CONNECTION_STRING }}\n          PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n          PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n          PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n          SQLITE_MANY_CLOUD_CONNECTION_STRING: ${{ secrets.SQLITE_MANY_CLOUD_CONNECTION_STRING }}\n          TURSODATABASE_REMOTE_URL: ${{ secrets.TURSODATABASE_REMOTE_URL }}\n          TURSO_ORG: ${{ secrets.TURSO_ORG }}\n          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n          TURSO_GROUP: ${{ secrets.TURSO_GROUP }}\n        run: pnpm exec tsx scripts/ci-databases.ts create --job \"${{ matrix.shard }}\" ${{ join(matrix.cloud, ' ') }}\n\n" before "      - name: Start DBs needed by shard (pre-warm)\n"
+        }
+    }
+    step "The test step sources `$RUNNER_TEMP/ci-databases.env` when the file exists, so the new connection settings replace the shared ones. It turns off the shell trace around `source`, which keeps the exported values out of the trace." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "          if [[ -f \"$RUNNER_TEMP/ci-databases.env\" ]]; then\n            set +x\n            source \"$RUNNER_TEMP/ci-databases.env\"\n            set -x\n          fi\n" before "          if [[ \"${{ github.event_name }}\" == \"pull_request\" &&"
+        }
+    }
+    step "The drop step runs also after a failed test or a failed create step, because its condition has `always()`. It is skipped only when the create step was skipped." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "      - name: Drop this job's hosted databases\n        if: ${{ always() && steps.hosted-databases.outcome != 'skipped' }}\n        working-directory: integration-tests\n        env:\n          NEON_CONNECTION_STRING: ${{ secrets.NEON_CONNECTION_STRING }}\n          NETLIFY_DB_URL: ${{ secrets.NETLIFY_DB_URL }}\n          PLANETSCALE_CONNECTION_STRING: ${{ secrets.PLANETSCALE_CONNECTION_STRING }}\n          PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n          PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n          PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n          SQLITE_MANY_CLOUD_CONNECTION_STRING: ${{ secrets.SQLITE_MANY_CLOUD_CONNECTION_STRING }}\n          TURSODATABASE_REMOTE_URL: ${{ secrets.TURSODATABASE_REMOTE_URL }}\n          TURSO_ORG: ${{ secrets.TURSO_ORG }}\n          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n        run: pnpm exec tsx scripts/ci-databases.ts drop\n\n" before "  attw:\n"
+        }
+    }
+    step "`release-latest.yaml` gets the same create, source, and drop steps for four shards: `planetscale`, `neon-http`, `neon-serverless`, and `other`. Look twice at PlanetScale: the test command of the `planetscale` shard names three files that do not exist in the tree. The `other` shard excludes the same wrong names, so `tests/mysql/planetscale.test.ts` runs there. That shard isolates only Turso, so this test still uses the shared branch." {
+        file ".github/workflows/release-latest.yaml" changed {
+            insert "      - name: Create this job's hosted databases\n        id: hosted-databases\n        if: ${{ contains(fromJSON('[\"planetscale\", \"neon-http\", \"neon-serverless\", \"other\"]'), matrix.shard) }}\n        working-directory: integration-tests\n        env:\n          NEON_CONNECTION_STRING: ${{ secrets.NEON_CONNECTION_STRING }}\n          PLANETSCALE_CONNECTION_STRING: ${{ secrets.PLANETSCALE_CONNECTION_STRING }}\n          PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n          PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n          PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n          TURSODATABASE_REMOTE_URL: ${{ secrets.TURSODATABASE_REMOTE_URL }}\n          TURSO_ORG: ${{ secrets.TURSO_ORG }}\n          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n          TURSO_GROUP: ${{ secrets.TURSO_GROUP }}\n        run: |\n          case \"${{ matrix.shard }}\" in\n            planetscale) providers=planetscale ;;\n            neon-http|neon-serverless) providers=neon ;;\n            other) providers=turso ;;\n          esac\n          pnpm exec tsx scripts/ci-databases.ts create --job \"${{ matrix.shard }}\" \"$providers\"\n\n" before "      - name: Build\n        run: pnpm build\n\n      # Required for packaging tests\n"
+            insert "          if [[ -f \"$RUNNER_TEMP/ci-databases.env\" ]]; then\n            source \"$RUNNER_TEMP/ci-databases.env\"\n          fi\n" before "          case ${{ matrix.shard }} in\n"
+            insert "      - name: Drop this job's hosted databases\n        if: ${{ always() && steps.hosted-databases.outcome != 'skipped' }}\n        working-directory: integration-tests\n        env:\n          NEON_CONNECTION_STRING: ${{ secrets.NEON_CONNECTION_STRING }}\n          PLANETSCALE_CONNECTION_STRING: ${{ secrets.PLANETSCALE_CONNECTION_STRING }}\n          PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n          PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n          PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n          TURSODATABASE_REMOTE_URL: ${{ secrets.TURSODATABASE_REMOTE_URL }}\n          TURSO_ORG: ${{ secrets.TURSO_ORG }}\n          TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n        run: pnpm exec tsx scripts/ci-databases.ts drop\n\n" before "  attw:\n"
+        }
+    }
+    step "Both release workflows accept six new optional secrets for the PlanetScale and Turso APIs, and `router.yaml` passes them. `TURSO_GROUP` selects the Turso group. No workflow passes `PLANETSCALE_PARENT_BRANCH`, which the message calls optional, so a secret with that name has no effect in CI." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "      PLANETSCALE_ORG:\n        required: false\n      PLANETSCALE_SERVICE_TOKEN_ID:\n        required: false\n      PLANETSCALE_SERVICE_TOKEN:\n        required: false\n      TURSO_ORG:\n        required: false\n      TURSO_API_TOKEN:\n        required: false\n      TURSO_GROUP:\n        required: false\n" after "      GH_PACKAGES_TOKEN:\n        required: false\n"
+        }
+        file ".github/workflows/release-latest.yaml" changed {
+            insert "      PLANETSCALE_ORG:\n        required: false\n      PLANETSCALE_SERVICE_TOKEN_ID:\n        required: false\n      PLANETSCALE_SERVICE_TOKEN:\n        required: false\n      TURSO_ORG:\n        required: false\n      TURSO_API_TOKEN:\n        required: false\n      TURSO_GROUP:\n        required: false\n" after "      TURBO_TOKEN: \n        required: true\n"
+        }
+        file ".github/workflows/router.yaml" changed {
+            insert "      PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n      PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n      PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n      TURSO_ORG: ${{ secrets.TURSO_ORG }}\n      TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n      TURSO_GROUP: ${{ secrets.TURSO_GROUP }}\n" after "      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}\n"
+            insert "\n      PLANETSCALE_ORG: ${{ secrets.PLANETSCALE_ORG }}\n      PLANETSCALE_SERVICE_TOKEN_ID: ${{ secrets.PLANETSCALE_SERVICE_TOKEN_ID }}\n      PLANETSCALE_SERVICE_TOKEN: ${{ secrets.PLANETSCALE_SERVICE_TOKEN }}\n      TURSO_ORG: ${{ secrets.TURSO_ORG }}\n      TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}\n      TURSO_GROUP: ${{ secrets.TURSO_GROUP }}\n" at end
+        }
+    }
+}
+
+step "The new script `integration-tests/scripts/ci-databases.ts` creates, drops, and sweeps the hosted databases of CI jobs. Each resource name starts with `ci`, the creation time, the run ID, the attempt, and the shard. No test covers the script." {
+    step "The script takes the command `create`, `drop`, or `sweep` and throws an error for any other command. A provider is the code for one hosted service. `requestJson` throws on each HTTP error from the Turso or PlanetScale API. `create` records each resource in `$RUNNER_TEMP/ci-databases.json` after the service returns it, so `drop` also finds the resources of a partly failed `create`." {
+        add file "integration-tests/scripts/ci-databases.ts"
+    }
+    step "`usableProviders` skips a provider when its connection string or an API credential is not set, and logs a warning. The tests then use the shared database. An unknown provider name throws an error." {
+        file "integration-tests/scripts/ci-databases.ts" { add const usableProviders }
+    }
+    step "`create` makes the resources of each usable provider and writes the settings as `export` lines to the env file. It writes this file only after all providers succeed. It masks each complete value except the database prefix in the job log. A Turso or SQLite Cloud value is a list, so a single token or URL from the list has no mask of its own." {
+        file "integration-tests/scripts/ci-databases.ts" { add const create }
+    }
+    step "`drop` deletes the recorded resources in reverse order and does nothing without the state file. A failed deletion logs a warning and does not fail the job. The daily sweep must then delete that resource." {
+        file "integration-tests/scripts/ci-databases.ts" { add const drop }
+    }
+    step "For Neon and Netlify DB, `create` makes one database per name that the tests open, plus one named after the provider. The connection string then points to that extra database, because some tests use the string as it is. `drop` and `sweep` use `WITH (FORCE)`, which also ends open connections." {
+        file "integration-tests/scripts/ci-databases.ts" { add const postgresProvider }
+    }
+    step "For SQLite Cloud, `create` adds one prefixed database for each connection string in the list and puts its name in that string. The state keeps the index of the server, so `drop` depends on the same list order. `sweep` visits each host once." {
+        file "integration-tests/scripts/ci-databases.ts" { add const sqliteCloud }
+    }
+    step "For Turso, `create` makes one database and one full-access token for each URL in the list. The two lists keep the same order, because the tests pair them by position. A token expires after one day. The group is `TURSO_GROUP`, or `default` when it is not set." {
+        file "integration-tests/scripts/ci-databases.ts" { add const tursoProvider }
+    }
+    step "For PlanetScale, `create` makes a branch, by default from `main`, and polls it every 5 seconds. It throws an error when the branch is not ready after 15 minutes. The admin password of the branch expires after 6 hours. `sweep` reads only the first page of 100 branches, so it can miss an old branch on a later page." {
+        file "integration-tests/scripts/ci-databases.ts" { add const planetscaleProvider }
+    }
+}
+
+step "The Neon and Netlify DB test setup opens the databases of its own job. `hostedDatabase` puts `CI_DATABASE_PREFIX` before the names `db0` to `db14`. Without the variable, as in a local run, the names stay the same." {
+    step "The new helper reads the prefix from the environment and uses an empty prefix when it is not set." {
+        file "integration-tests/tests/pg/instrumentation.ts" { add const hostedDatabase }
+    }
+    step "The five setup functions take the short name and compute `db` from it. The connection URL and the returned `database` field both use the prefixed name, so tests that build their own URL from `database` follow." {
+        file "integration-tests/tests/pg/instrumentation.ts" {
+            rewrite { $f = async (db: string) => { $..body } } => { $f = async (name: string) => { const db = hostedDatabase(name); $..body } } where $f in { prepareNeonHttpClient, prepareNeonWsClient, prepareMinipgNeonWsClient, prepareMinipgNeonHttpClient, prepareNetlifyDb }
+        }
+    }
+}
+
+step "A new workflow deletes hosted databases that are more than one day old, for jobs whose drop step did not run or failed. It runs daily at 04:17 UTC and on manual start." {
+    step "The workflow sweeps all five services with the repository secrets. A service without its secrets is skipped with a warning." {
+        add file ".github/workflows/ci-databases-sweep.yaml"
+    }
+    step "`isExpired` reads the creation time from the resource name, so only names in the `ci_<time>_` or `ci-<time>-` form can match. A resource of a job that still runs is safe, because the limit is one day." {
+        file "integration-tests/scripts/ci-databases.ts" { add const isExpired }
+    }
+    step "`sweep` continues with the next service when one fails. It logs the error and ends with exit code 1, so the workflow run fails." {
+        file "integration-tests/scripts/ci-databases.ts" { add const sweep }
+    }
+}
+
+step "In the feature pipeline, the test jobs now start only after the `prepare` job succeeds. Before, they started at once and polled up to 120 times, 5 seconds apart, for a `build-ready` artifact. The message says that the jobs still wait for this artifact, but the code removes it." {
+    step "`needs: [prepare]` replaces the early start, so a waiting test job no longer holds a runner that `prepare` needs. Look twice: `prepare` also runs `test:types & lint`. A lint or type failure now skips all test jobs, but before, the artifact was uploaded ahead of that check." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            replace "    # NOTE: no 'needs: [prepare]' on purpose — start early, warm DBs, then wait for artifacts\n" => "    # The organization runs at most 20 jobs at once. A test job that started before prepare and only\n    # waited would hold a runner that prepare needs, so it starts after prepare.\n    needs: [prepare]\n"
+        }
+    }
+    step "The upload of the marker artifact and the loop that polled for it are removed. After 120 polls without the artifact, the old loop ended with no error, and the job went on to the download of the build." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            delete "      # Tiny marker so other jobs can wait without failing\n      - name: Upload build-ready marker\n        run: mkdir -p .gh && echo \"ok\" > .gh/build-ready\n      - uses: actions/upload-artifact@v7\n        with:\n          name: build-ready\n          path: .gh/build-ready\n"
+            delete "      - name: Wait for 'prepare' to finish (poll artifact)\n        env:\n          GH_TOKEN: ${{ github.token }}\n        shell: bash\n        run: |\n          set -euo pipefail\n          run_id=\"${{ github.run_id }}\"\n          repo=\"${{ github.repository }}\"\n          echo \"Waiting for 'build-ready' artifact from prepare job in run $run_id...\"\n          for i in $(seq 1 120); do\n            artifacts_json=\"$(curl -fsSL -H \"Authorization: Bearer $GH_TOKEN\" \\\n              -H \"X-GitHub-Api-Version: 2022-11-28\" \\\n              -H \"Accept: application/vnd.github+json\" \\\n              \"https://api.github.com/repos/${repo}/actions/runs/${run_id}/artifacts\")\"\n            echo \"$artifacts_json\" | jq -e '.artifacts[] | select(.name==\"build-ready\")' >/dev/null 2>&1 && { echo \"build-ready found\"; break; }\n            echo \"…still waiting ($i/120)\"\n            sleep 5\n          done\n\n"
+        }
+    }
+}
+
+step "A new push to a pull request now cancels the previous run of the router, the workflow that starts the release workflows. Each manual run has its own group at this level. The new comment says that a release is never canceled, but `release-feature-branch.yaml` keeps its own group per branch with `cancel-in-progress`. A second manual run on one feature branch can still cancel the first." {
+    file ".github/workflows/router.yaml" changed {
+        insert "# A new push to a PR cancels the run of the previous head before any job starts. The cancel in the\n# called workflows needs a free runner first, and on a busy organization that can take hours.\n# Manual runs get a group of their own, so a release is never canceled.\nconcurrency:\n  group: router-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n\n" before "jobs:\n"
+    }
+}
+
+step "All six `setup-bun` steps of the two release workflows now install Bun 1.4.4. Before, they named no version. The message does not mention this change." {
+    step "The feature pipeline pins Bun in `prepare`, `test`, `attw`, and `attw-orm`. This also fixes the version that runs the `int:bun` tests." {
+        file ".github/workflows/release-feature-branch.yaml" changed {
+            insert "        with: { bun-version: 1.4.4 }\n" after "          echo \"packages=$selected\" >> \"$GITHUB_OUTPUT\"\n      - uses: oven-sh/setup-bun@v2\n"
+            insert "        with: { bun-version: 1.4.4 }\n" after "we reuse dist to save time\n\n      - uses: oven-sh/setup-bun@v2\n"
+            insert "        with: { bun-version: 1.4.4 }\n" after "      - run: pnpm install --frozen-lockfile --prefer-offline\n      - uses: oven-sh/setup-bun@v2\n"
+            insert "        with: { bun-version: 1.4.4 }\n" after "      - run: pnpm fetch && pnpm install --frozen-lockfile --prefer-offline\n      - uses: oven-sh/setup-bun@v2\n"
+        }
+    }
+    step "`release-latest.yaml` pins Bun in its two jobs that check the published types, `attw` and `attw-orm`." {
+        file ".github/workflows/release-latest.yaml" changed {
+            replace "        uses: oven-sh/setup-bun@v2\n" => "        uses: oven-sh/setup-bun@v2\n        with: { bun-version: 1.4.4 }\n" before "\n      - name: Check preconditions\n        id: checks\n        shell: bash\n        working-directory: ${{ matrix.package }}\n"
+            replace "        uses: oven-sh/setup-bun@v2\n" => "        uses: oven-sh/setup-bun@v2\n        with: { bun-version: 1.4.4 }\n" before "\n      - name: Check preconditions\n        id: checks\n        shell: bash\n        working-directory: drizzle-orm\n"
+        }
+    }
+}

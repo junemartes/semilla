@@ -1,0 +1,45 @@
+step "Seven new tests combine a `ParserElement`, the base class of pyparsing expressions, with other types through `+`, `-`, `*`, `|`, `^`, and `&`. The library code does not change, so the tests record its current behavior. With an `int` operand, each operator except `*` gives a `SyntaxWarning` and the full expression becomes `None`. The message expects a parse error when this `None` is parsed, but `None` has no `parseString` method, and no test covers that call." {
+    file "tests/test_unit.py" {
+        in class Test2_WithoutPackrat {
+            step "For `+`, a string on the left or on the right becomes a literal that the input must contain. An `int` on each side must give the warning and `None`. In `12 + first + second`, the first `+` returns `None`, so the second `+` warns again. The test passes with one warning or with two." {
+                add fn testParserElementAddOperatorWithOtherTypes
+            }
+            step "For `-`, the test expects the same tokens as for `+` with a string on each side, and the warning and `None` with an `int`. The operator `-` also stops backtracking after a match, so a later mismatch is a fatal error. The test parses only valid input, so it does not prove this difference." {
+                add fn testParserElementSubOperatorWithOtherTypes
+            }
+            step "For `*` with a tuple `(min, max)`, the test parses input with the lowest and the highest permitted count. `(None, 3)` accepts zero to three matches. `(0, 0)` and `(3, 2)` must raise `ValueError`, and `(\"2\", \"3\")` must raise `TypeError`. No case gives more matches than the maximum." {
+                add fn testParserElementMulOperatorWithTuples
+            }
+            step "For `*` with one value, an `int` on each side repeats the expression that many times. A string on each side must raise `TypeError`. This differs from the other operators, which convert a string to a literal." {
+                add fn testParserElementMulOperatorWithOtherTypes
+            }
+            step "For `|`, which takes the first alternative that matches, the test covers only an `int` on each side. No case uses a string. The `|` is inside a `+` expression, and that `+` also warns about the `None` that `|` returns. The test would thus still pass if `|` returned `None` without a warning." {
+                add fn testParserElementMatchFirstOperatorWithOtherTypes
+            }
+            step "For `^`, which takes the longest alternative, a string on each side works as a literal. In `\"pre\" ^ Word(\"pr\")`, the input `pre` must match the string, because the word matches only `pr`. The `int` cases expect the warning and `None`, but the outer `+` also gives this warning." {
+                add fn testParserElementMatchLongestWithOtherTypes
+            }
+            step "For `&`, which accepts its operands in any order, the result can still depend on their order. With `Word(alphas) & \"and\"`, the input `spam and eggs` must fail, because the word takes `and` and leaves only `eggs` for the string. With `\"and\" & Word(alphas)`, the same input must parse. The message blames the order of the string, but the cause is that `Word(alphas)` matches any letters, also `and`. The `int` cases expect the warning and `None`, but the outer `+` also gives this warning." {
+                add fn testParserElementEachOperatorWithOtherTypes
+            }
+        }
+    }
+}
+
+step "`testParseKeyword` now also expects a `SyntaxWarning` from `Keyword(\"\")`. The constructor already gives this warning and still returns an object. The test does not parse with that object." {
+    file "tests/test_unit.py" {
+        in fn testParseKeyword {
+            add { with self.assertWarns(…): … }
+        }
+    }
+}
+
+step "`testParseKeyword` takes `Keyword` and `Literal` from the module alias `pp` instead of a local import. The classes and the existing checks stay the same." {
+    file "tests/test_unit.py" {
+        in fn testParseKeyword {
+            remove { from pyparsing import Literal, Keyword }
+            rewrite { Keyword($..args) } => { pp.Keyword($..args) }
+            replace { Literal("if") } => { pp.Literal("if") }
+        }
+    }
+}

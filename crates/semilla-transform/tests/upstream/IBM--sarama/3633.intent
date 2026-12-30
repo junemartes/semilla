@@ -1,0 +1,81 @@
+step "`ApiVersionsResponse` now exposes the feature data that a broker sends in a version 3 response. Before, the decoder skipped all tagged fields, which are the optional numbered fields at the end of a message. The connection handshake still keeps only the API version ranges. To read the features, a caller must send its own version 3 request with `Broker.ApiVersions`." {
+    step "Three new public fields hold the data of tags 0, 1, and 2. An epoch of -1 means unknown, but only a version 3 decode sets it. After a decode of version 0 to 2, or after an unsupported-version error, a new struct has epoch 0. The doc of `FinalizedFeatures` calls the data valid for each epoch from 0, so that 0 looks like a known epoch." {
+        file "api_versions_response.go" {
+            in struct ApiVersionsResponse {
+                add field SupportedFeatures
+                add field FinalizedFeaturesEpoch
+                add field FinalizedFeatures
+            }
+        }
+    }
+    step "For version 3, `decode` sets the epoch to -1 and then reads the tags that it knows. It still skips an unknown tag. Malformed content in a known tag now fails the full decode; before, the decoder skipped that content. A second decode into the same struct resets the epoch, but it keeps the old feature lists when their tags are absent." {
+        file "api_versions_response.go" {
+            in fn ApiVersionsResponse.decode {
+                add { if r.Version >= 3 { … } } before { _, err = pd.getEmptyTaggedFieldArray() }
+                replace {
+                    _, err = pd.getEmptyTaggedFieldArray()
+                    return err
+                } => {
+                    return nil
+                }
+            }
+        }
+    }
+    step "`SupportedFeatureKey` is one feature that the broker supports, with its name and version range. On the wire, the minimum version comes before the maximum version." {
+        file "api_versions_response.go" {
+            add struct SupportedFeatureKey
+            add fn SupportedFeatureKey.encode
+            add fn SupportedFeatureKey.decode unlike fn decode: "it reads a string name and has no version check; the decoder of `ApiVersionsResponseKey` stays"
+        }
+    }
+    step "`FinalizedFeatureKey` is one feature level that is final for the full cluster. On the wire, the maximum level comes before the minimum level, which is the reverse of `SupportedFeatureKey`." {
+        file "api_versions_response.go" {
+            add struct FinalizedFeatureKey
+            add fn FinalizedFeatureKey.encode
+            add fn FinalizedFeatureKey.decode unlike fn decode: "it reads a string name and the maximum level first; the decoder of `ApiVersionsResponseKey` stays"
+        }
+    }
+}
+
+step "`ApiVersionsResponse.encode` now writes the feature fields for version 3, where it always wrote an empty list of tagged fields before. A response built in code with no epoch now sends epoch 0 as a known epoch, because the Go zero value is 0. `MockApiVersionsResponse`, the public mock for tests, does this for a version 3 request. No test checks this epoch." {
+    step "`encodeTaggedFields` writes the tags in the order 0, 1, 2. It leaves out an empty feature list and a negative epoch. With no field to write, it writes the same empty list as before. Each value goes into its own buffer first, because its length comes before it on the wire." {
+        file "api_versions_response.go" {
+            in fn ApiVersionsResponse.encode {
+                replace { pe.putEmptyTaggedFieldArray() } => { return r.encodeTaggedFields(pe) }
+            }
+            add fn ApiVersionsResponse.encodeTaggedFields
+        }
+    }
+    step "`taggedFieldValue` lets a closure go through the existing `encode` function, which measures the size and then writes the bytes. It always reports itself as flexible, so strings and arrays get the compact format. The message calls this helper `flexibleEncode`, but no function has that name." {
+        file "encoder_decoder.go" {
+            add {
+                type taggedFieldValue func(pe packetEncoder) error
+                …
+                func (f taggedFieldValue) isFlexibleVersion(int16) bool { return true }
+            } after { func encode(e encoder, metricRegistry metrics.Registry) ([]byte, error) { … } }
+        }
+    }
+}
+
+step "The version 3 test now covers a response without features and a response with all three fields. It has no case for an unknown tag, malformed tag content, or a response with only some of the tags." {
+    step "A response with no tagged fields must decode to epoch -1 and two empty feature lists." {
+        file "api_versions_response_test.go" {
+            in fn TestApiVersionsResponseV3 {
+                add {
+                    assert.Equal(t, int64(-1), response.FinalizedFeaturesEpoch)
+                    assert.Empty(t, response.SupportedFeatures)
+                    assert.Empty(t, response.FinalizedFeatures)
+                }
+            }
+        }
+    }
+    step "A response with the feature `share.version` and epoch 39 must encode to the exact bytes of `apiVersionResponseV3Features`. Those bytes must decode to an equal struct. The minimum and maximum values differ, so a wrong field order fails the test." {
+        file "api_versions_response_test.go" {
+            add var apiVersionResponseV3Features
+            in fn TestApiVersionsResponseV3 {
+                add { withFeatures := … }
+                add { testResponse(t, "with features V3", withFeatures, apiVersionResponseV3Features) }
+            }
+        }
+    }
+}

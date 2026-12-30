@@ -1,0 +1,42 @@
+step "A program can now define a flag that holds a list of `float64` or `float32` values, such as `--rates=1.5,2`. Before, pflag had only single float flags. The code follows the existing slice flags such as `intSlice`. Look twice at the getters: they round each value to six decimals." {
+    step "The `float64` API has the same set of functions as the other slice flags. `Float64SliceVar` stores into a variable of the caller, and `Float64Slice` returns a pointer to a new one. The forms with `P` also take a shorthand letter. Each form exists as a `FlagSet` method and as a package function on `CommandLine`, the default flag set. The constructor writes the default value into the variable at once, before any parse." {
+        add file "float64_slice.go"
+    }
+    step "The `float32` API offers the same functions under `Float32Slice…` names, with `[]float32` values. The default value also goes into the variable when the program defines the flag." {
+        add file "float32_slice.go"
+    }
+}
+step "The command line text is split at each comma, and each part must be a valid float. The first use of the flag replaces the default list. Each later use appends to the list, so `--f=1,2 --f=3` gives three values." {
+    step "`Set` parses each part as a 64-bit float. It returns the parse error at the first bad part and leaves the stored list unchanged. An empty value, an empty part, and a space after a comma are all errors, because `Set` does not trim the text." {
+        file "float64_slice.go" { add fn float64SliceValue.Set }
+    }
+    step "The `float32` version parses with a size of 32 bits and then converts the result to `float32`. A number too large for `float32` is therefore an error, not an infinite value." {
+        file "float32_slice.go" { add fn float32SliceValue.Set }
+    }
+}
+step "`GetFloat64Slice` and `GetFloat32Slice` can return other values than the flag variable holds. They do not return the variable itself: `getFlagType`, the shared getter helper, passes the text of `String` to a parser. That text has only six decimals, so `0.0000001` comes back as `0`. The single float flags print all needed digits and do not have this loss." {
+    step "`String` prints each value with `%f`, inside `[` and `]` and with commas between. This text is also the default value in the help output, so a small default shows there as `0.000000`." {
+        file "float64_slice.go" { add fn float64SliceValue.String }
+        file "float32_slice.go" { add fn float32SliceValue.String }
+    }
+    step "The converters remove the brackets and parse the rounded text again. For `[]` they return an empty list, because a split of the empty text would give one empty part and a parse error." {
+        file "float64_slice.go" { add fn float64SliceConv }
+        file "float32_slice.go" { add fn float32SliceConv }
+    }
+    step "The getters return an empty list and an error when the flag does not exist or has a different type. The rounding gives no error." {
+        file "float64_slice.go" { add fn GetFloat64Slice }
+        file "float32_slice.go" { add fn GetFloat32Slice }
+    }
+}
+step "The help output shows the raw type names `float64Slice` and `float32Slice`. `flag.go` has no case for the new types, while it shows `intSlice` as `ints`. It also prints `(default [])` for an empty default, which it hides for `intSlice`. No test covers this output." {
+    file "float64_slice.go" { add fn float64SliceValue.Type }
+    file "float32_slice.go" { add fn float32SliceValue.Type }
+}
+step "The tests cover the normal use of both types through `Float64SliceVar` and `Float32SliceVar`. All their values are short, such as `1.0`, so they do not show the rounding in the getters. No test covers a bad number, a shorthand letter, or the package functions." {
+    step "The `float64` tests check an unset flag with an empty and with a non-empty default. They check a list on the command line with an empty and with a non-empty default, and that a second use appends. All but the last also check `GetFloat64Slice`. The loops run over the result and never check its length, so a result without the last values also passes. Only the test of the empty default checks a length." {
+        add file "float64_slice_test.go"
+    }
+    step "The `float32` tests check the same five cases with `GetFloat32Slice`. They parse the expected text with 32 bits and convert it to `float32` before they compare. They have the same gap: a result without the last values does not fail a test." {
+        add file "float32_slice_test.go"
+    }
+}

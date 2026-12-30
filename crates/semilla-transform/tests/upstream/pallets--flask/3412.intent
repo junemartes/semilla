@@ -1,0 +1,156 @@
+step "An `async def` function now works as a view, an error handler, or a request hook of a Flask app. Before, Flask called it and got a coroutine that nothing awaited. The app now wraps it in a synchronous function when it registers the function or its blueprint. Each call still blocks its WSGI worker until the coroutine ends." {
+    step "`Flask.ensure_sync` is a new public method that decides for each function. It returns a plain function as it is and passes an `async def` function to `run_async`. A subclass can override it to run coroutines in a different way. It does not detect async methods of a class-based view, because `as_view` returns a plain function." {
+        file "src/flask/app.py" {
+            add { from inspect import iscoroutinefunction }
+            add { from .helpers import run_async }
+            add fn ensure_sync in class Flask
+        }
+    }
+    step "`run_async` returns a synchronous wrapper that runs the coroutine with `async_to_sync` of the `asgiref` package. Each call copies the current request context, if there is one, and awaits the function inside that copy. Look twice: a callback that an async view adds with `after_this_request` goes to the copy, so it never runs. `run_async` raises `RuntimeError` when `asgiref` is missing, so the app fails at registration and not at the first request." {
+        file "src/flask/helpers.py" {
+            add { from functools import wraps }
+            add fn run_async
+        }
+    }
+    step "`run_async` also raises `RuntimeError` when `ContextVar` is the fallback class of Werkzeug. The new tests expect this error on Python before 3.7, although `setup.cfg` still allows 3.6. Look twice: `helpers.py` imports `ContextVar` from `werkzeug.local` at module level, also for an app with no async code. Flask now needs a Werkzeug that has `ContextVar` in `werkzeug.local`, but `setup.py` still allows version 0.15." {
+        file "src/flask/helpers.py" {
+            add { from werkzeug.local import ContextVar }
+        }
+    }
+    step "The app passes views, `before_first_request` functions, and `teardown_appcontext` functions through `ensure_sync`. Look twice at `add_url_rule`: it still compares the stored function with the new `view_func`. For an async view the stored function is the wrapper, so a second rule for the same view and endpoint raises `AssertionError`. A second registration of a blueprint with an async view fails in the same way." {
+        file "src/flask/app.py" {
+            in fn add_url_rule { replace { = view_func } => { = self.ensure_sync(view_func) } }
+            in fn before_first_request { replace { append(f) } => { append(self.ensure_sync(f)) } }
+            in fn teardown_appcontext { replace { append(f) } => { append(self.ensure_sync(f)) } }
+        }
+    }
+}
+
+step "The shared registration methods for endpoints, error handlers, and request hooks also store the result of `ensure_sync`. They are in `Scaffold`, the base class of `Flask` and `Blueprint`." {
+    step "`endpoint` and `register_error_handler` pass the function through `ensure_sync` before they store it. The decorators `endpoint` and `errorhandler` still return the original function." {
+        file "src/flask/scaffold.py" {
+            in fn endpoint { replace { = f } => { = self.ensure_sync(f) } }
+            in fn register_error_handler { replace { = f } => { = self.ensure_sync(f) } }
+        }
+    }
+    step "`before_request`, `after_request`, and `teardown_request` pass the function through `ensure_sync` too, and `setdefault(None, [])` finds the same list as `[None]` did. Look twice at teardown: when an async view or hook ends, its context copy is popped, and this runs the `teardown_request` functions early unless the context is preserved. They run again when the real request ends. An async teardown function also calls its own wrapper again from inside the running event loop, and no test covers this." {
+        file "src/flask/scaffold.py" {
+            rewrite { self.$funcs[None].append(f) } => { self.$funcs.setdefault(None, []).append(self.ensure_sync(f)) } where $funcs in { before_request_funcs, after_request_funcs, teardown_request_funcs }
+        }
+    }
+    step "The base method raises `NotImplementedError`, so each direct subclass of `Scaffold` must define `ensure_sync`." {
+        file "src/flask/scaffold.py" {
+            add fn ensure_sync in class Scaffold
+        }
+    }
+}
+
+step "A blueprint accepts async functions too, and the app wraps them when it registers the blueprint. One hook is left out: `teardown_app_request` still stores the plain function, so an async function there is never awaited." {
+    step "`Blueprint.ensure_sync` returns the function unchanged, which leaves the work to the app. An override changes only the functions that the shared `Scaffold` methods store. It does not see the views of `route` and `add_url_rule` or the app-wide hooks, although its docstring promises custom behavior for the blueprint." {
+        file "src/flask/blueprints.py" {
+            add fn ensure_sync in class Blueprint
+        }
+    }
+    step "The first registration wraps the views of `endpoint` and the request hooks of the blueprint. The local helper `extend` does this only with `ensure_sync=True`. URL defaults, URL value preprocessors, and template context processors keep the default `False` and stay synchronous only." {
+        file "src/flask/blueprints.py" {
+            in fn register {
+                replace { app.view_functions.update(self.view_functions) } => {
+                    for endpoint, func in self.view_functions.items():
+                        app.view_functions[endpoint] = app.ensure_sync(func)
+                }
+                in fn extend {
+                    add { ensure_sync=False } after { parent_dict }
+                    add {
+                        if ensure_sync:
+                            values = [app.ensure_sync(func) for func in values]
+                    }
+                }
+                rewrite { extend(self.$funcs, app.$funcs) } => { extend(self.$funcs, app.$funcs, ensure_sync=True) } where $funcs in { before_request_funcs, after_request_funcs, teardown_request_funcs }
+            }
+        }
+    }
+    step "The first registration also wraps each error handler. A loop that builds new dictionaries replaces the local helper `update`, which gave the app the dictionary of the blueprint itself. A handler that the blueprint gets after its registration now never reaches the app. Before, it did when the blueprint already had a handler at registration." {
+        file "src/flask/blueprints.py" {
+            add { from collections import defaultdict }
+            in fn register {
+                replace {
+                    def update(bp_dict, parent_dict):
+                        for key, value in bp_dict.items():
+                            key = $name
+                            parent_dict[key] = value
+                } => {
+                    for key, value in self.error_handler_spec.items():
+                        key = $name
+                        value = defaultdict(
+                            dict,
+                            {
+                                code: {
+                                    exc_class: app.ensure_sync(func)
+                                    for exc_class, func in code_values.items()
+                                }
+                                for code, code_values in value.items()
+                            },
+                        )
+                        app.error_handler_spec[key] = value
+                }
+                remove { update(self.error_handler_spec, app.error_handler_spec) }
+            }
+        }
+    }
+    step "`before_app_request`, `before_app_first_request`, and `after_app_request` register a function of the blueprint for the full app. They now call `ensure_sync` of the app when the blueprint is registered." {
+        file "src/flask/blueprints.py" {
+            rewrite { $list.append(f) } => { $list.append(s.app.ensure_sync(f)) } except in fn teardown_app_request, in fn app_context_processor, in fn app_url_value_preprocessor, in fn app_url_defaults
+        }
+    }
+}
+
+step "Async support is optional. The new extra `async` (`pip install flask[async]`) installs `asgiref` 3.2 or later, and a plain install does not get it." {
+    file "setup.py" {
+        add { "async": ["asgiref>=3.2"] }
+    }
+}
+
+step "The new tests send requests to an app and to a blueprint with async functions. They do not cover async teardown functions, the app-wide hooks of a blueprint, or an override of `ensure_sync`." {
+    step "The fixture `async_app` has an async view, a view that raises, and an error handler, on the app and on a blueprint at `/bp`. The module is skipped when `asgiref` is missing." {
+        add file "tests/test_async.py"
+    }
+    step "An async view at `/` and at `/bp/` can read `request` after an `await`. It returns the method of the GET request and of the POST request." {
+        file "tests/test_async.py" { add fn test_async_route }
+    }
+    step "An exception from an async view reaches the async error handler of the app or of the blueprint. The response has the status 412 that the handler returns." {
+        file "tests/test_async.py" { add fn test_async_error_handler }
+    }
+    step "Async `before_first_request`, `before_request`, and `after_request` functions of the app run for a request to a synchronous view. The `before_request` and `after_request` functions of the blueprint run for a request to `/bp/`." {
+        file "tests/test_async.py" { add fn test_async_before_after_request }
+    }
+    step "The last test runs only on Python older than 3.7 and expects that `run_async` raises `RuntimeError`. The other three tests run only on Python 3.7 or later." {
+        file "tests/test_async.py" { add fn test_async_runtime_error }
+    }
+    step "The test requirements now contain `asgiref`, pinned to 3.2.10. `requirements/dev.txt`, the pinned list for developers, does not get it, so the async tests are skipped in an environment from that file alone." {
+        file "requirements/tests.in" changed { insert "asgiref\n" after "pytest\n" }
+        file "requirements/tests.txt" changed { insert "asgiref==3.2.10\n    # via -r requirements/tests.in\n" before "attrs==20.3.0" }
+    }
+}
+
+step "The documentation explains how to use async functions and what they cost." {
+    step "The new page `async-await` names the functions that can be async and the extra to install. It says that each request still uses one worker, so async views do not raise the number of concurrent requests. It recommends Quart, an ASGI version of Flask, for a mainly async project. It warns that decorators of existing extensions will probably not work with async views." {
+        add file "docs/async-await.rst"
+        file "docs/index.rst" changed { insert "   async-await\n" after "   becomingbig\n" }
+    }
+    step "The design page gives the reason for the separate thread: Flask must stay compatible with extensions and code from before `async`. It names the overhead of the threads as the cost, and it says that ASGI support in the `Flask` class is not certain." {
+        file "docs/design.rst" changed {
+            insert "Async/await and ASGI support\n----------------------------\n\nFlask supports ``async`` coroutines for view functions by executing the\ncoroutine on a separate thread instead of using an event loop on the\nmain thread as an async-first (ASGI) framework would. This is necessary\nfor Flask to remain backwards compatible with extensions and code built\nbefore ``async`` was introduced into Python. This compromise introduces\na performance cost compared with the ASGI frameworks, due to the\noverhead of the threads.\n\nDue to how tied to WSGI Flask's code is, it's not clear if it's possible\nto make the ``Flask`` class support ASGI and WSGI at the same time. Work\nis currently being done in Werkzeug to work with ASGI, which may\neventually enable support in Flask as well.\n\nSee :doc:`/async-await` for more discussion.\n\n\n" before "What Flask is, What Flask is Not\n"
+        }
+    }
+    step "The changelog announces async views, error handlers, before and after request functions, and teardown functions." {
+        file "CHANGES.rst" changed {
+            insert "-   Support async views, error handlers, before and after request, and\n    teardown functions. :pr:`3412`\n" after "``@app.route(\"/login\", methods=[\"POST\"])``. :pr:`3907`\n"
+        }
+    }
+}
+
+step "The `docs` environment of tox now also installs the master branch of Werkzeug, as the test environment already does. The documentation build no longer uses only the pinned requirements." {
+    file "tox.ini" changed {
+        replace "deps = -r requirements/docs.txt\n" => "deps =\n    -r requirements/docs.txt\n\n    https://github.com/pallets/werkzeug/archive/master.tar.gz\n"
+    }
+}

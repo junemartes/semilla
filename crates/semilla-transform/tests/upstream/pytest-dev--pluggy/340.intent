@@ -1,0 +1,826 @@
+step "All functions in `src/pluggy` now state their parameter and return types, except the `default` parameter and the result of `DistFacade.__getattr__`. The types serve readers and mypy, and Python does not enforce them at run time. The message says that the types are not published for users of pluggy. It also says that the code almost does not change, but the next three steps change behavior." {
+    step "`_hooks.py` gets the shared type names. `_Plugin` is `object`, because any object can be a plugin, and `_Namespace` is a module or a class that holds hook specifications. `_HookSpecOpts` and `_HookImplOpts` list the option keys of the two markers. Both exist only under `TYPE_CHECKING`, so the import of `typing_extensions` never runs and function signatures must quote these names." {
+        file "src/pluggy/_hooks.py" {
+            add { from types import ModuleType }
+            add { from typing import (…) }
+            add { from ._result import _Result }
+            add {
+                if TYPE_CHECKING:
+                    from typing_extensions import TypedDict
+            }
+            add const _T
+            add const _F
+            add const _Namespace
+            add const _Plugin
+            add const _HookExec
+            add const _HookImplFunction
+            add {
+                if TYPE_CHECKING:
+                    class _HookSpecOpts(TypedDict): …
+                    class _HookImplOpts(TypedDict): …
+            }
+        }
+    }
+    step "The markers `HookspecMarker` and `HookimplMarker` get two overloads for `__call__`. With a function, the call returns the same function type. Without one, it returns a decorator that keeps the type of the function. The defaults and the results at run time stay the same." {
+        file "src/pluggy/_hooks.py" {
+            rewrite { def __init__(self, project_name): $..b } => { def __init__(self, project_name: str) -> None: $..b }
+            in class HookspecMarker {
+                add {
+                    @overload
+                    def __call__(self, function: _F, …) -> _F: …
+                } after { def __init__(self, project_name): … }
+                add {
+                    @overload  # noqa: F811
+                    def __call__(  # noqa: F811
+                        self, function: None = ..., …) -> Callable[[_F], _F]: …
+                } after { def __init__(self, project_name): … }
+                replace {
+                    def __call__(self, function=None, firstresult=False, historic=False, warn_on_impl=None): $..b
+                } => {
+                    def __call__(  # noqa: F811
+                        self,
+                        function: Optional[_F] = None,
+                        firstresult: bool = False,
+                        historic: bool = False,
+                        warn_on_impl: Optional[Warning] = None,
+                    ) -> Union[_F, Callable[[_F], _F]]: $..b
+                }
+                replace { def setattr_hookspec_opts(func): $..b } => { def setattr_hookspec_opts(func: _F) -> _F: $..b }
+            }
+            in class HookimplMarker {
+                add {
+                    @overload
+                    def __call__(self, function: _F, …) -> _F: …
+                } after { def __init__(self, project_name): … }
+                add {
+                    @overload  # noqa: F811
+                    def __call__(  # noqa: F811
+                        self, function: None = ..., …) -> Callable[[_F], _F]: …
+                } after { def __init__(self, project_name): … }
+                replace {
+                    def __call__(self, function=None, hookwrapper=False, optionalhook=False, tryfirst=False, trylast=False, specname=None): $..b
+                } => {
+                    def __call__(  # noqa: F811
+                        self,
+                        function: Optional[_F] = None,
+                        hookwrapper: bool = False,
+                        optionalhook: bool = False,
+                        tryfirst: bool = False,
+                        trylast: bool = False,
+                        specname: Optional[str] = None,
+                    ) -> Union[_F, Callable[[_F], _F]]: $..b
+                }
+                replace { def setattr_hookimpl_opts(func): $..b } => { def setattr_hookimpl_opts(func: _F) -> _F: $..b }
+            }
+        }
+    }
+    step "The hook classes and helpers in `_hooks.py` get types. A hook call returns `Any`, because the result depends on the hook. `_HookRelay`, the object behind `pm.hook`, declares `__getattr__` only for the type checker. At run time an unknown hook name still raises `AttributeError`." {
+        file "src/pluggy/_hooks.py" {
+            replace { def normalize_hookimpl_opts(opts): $..b } => { def normalize_hookimpl_opts(opts: "_HookImplOpts") -> None: $..b }
+            replace { def varnames(func): $..b } => { def varnames(func: object) -> Tuple[Tuple[str, ...], Tuple[str, ...]]: $..b }
+            rewrite { def __repr__(self): $..b } => { def __repr__(self) -> str: $..b }
+            in class _HookRelay {
+                add {
+                    if TYPE_CHECKING:
+                        def __getattr__(self, name: str) -> "_HookCaller": …
+                }
+            }
+            in class _HookCaller {
+                replace { def __init__(self, name, hook_execute, specmodule_or_class=None, spec_opts=None): $..b } => {
+                    def __init__(
+                        self,
+                        name: str,
+                        hook_execute: _HookExec,
+                        specmodule_or_class: Optional[_Namespace] = None,
+                        spec_opts: Optional["_HookSpecOpts"] = None,
+                    ) -> None: $..b
+                }
+                replace { self._wrappers = [] } => { self._wrappers: List[HookImpl] = [] }
+                replace { self._nonwrappers = [] } => { self._nonwrappers: List[HookImpl] = [] }
+                replace { self._call_history = None } => {
+                    self._call_history: Optional[
+                        List[Tuple[Mapping[str, object], Optional[Callable[[Any], None]]]]
+                    ] = None
+                }
+                replace { self.spec = None } => { self.spec: Optional[HookSpec] = None }
+                rewrite { def $f(self): $..b } => { def $f(self) -> bool: $..b } where $f in { has_spec, is_historic }
+                replace { def set_specification(self, specmodule_or_class, spec_opts): $..b } => {
+                    def set_specification(
+                        self,
+                        specmodule_or_class: _Namespace,
+                        spec_opts: "_HookSpecOpts",
+                    ) -> None: $..b
+                }
+                replace { def _remove_plugin(self, plugin): $..b } => { def _remove_plugin(self, plugin: _Plugin) -> None: $..b }
+                replace { def remove(wrappers): $..b } => { def remove(wrappers: List[HookImpl]) -> Optional[bool]: $..b }
+                replace { def get_hookimpls(self): $..b } => { def get_hookimpls(self) -> List["HookImpl"]: $..b }
+                replace { def _add_hookimpl(self, hookimpl): $..b } => { def _add_hookimpl(self, hookimpl: "HookImpl") -> None: $..b }
+                replace { def __call__(self, *args, **kwargs): $..b } => { def __call__(self, *args: object, **kwargs: object) -> Any: $..b }
+                replace { def call_historic(self, result_callback=None, kwargs=None): $..b } => {
+                    def call_historic(
+                        self,
+                        result_callback: Optional[Callable[[Any], None]] = None,
+                        kwargs: Optional[Mapping[str, object]] = None,
+                    ) -> None: $..b
+                }
+                replace { def call_extra(self, methods, kwargs): $..b } => {
+                    def call_extra(
+                        self, methods: Sequence[Callable[..., object]], kwargs: Mapping[str, object]
+                    ) -> Any: $..b
+                }
+                replace { def _maybe_apply_history(self, method): $..b } => { def _maybe_apply_history(self, method: "HookImpl") -> None: $..b }
+            }
+            in class HookImpl {
+                replace { def __init__(self, plugin, plugin_name, function, hook_impl_opts): $..b } => {
+                    def __init__(
+                        self,
+                        plugin: _Plugin,
+                        plugin_name: str,
+                        function: _HookImplFunction[object],
+                        hook_impl_opts: "_HookImplOpts",
+                    ) -> None: $..b
+                }
+            }
+            in class HookSpec {
+                replace { def __init__(self, namespace, name, opts): $..b } => { def __init__(self, namespace: _Namespace, name: str, opts: "_HookSpecOpts") -> None: $..b }
+            }
+        }
+    }
+    step "`_manager.py` gets types for `PluginManager`, `PluginValidationError`, and `DistFacade`, the wrapper around package metadata. `register` and `get_name` can return `None`, and callers now see this in the types. `add_hookspecs` accepts only a module or a class by its type, but an instance still works at run time. `_BeforeTrace` and `_AfterTrace` describe the two callbacks of `add_hookcall_monitoring`." {
+        file "src/pluggy/_manager.py" {
+            add { import types }
+            add { from typing import (…) }
+            replace { from ._hooks import HookImpl, _HookRelay, _HookCaller, normalize_hookimpl_opts } => {
+                from ._hooks import (
+                    HookImpl,
+                    HookSpec,
+                    _HookCaller,
+                    _HookImplFunction,
+                    _HookRelay,
+                    _Namespace,
+                    normalize_hookimpl_opts,
+                    _Plugin,
+                )
+            }
+            add {
+                if TYPE_CHECKING:
+                    from ._hooks import _HookImplOpts, _HookSpecOpts
+            }
+            add const _BeforeTrace
+            add const _AfterTrace
+            replace { def _warn_for_function(warning, function): $..b } => { def _warn_for_function(warning: Warning, function: Callable[..., object]) -> None: $..b }
+            replace { def _formatdef(func): $..b } => { def _formatdef(func: Callable[..., object]) -> str: $..b }
+            replace { def __init__(self, plugin, message): $..b } => { def __init__(self, plugin: _Plugin, message: str) -> None: $..b }
+            in class DistFacade {
+                replace { def __init__(self, dist): $..b } => { def __init__(self, dist: importlib_metadata.Distribution) -> None: $..b }
+                replace { def project_name(self): $..b } => { def project_name(self) -> str: $..b }
+                replace { def __getattr__(self, attr, default=None): $..b } => { def __getattr__(self, attr: str, default=None): $..b }
+                replace { def __dir__(self): $..b } => { def __dir__(self) -> List[str]: $..b }
+            }
+            in class PluginManager {
+                replace { def __init__(self, project_name): $..b } => { def __init__(self, project_name: str) -> None: $..b }
+                replace { self._name2plugin = {} } => { self._name2plugin: Dict[str, _Plugin] = {} }
+                replace { self._plugin2hookcallers = {} } => { self._plugin2hookcallers: Dict[_Plugin, List[_HookCaller]] = {} }
+                replace { self._plugin_distinfo = [] } => { self._plugin_distinfo: List[Tuple[_Plugin, DistFacade]] = [] }
+                replace { def _hookexec(self, hook_name, methods, kwargs, firstresult): $..b } => {
+                    def _hookexec(
+                        self,
+                        hook_name: str,
+                        methods: Sequence[HookImpl],
+                        kwargs: Mapping[str, object],
+                        firstresult: bool,
+                    ) -> Union[object, List[object]]: $..b
+                }
+                replace { def register(self, plugin, name=None): $..b } => { def register(self, plugin: _Plugin, name: Optional[str] = None) -> Optional[str]: $..b }
+                replace { method = getattr(plugin, name); hookimpl = … } => { method: _HookImplFunction[object] = getattr(plugin, name); hookimpl = … }
+                replace { hook = getattr(self.hook, name, None) } => { hook: Optional[_HookCaller] = getattr(self.hook, name, None) }
+                replace { def parse_hookimpl_opts(self, plugin, name): $..b } => {
+                    def parse_hookimpl_opts(
+                        self, plugin: _Plugin, name: str
+                    ) -> Optional["_HookImplOpts"]: $..b
+                }
+                in fn parse_hookimpl_opts {
+                    replace { method = getattr(plugin, name) } => { method: object = getattr(plugin, name) }
+                    replace { res = getattr(method, self.project_name + "_impl", None) } => { res: Optional["_HookImplOpts"] = getattr(method, self.project_name + "_impl", None) }
+                    replace { res = {} } => {
+                        res = {}  # type: ignore[assignment]
+                    }
+                }
+                replace { def unregister(self, plugin=None, name=None): $..b } => {
+                    def unregister(
+                        self, plugin: Optional[_Plugin] = None, name: Optional[str] = None
+                    ) -> _Plugin: $..b
+                }
+                replace { def set_blocked(self, name): $..b } => { def set_blocked(self, name: str) -> None: $..b }
+                rewrite { def $f(self, name): $..b } => { def $f(self, name: str) -> bool: $..b } where $f in { is_blocked, has_plugin }
+                replace { def add_hookspecs(self, module_or_class): $..b } => { def add_hookspecs(self, module_or_class: _Namespace) -> None: $..b }
+                replace { hc = getattr(self.hook, name, None) } => { hc: Optional[_HookCaller] = getattr(self.hook, name, None) }
+                replace { def parse_hookspec_opts(self, module_or_class, name): $..b } => {
+                    def parse_hookspec_opts(
+                        self, module_or_class: _Namespace, name: str
+                    ) -> Optional["_HookSpecOpts"]: $..b
+                }
+                replace { method = getattr(module_or_class, name) } => { method: HookSpec = getattr(module_or_class, name) }
+                replace { def get_plugins(self): $..b } => { def get_plugins(self) -> Set[Any]: $..b }
+                replace { def is_registered(self, plugin): $..b } => { def is_registered(self, plugin: _Plugin) -> bool: $..b }
+                replace { def get_canonical_name(self, plugin): $..b } => { def get_canonical_name(self, plugin: _Plugin) -> str: $..b }
+                replace { def get_plugin(self, name): $..b } => { def get_plugin(self, name: str) -> Optional[Any]: $..b }
+                replace { def get_name(self, plugin): $..b } => { def get_name(self, plugin: _Plugin) -> Optional[str]: $..b }
+                replace { def _verify_hook(self, hook, hookimpl): $..b } => { def _verify_hook(self, hook: _HookCaller, hookimpl: HookImpl) -> None: $..b }
+                replace { def check_pending(self): $..b } => { def check_pending(self) -> None: $..b }
+                replace { hook = getattr(self.hook, name) } => { hook: _HookCaller = getattr(self.hook, name) }
+                replace { def load_setuptools_entrypoints(self, group, name=None): $..b } => {
+                    def load_setuptools_entrypoints(
+                        self, group: str, name: Optional[str] = None
+                    ) -> int: $..b
+                }
+                replace { def list_plugin_distinfo(self): $..b } => { def list_plugin_distinfo(self) -> List[Tuple[_Plugin, DistFacade]]: $..b }
+                replace { def list_name_plugin(self): $..b } => { def list_name_plugin(self) -> List[Tuple[str, _Plugin]]: $..b }
+                replace { def get_hookcallers(self, plugin): $..b } => { def get_hookcallers(self, plugin: _Plugin) -> Optional[List[_HookCaller]]: $..b }
+                replace { def add_hookcall_monitoring(self, before, after): $..b } => {
+                    def add_hookcall_monitoring(
+                        self, before: _BeforeTrace, after: _AfterTrace
+                    ) -> Callable[[], None]: $..b
+                }
+                replace { def undo(): $..b } => { def undo() -> None: $..b }
+                replace { def enable_tracing(self): $..b } => { def enable_tracing(self) -> Callable[[], None]: $..b }
+                replace { def before(hook_name, methods, kwargs): $..b } => {
+                    def before(
+                        hook_name: str, methods: Sequence[HookImpl], kwargs: Mapping[str, object]
+                    ) -> None: $..b
+                }
+                replace { def after(outcome, hook_name, methods, kwargs): $..b } => {
+                    def after(
+                        outcome: _Result[object],
+                        hook_name: str,
+                        methods: Sequence[HookImpl],
+                        kwargs: Mapping[str, object],
+                    ) -> None: $..b
+                }
+                replace { def subset_hook_caller(self, name, remove_plugins): $..b } => {
+                    def subset_hook_caller(
+                        self, name: str, remove_plugins: Iterable[_Plugin]
+                    ) -> _HookCaller: $..b
+                }
+                replace { orig = getattr(self.hook, name) } => { orig: _HookCaller = getattr(self.hook, name) }
+            }
+        }
+    }
+    step "`_Result`, the outcome object that a hook wrapper receives, is now generic over the type of its result. `_ExcInfo` names the triple of exception type, exception, and traceback. `_raise_wrapfail` returns `NoReturn`, because it always raises." {
+        file "src/pluggy/_result.py" {
+            add { from types import TracebackType }
+            add { from typing import (…) }
+            add {
+                if TYPE_CHECKING:
+                    from typing import NoReturn
+            }
+            add const _ExcInfo
+            add const _T
+            replace { def _raise_wrapfail(wrap_controller, msg): $..b } => {
+                def _raise_wrapfail(
+                    wrap_controller: Generator[None, "_Result[_T]", None], msg: str
+                ) -> "NoReturn": $..b
+            }
+            replace { class _Result: $..b } => { class _Result(Generic[_T]): $..b }
+            replace { def __init__(self, result, excinfo): $..b } => { def __init__(self, result: Optional[_T], excinfo: Optional[_ExcInfo]) -> None: $..b }
+            replace { def excinfo(self): $..b } => { def excinfo(self) -> Optional[_ExcInfo]: $..b }
+            replace { def from_call(cls, func): $..b } => { def from_call(cls, func: Callable[[], _T]) -> "_Result[_T]": $..b }
+            replace { def force_result(self, result): $..b } => { def force_result(self, result: _T) -> None: $..b }
+            replace { def get_result(self): $..b } => { def get_result(self) -> _T: $..b }
+        }
+    }
+    step "`_multicall`, the loop that calls all implementations of one hook, gets types for its arguments and results. It returns a list, or one value when `firstresult` is true. The type `Union[object, List[object]]` shows both cases." {
+        file "src/pluggy/_callers.py" {
+            add { from typing import cast, … }
+            add { from typing import TYPE_CHECKING }
+            add {
+                if TYPE_CHECKING:
+                    from ._hooks import HookImpl
+            }
+            replace { def _multicall(hook_name, hook_impls, caller_kwargs, firstresult): $..b } => {
+                def _multicall(
+                    hook_name: str,
+                    hook_impls: Sequence["HookImpl"],
+                    caller_kwargs: Mapping[str, object],
+                    firstresult: bool,
+                ) -> Union[object, List[object]]: $..b
+            }
+            replace { results = [] } => { results: List[object] = [] }
+            replace { outcome = _Result(results[0] if results else None, excinfo) } => {
+                outcome: _Result[Union[object, List[object]]] = _Result(
+                    results[0] if results else None, excinfo
+                )
+            }
+        }
+    }
+    step "The debug tracer in `_tracing.py` gets types. `_Writer` takes one formatted message, and `_Processor` takes the tags and the arguments of one trace call. `setprocessor` accepts the tags as a string with colons or as a tuple, as before." {
+        file "src/pluggy/_tracing.py" {
+            add { from typing import Any }
+            add { from typing import Callable }
+            add { from typing import Dict }
+            add { from typing import Optional }
+            add { from typing import Sequence }
+            add { from typing import Tuple }
+            add { from typing import Union }
+            add const _Writer
+            add const _Processor
+            rewrite { def get(self, name): $..b } => { def get(self, name: str) -> "TagTracerSub": $..b }
+            replace { def __init__(self): $..b } => { def __init__(self) -> None: $..b }
+            replace { self._tags2proc = {} } => { self._tags2proc: Dict[Tuple[str, ...], _Processor] = {} }
+            replace { self._writer = None } => { self._writer: Optional[_Writer] = None }
+            replace { def _format_message(self, tags, args): $..b } => { def _format_message(self, tags: Sequence[str], args: Sequence[object]) -> str: $..b }
+            replace { def _processmessage(self, tags, args): $..b } => { def _processmessage(self, tags: Tuple[str, ...], args: Tuple[object, ...]) -> None: $..b }
+            replace { def setwriter(self, writer): $..b } => { def setwriter(self, writer: _Writer) -> None: $..b }
+            replace { def setprocessor(self, tags, processor): $..b } => {
+                def setprocessor(
+                    self, tags: Union[str, Tuple[str, ...]], processor: _Processor
+                ) -> None: $..b
+            }
+            replace { def __init__(self, root, tags): $..b } => { def __init__(self, root: TagTracer, tags: Tuple[str, ...]) -> None: $..b }
+            replace { def __call__(self, *args): $..b } => { def __call__(self, *args: object) -> None: $..b }
+        }
+    }
+}
+
+step "`PluginManager.unregister(plugin)` now fails with `AssertionError: plugin is not registered` when the plugin is unknown and no name is given. Before, the call did nothing and returned the plugin. A second `unregister` of the same plugin also fails now. The message does not name this change, and no test covers it." {
+    file "src/pluggy/_manager.py" {
+        in fn unregister {
+            add { assert name is not None, "plugin is not registered" }
+        }
+    }
+}
+
+step "`HookImpl`, the record of one hook implementation, now sets four fixed attributes instead of a copy of every option. The attribute `specname` and any custom option key are gone from the object, but `HookImpl.opts` still holds them. Options without one of the four keys now raise `KeyError` in the constructor. No test covers these cases." {
+    step "The constructor reads `hookwrapper`, `optionalhook`, `tryfirst`, and `trylast` by key. `register` fills missing keys with `normalize_hookimpl_opts` first, so normal registration does not fail." {
+        file "src/pluggy/_hooks.py" {
+            in class HookImpl {
+                replace { self.__dict__.update(hook_impl_opts) } => {
+                    self.hookwrapper = hook_impl_opts["hookwrapper"]
+                    self.optionalhook = hook_impl_opts["optionalhook"]
+                    self.tryfirst = hook_impl_opts["tryfirst"]
+                    self.trylast = hook_impl_opts["trylast"]
+                }
+            }
+        }
+    }
+    step "`call_extra`, which calls a hook with some temporary extra functions, builds its options without `register`. It now also passes `optionalhook` and `specname`. Without `optionalhook`, the new constructor would raise `KeyError`." {
+        file "src/pluggy/_hooks.py" {
+            in fn call_extra {
+                replace { opts = dict(hookwrapper=False, trylast=False, tryfirst=False) } => {
+                    opts: "_HookImplOpts" = {
+                        "hookwrapper": False,
+                        "optionalhook": False,
+                        "trylast": False,
+                        "tryfirst": False,
+                        "specname": None,
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`call_historic`, which calls a hook now and replays the call for later plugins, treats missing `kwargs` and unusual results differently. No test covers these cases." {
+    step "Without `kwargs`, the hook implementations now run with an empty dict. Before, only the stored history got the empty dict, and the direct call got `None`. An implementation with arguments then failed with `TypeError`, and it now fails with `HookCallError`. On a hook that is not historic, the call now raises `AssertionError` instead of `AttributeError`." {
+        file "src/pluggy/_hooks.py" {
+            in fn call_historic {
+                replace { self._call_history.append((kwargs or {}, result_callback)) } => {
+                    assert self._call_history is not None
+                    kwargs = kwargs or {}
+                    self._call_history.append((kwargs, result_callback))
+                }
+            }
+        }
+    }
+    step "`result_callback` now runs only when the result is a list. The normal call loop always gives a list here. If a tracing callback forces a different iterable as the result, `call_historic` now skips it without an error." {
+        file "src/pluggy/_hooks.py" {
+            in fn call_historic {
+                replace {
+                    for x in res or []:
+                        $..b
+                } => {
+                    if isinstance(res, list):
+                        for x in res:
+                            $..b
+                }
+            }
+        }
+    }
+    step "The replay for a plugin that registers later now asserts that a non-empty result is a list, if a callback exists. Before, a tuple also worked, and its first element went to the callback." {
+        file "src/pluggy/_hooks.py" {
+            in fn _maybe_apply_history {
+                add { assert self._call_history is not None } before { for kwargs, result_callback in self._call_history: … }
+                add {
+                    # XXX: remember firstresult isn't compat with historic
+                    assert isinstance(res, list)
+                }
+            }
+        }
+    }
+}
+
+step "Some code changes its form so that mypy can follow the types. Results stay the same in supported use. The new assertions fail only in states that raised a different error before or that cannot occur." {
+    step "The two markers build their options as typed dict literals. The keys, the values, and the attribute name on the function stay the same." {
+        file "src/pluggy/_hooks.py" {
+            replace {
+                setattr(
+                    func,
+                    self.project_name + "_spec",
+                    dict(firstresult=firstresult, historic=historic, warn_on_impl=warn_on_impl),
+                )
+            } => {
+                opts: "_HookSpecOpts" = {
+                    "firstresult": firstresult,
+                    "historic": historic,
+                    "warn_on_impl": warn_on_impl,
+                }
+                setattr(func, self.project_name + "_spec", opts)
+            }
+            replace {
+                setattr(
+                    func,
+                    self.project_name + "_impl",
+                    dict(hookwrapper=hookwrapper, optionalhook=optionalhook, tryfirst=tryfirst, trylast=trylast, specname=specname),
+                )
+            } => {
+                opts: "_HookImplOpts" = {
+                    "hookwrapper": hookwrapper,
+                    "optionalhook": optionalhook,
+                    "tryfirst": tryfirst,
+                    "trylast": trylast,
+                    "specname": specname,
+                }
+                setattr(func, self.project_name + "_impl", opts)
+            }
+        }
+    }
+    step "`varnames`, which lists the argument names of a function, gets the same result from simpler expressions. A missing `__qualname__` now defaults to an empty string instead of an empty tuple, and neither contains a dot. `HookSpec` passes `self.function` to it and drops a local alias." {
+        file "src/pluggy/_hooks.py" {
+            in fn varnames {
+                replace { implicit_names = ("self",) if not _PYPY else ("self", "obj") } => {
+                    if not _PYPY:
+                        implicit_names: Tuple[str, ...] = ("self",)
+                    else:
+                        implicit_names = ("self", "obj")
+                }
+                replace {
+                    if inspect.ismethod(func) or ("." in getattr(func, "__qualname__", ()) and args[0] in implicit_names):
+                        $..b
+                } => {
+                    qualname: str = getattr(func, "__qualname__", "")
+                    if inspect.ismethod(func) or ("." in qualname and args[0] in implicit_names):
+                        $..b
+                }
+            }
+            in class HookSpec {
+                replace { self.function = function = getattr(namespace, name) } => { self.function: Callable[..., object] = getattr(namespace, name) }
+                replace { varnames(function) } => { varnames(self.function) }
+            }
+        }
+    }
+    step "A hook specification without a `firstresult` key now passes `False` to the call loop instead of `None`. Both values mean that all results are collected." {
+        file "src/pluggy/_hooks.py" {
+            replace { self.spec.opts.get("firstresult") } => { self.spec.opts.get("firstresult", False) }
+        }
+    }
+    step "The two places that catch any exception copy `sys.exc_info()` into a new tuple. They first assert that no part is `None`, which always holds inside an `except` block." {
+        file "src/pluggy/_callers.py", "src/pluggy/_result.py" {
+            rewrite { excinfo = sys.exc_info() } => {
+                _excinfo = sys.exc_info()
+                assert _excinfo[0] is not None
+                assert _excinfo[1] is not None
+                assert _excinfo[2] is not None
+                excinfo = (_excinfo[0], _excinfo[1], _excinfo[2])
+            }
+        }
+    }
+    step "Casts tell mypy the type and check nothing at run time. A hook wrapper that returns no iterator still fails at `next(gen)` with a `TypeError`. `get_result` still returns the stored result, and `_warn_for_function` still reads the location from the code object of the function." {
+        file "src/pluggy/_callers.py" {
+            replace { gen = hook_impl.function(*args) } => {
+                # If this cast is not valid, a type error is raised below,
+                # which is the desired response.
+                res = hook_impl.function(*args)
+                gen = cast(Generator[None, _Result[object], None], res)
+            }
+        }
+        file "src/pluggy/_result.py" {
+            replace { return self._result } => { return cast(_T, self._result) }
+        }
+        file "src/pluggy/_manager.py" {
+            in fn _warn_for_function {
+                add { func = cast(types.FunctionType, function) } before { warnings.warn_explicit(…) }
+                rewrite { function.__code__ } => { func.__code__ }
+            }
+        }
+    }
+    step "Functions with a `None` result now return it explicitly: `remove`, `register`, `parse_hookimpl_opts`, and `get_name`. Three getters and the list of hook callers in `register` get a typed local variable first. Their results do not change." {
+        file "src/pluggy/_hooks.py" {
+            in fn remove { add { return None } }
+        }
+        file "src/pluggy/_manager.py" {
+            in fn register {
+                replace {
+                    if self._name2plugin.get(plugin_name, -1) is None:
+                        return  # blocked plugin, return None to indicate no registration
+                } => {
+                    if self._name2plugin.get(plugin_name, -1) is None:
+                        return None  # blocked plugin, return None to indicate no registration
+                }
+                replace { self._plugin2hookcallers[plugin] = hookcallers = [] } => {
+                    hookcallers: List[_HookCaller] = []
+                    self._plugin2hookcallers[plugin] = hookcallers
+                }
+            }
+            in fn parse_hookimpl_opts { replace { if not inspect.isroutine(method): return } => { if not inspect.isroutine(method): return None } }
+            in fn get_name { add { return None } }
+            replace { return self.metadata["name"] } => { name: str = self.metadata["name"]; return name }
+            replace { return getattr(method, self.project_name + "_spec", None) } => {
+                opts: Optional[_HookSpecOpts] = getattr(
+                    method, self.project_name + "_spec", None
+                )
+                return opts
+            }
+            replace { return getattr(plugin, "__name__", None) or str(id(plugin)) } => {
+                name: Optional[str] = getattr(plugin, "__name__", None)
+                return name or str(id(plugin))
+            }
+        }
+    }
+    step "Three assertions in the manager narrow optional values. The ones in `unregister` and `_verify_hook` cannot fail for the calls in pluggy. `subset_hook_caller` with plugins to remove from a hook without a specification now raises `AssertionError`, not `AttributeError`." {
+        file "src/pluggy/_manager.py" {
+            in fn unregister { add { assert name is not None } before { del self._name2plugin[name] } }
+            in fn _verify_hook { add { assert hook.spec is not None } }
+            in fn subset_hook_caller { add { assert orig.spec is not None } }
+        }
+    }
+    step "The function that `add_hookcall_monitoring` installs renames its parameter `kwargs` to `caller_kwargs`. `_hookexec` passes it by position, so the callbacks receive the same values." {
+        file "src/pluggy/_manager.py" {
+            in fn traced_hookexec { rename kwargs => caller_kwargs }
+            replace { def traced_hookexec(hook_name, hook_impls, kwargs, firstresult): $..b } => {
+                def traced_hookexec(
+                    hook_name: str,
+                    hook_impls: Sequence[HookImpl],
+                    caller_kwargs: Mapping[str, object],
+                    firstresult: bool,
+                ) -> Union[object, List[object]]: $..b
+            }
+        }
+    }
+    step "`HookCallError` and `_Result` are now imported from `_result`, the module that defines them, and no longer through `_callers`. The new mypy setting `implicit_reexport = false` rejects such indirect imports. `pluggy.HookCallError` is the same class as before." {
+        file "src/pluggy/__init__.py" {
+            replace { from ._callers import HookCallError } => { from ._result import HookCallError }
+        }
+        file "src/pluggy/_manager.py" {
+            add { from ._result import _Result }
+            replace { from ._callers import _Result, _multicall } => { from ._callers import _multicall }
+        }
+    }
+}
+
+step "Pre-commit now runs mypy on `src/` and `testing/`, so a type error fails the lint run." {
+    step "The new hook uses mypy 0.931 with pytest installed for its types. flake8 also gets `flake8-typing-imports`, a plugin that checks imports from `typing`." {
+        file ".pre-commit-config.yaml" changed {
+            insert "        additional_dependencies: [flake8-typing-imports]\n-   repo: https://github.com/pre-commit/mirrors-mypy\n    rev: v0.931\n    hooks:\n    -   id: mypy\n        files: ^(src/|testing/)\n        args: []\n        additional_dependencies: [pytest]\n" after "    -   id: flake8\n"
+        }
+    }
+    step "The mypy settings are strict: they refuse untyped calls, bare generics, and unused `type: ignore` comments. They do not require annotations, because `disallow_untyped_defs` is not set. mypy accepts a new function without types and checks its body." {
+        file "pyproject.toml" changed {
+            insert "\n[tool.mypy]\nmypy_path = \"src\"\ncheck_untyped_defs = true\n# Hopefully we can set this someday!\n# disallow_any_expr = true\ndisallow_any_generics = true\ndisallow_any_unimported = true\ndisallow_subclassing_any = true\ndisallow_untyped_calls = true\ndisallow_untyped_decorators = true\nignore_missing_imports = true\nimplicit_reexport = false\nno_implicit_optional = true\nshow_error_codes = true\nstrict_equality = true\nstrict_optional = true\nwarn_redundant_casts = true\nwarn_return_any = true\nwarn_unreachable = true\nwarn_unused_configs = true\nwarn_unused_ignores = true\n" at end
+        }
+    }
+}
+
+step "Some tests change what they pass or check, because the old calls did not fit the new types." {
+    step "`test_pm_name` now looks up the name `hello` after `unregister` and expects `None`. Before, it passed the plugin object to `get_plugin`, which takes a name. That check could never fail." {
+        file "testing/test_pluginmanager.py" {
+            rewrite { pm.get_plugin(a1) } => { pm.get_plugin("hello") }
+        }
+    }
+    step "`test_add_hookspecs_nohooks` expects `ValueError` for a class without hooks. Before, it passed the number 10, and no test covers such a value now." {
+        file "testing/test_pluginmanager.py" {
+            in fn test_add_hookspecs_nohooks {
+                add { class NoHooks: … } before { with pytest.raises(ValueError): … }
+                replace { 10 } => { NoHooks }
+            }
+        }
+    }
+    step "The test for the missing-argument warning passes the class `Spec` to `add_hookspecs`, not an instance. It also asserts that the list of recorded warnings exists." {
+        file "testing/test_details.py" {
+            in fn test_warning_on_call_vs_hookspec_arg_mismatch {
+                replace { pm.add_hookspecs(Spec()) } => { pm.add_hookspecs(Spec) }
+                add { assert warns is not None }
+            }
+        }
+    }
+    step "`test_call_none_is_no_result` passes `firstresult=False` where it passed an empty dict. Both values are false, so the expected list stays `[1]`." {
+        file "testing/test_multicall.py" {
+            replace { MC([m1, m2], {}, {}) } => { MC([m1, m2], {}, firstresult=False) }
+        }
+    }
+    step "New assertions check that values are not `None` before the tests use them. They cover the names from `register`, the hook callers, the specifications, and the loaded plugin." {
+        file "testing/test_pluginmanager.py" {
+            in fn test_set_blocked { add { assert name is not None } }
+            in fn test_register_unknown_hooks {
+                add { assert pname is not None }
+                replace { assert len(pm.get_hookcallers(pm.get_plugin(pname))) == 1 } => {
+                    hookcallers = pm.get_hookcallers(pm.get_plugin(pname))
+                    assert hookcallers is not None
+                    assert len(hookcallers) == 1
+                }
+            }
+            in fn test_load_setuptools_instantiation { add { assert plugin is not None } }
+        }
+        file "testing/test_hookcaller.py" {
+            add { assert pm.hook.he_myhook1.spec is not None }
+            add { assert pm.hook.he_myhook2.spec is not None }
+            add { assert pm.hook.he_myhook3.spec is not None }
+        }
+    }
+}
+
+step "The rest of the test code gets types and small changes of form. The checks and the expected values stay the same." {
+    step "The `addmeth` fixture, which adds a function to a hook caller, now returns an `AddMeth` object instead of a nested function. `AddMeth.__call__` takes the same options and returns the same decorator. Tests can now name the type of the fixture." {
+        file "testing/test_hookcaller.py" {
+            add const FuncT after { def hc(pm): … }
+            add {
+                class AddMeth:
+                    def __init__(self, hc: _HookCaller) -> None:
+                        self.hc = hc
+
+                    $..call
+            } {
+                move { def addmeth(tryfirst=False, trylast=False, hookwrapper=False): $..b } to $call {
+                    replace { def addmeth(tryfirst=False, trylast=False, hookwrapper=False): $..b } => {
+                        def __call__(
+                            self, tryfirst: bool = False, trylast: bool = False, hookwrapper: bool = False
+                        ) -> Callable[[FuncT], FuncT]: $..b
+                    }
+                    replace { def wrap(func): $..b } => { def wrap(func: FuncT) -> FuncT: $..b }
+                    replace { hc._add_hookimpl(HookImpl(None, "<temp>", func, func.example_impl)) } => {
+                        self.hc._add_hookimpl(
+                            HookImpl(None, "<temp>", func, func.example_impl),  # type: ignore[attr-defined]
+                        )
+                    }
+                }
+            }
+            replace { def addmeth(hc): $..b } => { def addmeth(hc: _HookCaller) -> AddMeth: $..b }
+            replace { return addmeth } => { return AddMeth(hc) }
+        }
+    }
+    step "`test_with_result_memorized` swaps the two branches that define `callback`, and both parameter values still run. `test_pm` uses the new name `out2` for its second result, because one variable cannot have two types." {
+        file "testing/test_pluginmanager.py" {
+            replace {
+                if result_callback:
+                    $..define
+                else:
+                    callback = None
+            } => {
+                if not result_callback:
+                    callback = None
+                else:
+                    $..define
+            }
+            replace { def callback(res): $..b } => { def callback(res) -> None: $..b }
+            in fn test_pm {
+                replace { out = pm.list_name_plugin() } => { out2 = pm.list_name_plugin() }
+                replace { len(out) } => { len(out2) }
+                replace { out == [("hello", a2)] } => { out2 == [("hello", a2)] }
+            }
+        }
+    }
+    step "The test functions declare `-> None` and the types of the pluggy fixtures. The fixtures of pytest, the two benchmark tests, and many inner hook functions stay without types." {
+        file "testing/test_pluginmanager.py", "testing/test_invocations.py", "testing/test_hookcaller.py" {
+            rewrite { def $f(pm): $..b } => { def $f(pm: PluginManager) -> None: $..b } where $f != { hc }
+        }
+        file "testing/test_pluginmanager.py" {
+            rewrite { def $f(he_pm): $..b } => { def $f(he_pm: PluginManager) -> None: $..b }
+            replace { def test_with_result_memorized(pm, result_callback): $..b } => { def test_with_result_memorized(pm: PluginManager, result_callback: bool) -> None: $..b }
+            replace { def test_load_setuptools_instantiation(monkeypatch, pm): $..b } => { def test_load_setuptools_instantiation(monkeypatch, pm: PluginManager) -> None: $..b }
+            in fn test_add_tracefuncs { replace { out = [] } => { out: List[Any] = [] } }
+            in fn test_hook_tracing { replace { out = [] } => { out: List[Any] = [] } }
+        }
+        file "testing/test_hookcaller.py" {
+            rewrite { def $f(hc, addmeth): $..b } => { def $f(hc: _HookCaller, addmeth: AddMeth) -> None: $..b }
+            rewrite { def $f(): $..b } => { def $f() -> None: $..b }
+            rewrite { def $f(arg1): $..b } => { def $f(arg1) -> None: $..b } except in fn test_hookimpl
+            replace { def hc(pm): $..b } => { def hc(pm: PluginManager) -> _HookCaller: $..b }
+            in fn hc { replace { def he_method1(self, arg): $..b } => { def he_method1(self, arg: object) -> None: $..b } }
+            replace { def funcs(hookmethods): $..b } => { def funcs(hookmethods: Sequence[HookImpl]) -> List[Callable[..., object]]: $..b }
+            replace { def test_hookimpl(name, val): $..b } => { def test_hookimpl(name: str, val: bool) -> None: $..b }
+            in class Api { rewrite { def hello(self, arg): $..b } => { def hello(self, arg: object) -> None: $..b } }
+            replace { def foo(self, arg): $..b } => { def foo(self, arg: int) -> int: $..b }
+            replace { def foo(self, arg, too, many, args): $..b } => { def foo(self, arg: int, too, many, args) -> int: $..b }
+            in class Plugin2 { replace { def hello(self, arg): $..b } => { def hello(self, arg: int) -> int: $..b } }
+        }
+        file "testing/test_multicall.py" {
+            replace { def MC(methods, kwargs, firstresult=False): $..b } => {
+                def MC(
+                    methods: Sequence[Callable[..., object]],
+                    kwargs: Mapping[str, object],
+                    firstresult: bool = False,
+                ) -> Union[object, List[object]]: $..b
+            }
+            rewrite { def $f(): $..b } => { def $f() -> None: $..b } where $f not in { m1, m2 }
+            replace { def test_hookwrapper_exception(exc): $..b } => { def test_hookwrapper_exception(exc: "Type[BaseException]") -> None: $..b }
+        }
+        file "testing/test_details.py" {
+            rewrite { def $f(): $..b } => { def $f() -> None: $..b }
+            replace { def $f(recwarn): $..b } => { def $f(recwarn) -> None: $..b }
+        }
+        file "testing/test_helpers.py" {
+            rewrite { def $f($..p): $..b } => { def $f($..p) -> None: $..b } where $f not in { function1, function2, function3, function4 }
+        }
+        file "testing/test_tracer.py" {
+            replace { def rootlogger(): $..b } => { def rootlogger() -> TagTracer: $..b }
+            rewrite { def $f(rootlogger): $..b } => { def $f(rootlogger: TagTracer) -> None: $..b }
+            in fn test_simple { replace { out = [] } => { out: List[str] = [] } }
+        }
+        file "testing/benchmark.py" {
+            rewrite { def __init__(self, num): $..b } => { def __init__(self, num: int) -> None: $..b }
+            rewrite { def __repr__(self): $..b } => { def __repr__(self) -> str: $..b }
+            in class Plugin { replace { def fun(self, hooks, nesting: int): $..b } => { def fun(self, hooks, nesting: int) -> None: $..b } }
+        }
+        file "testing/conftest.py" {
+            replace { def he_pm(request, pm): $..b } => { def he_pm(request, pm: PluginManager) -> PluginManager: $..b }
+            replace { def he_method1(self, arg): $..b } => { def he_method1(self, arg: int) -> int: $..b }
+            replace { def pm(): $..b } => { def pm() -> PluginManager: $..b }
+        }
+    }
+    step "The test modules import the names that the annotations need. `conftest.py` now imports `HookspecMarker` and `PluginManager` at the top of the file instead of inside the two fixtures." {
+        file "testing/conftest.py" {
+            add { from pluggy import HookspecMarker, PluginManager }
+            remove { from pluggy import HookspecMarker }
+            remove { from pluggy import PluginManager }
+        }
+        file "testing/test_hookcaller.py" {
+            add { from typing import Callable, List, Sequence, TypeVar }
+            in use pluggy { add { PluginManager } }
+            in use pluggy._hooks { add { _HookCaller } }
+        }
+        file "testing/test_invocations.py" { in use pluggy { add { PluginManager } } }
+        file "testing/test_multicall.py" { add { from typing import … } }
+        file "testing/test_tracer.py" { add { from typing import List } }
+        file "testing/test_pluginmanager.py" {
+            add { from typing import Any, List }
+            in use pluggy {
+                move { PluginValidationError } to after { HookspecMarker }
+                add { PluginManager } after { HookspecMarker }
+            }
+        }
+    }
+    step "Five test lines outside `AddMeth` do not fit the types, and each gets a `type: ignore` comment with the error code. Examples are an empty options dict and an attribute that a class does not declare. The code that runs stays the same." {
+        file "testing/test_details.py" {
+            replace { opts = {} } => {
+                opts = {}  # type: ignore[assignment]
+            }
+            replace {
+                module.x = DontTouchMe()
+                pm = PluginManager(hookspec.project_name)
+            } => {
+                module.x = DontTouchMe()  # type: ignore[attr-defined]
+                pm = PluginManager(hookspec.project_name)
+            }
+        }
+        file "testing/test_multicall.py" {
+            replace {
+                f = HookImpl(None, "<temp>", method, method.example_impl)
+                hookfuncs.append(f)
+            } => {
+                f = HookImpl(None, "<temp>", method, method.example_impl)  # type: ignore[attr-defined]
+                hookfuncs.append(f)
+            }
+        }
+        file "testing/test_hookcaller.py" {
+            replace {
+                @hookimpl(**{name: val})
+                def he_myhook1(arg1): $..b
+            } => {
+                @hookimpl(**{name: val})  # type: ignore[misc,call-overload]
+                def he_myhook1(arg1) -> None: $..b
+            }
+        }
+        file "testing/test_pluginmanager.py" {
+            replace {
+                assert ret[0][1]._dist == dist
+                num = pm.load_setuptools_entrypoints("hello")
+            } => {
+                assert ret[0][1]._dist == dist  # type: ignore[comparison-overlap]
+                num = pm.load_setuptools_entrypoints("hello")
+            }
+        }
+    }
+}
+
+step "The documentation, coverage, and Git settings follow the new types." {
+    step "Sphinx does not show the type hints in the API reference, because `autodoc_typehints` is `none`." {
+        file "docs/conf.py" { add { autodoc_typehints = "none" } }
+    }
+    step "Coverage no longer counts `if TYPE_CHECKING:` blocks and lines that hold only `...`. It also excludes `if __name__ == \"__main__\":` blocks. The list replaces the coverage default, so it repeats `pragma: no cover`." {
+        file ".coveragerc" changed {
+            insert "\n[report]\nexclude_lines =\n    # Have to re-enable the standard pragma\n    pragma: no cover\n\n    if TYPE_CHECKING:\n\n    if __name__ == .__main__.:\n\n    # Ignore coverage on lines solely with `...`\n    ^\\s*\\.\\.\\.\\s*$\n" at end
+        }
+    }
+    step "Git ignores the cache directory of mypy." {
+        file ".gitignore" changed { insert ".mypy_cache/\n" after ".cache\n" }
+    }
+}

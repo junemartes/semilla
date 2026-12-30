@@ -1,0 +1,370 @@
+step "`@lit-labs/ssr` gets `serverhtml`, a template tag for HTML that is rendered once on the server and never hydrated. Hydration is the client step that attaches Lit to server HTML. `html` templates keep their output." {
+    step "`serverhtml` calls the normal `html` tag and sets the brand `_$litServerRenderMode` to 1 on the result. It throws when `isServer` is false, so a call in the browser fails before any render. `isHydratable` returns false only for a result with this brand. `ServerRenderedTemplate` is the type of the result." {
+        add file "packages/labs/ssr/src/lib/server-template.ts"
+    }
+    step "The package entry exports everything from the new module. Thus `isHydratable` and `ServerRenderedTemplate` become public API together with `serverhtml`." {
+        file "packages/labs/ssr/src/index.ts" { add { export * from './lib/server-template.js'; } }
+    }
+    step "The shared minifier table fixes the short name of the brand to `W`. The name must stay the same between versions, and `W` is the next free letter." {
+        file "rollup-common.js" { add { _$litServerRenderMode: 'W' } }
+    }
+}
+
+step "The output of a server-only template has no `lit-part` or `lit-node` comments, which the client needs only for hydration. A normal template that is a direct value of a server-only template keeps its own comments. Thus the client can hydrate that part alone." {
+    step "`render` asks `isHydratable` when the top-level value is a template. Each other top-level value, such as a string, an array, or a directive, still gets the comments." {
+        file "packages/labs/ssr/src/lib/render.ts" {
+            add { import {isTemplateResult} from 'lit-html/directive-helpers.js'; }
+            add { import {isHydratable} from './server-template.js'; }
+            in fn render {
+                add { let hydratable = true; }
+                add { if (isTemplateResult(value)) { … } }
+                add { hydratable } after { renderInfo as RenderInfo }
+            }
+        }
+    }
+    step "`renderValue` writes the opening and the closing `lit-part` comment only when its new parameter `hydratable` is true. The default is true, so the calls for shadow roots and light DOM keep the comments. Array items and directive results keep the flag of the outer call. A normal template from either source inside a server-only template therefore loses its outer `lit-part` comments, and no test covers this." {
+        file "packages/labs/ssr/src/lib/render-value.ts" {
+            in fn renderValue {
+                add { hydratable = true }
+                wrap { yield `<!--lit-part ${digestForTemplateResult(value as TemplateResult)}-->`; } => { if (hydratable) { … } }
+                wrap { yield `<!--lit-part-->`; } => { if (hydratable) { … } }
+                replace { renderValue(item, renderInfo) } => { renderValue(item, renderInfo, hydratable) }
+                add { if (hydratable) { yield `<!--/lit-part-->`; } } after { yield* renderTemplateResult(value as TemplateResult, renderInfo); }
+                move { yield `<!--/lit-part-->`; } to after { if (value === undefined || …) { … } else if … } { wrap { yield `<!--/lit-part-->`; } => { if (hydratable) { … } } }
+            }
+        }
+    }
+    step "`renderTemplateResult` reads the flag from the template that it renders. It omits the `lit-node` comment, which marks an element with bindings, for a server-only template." {
+        file "packages/labs/ssr/src/lib/render-value.ts" {
+            add { import {isHydratable} from './server-template.js'; }
+            in fn renderTemplateResult {
+                add { const hydratable = isHydratable(result); }
+                wrap { yield `<!--lit-node ${op.nodeIndex}-->`; } => { if (hydratable) { … } }
+            }
+        }
+    }
+}
+
+step "A normal template now throws when one of its child values is a server-only template, and the error shows both templates. A value that is itself a template passes its own flag to `renderValue`. The check sees direct values only. A server-only template from an array, a directive, or `LitElement.render()` does not throw and gets `lit-part` comments around it." {
+    file "packages/labs/ssr/src/lib/render-value.ts" {
+        in fn renderTemplateResult {
+            add { let isValueHydratable = hydratable; }
+            add { if (isTemplateResult(value)) { … } }
+            replace { renderValue(value, renderInfo) } => { renderValue(value, renderInfo, isValueHydratable) }
+        }
+    }
+}
+
+step "Server-only templates accept bindings in places where a normal template fails: `<title>`, `<textarea>`, `<template>`, and `<script>` with a data type. A binding in an executable `<script>` or in a `<style>` throws, for security. The checks run when the template is first parsed into opcodes, the cached render instructions. Values are still HTML-escaped, also in a data `<script>`, where the browser does not decode entities." {
+    step "The template parser reads the server-only flag once for each template." {
+        file "packages/labs/ssr/src/lib/render-value.ts" {
+            in const getTemplateOpcodes { add { const hydratable = isHydratable(result); } }
+        }
+    }
+    step "The parser returns markers in `<title>`, `<textarea>`, `<script>`, and `<style>` as plain text, so the code finds each one by a text search. The walk also enters the content of a `<template>` with the same visitor. Look twice at the offsets: `mark.index` counts decoded text but is added to a source offset. An entity such as `&amp;` before a binding in `<title>` shifts the cut, and no test covers this." {
+        file "packages/labs/ssr/src/lib/render-value.ts" {
+            in use "@parse5/tools" { add { isTextNode }; add { isTemplateNode } }
+            in const getTemplateOpcodes {
+                replace { if (node.isDefinedCustomElement) { $..a flush('>'); $..b } } => { if (node.isDefinedCustomElement) { $..a flush('>'); $..b } else if (
+          !hydratable &&
+          /^(title|textarea|script|style)$/.test(node.tagName)
+        ) {
+          const dangerous = isJavaScriptScriptTag(node);
+          // Marker comments in a rawtext element will be parsed as text,
+          // so we need to look at the text value of childnodes to try to
+          // find them and render child-part opcodes.
+          for (const child of node.childNodes) {
+            if (!isTextNode(child)) {
+              throw new Error(
+                `Internal error: Unexpected child node inside raw text node, a ${node.tagName} should only contain text nodes, but found a ${node.nodeName} (tagname: ${node.tagName})`
+              );
+            }
+            const text = child.value;
+            const textStart = child.sourceCodeLocation!.startOffset;
+            flushTo(textStart);
+            const markerRegex = new RegExp(marker.replace(/\$/g, '\\$'), 'g');
+            for (const mark of text.matchAll(markerRegex)) {
+              flushTo(textStart + mark.index!);
+              if (dangerous) {
+                throw new Error(
+                  `Found binding inside an executable <script> tag in a server-only template. For security reasons, this is not supported, as it could allow an attacker to execute arbitrary JavaScript. If you do need to create a script element with dynamic contents, you can use the unsafeHTML directive to make one, as that way the code is clearly marked as unsafe and needing careful handling. The template with the dangerous binding is:
+
+    ${displayTemplateResult(result)}`
+                );
+              }
+              if (node.tagName === 'style') {
+                throw new Error(
+                  `Found binding inside a <style> tag in a server-only template. For security reasons, this is not supported, as it could allow an attacker to exfiltrate information from the page. If you do need to create a style element with dynamic contents, you can use the unsafeHTML directive to make one, as that way the code is clearly marked as unsafe and needing careful handling. The template with the dangerous binding is:
+
+    ${displayTemplateResult(result)}`
+                );
+              }
+              ops.push({
+                type: 'child-part',
+                index: nodeIndex,
+                useCustomElementInstance: false,
+              });
+              skipTo(textStart + mark.index! + mark[0].length);
+            }
+            flushTo(textStart + text.length);
+          }
+        } else if (!hydratable && isTemplateNode(node)) {
+          // Server-only templates look inside of <template> nodes, because
+          // we can afford the complexity and cost, and there's way more
+          // benefit to be gained from it
+          traverse(node.content, this, node);
+        } }
+            }
+        }
+    }
+    step "`isJavaScriptScriptTag` decides whether a `<script>` executes. No `type`, an empty one, `module`, or a listed JavaScript MIME type counts as executable, and each other type counts as safe. The comparison is exact. `type=\"TEXT/JAVASCRIPT\"` therefore passes as safe although browsers execute it." {
+        file "packages/labs/ssr/src/lib/render-value.ts" {
+            in use "@parse5/tools" { add { Template }; add { Element } }
+            add fn isJavaScriptScriptTag
+        }
+    }
+}
+
+step "A server-only template throws on bindings that have no HTML form. Normal templates still accept them." {
+    file "packages/labs/ssr/src/lib/render-value.ts" {
+        in const getTemplateOpcodes {
+            step "A property binding (`.foo`) and an event binding (`@click`) throw, each with its own message. Attribute and boolean attribute (`?foo`) bindings stay valid." {
+                add { if (!hydratable) { if (prefix === '.') { … } else if (prefix === '@') { … } } }
+            }
+            step "A binding in element position, such as `<div ${x}>`, throws and shows the template. A normal template ignores such a value on the server." {
+                add { if (!hydratable) { throw new Error(`Server-only templates don't support element parts, as their API does not currently give them any way to render anything on the server. Found in template:
+    ${displayTemplateResult(result)}`); } }
+            }
+        }
+    }
+}
+
+step "`displayTemplateResult` builds the template text for error messages, with `${...}` in place of each value. It also reads compiled templates, which keep their strings in a different field. The existing error about a wrong part count uses it now, and its text stays the same." {
+    file "packages/labs/ssr/src/lib/render-value.ts" {
+        in use "lit" { add { CompiledTemplateResult } }
+        in use "lit/directive-helpers.js" { add { isCompiledTemplateResult } }
+        in fn throwErrorForPartIndexMismatch {
+            move { result.strings.join('${...}') } => { displayTemplateResult(result) } to fn displayTemplateResult {
+                add { if (isCompiledTemplateResult(result)) { … } }
+                wrap { result.strings.join('${...}') } => { return …; }
+            }
+        }
+    }
+}
+
+step "Unit tests compare the exact HTML of server-only templates and check the errors for invalid bindings and nesting. They run with an empty VM global and with the DOM shim. No test covers the throw of `serverhtml` in the browser." {
+    step "The output has no comments for static text, a binding, an array, and a nested server-only template. A normal template inside keeps its `lit-part` comments. The reverse nesting throws." {
+        file "packages/labs/ssr/src/test/lib/render-lit_test.ts" {
+            add { test('server-only templates', …); }
+            add { test('server-only template with a binding', …); }
+            add { test('server-only template with an array', …); }
+            add { test('server-only template inside server-only template', …); }
+            add { test(`server-only template can render a normal template`, …); }
+            add { test(`normal template can't render a server-only template`, …); }
+        }
+        file "packages/labs/ssr/src/test/test-files/render-test-module.ts" {
+            add { import {serverhtml} from '../../lib/server-template.js'; }
+            add const trivialServerOnly
+            add const serverOnlyWithBinding
+            add const serverOnlyInsideServerOnly
+            add const serverOnlyArray
+            add const serverOnlyRenderHydratable
+            add const hydratableRenderServerOnly
+        }
+    }
+    step "Bindings render in `<title>`, `<textarea>`, nested `<template>` elements, a full document with a doctype, and `<script type=\"json\">`. The script test binds only `true`, so it does not show that quotes in a value become `&quot;`." {
+        file "packages/labs/ssr/src/test/lib/render-lit_test.ts" {
+            add { test('server-only template into raw element', …); }
+            add { test('server-only template into a <template> element', …); }
+            add { test('server-only document template can render an entire document', …); }
+            add { test('server-only template into non-executing script', …); }
+        }
+        file "packages/labs/ssr/src/test/test-files/render-test-module.ts" {
+            add const serverOnlyRawElementTemplate
+            add const serverOnlyInTemplateElement
+            add const serverOnlyDocumentTemplate
+            add const renderServerScriptNotJavaScript
+        }
+    }
+    step "Property, event, and element bindings throw. A binding in an executable `<script>` or a `<style>` throws too, also when tag-like text surrounds it." {
+        file "packages/labs/ssr/src/test/lib/render-lit_test.ts" {
+            add { test('server-only template throws on property bindings', …); }
+            add { test('server-only template throws on event bindings', …); }
+            add { test('server-only template into a <script>', …); }
+            add { test('server-only template into a <style>', …); }
+            add { test('server-only template with element part', …); }
+        }
+        file "packages/labs/ssr/src/test/test-files/render-test-module.ts" {
+            add const serverOnlyRenderPropertyBinding
+            add const serverOnlyRenderEventBinding
+            add const renderServerOnlyScript
+            add const renderServerOnlyScriptDeep
+            add const renderServerOnlyStyle
+            add const renderServerOnlyStyleDeep
+            add const renderServerOnlyElementPart
+        }
+    }
+    step "A binding in a `<script>` of a normal template throws, as before this change. The test passes a string to `assert.throws`, which `uvu` takes as the failure message. Thus the test does not check the error text." {
+        file "packages/labs/ssr/src/test/lib/render-lit_test.ts" { add { test('render into a <script>', …); } }
+        file "packages/labs/ssr/src/test/test-files/render-test-module.ts" { add const renderScript }
+    }
+}
+
+step "Integration tests load server-only HTML into a real browser and hydrate normal templates inside it." {
+    step "Four tests check the HTML of a child binding, a `<title>` binding, a `LitElement` with a slot, and a `LitElement` attribute. The elements upgrade without DOM changes, and the client does not render the template again." {
+        file "packages/labs/ssr/src/test/integration/tests/basic.ts" {
+            add { import {serverhtml} from '../../../lib/server-template.js'; }
+            add { 'Server-only template works': { … } } unlike fn render: "a new test case that renders a serverhtml template; the older test cases stay"
+            add { 'Server-only template can bind into a rawtext element': { … } }
+            add { 'Server-only template can render a basic LitElement': { … } } unlike fn registerElements: "a new test case that defines its own element; the older test cases stay"
+            add { 'Server-only template can pass attributes to a LitElement': { … } }
+        }
+    }
+    step "One test renders a full document with two normal templates in separate `<div>` elements. It hydrates and updates the first, then the second. Each step checks the whole markup, so an update of one part must not change the other." {
+        file "packages/labs/ssr/src/test/integration/tests/basic.ts" {
+            in use "./ssr-test.js" { add { SSRTestDescription } }
+            add const serverClientHydrationTest
+            add { tests['client templates inside server templates can hydrate'] = serverClientHydrationTest; }
+        }
+    }
+}
+
+step "The integration test runner can now hydrate one part of the page instead of the whole container. Existing tests still hydrate the container at their first expectation." {
+    step "The test description types gain partial hydration." {
+        file "packages/labs/ssr/src/test/integration/tests/ssr-test.ts" {
+            step "The inline type of an expectation becomes the named interface `FullHydrationExpectation` with the same members. `expectations` accepts it or the new partial form." {
+                add { interface FullHydrationExpectation { $..m } } { move { args: Array<unknown>; … check?(assert: Chai.Assert, dom: HTMLElement): void | Promise<unknown>; } to $m }
+                replace { Array<{ … }> } => { Array<Expectation> }
+                add type Expectation
+            }
+            step "A partial expectation names a render function, a selector for its root, and whether to hydrate. The key `renderFn` identifies it. The type requires `hydrate`, but the update cases omit it, and the runner then uses false." {
+                add interface PartialHydrationExpectation
+                add fn isPartialHydrationExpectation
+            }
+            step "`renderFns` holds the render functions for partial expectations. `serverOnly` tells the runner not to render the main template on the client." {
+                in interface SSRTestDescription {
+                    add { serverOnly?: true }
+                    add { renderFns?: Record<string, (...args: any) => TemplateResult> }
+                }
+            }
+        }
+    }
+    step "The runner loop chooses the render function, the root, and the hydration for each expectation." {
+        file "packages/labs/ssr/src/test/integration/client/setup.ts" {
+            step "The index `i` now grows at the start of each pass, because the server-only path leaves the pass early with `continue`." {
+                replace { let i = 0; } => { let i = -1; }
+                move { i++; } to before { if (i === 0) { hydrate(…); … } }
+                replace { for (const {args, html, setup, check} of expectations) { $..b } } => { for (const expectation of expectations) { $..b } }
+                add { const {args, html, setup, check} = expectation; }
+            }
+            step "A partial expectation uses its own function and root, and an unknown function key throws. In a `serverOnly` test, each other expectation only compares the HTML." {
+                in use "../tests/ssr-test.js" { add { isPartialHydrationExpectation } }
+                add { serverOnly } after { skipPreHydrationAssertHtml }
+                add { let expectationRender = testRender; }
+                add { let shouldHydrate = i === 0; }
+                add { let expectationContainer = container; }
+                add { if (isPartialHydrationExpectation(expectation)) { … } else if (serverOnly) { … } }
+            }
+            step "Hydration, the first-render mutation check, and `render` use the chosen values. After a pass without hydration, the runner clears the recorded mutations, so a later hydration check starts empty." {
+                rewrite { i === 0 } => { shouldHydrate }
+                rewrite { testRender(...args) } => { expectationRender(...args) }
+                replace { hydrate($r, container) } => { hydrate($r, expectationContainer) }
+                replace { render($r, container) } => { render($r, expectationContainer) }
+                add { if (!shouldHydrate) { clearMutations(); } }
+            }
+            step "A failed hydration check now lists each mutation as JSON with its target, type, attribute, and node counts." {
+                replace { assert.isEmpty(getMutations(), 'Hydration should cause no DOM mutations') } => { assert.deepEqual(prettyPrintMutations(getMutations()), [], 'Hydration should cause no DOM mutations') }
+                add fn prettyPrintMutations
+            }
+        }
+    }
+}
+
+step "`npm test` of the package now also runs `test:types`, a full `tsc` type check that writes no files." {
+    file "packages/labs/ssr/package.json" changed {
+        replace "\"test:unit\": \"wireit\"\n" => "\"test:unit\": \"wireit\",\n    \"test:types\": \"wireit\"\n"
+        replace "\"test:integration\"\n" => "\"test:integration\",\n        \"test:types\"\n"
+        insert ",\n    \"test:types\": {\n      \"command\": \"tsc --pretty --noEmit\",\n      \"dependencies\": [\n        \"../ssr-client:build:ts:types\",\n        \"../ssr-dom-shim:build:ts\",\n        \"../../lit:build:ts:types\",\n        \"../../lit-html:build:ts:types\",\n        \"../../lit-element:build:ts:types\"\n      ],\n      \"files\": [\n        \"src/**/*.ts\",\n        \"custom_typings/**/*.ts\",\n        \"tsconfig.json\"\n      ],\n      \"output\": []\n    }" before "\n  },\n  \"files\": ["
+    }
+}
+
+step "The README and the release note announce `serverhtml`." {
+    step "A new README section lists the uses and the limits of server-only templates and shows a full page. The example has two errors. Its `<title>` has no end tag. It also reads `JSON.stringify` output from a `<script>`, but the renderer escapes the quotes to `&quot;`, so `JSON.parse` fails on the client." {
+        file "packages/labs/ssr/README.md" changed {
+            insert "## Server-only templates
+
+You can also write templates that will only render on the server. These templates can be used for rendering full documents, including the doctype, and rendering into elements that Lit normally cannot, like `<title>`, `<textarea>`, `<template>`, and non-executing `<script>` tags like `<script type=\"text/json\">`. They are also slightly more efficient than normal Lit templates, because the generated HTML doesn't need to include markers for updating.
+
+`serverhtml` templates can be composed, and combined, and they support almost all features that normal Lit templates do, with the exception of features that don't have a pure HTML representation, like event handlers or property bindings.
+
+`serverhtml` templates can only be rendered on the server, they can't be rendered on the client. However if you render a normal Lit template inside a serverhtml template, then it can be hydrated and updated. Likewise, if you place a custom element inside a serverhtml template, it can be hydrated and update like normal.
+
+Here's an example that shows how to use a serverhtml template to render a full document, and then lazily hydrate both a custom element and a template:
+
+```js
+import {render, serverhtml} from '@lit-labs/ssr';
+import {RenderResultReadable} from '@lit-labs/ssr/lib/render-result-readable.js';
+import './app-shell.js';
+import {getContent} from './content-template.js';
+
+const pageInfo = {
+  /* ... */
+};
+
+const ssrResult = render(serverhtml`
+  <!DOCTYPE html>
+  <html>
+    <head><title>MyApp ${pageInfo.title}</head>
+    <body>
+      <app-shell>
+        <!-- getContent is hydratable, as it returns a normal Lit template -->
+        <div id=\"content\">${getContent(pageInfo.description)}</div>
+      </app-shell>
+
+      <script type=\"module\">
+        // Hydrate template-shadowroots eagerly after rendering (for browsers without
+        // native declarative shadow roots)
+        import {
+          hasNativeDeclarativeShadowRoots,
+          hydrateShadowRoots,
+        } from './node_modules/@webcomponents/template-shadowroot/template-shadowroot.js';
+        import {hydrate} from '@lit-labs/ssr-client';
+        import {getContent} from './content-template.js';
+        if (!hasNativeDeclarativeShadowRoots()) {
+          hydrateShadowRoots(document.body);
+        }
+
+        // Load and hydrate app-shell lazily
+        import('./app-shell.js');
+
+        // Hydrate content template. This <script type=module> will run after
+        // the page has loaded, so we can count on page-id being present.
+        const pageInfo = JSON.parse(document.getElementById('page-info').textContent);
+        hydrate(getContent(pageInfo.description), document.querySelector('#content'));
+        // #content element can now be efficiently updated
+      </script>
+      <!-- Pass data to client. -->
+      <script type=\"text/json\" id=\"page-info\">
+        ${JSON.stringify(pageInfo)}
+      </script>
+    </body>
+  </html>
+`);
+
+// ...
+
+context.body = new RenderResultReadable(ssrResult);
+```
+
+" before "## Notes and limitations"
+        }
+    }
+    step "The older README example now imports `html`, which it used without an import. It takes `render` from the package entry instead of `lib/render-lit-html.js`." {
+        file "packages/labs/ssr/README.md" changed {
+            replace "import {render} from '@lit-labs/ssr/lib/render-lit-html.js';\nimport './app-components.js';\n\nconst ssrResult = render(html`" => "import {html} from 'lit';\nimport {render} from '@lit-labs/ssr';\nimport './app-components.js';\n\nconst ssrResult = render(html`"
+        }
+    }
+    step "The changeset asks for a minor release of `@lit-labs/ssr`." {
+        add file ".changeset/wise-lemons-kick.md"
+    }
+}

@@ -1,0 +1,143 @@
+step "The limit on concatenated compressed members now follows the whole stream. Before, each decompression call counted from one again, so a peer could pass any number of tiny members by splitting them over HTTP chunks. The limit is now a credit in bytes and no longer a count. Look twice here: one call could decode at most 1024 members before, but now members of 32 compressed bytes or more have no limit." {
+    step "A decompressor can hold at most `MAX_MEMBER_CREDIT`, 32768 bytes of credit. Each new member costs `MEMBER_COST`, 32 bytes. The full credit therefore pays for 1024 members that bring no input. `MAX_DECOMPRESS_MEMBERS` keeps its value but only sets the size of this credit." {
+        file "aiohttp/compression_utils.py" {
+            replace {
+                # Cap on concatenated members decoded in one call. Real payloads are unlikely
+                # to have more than a few members.
+                MAX_DECOMPRESS_MEMBERS = 1024
+            } => {
+                # Each member costs a new decompressor, so this sets the minimum cost per member
+                # as a number of bytes to avoid accepting too many tiny members.
+                MEMBER_COST = 32
+                MAX_DECOMPRESS_MEMBERS = 1024
+                MAX_MEMBER_CREDIT = MAX_DECOMPRESS_MEMBERS * MEMBER_COST
+            }
+        }
+    }
+    step "The decompressor object keeps the balance between calls. `_member_input` counts the input that was unread when the current member started, plus all input received after that. It is `None` until the second member starts, and that start uses the full credit. `_member_credit` is the credit that remains." {
+        file "aiohttp/compression_utils.py" {
+            in class ConcatDecompressionHandler {
+                add field _member_input
+                add field _member_credit
+            }
+        }
+    }
+    step "`_start_member` credits the compressed size of the member that ended, caps the credit, and then charges 32 bytes for the next member. It raises `TooManyMembersError` when the credit falls below 0. Members of 32 bytes or more pay for their successors, so their number has no limit. A flood of empty members stops after about 1,090 raw deflate members of 2 bytes, or about 2,730 gzip members of 20 bytes." {
+        file "aiohttp/compression_utils.py" {
+            add fn _start_member in class ConcatDecompressionHandler
+        }
+    }
+    step "The loop over the members inside one call uses the shared credit in place of its local counter. `len(remaining) - pos` is the input that the ended member did not use. The error text changes from `more than 1024 members` to `too many small members`." {
+        file "aiohttp/compression_utils.py" {
+            in fn _decompress_members in class ConcatDecompressionHandler {
+                remove { members = 1 }
+                remove { members += 1 }
+                remove { if members > MAX_DECOMPRESS_MEMBERS: … }
+                replace { self._decompressor = self._new_decompressor() } => { self._start_member(len(remaining) - pos) }
+            }
+        }
+    }
+    step "The gzip and deflate decompressor adds the new input of a call to `_member_input`, plus `_call_credit`, which is 0 except on a WebSocket. Input that an earlier call left over at its output limit `max_length` is in `tail`, so it is not credited twice. A gzip member that starts exactly at a call boundary is now charged too. Before, that path replaced the decompressor without a count." {
+        file "aiohttp/compression_utils.py" {
+            in fn decompress_sync in class ZLibDecompressor {
+                add { tail = self._decompressor.unconsumed_tail } before { if self._pending_unused_data is not None: … }
+                replace { data = self._pending_unused_data + bytes(data) } => { tail += self._pending_unused_data }
+                replace { combined = self._decompressor.unconsumed_tail + data } => { combined = tail + data }
+                add { if self._member_input is not None and (size := len(combined) - len(tail)): … } after { combined = self._decompressor.unconsumed_tail + data }
+                replace { self._decompressor = self._new_decompressor() } => { self._start_member(len(combined)) }
+            }
+        }
+    }
+    step "The zstd decompressor follows the same rule for its frames. It credits the new input before it joins the leftover input, and it charges a frame that starts at a call boundary. Both sizes are in bytes, also for a `memoryview` with wider items, where `len()` gives the number of items." {
+        file "aiohttp/compression_utils.py" {
+            in fn decompress_sync in class ZSTDDecompressor {
+                add { if self._member_input is not None: … }
+                replace { self._decompressor = self._new_decompressor() } => {
+                    self._start_member(
+                        len(data) if type(data) is bytes else memoryview(data).nbytes
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "On a WebSocket, the credit also spans all compressed messages of the connection, but each message brings enough credit for one member. RFC 7692 lets a peer end its deflate stream in every message, and short messages could not pay for that. Look twice here: a message can now fail with close code `MESSAGE_TOO_BIG` because of the members in earlier messages." {
+    step "The new parameter `member_per_call` of `ZLibDecompressor` is `False` by default, so HTTP and multipart bodies get no extra credit. With `True`, each call that brings input after the second member starts adds 32 bytes to the credited input. The cap of 32768 bytes still applies." {
+        file "aiohttp/compression_utils.py" {
+            in class ZLibDecompressor {
+                in fn __init__ {
+                    add { member_per_call: bool = False }
+                    add { self._call_credit = MEMBER_COST if member_per_call else 0 }
+                }
+            }
+        }
+    }
+    step "The WebSocket reader decompresses each complete message in one call, so it sets `member_per_call=True`." {
+        file "aiohttp/_websocket/reader_py.py" {
+            add comment "# https://www.rfc-editor.org/info/rfc7692/#section-7.2.3.4" before { self._decompressobj = ZLibDecompressor(…) }
+            add { member_per_call=True } after { suppress_deflate_header=True }
+        }
+    }
+}
+
+step "The unit tests prove that the limit depends on the member sizes and not on the calls. The test that refused 1025 empty raw deflate members in one call is gone, because the new limit accepts them." {
+    step "Two helpers support the new tests. `_gzip_member` builds a gzip member of an exact size. `_members_accepted` feeds one member per call and returns how many decode before `TooManyMembersError`." {
+        file "tests/test_compression_utils.py" {
+            replace { from typing import Any } => {
+                from collections.abc import Callable
+                from typing import Any, cast
+            }
+            in use aiohttp.compression_utils { add { MEMBER_COST } }
+            add fn _gzip_member
+            add fn _members_accepted
+        }
+    }
+    step "Empty gzip, deflate, raw deflate, and zstd members fail at the same member when they come one per call, in groups, or all in one call. The accepted number must be between 1024 and 3072. This test takes the place of the exact check at 1025 members." {
+        file "tests/test_compression_utils.py" {
+            remove fn test_zlib_deflate_members_one_over_limit
+            add fn test_member_limit_ignores_call_boundaries
+        }
+    }
+    step "4096 gzip or zstd members with a compressed size of at least 32 bytes decode in full, one per call and all in one call. This covers the new case where more than 1024 members pass." {
+        file "tests/test_compression_utils.py" {
+            add fn test_members_paying_their_way_never_run_out
+        }
+    }
+    step "Small gzip and zstd members with data reach the same limit in two special cases. In the first, `max_length` caps the output, and later calls take the leftover input. In the second, the input is a `memoryview` of four-byte items." {
+        file "tests/test_compression_utils.py" {
+            add const _SMALL_MEMBERS
+            add fn test_member_limit_ignores_max_length
+            add fn test_member_limit_measures_buffers_in_bytes
+        }
+    }
+    step "A large gzip member restores spent credit, but never above the first allowance." {
+        file "tests/test_compression_utils.py" {
+            add fn test_zlib_gzip_member_credit_restored_up_to_allowance
+        }
+    }
+    step "Two docstrings now speak of an allowance and not of a limit. The assertions of these tests stay: 1024 members still decode." {
+        file "tests/test_compression_utils.py" {
+            doc fn test_zlib_deflate_members_at_limit
+            doc fn test_zlib_gzip_many_members
+        }
+    }
+}
+
+step "The HTTP parser tests send 20 chunks with 1000 empty gzip members each. Both the request parser and `HttpPayloadParser` must report `ContentEncodingError`, although no chunk has more than 1024 members." {
+    file "tests/test_http_parser.py" {
+        add fn test_chunked_gzip_member_flood
+        add fn test_http_payload_gzip_empty_member_flood_chunked in class TestParsePayload
+    }
+}
+
+step "The WebSocket tests cover both sides of the new rule. Messages with 500 empty members each must end in `MESSAGE_TOO_BIG` within 50 messages. 4096 short messages that each end their deflate stream must all arrive." {
+    file "tests/test_websocket_parser.py" {
+        add fn test_compressed_member_flood_across_messages_rejected
+        add fn test_compressed_member_per_message
+    }
+}
+
+step "The change log announces a bug fix: the limit follows the stream and not each HTTP chunk or WebSocket message. It does not say that the limit now depends on the member size." {
+    add file "CHANGES/14469.bugfix.rst"
+}

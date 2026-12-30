@@ -1,0 +1,62 @@
+step "Users of the package can now import `hash`, the pipeline action that checks a string against the length and hex format of hash types. Before, `validations/index.ts` left out this module, so the package root did not export `hash` or its types. No test covers the root export: `hash.test.ts` imports `./hash.ts` directly." {
+    step "The index of the validations now exports the `hash` module. The package root exports this index, so `hash` and `HashValidation` become public." {
+        file "library/src/validations/index.ts" {
+            add { export * from './hash/index.ts'; }
+        }
+    }
+    step "`HashType` is the union of the accepted hash names, such as `md5` and `sha256`. It was private to `hash.ts`. Callers can now name the type of each item in the `types` argument." {
+        file "library/src/validations/hash/hash.ts" {
+            add { export } before { type HashType = keyof typeof HASH_LENGTHS; }
+        }
+    }
+}
+
+step "The API page of `hash` now documents the function. Before, it only said that the content was not ready and linked to the source code and issue #287. The signature on the new page is wrong: it omits the required argument `types`." {
+    step "The page gets a description, the generics, the parameters, the return type, an example with `md5` and `sha1`, and the related schemas. The signature reads `hash<TInput>(message)`, but the code takes `types` first. The parameter list and the example do include `types`." {
+        file "website/src/routes/api/(validations)/hash/index.mdx" changed {
+            insert "description: Creates a pipeline validation action that validates a hash.\n" before "source: "
+            insert "import { ApiList, Property } from '~/components';\nimport { properties } from './properties';\n\n" before "# hash\n"
+            replace "> The content of this page is not yet ready. Until then, please use the [source code](https://github.com/fabian-hiller/valibot/blob/main/library/src/validations/hash/hash.ts) or take a look at [issue #287](https://github.com/fabian-hiller/valibot/issues/287) to help us extend the API reference.\n" => "Creates a pipeline validation action that validates a hash.\n\n```ts\nconst Validation = hash<TInput>(message);\n```\n\n## Generics\n\n- `TInput` <Property {...properties.TInput} />\n\n## Parameters\n\n- `types` <Property {...properties.types} />\n\n- `message` <Property {...properties.message} />\n\n### Explanation\n\nWith `hash` you can validate the formatting of a string. If the input is not a hash, you can use `message` to customize the error message.\n\n## Returns\n\n- `Validation` <Property {...properties.Validation} />\n\n## Examples\n\nThe following examples show how `hash` can be used.\n\n### Hash schema\n\nSchema to validate a hash.\n\n```ts\nconst HashSchema = string([\n  hash(['md5', 'sha1'], 'The specified hash is invalid.'),\n]);\n```\n\n## Related\n\nThe following APIs can be combined with `hash`.\n\n### Schemas\n\n<ApiList items={['any', 'string', 'unknown']} />\n"
+        }
+    }
+    step "This file holds the types that the page renders. `types` is a tuple with at least one `HashType`, as in the code. `message` is an `ErrorMessage` or `undefined` with the default `Invalid hash`. `TInput` shows as `string`, but the code says `extends string`." {
+        add file "website/src/routes/api/(validations)/hash/properties.ts"
+    }
+}
+
+step "The API reference gets a page for each of the two public types of the `hash` module, and the menu links to both." {
+    step "The `HashType` page shows the type as a union of 14 string literals. The list is a hand-written copy of the keys of `HASH_LENGTHS` in `hash.ts`. The two lists agree now, but nothing keeps them equal." {
+        add file "website/src/routes/api/(types)/HashType/index.mdx"
+        add file "website/src/routes/api/(types)/HashType/properties.ts" unlike file "website/src/routes/api/(types)/IssueReason/properties.ts": "a different type with other values; only the format of a union of strings is the same"
+    }
+    step "The `HashValidation` page shows the return type of `hash`: a `BaseValidation<TInput>` with the type `'hash'` and a `RegExp` as `requirement`. It has the same structure as the existing `EmailValidation` page." {
+        add file "website/src/routes/api/(types)/HashValidation/index.mdx"
+        add file "website/src/routes/api/(types)/HashValidation/properties.ts"
+    }
+    step "The menu lists both pages in alphabetical order, between `FallbackInfo` and `Input`." {
+        file "website/src/routes/api/menu.md" changed {
+            insert "- [HashType](/api/HashType/)\n- [HashValidation](/api/HashValidation/)\n" before "- [Input](/api/Input/)\n"
+        }
+    }
+}
+
+step "The pages of `IssueOrigin` and `IssueReason` now look up their definition under the name of the type. The rendered pages stay the same, because each key and its one use change together." {
+    step "The key `origin` becomes `IssueOrigin` in the properties and on the page." {
+        file "website/src/routes/api/(types)/IssueOrigin/properties.ts" {
+            replace { origin: $x } => { IssueOrigin: $x }
+        }
+        file "website/src/routes/api/(types)/IssueOrigin/index.mdx" changed "properties.origin" => "properties.IssueOrigin"
+    }
+    step "The key `reason` becomes `IssueReason` in the properties and on the page." {
+        file "website/src/routes/api/(types)/IssueReason/properties.ts" {
+            replace { reason: $x } => { IssueReason: $x }
+        }
+        file "website/src/routes/api/(types)/IssueReason/index.mdx" changed "properties.reason" => "properties.IssueReason"
+    }
+}
+
+step "The doc comment of `hash` now says that it validates \"a hash\", not \"a hash string\". The new API page uses the same sentence." {
+    file "library/src/validations/hash/hash.ts" {
+        doc fn hash
+    }
+}

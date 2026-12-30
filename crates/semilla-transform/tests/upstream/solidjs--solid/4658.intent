@@ -1,0 +1,117 @@
+step "A memo over an optimistic store list no longer loops the flush forever when it reads a held answer through a lane (#4643). A lane is the sub-frame that shows an optimistic guess before its action ends. A lane re-based over a hold (`passLane.over`) builds on an answer that a parked transaction still holds. Its work still reads that answer but no longer joins the flush into the hold, so a plain write beside it also shows once and stays. A guess beside the held answer also no longer reveals that answer on the screen early." {
+    step "`frameRead` decides whether a pass gets the committed screen (`true`) or continues to the staged value (`false`). It now also calls `joinPass` on each path that returns `false`, except one." {
+        file "packages/signals/src/core/core.ts" {
+            in fn frameRead {
+                step "The exception is lane work whose lane is re-based over the transaction that holds `el`, unless the pass is a verdict reader (`isPending`, `latest`). A memo in such a lane that has no value yet still joins when it reads a pending node. Before, that join held a plain write of the same flush, so the write showed, retracted and showed again. Look twice: the exception comes before `bornInto`, so a pass born into that hold also skips the join and its `REACTIVE_JOINED` mark. The conditions of the other paths keep their results." {
+                    replace {
+                        if (verdict && holdStagingHook!(c, el)) return false;
+                        const lane = $lane;
+                        if ($cond) return false;
+                        const t = txOf(el);
+                        $own:stmt $..keep
+                        return true;
+                    } => {
+                        const lane = $lane;
+                        if (!(verdict && holdStagingHook!(c, el)) && !($cond)) {
+                            const t = txOf(el);
+                            $own if (!((!lane && t === flushTransaction && !verdict) || bornInto(c, t))) {
+                                $..keep
+                                return true;
+                            }
+                        }
+                        joinPass(c, el);
+                        return false;
+                    }
+                    replace {
+                        if (
+                            ((lane ? passLane!.over && resolveTx(passLane!.over) === t : t === flushTransaction) &&
+                                !verdict) ||
+                            bornInto(c, t)
+                        )
+                            return false;
+                    } => {
+                        if (lane && passLane!.over && resolveTx(passLane!.over) === t && !verdict) return false;
+                    }
+                }
+                step "The comments state the new rule: a pass that is not served the screen joins the transaction of `el`, but for the lane case. They give the reason for that case: lane work never makes a flush the hold's (rule D-37)." {
+                    text "own write (verdict.ts `holdStaging`): it is the hold's work." => "own write (verdict.ts `holdStaging`): it is the hold's work.\nNot served the screen, the pass reads the staging and joins `el`'s\ntransaction (`joinPass`), but for the lane case below."
+                    text "landing committed that beside the new ones (F-1, D-34 ¶3, #4576, #4577)." => "landing committed that beside the new ones (F-1, D-34 ¶3, #4576, #4577).\nIt reads that staging as the lane's render effects do, joining\nnothing — lane work never makes a flush the hold's (D-37). Joined, a\nplain write the flush carried was held into that hold while the lane\nshowed it, and retracted at the next seam (F-7, #4643)."
+                    text "Lane work or a verdict reader no longer waits on `el`'s flight (lanes.ts\n`laneServed`, A15)." => "Lane work or a verdict reader no longer waits on `el`'s flight\n(lanes.ts `laneServed`, A15)."
+                }
+            }
+        }
+    }
+    step "The two callers in `read` no longer call `joinPass` when `frameRead` returns `false`. The second one still joins directly when the node is uninitialized, because such a node has no committed value to serve. That direct join also applies to work of a re-based lane." {
+        file "packages/signals/src/core/core.ts" {
+            in fn read {
+                replace {
+                    if ($served) { $..b }
+                    joinPass(c as Computed<any>, el);
+                } => {
+                    if ($served) { $..b }
+                }
+                replace {
+                    if ($unborn || !$served) $join:stmt else committed = true;
+                } => {
+                    if ($unborn) $join else committed = $served;
+                }
+            }
+        }
+    }
+}
+
+step "`laneSeams` runs at the end of a flush and queues again the passes that read a parked hold's staged value. It now skips a pass when any lane linked to its own lane is re-based over that hold. Before, it looked only at the pass's own lane, so a memo that read through a linked lane was queued every round. The message says that fuzz seed 72 ends on a wrong list without this check, but the new tests do not name that seed." {
+    file "packages/signals/src/core/lanes.ts" {
+        in const laneSeams {
+            replace { (l.over && liveTx(l.over) === t) } => { (l._links || [l]).some(u => u.over && liveTx(u.over) == t) }
+            text "#4577)." => "#4577). A lane linked to such a lane counts (one reveal unit): a\nmemo seated in one whose pass read through the other read the\nframe's staging there, and, re-derived, it re-entered that lane,\nread it again and parked again, every round (#4643)."
+        }
+    }
+}
+
+step "A push after an optimistic removal no longer leaves an `undefined` row in the list. `optimisticView` lays the guesses over a clone of the source array, which a removed slot past the source's end makes longer. The length guess is now compared with that clone, so the clone is cut back. Before, a length guess equal to the source length was skipped, and the next push wrote after a hole." {
+    file "packages/signals/src/store/optimistic.ts" {
+        in fn optimisticView {
+            replace { (src as any[]).length } => { (out ?? src).length }
+        }
+    }
+}
+
+step "The new tests replay the action sequences of #4643 and compare what the screen shows after each step. One expected failure records a gap that this change leaves open." {
+    step "The file header explains the loop and its cause. `tick` flushes after pending promises, and `fakeServer` lets a test choose which call lands or fails next." {
+        add file "packages/signals/tests/optimistic-lane-seam-loop-4643.test.ts"
+    }
+    file "packages/signals/tests/optimistic-lane-seam-loop-4643.test.ts" {
+        step "The todo list settles after two toggles, a removal and two adds, with and without an effect that shows the \"N left\" memo. The test pins the list and the count after each landing, and the final rows of the server." {
+            add { for (const withCount of [true, false]) … }
+        }
+        step "An inbox with a polled list and optimistic deletes settles, with the filter in a memo or inline. `setFilter(\"all\")` shows `[1][4]` at once, and no later landing retracts it." {
+            add { for (const withMemo of [true, false]) it(…); }
+        }
+        step "The same inbox also settles when the server declines one of two deletes, whichever list answer lands first. The declined row stays hidden until the shared hold commits, then returns in one frame." {
+            add { for (const withMemo of [true, false]) for (const order of ["first", "last"] as const) … }
+        }
+        step "`todoApp` builds the todo list for the remaining tests, and each of its actions refreshes the list in `finally`. With `twin`, a user effect logs each list value that the screen does not show." {
+            add fn todoApp
+        }
+        step "A toggle beside a held poll answer shows the screen plus that guess: `[1o][2o][3x] 2 left`. The held correction `[1x]` never shows, and the list and its count agree in each frame." {
+            add { it("#4643: a toggle beside a held poll answer shows the screen's other rows, whole", …); }
+        }
+        step "This `it.fails` test records the gap: in the same sequence, a user effect sees the held `[1x]` once while the screen shows `[1o]`. So the early reveal is fixed for the screen only." {
+            add { it.fails(…); }
+        }
+        step "A push after a removal guess gives a list with no hole, in two sequences with overlapping actions. The later frames must all equal the frame of the push, but the test does not pin their number or names." {
+            add { for (const shape of ["add3, rm3, add4", "poll, add3, land poll, rm1, add4"]) … }
+        }
+    }
+}
+
+step "The changeset announces a patch release of `@solidjs/signals` with the three fixes: the loop, the retracted write and the `undefined` row. It says that a guess no longer reveals a held answer early. The `it.fails` test shows that a user effect can still see that answer." {
+    add file ".changeset/optimistic-lane-seam-loop.md"
+}
+
+step "The rules index lists the new test file, with one reference, under rule A15 (linked lanes settle as one reveal)." {
+    file "packages/signals/docs/RULES-INDEX.md" changed {
+        insert "optimistic-lane-seam-loop-4643.test.ts×1 " after "loading-fallback-in-flush-3540.test.ts×4 mount-over-foreign-hold-3761.test.ts×2 "
+    }
+}

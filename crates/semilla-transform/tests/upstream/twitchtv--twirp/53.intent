@@ -1,0 +1,53 @@
+step "The Go clients that `protoc-gen-twirp` generates now build the URL of each service method once, in the constructor. Before, each call joined the base URL, the path prefix of the service, and the method name again. The constructor does more work so that a call only reads an array, and the URLs stay the same. Look twice at a service with no methods: its generated client no longer compiles." {
+    file "protoc-gen-twirp/generator.go" {
+        step "The generated client struct loses the field `urlBase`. It gets `urls`, an array of strings with one element for each method of the service. The JSON and the Protobuf struct are both unexported, and the signatures of their constructors stay the same." {
+            add { methCnt := strconv.Itoa(len(service.Method)) }
+            rewrite { t.P(`  urlBase string`) } => { }
+            add { t.P(`  urls    [`, methCnt, `]string`) }
+        }
+        step "The generated constructor joins `urlBase(addr)` and the path prefix into a local variable `prefix`. It then fills `urls` with `prefix` plus each method name, in the order of `service.Method`. With no methods, nothing uses `prefix`, and Go rejects an unused local variable. The generator has no guard for this case, and no test covers it." {
+            add { t.P(`  prefix := urlBase(addr) + `, pathPrefixConst) }
+            rewrite { t.P(`    urlBase: urlBase(addr),`) } => { }
+            add { t.P(`    urls:  [`, methCnt, `]string{`) … t.P(`    },`) }
+        }
+        step "Each generated method passes `c.urls[i]` to the request helper and no longer builds a local `url`. The index `i` comes from a loop over the same `service.Method` list that fills the array. So each index selects the URL of its own method." {
+            rewrite { for _, method := range service.Method { methName $..b } } => { for i, method := range service.Method { methName $..b } }
+            rewrite { t.P(`  url := c.urlBase + `, pathPrefixConst, ` + "`, methName, `"`) } => { }
+            replace { t.P(`  err := doJSONRequest(ctx, c.client, url, in, out)`) } => { t.P(`  err := doJSONRequest(ctx, c.client, c.urls[`, strconv.Itoa(i), `], in, out)`) }
+            replace { t.P(`  err := doProtoRequest(ctx, c.client, url, in, out)`) } => { t.P(`  err := doProtoRequest(ctx, c.client, c.urls[`, strconv.Itoa(i), `], in, out)`) }
+        }
+    }
+}
+
+step "The 11 checked-in `.twirp.go` files now have the code that the new generator writes. In each file, only the Protobuf client and the JSON client change. The existing tests in `internal/twirptest` that call the `Haberdasher` clients now use the stored URLs. The change adds no test and no benchmark." {
+    step "Each client struct has `urls` in place of `urlBase`. The array has two elements for `CompatService` and for `Svc2` in `multiple2.twirp.go`, which have two methods. It has one element in the other nine files." {
+        rewrite { urlBase string } => { }
+        file "clientcompat/internal/clientcompat/clientcompat.twirp.go", "internal/twirptest/multiple/multiple2.twirp.go" {
+            add { urls [2]string }
+        }
+        file "example/service.twirp.go", "internal/twirptest/service.twirp.go", "internal/twirptest/gogo_compat/service.twirp.go", "internal/twirptest/importable/importable.twirp.go", "internal/twirptest/importer/importer.twirp.go", "internal/twirptest/multiple/multiple1.twirp.go", "internal/twirptest/no_package_name/no_package_name.twirp.go", "internal/twirptest/no_package_name_importer/no_package_name_importer.twirp.go", "internal/twirptest/proto/proto.twirp.go" {
+            add { urls [1]string }
+        }
+    }
+    step "Each constructor computes `prefix` from the address and the path prefix constant of its service. It stores the full URL of each method in `urls`. `urlBase(addr)` still runs once for each client." {
+        rewrite {
+            func $f:ident(addr string, client *http.Client) $svc:ident {
+                $..body
+            }
+        } => {
+            func $f(addr string, client *http.Client) $svc {
+                prefix := urlBase(addr) + ${svc}PathPrefix
+                $..body
+            }
+        }
+        rewrite { urlBase: urlBase(addr) } => { }
+        add { urls: … }
+    }
+    step "Each client method reads its URL from `c.urls` and does not join strings. The first method of a service uses index 0. The second methods, `NoopMethod` and `SamePackageProtoImport`, use index 1." {
+        rewrite { url := c.urlBase + …; } => { }
+        rewrite { url, in } => { c.urls[0], in } except in fn NoopMethod, in fn SamePackageProtoImport
+        file "clientcompat/internal/clientcompat/clientcompat.twirp.go", "internal/twirptest/multiple/multiple2.twirp.go" {
+            rewrite { url, in } => { c.urls[1], in } except in fn Method, in fn Send
+        }
+    }
+}

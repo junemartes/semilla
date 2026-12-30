@@ -1,0 +1,172 @@
+step "`WebSocket` is now an ES6 class that extends `EventEmitter`. A call without `new` now throws a `TypeError`; before, it returned a new instance. ES5 subclasses that run `WebSocket.call(this, …)` fail for the same reason. The other steps list more changes for callers that the message does not name." {
+    file "lib/WebSocket.js" {
+        step "The class replaces the constructor function and its `instanceof` guard, which made `new` optional. `extends` replaces `util.inherits`, so the file no longer needs `util`. The JSDoc of the methods is rewritten. The getter and the setter of `binaryType` keep their old bodies, which move here. The later parts show the other bodies that come from the old code." {
+            add { class WebSocket extends EventEmitter { … get binaryType () { $..get } set binaryType (type) { $..set } … } } after { const protocolVersion = 13; } {
+                move { return this._binaryType; } to $get
+                move { if (type === 'arraybuffer' || type === 'nodebuffer') { … } else { … } } to $set
+            }
+            remove fn WebSocket
+            remove const util
+            remove { util.inherits(WebSocket, EventEmitter); }
+        }
+        step "The constructor keeps the old sequence: it normalizes the arguments, sets the initial state, then starts the server or the client setup. `super()` replaces `EventEmitter.call(this)`. The server path passes the three elements of the `address` array one by one. The new field `_finalize` holds `finalize` bound to the instance, for use as a listener and as a timer callback." {
+            in fn WebSocket {
+                move { if (typeof protocols === 'string') { … } if (!Array.isArray(protocols)) { … } } to fn constructor in class WebSocket {
+                    replace { if (typeof protocols === 'string') { $..s } } => { if (typeof protocols === 'string') $..s }
+                    replace { if (!$c) { $..s } } => { if (!$c) $..s }
+                }
+                move { this._binaryType = 'nodebuffer'; } to fn constructor in class WebSocket
+                move { this._closeReceived = false; … this.extensions = {}; } to fn constructor in class WebSocket
+                move { this._socket = null; this._ultron = null; } to fn constructor in class WebSocket
+                move { if (Array.isArray(address)) { … } else { … } } to fn constructor in class WebSocket {
+                    replace { initAsServerClient.apply(this, address.concat(options)) } => { initAsServerClient.call(this, address[0], address[1], address[2], options) }
+                    replace { initAsClient.apply(this, [$..args]) } => { initAsClient.call(this, $..args) }
+                }
+            }
+        }
+        step "The ready state constants keep their values 0 to 3 on the class and on each instance. The instance side is now a getter with no setter. An assignment such as `ws.OPEN = 5` therefore throws in strict mode; before, it set a property on the instance." {
+            remove { ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(…); }
+            add { WebSocket.CONNECTING = 0; … WebSocket.CLOSED = 3; } before { ['open', 'error', 'close', 'message'].forEach(…); }
+        }
+        step "`bufferedAmount` and `binaryType` become accessors of the class instead of `Object.defineProperty` calls. They return the same values. `binaryType` still throws a `SyntaxError` for a type other than `nodebuffer` or `arraybuffer`." {
+            remove { Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { … }); }
+            move { var amount = 0; if (this._socket) { … } return amount; } to fn bufferedAmount in class WebSocket {
+                replace { if ($c) { $..s } } => { if ($c) $..s }
+            }
+            remove { Object.defineProperty(WebSocket.prototype, 'binaryType', { … }); }
+        }
+    }
+}
+
+step "Look twice: `new WebSocket(url, null, options)` now ignores `options` without an error. The condition no longer excludes a null `protocols`, and `typeof null` is `'object'`. The constructor therefore replaces `options` with null, and the client uses its defaults. Custom headers, the agent, and TLS settings such as `ca` are lost; no test covers this call." {
+    file "lib/WebSocket.js" {
+        in fn WebSocket {
+            move { if (protocols && !Array.isArray(protocols) && typeof protocols === 'object') { … } } to fn constructor in class WebSocket {
+                replace { protocols && $array && $type } => { $type && $array }
+                comment "accept the \"options\" Object" => "//\n// Accept the `options` object as the 2nd argument.\n//"
+            }
+        }
+    }
+}
+
+step "`ping` and `pong` on a socket that is not open now return silently for each truthy `dontFailWhenClosed`. Before, only the value `true` did this, and a value such as `1` caused the error `not opened`. No test covers the new values." {
+    file "lib/WebSocket.js" {
+        step "The body of `ping` moves into the class with the looser check." {
+            remove const ping
+            in const ping {
+                move { if (this.readyState !== WebSocket.OPEN) { … } … this._sender.ping(data, options); } to fn ping in class WebSocket {
+                    replace { dontFailWhenClosed === true } => { dontFailWhenClosed }
+                }
+            }
+        }
+        step "The body of `pong` moves into the class with the same looser check. The automatic reply to a ping passes `true`, so its behavior stays." {
+            remove const pong
+            in const pong {
+                move { if (this.readyState !== WebSocket.OPEN) { … } … this._sender.pong(data, options); } to fn pong in class WebSocket {
+                    replace { dontFailWhenClosed === true } => { dontFailWhenClosed }
+                }
+            }
+        }
+    }
+}
+
+step "`pause` and `resume` now return `undefined`. Before, they returned the result of the socket call, which is the socket itself. Both still throw `not opened` when the connection is not open." {
+    file "lib/WebSocket.js" {
+        step "`pause` stops the reads from the socket as before. A chained call such as `ws.pause().on(…)` now fails." {
+            remove const pause
+            in const pause {
+                move { if (this.readyState !== WebSocket.OPEN) throw new Error('not opened'); return this._socket.pause(); } to fn pause in class WebSocket {
+                    replace { return this._socket.pause(); } => { this._socket.pause(); }
+                }
+            }
+        }
+        step "`resume` starts the socket stream again and has the same loss of its return value." {
+            remove const resume
+            in const resume {
+                move { if (this.readyState !== WebSocket.OPEN) throw new Error('not opened'); return this._socket.resume(); } to fn resume in class WebSocket {
+                    replace { return this._socket.resume(); } => { this._socket.resume(); }
+                }
+            }
+        }
+    }
+}
+
+step "The two private functions for the socket setup and the cleanup become the methods `setSocket` and `finalize`. Their work stays the same. The JSDoc marks them `@private`, but code outside the file can now call or override them." {
+    file "lib/WebSocket.js" {
+        step "`establishConnection` becomes `setSocket`. It connects the receiver and the sender to the socket, sets the state to `OPEN`, and emits `open`. Both the server setup and the client `upgrade` handler now call it as a method. Its parameter `upgradeHead`, the first bytes after the upgrade, is now `head`." {
+            remove fn establishConnection
+            in fn establishConnection {
+                move { socket.setTimeout(0); … this.emit('open'); } to fn setSocket in class WebSocket
+            }
+            rewrite { establishConnection.call(this, $s, $h) } => { this.setSocket($s, $h) }
+            rename local upgradeHead => head
+            text "upgradeHead" => "head"
+            comment "perform cleanup on http resources" => ""
+        }
+        step "`cleanupWebsocketResources` becomes `finalize`. It sets the state to `CLOSED`, emits `close`, and releases the socket, the sender, the receiver, and the extensions. A second call still returns at once." {
+            remove fn cleanupWebsocketResources
+            in fn cleanupWebsocketResources {
+                move { { if (this.readyState === WebSocket.CLOSED) return; … this.on('error', function onerror () {}); } } to fn finalize in class WebSocket
+            }
+        }
+        step "The socket events `end`, `close`, and `error` share the one bound `_finalize` instead of a new bound function each. The code now registers them in the order `close`, `error`, `end`; before, `end` was first. The client handlers for a failed request and for a normal HTTP response now call `this.finalize(error)`, with the same argument as before." {
+            in fn initAsClient { rewrite { cleanupWebsocketResources.call(this, error) } => { this.finalize(error) } }
+            rewrite { cleanupWebsocketResources.bind(this) } => { this._finalize }
+            in fn establishConnection {
+                replace { this._ultron.on('end', $h) } => { this._ultron.on('close', $h) }
+                replace { this._ultron.on('close', $h) } => { this._ultron.on('error', $h) }
+                replace { this._ultron.on('error', $h) } => { this._ultron.on('end', $h) }
+            }
+        }
+    }
+}
+
+step "`close`, `send`, and `terminate` move into the class with the same behavior. The 30 second cleanup timers of `close` and `terminate` now call the shared `_finalize`. They pass `true` as an extra `setTimeout` argument, so a timeout still counts as an error and destroys the socket." {
+    file "lib/WebSocket.js" {
+        step "`close` starts the closing handshake as before. It starts the cleanup timer after it sends the close frame, for a peer that does not complete the handshake." {
+            remove const close
+            in const close {
+                move { if (this.readyState === WebSocket.CLOSED) return; … try { … } catch (e) { … } } to fn close in class WebSocket {
+                    replace { cleanupWebsocketResources.bind(this, true), closeTimeout } => { this._finalize, closeTimeout, true }
+                    comment "ensure that the connection is cleaned up" => "//\n// Ensure that the connection is cleaned up even when the closing\n// handshake fails.\n//"
+                }
+            }
+        }
+        step "`send` keeps its body, its option defaults, and its error path: `not opened` goes to the callback, or is thrown when there is none." {
+            remove {
+                /**
+                 * Sends a piece of data
+                 *
+                 * @param {Object} data to be sent to the server
+                 * @param {Object} Members - mask: boolean, binary: boolean, compress: boolean
+                 * @param {function} Optional callback which is executed after the send completes
+                 * @api public
+                 */
+
+                WebSocket.prototype.send = function send (data, options, cb) { … };
+            }
+            in const send {
+                move { if (typeof options === 'function') { … } … this._sender.send(data, options, cb); } to fn send in class WebSocket
+            }
+        }
+        step "`terminate` still ends the socket and starts the 30 second cleanup timer. Its new JSDoc says that it half-closes the socket; the old text said that it shuts the connection down immediately. The shorter comment no longer says why the code clears an earlier timer: repeated calls would leak timers." {
+            remove const terminate
+            in const terminate {
+                move { if (this.readyState === WebSocket.CLOSED) return; if (this._socket) { … } else if (…) { … } } to fn terminate in class WebSocket {
+                    replace { cleanupWebsocketResources.bind(this, true), closeTimeout } => { this._finalize, closeTimeout, true }
+                    rewrite { cleanupWebsocketResources.call(this, true) } => { this.finalize(true) }
+                    comment "End the connection" => ""
+                    comment "Socket error during end() call" => ""
+                    comment "Add a timeout to ensure" => "//\n// Add a timeout to ensure that the connection is completely cleaned up\n// within 30 seconds, even if the other peer does not send a FIN packet.\n//"
+                    replace { if (this._closeTimer) { $..s } } => { if (this._closeTimer) $..s }
+                }
+            }
+        }
+    }
+}
+
+step "The suite no longer expects that `WebSocket('ws://localhost')` without `new` returns an instance. No new test checks that this call now throws." {
+    file "test/WebSocket.test.js" {
+        remove { it('should return a new instance if called without new', …); }
+    }
+}

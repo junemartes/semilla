@@ -1,0 +1,663 @@
+step "A peer that breaks an HTTP messaging rule now loses the whole connection, not one stream. nghttp2 sends GOAWAY with `PROTOCOL_ERROR` where it sent RST_STREAM before. All other streams of the connection end with it, so one bad request or response has a much larger effect. For errors in a header block, the library also no longer calls `on_invalid_frame_recv_callback`." {
+    file "lib/nghttp2_session.c" {
+        step "A header field that fails with `NGHTTP2_ERR_HTTP_HEADER`, such as a bad pseudo header or an upper-case name, ends the session. The error callback still gets the text that names the field. `on_invalid_frame_recv_callback` got this frame before and does not get it now." {
+            in fn inflate_header_block {
+                replace {
+                    rv = session_handle_invalid_stream2(session, subject_stream->stream_id, frame, NGHTTP2_ERR_HTTP_HEADER);
+                    if (nghttp2_is_fatal(rv)) {
+                        return rv;
+                    }
+                    return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+                } => {
+                    return nghttp2_session_terminate_session(session, NGHTTP2_PROTOCOL_ERROR);
+                }
+            }
+        }
+        step "A complete header block that breaks a rule ends the session. Examples are a missing `:path`, a trailer without END_STREAM, or END_STREAM with a nonzero `content-length`. The application gets no callback with a reason: the old call of `on_invalid_frame_recv_callback` with `NGHTTP2_ERR_HTTP_MESSAGING` is gone. The code no longer shuts the read side of the stream, because the session reads no more frames." {
+            in fn session_after_header_block_received {
+                replace {
+                    int32_t stream_id;
+
+                    if (frame->hd.type == NGHTTP2_PUSH_PROMISE) {
+                        stream_id = frame->push_promise.promised_stream_id;
+                    } else {
+                        stream_id = frame->hd.stream_id;
+                    }
+
+                    rv = session_handle_invalid_stream2(session, stream_id, frame, NGHTTP2_ERR_HTTP_MESSAGING);
+                    if (nghttp2_is_fatal(rv)) {
+                        return rv;
+                    }
+
+                    if (frame->hd.type == NGHTTP2_HEADERS && (frame->hd.flags & NGHTTP2_FLAG_END_STREAM)) {
+                        nghttp2_stream_shutdown(stream, NGHTTP2_SHUT_RD);
+                        /* Don't call nghttp2_session_close_stream_if_shut_rdwr
+                           because RST_STREAM has been submitted. */
+                    }
+                    return 0;
+                } => {
+                    return nghttp2_session_terminate_session(session, NGHTTP2_PROTOCOL_ERROR);
+                }
+            }
+        }
+        step "A DATA frame with END_STREAM ends the session when the body is shorter than `content-length` or when no final response came. Before, only that stream was reset." {
+            in fn nghttp2_session_on_data_received {
+                replace {
+                    rv = nghttp2_session_add_rst_stream(session, stream->stream_id, NGHTTP2_PROTOCOL_ERROR);
+                    if (nghttp2_is_fatal(rv)) {
+                        return rv;
+                    }
+
+                    nghttp2_stream_shutdown(stream, NGHTTP2_SHUT_RD);
+                    /* Don't call nghttp2_session_close_stream_if_shut_rdwr because
+                       RST_STREAM has been submitted. */
+                    return 0;
+                } => {
+                    return nghttp2_session_terminate_session(session, NGHTTP2_PROTOCOL_ERROR);
+                }
+            }
+        }
+        step "A piece of DATA ends the session when it exceeds `content-length` or comes before the final response. `nghttp2_session_mem_recv2` then reports all input as read and ignores the rest. The old code skipped only the rest of this frame. With automatic window updates off, it also counted the bytes as consumed for the connection." {
+            in fn nghttp2_session_mem_recv2 {
+                replace {
+                    if (session->opt_flags & NGHTTP2_OPTMASK_NO_AUTO_WINDOW_UPDATE) {
+                        /* Consume all data for connection immediately here */
+                        rv = session_update_connection_consumed_size(session, (size_t)data_readlen);
+
+                        if (nghttp2_is_fatal(rv)) {
+                            return rv;
+                        }
+
+                        if (iframe->state == NGHTTP2_IB_IGN_DATA) {
+                            return (nghttp2_ssize)inlen;
+                        }
+                    }
+
+                    rv = nghttp2_session_add_rst_stream(session, iframe->frame.hd.stream_id, NGHTTP2_PROTOCOL_ERROR);
+                    if (nghttp2_is_fatal(rv)) {
+                        return rv;
+                    }
+                    busy = 1;
+                    iframe->state = NGHTTP2_IB_IGN_DATA;
+                    break;
+                } => {
+                    rv = nghttp2_session_terminate_session(session, NGHTTP2_PROTOCOL_ERROR);
+                    if (nghttp2_is_fatal(rv)) {
+                        return rv;
+                    }
+
+                    return (nghttp2_ssize)inlen;
+                }
+            }
+        }
+    }
+}
+
+step "A flow-control error on one stream also ends the connection now, with GOAWAY and `FLOW_CONTROL_ERROR`. Before, nghttp2 sent RST_STREAM for the affected stream and kept the others." {
+    file "lib/nghttp2_session.c" {
+        step "A new `SETTINGS_INITIAL_WINDOW_SIZE` can push the window of an open stream out of range. The two functions that adjust each stream now return `NGHTTP2_ERR_FLOW_CONTROL`, which stops the loop over the streams. `nghttp2_session_on_settings_received` already turns such an error into a connection error. It then calls `on_invalid_frame_recv_callback`, not `on_frame_recv_callback`, and sends no acknowledgement." {
+            rewrite {
+                return nghttp2_session_add_rst_stream(arg->session, stream->stream_id, NGHTTP2_FLOW_CONTROL_ERROR);
+            } => { return NGHTTP2_ERR_FLOW_CONTROL; }
+            in fn session_update_remote_initial_window_size {
+                text "Out of memory." => "Out of memory.\n * NGHTTP2_ERR_FLOW_CONTROL\n *     Window size gets out of range."
+            }
+            in fn session_update_local_initial_window_size {
+                text "Out of memory." => "Out of memory.\n * NGHTTP2_ERR_FLOW_CONTROL\n *     Window size gets out of range."
+            }
+        }
+        step "A WINDOW_UPDATE that takes the send window of a stream above the maximum is a connection error. `on_invalid_frame_recv_callback` still runs, and GOAWAY carries the text `WINDOW_UPDATE: window size overflow`." {
+            in fn session_on_stream_window_update_received {
+                replace {
+                    session_handle_invalid_stream(session, frame, NGHTTP2_ERR_FLOW_CONTROL)
+                } => {
+                    session_handle_invalid_connection(session, frame, NGHTTP2_ERR_FLOW_CONTROL, "WINDOW_UPDATE: window size overflow")
+                }
+            }
+        }
+        step "A peer that sends more DATA than the receive window of the stream allows gets GOAWAY. This is the same reaction as for the window of the connection." {
+            in fn nghttp2_session_update_recv_stream_window_size {
+                replace {
+                    nghttp2_session_add_rst_stream(session, stream->stream_id, NGHTTP2_FLOW_CONTROL_ERROR)
+                } => {
+                    nghttp2_session_terminate_session(session, NGHTTP2_FLOW_CONTROL_ERROR)
+                }
+            }
+        }
+    }
+}
+
+step "When both invalid-header callbacks are absent, nghttp2 now drops a regular header field with illegal characters and keeps the stream. Before, it reset the stream. The message says that a callback failure becomes a connection error, but the code still resets only the stream." {
+    file "lib/nghttp2_session.c" {
+        step "With no callback set, the function returns 0, which means `ignore the field`. The error callback gets the text `Ignoring received invalid HTTP header field`, and `on_header_callback` does not see the field. An application that relied on the reset must now set a callback. Bad pseudo headers, upper-case names, and forbidden fields such as `connection` do not take this path and end the session." {
+            in fn session_call_on_invalid_header {
+                replace { return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE; } => {
+                    /* If both callbacks are not set, the invalid field nv is
+                       ignored. */
+                    return 0;
+                }
+            }
+        }
+        step "A callback that returns `NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE` keeps its old effect: error callback, RST_STREAM with `PROTOCOL_ERROR`, and `on_invalid_frame_recv_callback`. The branch needs its own copy of this code. Setting `rv` to `NGHTTP2_ERR_HTTP_HEADER`, as before, would now reach the code that ends the session." {
+            in fn inflate_header_block {
+                copy {
+                    DEBUGF("recv: HTTP error: type=%u, id=%d, header %.*s: %.*s\n", …);
+                    …
+                    return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+                } to before { rv = NGHTTP2_ERR_HTTP_HEADER; }
+                remove { rv = NGHTTP2_ERR_HTTP_HEADER; }
+            }
+        }
+    }
+}
+
+step "The proxy nghttpx no longer resets a client stream because of a regular header field with illegal characters. Its HTTP/2 frontend drops the callback that logged the field and sent RST_STREAM with `PROTOCOL_ERROR`. With the new default, the request goes on without that field. The backend side in `shrpx_http2_session.cc` keeps its own callback and still resets the stream." {
+    file "src/shrpx_http2_upstream.cc" {
+        remove { namespace { int on_invalid_header_callback2(…) { … } } }
+        remove { nghttp2_session_callbacks_set_on_invalid_header_callback2(callbacks, on_invalid_header_callback2); }
+    }
+}
+
+step "After an error that ends the session, `nghttp2_session_mem_recv2` now stops at four more places. The state `NGHTTP2_IB_IGN_ALL` means that all further input is ignored. Without these checks, the parser would overwrite this state and read more frames, or pass more data to the application. The checks also apply when a callback of the application ends the session at one of these places." {
+    file "lib/nghttp2_session.c" {
+        in fn nghttp2_session_mem_recv2 {
+            step "Two checks come at the end of a header block and at the end of a DATA frame. There, `session_inbound_frame_reset` would set the state back to the start of a new frame." {
+                replace {
+                    rv = session_after_header_block_received(session);
+                    if (nghttp2_is_fatal(rv)) { return rv; }
+                } => {
+                    rv = session_after_header_block_received(session);
+                    if (nghttp2_is_fatal(rv)) { return rv; }
+
+                    if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; }
+                }
+                replace {
+                    rv = session_process_data_frame(session);
+                    if (nghttp2_is_fatal(rv)) { return rv; }
+                } => {
+                    rv = session_process_data_frame(session);
+                    if (nghttp2_is_fatal(rv)) { return rv; }
+
+                    if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; }
+                }
+            }
+            step "Two checks come after the update of the receive window of a stream, which can now end the session. One is for the Pad Length field of DATA. The other is for the payload, so the application does not get data that exceeds the window." {
+                in stmt { if (stream) { rv = nghttp2_session_update_recv_stream_window_size(…); … } } {
+                    add { if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } }
+                }
+                add { if (iframe->state == NGHTTP2_IB_IGN_ALL) { return (nghttp2_ssize)inlen; } } before { data_readlen = inbound_frame_effective_readlen(iframe, iframe->payloadleft, readlen); }
+            }
+        }
+    }
+}
+
+step "Internal: five places in the receive code that reset a stream for a local reason now call `session_handle_invalid_stream2`, the shared helper for stream errors. The peer sees the same RST_STREAM frames and error codes as before. These cases stay stream errors and are not promoted." {
+    step "The helper accepts a NULL `frame` and then does not call `on_invalid_frame_recv_callback`. The new callers pass NULL, so the application gets no such call for them, as before." {
+        file "lib/nghttp2_session.c" {
+            in fn session_handle_invalid_stream2 {
+                replace { if (session->callbacks.on_invalid_frame_recv_callback) $b } => { if (frame && session->callbacks.on_invalid_frame_recv_callback) $b }
+            }
+        }
+    }
+    step "A client that refuses a pushed stream still sends `CANCEL`. The new internal code `NGHTTP2_ERR_PUSH_CANCEL` stands for this case." {
+        file "lib/nghttp2_int.h" {
+            add { NGHTTP2_ERR_PUSH_CANCEL = -107 }
+        }
+        file "lib/nghttp2_session.c" {
+            in fn get_error_code_from_lib_error_code {
+                add { case NGHTTP2_ERR_PUSH_CANCEL: return NGHTTP2_CANCEL; }
+            }
+            in fn nghttp2_session_on_push_promise_received {
+                replace {
+                    nghttp2_session_add_rst_stream(session, frame->push_promise.promised_stream_id, NGHTTP2_CANCEL)
+                } => {
+                    session_handle_invalid_stream2(session, frame->push_promise.promised_stream_id, NULL, NGHTTP2_ERR_PUSH_CANCEL)
+                }
+            }
+        }
+    }
+    step "When `on_begin_headers_callback` or `on_header_callback` returns `NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE`, the stream is still reset with `INTERNAL_ERROR`. For PUSH_PROMISE this is the promised stream. The new `case` for `NGHTTP2_ERR_INTERNAL` gives the same value as the `default`." {
+        file "lib/nghttp2_session.c" {
+            in fn get_error_code_from_lib_error_code {
+                add { case NGHTTP2_ERR_INTERNAL: return NGHTTP2_INTERNAL_ERROR; }
+            }
+            in fn nghttp2_session_mem_recv2 {
+                rewrite {
+                    nghttp2_session_add_rst_stream(session, $id, NGHTTP2_INTERNAL_ERROR)
+                } => {
+                    session_handle_invalid_stream2(session, $id, NULL, NGHTTP2_ERR_INTERNAL)
+                }
+            }
+        }
+    }
+}
+
+step "The session tests now expect GOAWAY where they expected RST_STREAM. They cover HTTP messaging errors and the window overflows that SETTINGS causes. They also prove that an invalid regular field is ignored when no callback is set." {
+    file "tests/nghttp2_session_test.c" {
+        step "These cases now end the session: a second HEADERS frame with pseudo headers and no END_STREAM, DATA before the final response, and a PUSH_PROMISE without a mandatory header. The DATA test no longer checks that the payload counts as consumed. The PUSH_PROMISE test no longer checks a stream number, because GOAWAY is for the connection." {
+            in fn test_nghttp2_session_recv_invalid_frame {
+                replace { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+            }
+            in fn test_nghttp2_session_recv_data_no_auto_flow_control {
+                replace {
+                    /* Whole payload must be consumed now because HTTP messaging rule
+                       was not honored. */
+                    assert_int32((int32_t)hd.length, ==, session->consumed_size);
+                } => {
+                    /* Session is going down because HTTP messaging rule was not
+     honored. */
+                    assert_uint8(NGHTTP2_GOAWAY, ==,
+                                 nghttp2_session_get_next_ob_item(session)->frame.hd.type);
+                }
+            }
+            in fn test_nghttp2_http_push_promise {
+                replace { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                remove { assert_int32(4, ==, item->frame.hd.stream_id); }
+            }
+        }
+        step "A window that overflows because of the SETTINGS of the peer, or because the peer acknowledges our SETTINGS, gives GOAWAY. For the second case the test also checks the code `FLOW_CONTROL_ERROR`. No changed test covers the new connection errors for WINDOW_UPDATE overflow or for DATA beyond the stream window." {
+            in fn test_nghttp2_session_on_settings_received {
+                replace {
+                    assert_uint8(NGHTTP2_SETTINGS, ==, item->frame.hd.type);
+
+                    item = nghttp2_outbound_queue_top(&session->ob_reg);
+
+                    assert_not_null(item);
+                    assert_uint8(NGHTTP2_RST_STREAM, ==, item->frame.hd.type);
+                    assert_enum(nghttp2_stream_state, NGHTTP2_STREAM_CLOSING, ==, stream1->state);
+                } => {
+                    assert_uint8(NGHTTP2_GOAWAY, ==, item->frame.hd.type);
+                }
+            }
+            in fn test_nghttp2_submit_settings_update_local_window_size {
+                replace { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                replace {
+                    assert_uint32(NGHTTP2_FLOW_CONTROL_ERROR, ==,
+                                  item->frame.rst_stream.error_code);
+                } => {
+                    assert_uint32(NGHTTP2_FLOW_CONTROL_ERROR, ==, item->frame.goaway.error_code);
+                }
+            }
+        }
+        step "The tests for `content-length`, non-final responses, and trailers expect GOAWAY for each illegal case. GOAWAY ends the session, so each case now starts with a new session and a new header encoder." {
+            step "A body that does not match `content-length` ends the session, on the server and on the client. The client cases no longer check that the stream is closed after the send." {
+                in fn test_nghttp2_http_content_length_mismatch {
+                    rewrite { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                    rewrite {
+                        /* After sending RST_STREAM, stream must be closed */
+                        assert_null(nghttp2_session_get_stream(…));
+                    } => { }
+                    rewrite { 3 } => { 1 }
+                    rewrite { 5 } => { 1 }
+                    replace {
+                        /* header says content-length: 20, but DATA has 0 byte */
+                        rv = pack_headers(&bufs, &deflater, 3, $..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* header says content-length: 20, but DATA has 0 byte */
+                        nghttp2_session_server_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        rv = pack_headers(&bufs, &deflater, 1, $..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* header says content-length: 20, but DATA has 21 bytes */
+                        rv = pack_headers(&bufs, &deflater, 5, $..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* header says content-length: 20, but DATA has 21 bytes */
+                        nghttp2_session_server_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        rv = pack_headers(&bufs, &deflater, 1, $..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* header says content-length: 20, but DATA has 0 byte */
+                        nghttp2_submit_request2($..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* header says content-length: 20, but DATA has 0 byte */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        nghttp2_submit_request2($..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* header says content-length: 20, but DATA has 21 bytes */
+                        nghttp2_submit_request2($..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* header says content-length: 20, but DATA has 21 bytes */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        nghttp2_submit_request2($..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                }
+            }
+            step "A non-final response, status 100, ends the session when it has END_STREAM, or when DATA with a payload or with END_STREAM follows. Empty DATA without END_STREAM and a final response after it stay valid." {
+                in fn test_nghttp2_http_non_final_response {
+                    rewrite { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                    rewrite { 3 } => { 1 }
+                    rewrite { 5 } => { 1 }
+                    rewrite { 7 } => { 1 }
+                    rewrite { 9 } => { 1 }
+                    replace {
+                        /* non-final HEADERS followed by non-empty DATA is illegal */
+                        open_sent_stream2(session, 3, NGHTTP2_STREAM_OPENING);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* non-final HEADERS followed by non-empty DATA is illegal */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        open_sent_stream2(session, 1, NGHTTP2_STREAM_OPENING);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* non-final HEADERS followed by empty DATA (without END_STREAM) is
+                           ok */
+                        open_sent_stream2(session, 5, NGHTTP2_STREAM_OPENING);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* non-final HEADERS followed by empty DATA (without END_STREAM) is
+     ok */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        open_sent_stream2(session, 1, NGHTTP2_STREAM_OPENING);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* non-final HEADERS followed by empty DATA (with END_STREAM) is
+                           illegal */
+                        open_sent_stream2(session, 7, NGHTTP2_STREAM_OPENING);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* non-final HEADERS followed by empty DATA (with END_STREAM) is
+     illegal */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        open_sent_stream2(session, 1, NGHTTP2_STREAM_OPENING);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* non-final HEADERS followed by final HEADERS is OK */
+                        open_sent_stream2(session, 9, NGHTTP2_STREAM_OPENING);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* non-final HEADERS followed by final HEADERS is OK */
+                        nghttp2_session_client_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        open_sent_stream2(session, 1, NGHTTP2_STREAM_OPENING);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                }
+            }
+            step "Trailers without END_STREAM and trailers with a pseudo header end the session." {
+                in fn test_nghttp2_http_trailer_headers {
+                    rewrite { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                    rewrite { 3 } => { 1 }
+                    rewrite { 5 } => { 1 }
+                    replace {
+                        /* trailer header without END_STREAM is illegal */
+                        rv = pack_headers(&bufs, &deflater, 3, $..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* trailer header without END_STREAM is illegal */
+                        nghttp2_session_server_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        rv = pack_headers(&bufs, &deflater, 1, $..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                    replace {
+                        /* trailer header including pseudo header field is illegal */
+                        rv = pack_headers(&bufs, &deflater, 5, $..r);
+                    } => {
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* trailer header including pseudo header field is illegal */
+                        nghttp2_session_server_new(&session, &callbacks, NULL);
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        rv = pack_headers(&bufs, &deflater, 1, $..r);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for this case"
+                }
+            }
+        }
+        step "The two helpers that receive one header block now build their own session for each case. Each case of `test_nghttp2_http_mandatory_headers` therefore starts on stream 1 of a new session." {
+            step "`check_http_opts` tells the helper which session to make: `server` selects a server, and `connect_protocol` allows the `:protocol` field. All zero means a client." {
+                replace {
+                    static void check_nghttp2_http_recv_headers_fail(
+                      nghttp2_session *session, nghttp2_hd_deflater *deflater, int32_t stream_id,
+                      int stream_state, const nghttp2_nv *nva, size_t nvlen) $body
+                } => {
+                    typedef struct check_http_opts {
+                      int server;
+                      int connect_protocol;
+                    } check_http_opts;
+
+                    static void check_http_opts_reset(check_http_opts *opts) {
+                      memset(opts, 0, sizeof(*opts));
+                    }
+
+                    static void check_nghttp2_http_recv_headers_fail(check_http_opts opts,
+                                                                     int stream_state,
+                                                                     const nghttp2_nv *nva,
+                                                                     size_t nvlen) $body
+                }
+            }
+            step "The helper for a rejected block expects GOAWAY. The check for one call of `on_invalid_frame_recv_callback` is gone, because the library does not make this call now. No assertion proves that the call is absent." {
+                in fn check_nghttp2_http_recv_headers_fail {
+                    replace { my_user_data *ud; } => {
+                        my_user_data ud;
+                        nghttp2_session *session;
+                        nghttp2_hd_deflater deflater;
+                        nghttp2_session_callbacks callbacks;
+                        int32_t stream_id = 1;
+                    }
+                    replace { ud->invalid_frame_recv_cb_called = 0; } => { ud.invalid_frame_recv_cb_called = 0; }
+                    replace { pack_headers(&bufs, deflater, …) } => { pack_headers(&bufs, &deflater, …) }
+                    replace { NGHTTP2_RST_STREAM } => { NGHTTP2_GOAWAY }
+                    remove { assert_ptrdiff(1, ==, ud->invalid_frame_recv_cb_called); }
+                    replace { nghttp2_bufs_free(&bufs); } => {
+                        nghttp2_bufs_free(&bufs);
+
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+                    }
+                    replace { ud = session->user_data; } => {
+                        memset(&callbacks, 0, sizeof(nghttp2_session_callbacks));
+                        callbacks.send_callback2 = null_send_callback;
+                        callbacks.on_frame_recv_callback = on_frame_recv_callback;
+                        callbacks.on_invalid_frame_recv_callback = on_invalid_frame_recv_callback;
+
+                        if (opts.server) {
+                            nghttp2_session_server_new(&session, &callbacks, &ud);
+                        } else {
+                            nghttp2_session_client_new(&session, &callbacks, &ud);
+                        }
+
+                        if (opts.connect_protocol) {
+                            session->pending_enable_connect_protocol = 1;
+                        }
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+                    } unlike { memset ( & callbacks , 0 … ) }: "each of the two helpers has its own copy of the setup that the test did once" unlike { nghttp2_session_server_new ( & session , & … ) }: "each helper picks a server or a client from its options"
+                }
+            }
+            step "The helper for an accepted block makes its session in the same way. Its checks stay the same: no frame to send and one call of `on_frame_recv_callback`." {
+                in fn check_nghttp2_http_recv_headers_ok {
+                    replace {
+                        (
+                          nghttp2_session *session, nghttp2_hd_deflater *deflater, int32_t stream_id,
+                          int stream_state, const nghttp2_nv *nva, size_t nvlen)
+                    } => {
+                        (check_http_opts opts,
+                         int stream_state,
+                         const nghttp2_nv *nva,
+                         size_t nvlen)
+                    }
+                    replace { my_user_data *ud; } => {
+                        my_user_data ud;
+                        nghttp2_session *session;
+                        nghttp2_hd_deflater deflater;
+                        nghttp2_session_callbacks callbacks;
+                        int32_t stream_id = 1;
+                    }
+                    rewrite { ud->frame_recv_cb_called } => { ud.frame_recv_cb_called }
+                    replace { pack_headers(&bufs, deflater, …) } => { pack_headers(&bufs, &deflater, …) }
+                    replace { nghttp2_bufs_free(&bufs); } => {
+                        nghttp2_bufs_free(&bufs);
+
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+                    }
+                    replace { ud = session->user_data; } => {
+                        memset(&callbacks, 0, sizeof(nghttp2_session_callbacks));
+                        callbacks.send_callback2 = null_send_callback;
+                        callbacks.on_frame_recv_callback = on_frame_recv_callback;
+                        callbacks.on_invalid_frame_recv_callback = on_invalid_frame_recv_callback;
+
+                        if (opts.server) {
+                            nghttp2_session_server_new(&session, &callbacks, &ud);
+                        } else {
+                            nghttp2_session_client_new(&session, &callbacks, &ud);
+                        }
+
+                        if (opts.connect_protocol) {
+                            session->pending_enable_connect_protocol = 1;
+                        }
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+                    } unlike { memset ( & callbacks , 0 … ) }: "each of the two helpers has its own copy of the setup that the test did once" unlike { nghttp2_session_server_new ( & session , & … ) }: "each helper picks a server or a client from its options"
+                }
+            }
+            step "The test passes `opts` in place of a shared session, an encoder, and a stream number. The header lists stay the same, and the same lists pass or fail. It sets the options three times: for the client, for the server, and for the server with `:protocol` allowed." {
+                in fn test_nghttp2_http_mandatory_headers {
+                    rewrite { $f(session, &deflater, 1, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 3, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 5, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 7, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 9, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 11, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 13, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 15, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 17, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 19, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 21, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 23, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 25, $..r) } => { $f(opts, $..r) }
+                    rewrite { $f(session, &deflater, 27, $..r) } => { $f(opts, $..r) }
+                    remove { nghttp2_session *session; }
+                    remove { nghttp2_session_callbacks callbacks; }
+                    remove { nghttp2_hd_deflater deflater; }
+                    remove { nghttp2_mem *mem; }
+                    remove { my_user_data ud; }
+                    add { check_http_opts opts; }
+                    replace {
+                        mem = nghttp2_mem_default();
+
+                        memset(&callbacks, 0, sizeof(nghttp2_session_callbacks));
+                        callbacks.send_callback2 = null_send_callback;
+                        callbacks.on_frame_recv_callback = on_frame_recv_callback;
+                        callbacks.on_invalid_frame_recv_callback = on_invalid_frame_recv_callback;
+
+                        nghttp2_session_client_new(&session, &callbacks, &ud);
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+                    } => { check_http_opts_reset(&opts); }
+                    replace {
+                        nghttp2_session_server_new(&session, &callbacks, &ud);
+
+                        session->pending_enable_connect_protocol = 1;
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+                    } => { check_http_opts_reset(&opts); opts.server = 1; opts.connect_protocol = 1; }
+                    replace {
+                        nghttp2_session_server_new(&session, &callbacks, &ud);
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+                    } => { check_http_opts_reset(&opts); opts.server = 1; }
+                    rewrite { nghttp2_hd_deflate_free(&deflater); } => { }
+                    rewrite { nghttp2_session_del(session); } => { }
+                }
+            }
+        }
+        step "Two tests check the handling of an invalid regular field. With no callback, nothing goes out and the field is dropped. With a callback that returns `NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE`, RST_STREAM goes out, which shows that this case is not a connection error." {
+            step "A field with a NUL byte in its value no longer causes RST_STREAM when no invalid-header callback is set. The new comment names a wrong callback: `on_invalid_frame_recv_callback2` does not exist." {
+                in fn test_nghttp2_http_ignore_regular_header {
+                    replace {
+                        assert_uint8(NGHTTP2_RST_STREAM, ==, item->frame.hd.type);
+
+                        proclen += (size_t)rv;
+                    } => {
+                        assert_null(item);
+
+                        proclen += (size_t)rv;
+                    }
+                    comment "Without on_invalid_frame_recv_callback, bad" => "/* Without on_invalid_frame_recv_callback2, bad header is ignored. */"
+                }
+            }
+            step "A value with a trailing space is tested first with no callback and then with the new `term_on_invalid_header_callback2`. The old check for RST_STREAM now belongs to the second case." {
+                add fn term_on_invalid_header_callback2
+                in fn test_nghttp2_http_no_rfc9113_leading_and_trailing_ws_validation {
+                    text "enabled as per RFC 9113." => "enabled as per RFC 9113.  Without on_invalid_header_callback2,\nthey are ignored."
+                    replace { nghttp2_session_server_new($..args); } => {
+                        nghttp2_session_server_new($..args);
+
+                        nghttp2_hd_deflate_init(&deflater, mem);
+
+                        rv = pack_headers(&bufs, &deflater, 1,
+                                          NGHTTP2_FLAG_END_HEADERS | NGHTTP2_FLAG_END_STREAM,
+                                          ws_reqnv, ARRLEN(ws_reqnv), mem);
+
+                        assert_ptrdiff(0, ==, rv);
+
+                        rv = nghttp2_session_mem_recv2(session, bufs.head->buf.pos,
+                                                       nghttp2_buf_len(&bufs.head->buf));
+
+                        assert_ptrdiff((nghttp2_ssize)nghttp2_buf_len(&bufs.head->buf), ==, rv);
+
+                        item = nghttp2_session_get_next_ob_item(session);
+
+                        assert_null(item);
+
+                        nghttp2_bufs_reset(&bufs);
+                        nghttp2_hd_deflate_free(&deflater);
+                        nghttp2_session_del(session);
+
+                        /* Specify on_invalid_header_callback2. */
+                        callbacks.on_invalid_header_callback2 = term_on_invalid_header_callback2;
+
+                        nghttp2_session_server_new(&session, &callbacks, NULL);
+                    } unlike { nghttp2_hd_deflate_init ( & deflater , mem … ) }: "a new encoder for the case with no callback"
+                }
+            }
+        }
+    }
+}
+
+step "The public header `nghttp2.h` now says that an invalid field is ignored when neither callback is set. For `on_invalid_header_callback`, a stream error needs the return value `NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE`. This agrees with the code, not with the message, which promises a connection error. `doc/programmers-guide.rst` does not change and still says that invalid fields reset the stream." {
+    file "lib/includes/nghttp2/nghttp2.h" {
+        doc type nghttp2_on_invalid_header_callback
+        doc type nghttp2_on_invalid_header_callback2
+    }
+}

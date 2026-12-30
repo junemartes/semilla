@@ -1,0 +1,144 @@
+step "A wrong `u` (urgency) or `i` (incremental) in a client's Priority signal no longer discards the whole signal. The library now uses urgency 3 or non-incremental for that parameter, and it keeps the other parameters. This applies to values of the wrong type and to an urgency outside 0 to 7. A value that is not a valid structured field dictionary, such as `u=`, still fails." {
+    step "`nghttp2_http_parse_priority` is the internal parser for the request header field and the PRIORITY_UPDATE frame. It now calls the new `nghttp2_extpri_parse_priority2` with the protocol defaults as the fallback. A request with `u=8, i` was ignored before, and it now gets urgency 3 and incremental. Look twice at PRIORITY_UPDATE: the frame `u=8` left the stream priority unchanged before, and it now resets the urgency to 3. No test sends such a value through a session." {
+        file "lib/nghttp2_http.c" {
+            add { static const nghttp2_extpri default_pri = { .urgency = NGHTTP2_EXTPRI_DEFAULT_URGENCY, }; }
+            in fn nghttp2_http_parse_priority {
+                add { return nghttp2_extpri_parse_priority2(dest, &default_pri, value, valuelen); }
+            }
+        }
+    }
+}
+
+step "The new public function `nghttp2_extpri_parse_priority2` takes the fallback priority from the caller in `ini`. The old public function `nghttp2_extpri_parse_priority` is deprecated in its documentation only, and it still rejects a wrong `u` or `i`." {
+    step "`nghttp2_extpri_parse_priority2` starts from the old parser code. A wrong `i` sets `inc` from `ini`, and a wrong `u` sets `urgency` from `ini`. Parsing then continues, so a later valid value in the same field still wins. A syntax error returns `NGHTTP2_ERR_INVALID_ARGUMENT` and leaves `dest` unchanged. An `assert` stops a call where `dest` and `ini` are the same object, but a build with `NDEBUG` has no such check." {
+        file "lib/nghttp2_extpri.c" {
+            add { #include <assert.h> }
+            add { #include "sfparse.h" }
+        }
+        file "lib/nghttp2_http.c" {
+            copy fn nghttp2_http_parse_priority to nghttp2_extpri_parse_priority2 in file "lib/nghttp2_extpri.c" {
+                rename nghttp2_http_parse_priority => nghttp2_extpri_parse_priority2
+                add { const nghttp2_extpri *ini } after { nghttp2_extpri *dest }
+                add { assert(dest != ini); } after { int rv; }
+                in arm { 'i' } {
+                    replace { return NGHTTP2_ERR_INVALID_ARGUMENT; } => { pri.inc = ini->inc; continue; }
+                    replace { val.boolean } => { (uint8_t)val.boolean }
+                }
+                in arm { 'u' } {
+                    replace { return NGHTTP2_ERR_INVALID_ARGUMENT; } => { pri.urgency = ini->urgency; continue; }
+                }
+            }
+        }
+    }
+    step "The strict parser code moves without a change of behavior from `nghttp2_http_parse_priority` into `nghttp2_extpri_parse_priority`. That public function was only a call to it before. External callers get the same results and the same errors as before." {
+        file "lib/nghttp2_http.c" {
+            remove { #include "sfparse.h" }
+        }
+        file "lib/nghttp2_extpri.c" {
+            in fn nghttp2_extpri_parse_priority {
+                replace { nghttp2_extpri *extpri } => { nghttp2_extpri *dest }
+                replace { size_t len } => { size_t valuelen }
+                remove { return nghttp2_http_parse_priority(extpri, value, len); }
+            }
+        }
+        move { nghttp2_extpri pri = *dest; … return 0; } to before { return nghttp2_http_parse_priority(extpri, value, len); }
+    }
+    step "The public header declares the new function and marks the old one as deprecated in its comment. No compiler attribute warns callers of the old one. The new comment tells the caller to set `dest` to `ini` once. The caller then passes the same two objects for each further Priority field." {
+        file "lib/includes/nghttp2/nghttp2.h" {
+            doc fn nghttp2_extpri_parse_priority
+            add { NGHTTP2_EXTERN int nghttp2_extpri_parse_priority2(nghttp2_extpri *dest, const nghttp2_extpri *ini, const uint8_t *value, size_t len); } after { NGHTTP2_EXTERN int nghttp2_extpri_parse_priority(…); }
+        }
+    }
+}
+
+step "The proxy `nghttpx` now reads all Priority fields of a backend response on an HTTP/2 client connection. Before, it read only the last one. A wrong `u` or `i` now falls back to the current priority of the client's stream." {
+    step "The loop parses each Priority field in order into `pri`, so a later field overrides an earlier one. A syntax error in any field discards the result of all fields, and the client's priority stays. Look twice at a response with only `u=8`: it was ignored before. It now succeeds with the client's own urgency, and `ignore_client_signal` then blocks later priority updates of the client. No test in this change covers this code." {
+        file "src/shrpx_http2_upstream.cc" {
+            in fn Http2Upstream::on_downstream_header_complete {
+                remove { auto priority = resp.fs.header(http2::HD_PRIORITY); }
+                replace {
+                    if (priority) {
+                        nghttp2_extpri extpri;
+                        if (nghttp2_session_get_extpri_stream_priority(session_, &extpri, $id) == 0 &&
+                            nghttp2_extpri_parse_priority(&extpri, $cast(priority->value.data()), priority->value.size()) == 0) {
+                            rv = nghttp2_session_change_extpri_stream_priority(session_, $id2, &extpri, $ignore);
+                            $..rest
+                        }
+                    }
+                } => {
+                    if (nghttp2_extpri client_pri; nghttp2_session_get_extpri_stream_priority(session_, &client_pri, $id) == 0) {
+                        auto pri = client_pri;
+                        auto pri_ok = false;
+                        for (const auto &kv : resp.fs.headers()) {
+                            if (kv.token != http2::HD_PRIORITY) {
+                                continue;
+                            }
+                            if (nghttp2_extpri_parse_priority2(&pri, &client_pri, $cast(kv.value.data()), kv.value.size()) != 0) {
+                                pri_ok = false;
+                                break;
+                            }
+                            pri_ok = true;
+                        }
+                        if (pri_ok) {
+                            rv = nghttp2_session_change_extpri_stream_priority(session_, $id2, &pri, $ignore);
+                            $..rest
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The client `nghttp` now accepts `--extpri=u=8` and other values with a wrong `u` or `i`. It silently uses urgency 3 or non-incremental for the wrong parameter. Before, it printed `Bad option value` and exited. A syntax error still does that." {
+    file "src/nghttp.cc" {
+        in fn main {
+            replace { nghttp2_extpri pri{ .urgency = NGHTTP2_EXTPRI_DEFAULT_URGENCY, }; } => {
+                static constexpr auto defpri = nghttp2_extpri{
+                    .urgency = NGHTTP2_EXTPRI_DEFAULT_URGENCY,
+                };
+                auto pri = defpri;
+            }
+            replace { nghttp2_extpri_parse_priority } => { nghttp2_extpri_parse_priority2 }
+            add { &defpri } after { &pri }
+        }
+    }
+}
+
+step "The unit tests now check the strict and the lenient public parsers separately. No unit test calls `nghttp2_http_parse_priority` directly any more." {
+    step "The existing parser test moves to the `extpri` suite and calls `nghttp2_extpri_parse_priority`. Its inputs and expected results stay the same. It proves that the deprecated function still rejects `u`, `u=-1`, and `u=8`." {
+        file "tests/nghttp2_http_test.c" {
+            remove { munit_void_test(test_nghttp2_http_parse_priority) }
+        }
+        file "tests/nghttp2_extpri_test.c" {
+            replace { void test_nghttp2_extpri_to_uint8(void) $keep } => {
+                void test_nghttp2_extpri_to_uint8(void) $keep
+
+                $strict_test
+            } {
+                file "tests/nghttp2_http_test.c" {
+                    move { void test_nghttp2_http_parse_priority(void) { … } } to $strict_test {
+                        rename test_nghttp2_http_parse_priority => test_nghttp2_extpri_parse_priority
+                        rewrite { nghttp2_http_parse_priority } => { nghttp2_extpri_parse_priority }
+                    }
+                }
+            }
+        }
+        file "tests/nghttp2_http_test.h" { remove { munit_void_test_decl(test_nghttp2_http_parse_priority) } }
+        file "tests/nghttp2_extpri_test.c" { add { munit_void_test(test_nghttp2_extpri_parse_priority) } }
+        file "tests/nghttp2_extpri_test.h" { add { munit_void_test_decl(test_nghttp2_extpri_parse_priority) } }
+    }
+    step "The new test runs the same inputs through `nghttp2_extpri_parse_priority2`. The inputs `u`, `u=-1`, and `u=8` now succeed with the default urgency, while syntax errors such as `u=` and `i=?2` still fail. The last case parses three fields into one `dest` with the fallback urgency 5 and incremental. There `u=8` restores 5 and keeps the `i=?0` of the first field, and `i=1` then restores incremental." {
+        file "tests/nghttp2_extpri_test.c" {
+            add { munit_void_test(test_nghttp2_extpri_parse_priority2) }
+            add fn test_nghttp2_extpri_parse_priority2 at end
+        }
+        file "tests/nghttp2_extpri_test.h" { add { munit_void_test_decl(test_nghttp2_extpri_parse_priority2) } }
+    }
+}
+
+step "The documentation build includes a reference page for `nghttp2_extpri_parse_priority2`." {
+    file "doc/Makefile.am" changed {
+        insert "\tnghttp2_extpri_parse_priority2.rst \\\n" after "\tnghttp2_extpri_parse_priority.rst \\\n"
+    }
+}

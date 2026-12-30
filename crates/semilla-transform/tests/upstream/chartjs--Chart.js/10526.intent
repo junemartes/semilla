@@ -1,0 +1,68 @@
+step "Bundlers that read `sideEffects` can now drop each unused module of the `chart.js` package. Only two files keep their side effects: `auto/auto.js` registers all components, and `dist/chart.umd.js` sets the global `Chart`. Look twice: the list omits `test/index.js`, which the Karma tests run only for its side effects. The message names this problem and two pull requests to merge first, but this diff changes no Karma or Rollup configuration." {
+    file "package.json" changed {
+        insert "    \"sideEffects\": [\n        \"./auto/auto.js\",\n        \"./dist/chart.umd.js\"\n    ],\n" before "    \"jsdelivr\""
+    }
+}
+
+step "The `defaults` singleton, which holds the global chart options, now fills in its own animation, layout, and scale defaults when it is created. Before, three other modules wrote these values into it when they loaded, so a bundler could not drop those modules safely. The default values stay the same." {
+    step "The constructor of `Defaults` takes a second argument, a list of functions, and `apply` calls each one with the new instance. This runs last, after the constructor sets its own fields and descriptors. The argument has no default, so `new Defaults(descriptors)` without a list now throws a `TypeError`." {
+        file "src/core/core.defaults.js" {
+            in class Defaults {
+                replace { constructor(_descriptors) { $..b } } => { constructor(_descriptors, _appliers) { $..b } }
+                add { this.apply(_appliers); }
+                add fn apply
+            }
+        }
+    }
+    step "The singleton passes the three functions in the order animation, layout, scale. `core.defaults.js` now imports the default values, where before the modules with the values imported `core.defaults.js`." {
+        file "src/core/core.defaults.js" {
+            add { import {applyAnimationsDefaults} from './core.animations.defaults'; }
+            add { import {applyLayoutsDefaults} from './core.layouts.defaults'; }
+            add { import {applyScaleDefaults} from './core.scale.defaults'; }
+            add { [applyAnimationsDefaults, applyLayoutsDefaults, applyScaleDefaults] }
+        }
+    }
+    step "The defaults for `animation`, `animations`, and `transitions` move from `core.animations.js` into `applyAnimationsDefaults` in a new file. The function writes to the `defaults` object that it receives. The values and the descriptors do not change." {
+        add file "src/core/core.animations.defaults.js"
+        file "src/core/core.animations.js" {
+            move { const numbers = …; } to file "src/core/core.animations.defaults.js"
+            move { const colors = …; } to file "src/core/core.animations.defaults.js"
+            move { defaults.set('animation', …); } to fn applyAnimationsDefaults in file "src/core/core.animations.defaults.js"
+            move { defaults.describe('animation', …); … defaults.set('transitions', …); } to fn applyAnimationsDefaults in file "src/core/core.animations.defaults.js"
+        }
+    }
+    step "The `layout` defaults (`autoPadding` and a zero `padding`) move from `core.layouts.js` into `applyLayoutsDefaults` in a new file. `core.layouts.js` no longer imports `defaults`." {
+        add file "src/core/core.layouts.defaults.js"
+        file "src/core/core.layouts.js" {
+            move { defaults.set('layout', …); } to fn applyLayoutsDefaults in file "src/core/core.layouts.defaults.js"
+            remove { import defaults from './core.defaults'; }
+        }
+    }
+    step "The top-level calls of `core.scale.defaults.js` move unchanged into the new function `applyScaleDefaults`. They set the `scale` options, route the scale colors to the global colors, and describe which options are scriptable or indexable. `core.scale.js` no longer imports this file for its side effect." {
+        file "src/core/core.scale.defaults.js" {
+            remove { import defaults from './core.defaults'; }
+            wrap { defaults.set('scale', …); … defaults.describe('scale.ticks', …); } => {
+                export function applyScaleDefaults(defaults) {
+                    …
+                }
+            }
+        }
+        file "src/core/core.scale.js" {
+            remove { import './core.scale.defaults'; }
+        }
+    }
+}
+
+step "A user who replaces `Chart.defaults.animation` now also changes which options each animation keeps. After `Chart.defaults.animation = {duration: 500}`, animations lose options such as `type`, `easing`, `from`, and `to`. An animation between two color strings then has no interpolation function, so `Animation.tick` throws a `TypeError`. The message does not mention this change, and no test covers it." {
+    step "`Animations.configure` copies only the options whose names are keys of `defaults.animation`. It now reads these keys on each call with a config object. Before, the module read the eight built-in names once when it loaded, so a later change of the defaults had no effect on the list. After `Chart.defaults.animation = false`, the list is empty, so a chart that sets its own `animation.duration` no longer animates its elements." {
+        file "src/core/core.animations.js" {
+            move { const animationOptions = Object.keys(defaults.animation); } to after { if (!isObject(config)) { return; } }
+        }
+    }
+}
+
+step "The time scale marks the list of its unit names, `UNITS`, with `/* #__PURE__ */`. This comment tells a bundler that it can drop the `Object.keys` call when nothing uses `UNITS`. The value of `UNITS` does not change." {
+    file "src/scales/scale.time.js" {
+        replace { /** @type Unit[] */(Object.keys(INTERVALS)) } => { /** @type Unit[] */ /* #__PURE__ */ (Object.keys(INTERVALS)) }
+    }
+}

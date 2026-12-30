@@ -1,0 +1,147 @@
+step "A held React render no longer sends each chunk through a second `ReadableStream`. A held render waits for the complete page before it responds, which is the default for bots. The router transform, which merges the hydration scripts into the HTML, now reads the React stream itself. Look twice at the failure paths, because held renders now share one setup and one `catch` with progressive renders, which respond before the page is complete." {
+    file "packages/react-router/src/ssr/renderRouterToStream.tsx" {
+        step "`ready` is one abortable wait for React's `allReady`, and only a held render creates it. In a progressive render `rendererAbort` and `ready` are `undefined`, so nothing delays the first read." {
+            in stmt { if (typeof ReactDOMServer.renderToReadableStream === 'function') } {
+                replace { const rendererAbort = new AbortController() } => { const rendererAbort = progressive ? undefined : new AbortController() }
+                add { const ready = rendererAbort && $wait } after { const rendererAbort = new AbortController() } { move { waitForRequest(stream.allReady, rendererAbort.signal) } to $wait }
+            }
+        }
+        step "The transform takes the React stream directly and gets `ready` as `_rendererReady`, which delays its first read. When the transform stops early, `onAbort` marks the teardown and aborts `rendererAbort`. That abort rejects `ready`, so a held render stops its wait at once." {
+            replace { transformReadableStreamWithRouter(router, deferredStream, { rendererSafePoint: 'script-close', signal, onAbort: abortReadable, }) } => { transformReadableStreamWithRouter(router, stream, {
+                rendererSafePoint: 'script-close',
+                signal,
+                _rendererReady: ready,
+                onAbort(reason) {
+                    rendererTeardown = true
+                    rendererAbort?.abort(reason)
+                },
+            }) }
+        }
+        step "The held setup now serves the progressive render too, so the separate progressive branch goes away. Both check the request signal and `router.serverSsr` before the transform starts. `installingTransform` now also covers a held setup: `onError` logs no React error while the transform starts." {
+            move { installingTransform = true } to before { responseStream = transformReadableStreamWithRouter(router, deferredStream, …) }
+            remove { if (progressive) { … } }
+            in stmt { try { if (signal.aborted) { throw signal.reason } … } catch (error) { … } } {
+                replace { if (signal.aborted) { throw signal.reason } } => { signal.throwIfAborted() }
+                replace { try $t catch (error) { $..c } } => { try $t catch (error) { $..c } finally { installingTransform = false } }
+            }
+        }
+        step "The shared `catch` handles only a failure of the setup. It aborts the held wait, ignores the later rejection of `ready`, and cancels the React stream if no reader holds it. A failure after the setup goes through the transform, which cancels React itself." {
+            replace {
+                abortReadable(error)
+                void stream.allReady.catch(noop)
+                if (responseStream) {
+                    void responseStream.cancel(error).catch(noop)
+                } else if (!streamCancelled && !streamDone && !stream.locked) {
+                    streamCancelled = true
+                    void $cancel
+                }
+            } => {
+                rendererTeardown = true
+                rendererAbort?.abort(error)
+                void ready?.catch(noop)
+                if (!stream.locked) {
+                    void $cancel
+                }
+            }
+        }
+        step "A held render waits for `ready` after the setup, outside this `catch`. If React fails or the transform stops first, the function rejects and creates no response. The second check catches a teardown that happens just after `ready` resolves." {
+            add { if (rendererAbort) { await ready; $t } } after { try { if (signal.aborted) { throw signal.reason } if (!router.serverSsr) { throw createCleanupAbortError() } … } catch (error) { abortReadable(error) … } } {
+                in stmt { if (typeof ReactDOMServer.renderToReadableStream === 'function') } { move { rendererAbort.signal.throwIfAborted() } to $t }
+            }
+            remove { await waitForRequest(stream.allReady, rendererAbort.signal) }
+        }
+        step "The relay stream and its state go away. The relay held back the first React read until `allReady` settled, and then it forwarded every chunk. Its reader, lock release, and cancel code are not needed, because the transform owns the React reader." {
+            comment "For held renders, keep the transform" => ""
+            remove { let releaseRead: (() => void) | undefined }
+            remove { const readReady = … }
+            remove { const abortReadable = … }
+            remove { let reactReader: ReadableStreamDefaultReader<Uint8Array> | undefined }
+            remove { let streamCancelled = false }
+            remove { let streamDone = false }
+            remove { const deferredStream = … }
+            remove { releaseRead?.() }
+            remove { releaseRead = undefined }
+            remove fn releaseReaderLock
+        }
+    }
+}
+
+step "`transformReadableStreamWithRouter` in `router-core` accepts a private option, `_rendererReady`. It delays the first read of the source until the promise resolves. The lifetime timer, the request abort, and cancellation work during the wait. Without the option nothing changes." {
+    file "packages/router-core/src/ssr/transformStreamWithRouter.ts" {
+        step "The option is in a separate type that is not exported, and the public `TransformStreamWithRouterOptions` stays the same. The function is public, so its signature still accepts `_rendererReady`. The underscore and the `@private` tag mark it as internal." {
+            add type ReadableTransformOptions
+            in fn transformReadableStreamWithRouter { replace { opts?: TransformStreamWithRouterOptions } => { opts?: ReadableTransformOptions } }
+            in fn makeMergeStream { replace { opts?: TransformStreamWithRouterOptions } => { opts?: ReadableTransformOptions } }
+        }
+        step "`start` returns the promise, so the output stream calls `pull` only after it resolves. If the promise rejects, `terminate('failure', error)` errors the output, calls `onAbort`, cancels the source, and cleans up the SSR state. A rejected `start` alone would leave the source running." {
+            in fn makeMergeStream {
+                add { return opts?._rendererReady?.catch((error) => { terminate('failure', error) }) } after { controller = c }
+            }
+        }
+    }
+}
+
+step "All successful renders of `renderRouterToStream` now build the response at one shared exit. Status, headers, and body stay the same. If the response creation throws, the caller still gets that error. But a held readable render or a Node pipeable render now gets the `AbortError` of `serverSsr.cleanup()` as its cancel reason, not the original error." {
+    file "packages/react-router/src/ssr/renderRouterToStream.tsx" {
+        step "Each renderer branch assigns `responseStream`, which is now declared before the branches. The exit after the branches creates the response from it." {
+            move { let responseStream: ReadableStream<Uint8Array> } to before { if (typeof ReactDOMServer.renderToReadableStream === 'function') { … } }
+            remove { let responseStream: ReadableStream<Uint8Array> | undefined }
+            replace { const responseStream = $v } => { responseStream = $v }
+            in stmt { try { if (signal.aborted) { throw signal.reason } … } catch (error) { … } } {
+                remove { return createSsrStreamResponse(…) }
+            }
+        }
+        step "The branches become one `if`/`else` chain, because the readable branch no longer returns. The error for a missing streaming API moves into the last `else` with the same text." {
+            replace {
+                if (typeof ReactDOMServer.renderToReadableStream === 'function') { $..a }
+                if (typeof ReactDOMServer.renderToPipeableStream === 'function') {
+                    $..b
+                    try {
+                        $..render
+                        return $response
+                    } catch (error) $c
+                }
+                throw $missing
+            } => {
+                if (typeof ReactDOMServer.renderToReadableStream === 'function') { $..a }
+                else if (typeof ReactDOMServer.renderToPipeableStream === 'function') {
+                    $..b
+                    try {
+                        $..render
+                    } catch (error) $c
+                } else {
+                    throw $missing
+                }
+                return $response
+            }
+        }
+    }
+}
+
+step "A new test proves the failure path of `_rendererReady` in the transform. While the promise is pending, the source gets no `pull`. After a rejection the output fails with the same error, the source is cancelled once and unlocked, and `router.serverSsr` is `undefined`. The pull request adds no test for the React adapter." {
+    file "packages/router-core/tests/transformStreamWithRouter.test.ts" {
+        add { test('renderer readiness failure cancels the source without reading it', …) }
+    }
+}
+
+step "A new benchmark measures a held React render that the bot user agent `Googlebot` triggers. The page has 64 paragraphs and no hydration. The message reports a drop from 0.1332 ms to 0.1153 ms for a held render without hydration, in six paired local runs." {
+    step "Only the render and the read of the response text are in the timed part. `beforeEach` creates the request and the router, and turns hydration off. `afterEach` checks the exact HTML and that `router.serverSsr` is gone. It then waits one `setImmediate` for the scheduled React work." {
+        add file "benchmarks/ssr/scenarios/streaming/react/speed.held.bench.ts"
+    }
+    step "The README of the SSR benchmarks links the new case and says what is outside the timing." {
+        file "benchmarks/ssr/README.md" changed {
+            insert "The [held React document case](./scenarios/streaming/react/speed.held.bench.ts) renders and drains a multi-chunk page for a bot without hydration. It prepares the element tree, request and router outside timing and checks the full response afterward.\n" before "The [React split-close case]"
+        }
+    }
+}
+
+step "The documents describe the new wait and announce the change." {
+    step "`STREAMING.md` states the rule for held readable renders: the adapter and the transform share one wait for `allReady`. The transform owns the reader but does not pull before the wait ends. A failed wait cancels React through the same finalizer as a stream failure." {
+        file "packages/router-core/src/ssr/STREAMING.md" changed {
+            insert "For a held readable render, the adapter and the transform's `start` share\none abortable wait for React's `allReady`. The transform owns the reader and\nobserves failures immediately, but does not pull before React can inline\nthe completed Suspense content. Readiness failure cancels the renderer\nthrough the same finalizer as a stream failure.\n\n" before "### Solid\n"
+        }
+    }
+    step "The changeset announces a patch release of `@tanstack/react-router` and `@tanstack/router-core`." {
+        add file ".changeset/wicked-buckets-end.md"
+    }
+}

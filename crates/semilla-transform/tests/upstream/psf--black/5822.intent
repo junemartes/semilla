@@ -1,0 +1,198 @@
+step "With the new option `--ignore-fmt-comments`, Black formats code that `# fmt: off`, `# fmt: on`, or `# fmt: skip` would protect. The comments stay in the file as ordinary comments. The option is off by default, so a run without it formats as before." {
+    step "`contains_fmt_directive` is the one test that finds these directives in a comment. It now takes the `Mode` (the formatting settings) and returns False at once when `ignore_fmt_comments` is set. This also disables `# yapf: disable` and `# yapf: enable`, which the help text does not name. `mode` is a required second parameter before `directives`, so a caller that passes `directives` by position must change." {
+        file "src/black/comments.py" {
+            in fn contains_fmt_directive {
+                add { mode: Mode } after { comment_line: str }
+                add {
+                    if mode.ignore_fmt_comments:
+                        return False
+                }
+            }
+        }
+    }
+    step "`Mode` gets the field `ignore_fmt_comments`, which is False by default. It is the last field, so positional calls of `Mode` keep their meaning." {
+        file "src/black/mode.py" {
+            in class Mode { add field ignore_fmt_comments }
+        }
+    }
+    step "The cache key and the hash of `Mode` include the new field. A file that is cached as formatted without the option is therefore checked again with it. The memoized comment lists, which use `Mode` as a key, also stay separate. The key gets one more part for every mode, so cache files with the old key format are no longer found." {
+        file "src/black/mode.py" {
+            in fn get_cache_key { add { str(int(self.ignore_fmt_comments)) } }
+            in fn __hash__ { add { self.ignore_fmt_comments } }
+        }
+    }
+    step "The command line accepts the flag `--ignore-fmt-comments`, and `main` copies its value into the `Mode` of the run." {
+        file "src/black/__init__.py" {
+            add {
+                @click.option(
+                    "--ignore-fmt-comments",
+                    is_flag=True,
+                    help="Don't respect `# fmt: on/off/skip` comments.",
+                )
+            } before { @click.pass_context }
+            in fn main {
+                add { ignore_fmt_comments: bool }
+                add { ignore_fmt_comments=ignore_fmt_comments }
+            }
+        }
+    }
+    step "The JSON schema for the configuration in `pyproject.toml` accepts the boolean key `ignore-fmt-comments`, with the default false." {
+        file "src/black/resources/black.schema.json" changed {
+            insert ",\n    \"ignore-fmt-comments\": {\n      \"type\": \"boolean\",\n      \"description\": \"Don't respect `# fmt: on/off/skip` comments.\",\n      \"default\": false\n    }" after "forcing Black to reformat all included files. Overrides --cache-dir.\",\n      \"default\": false\n    }"
+        }
+    }
+}
+
+step "The HTTP server `blackd` and its client `blackd_format` offer the same option through the request header `X-Ignore-Fmt-Comments`. Look twice at browser clients: the server does not list this header as allowed for cross-origin requests." {
+    step "`parse_mode` in `blackd` turns the option on for each header value that is not empty, so `no` or `false` also turns it on. An empty value leaves it off. The new constant is not in `BLACK_HEADERS`, the list that the server sends as `Access-Control-Allow-Headers`. A browser that follows this list blocks a cross-origin request with the new header." {
+        file "src/blackd/__init__.py" {
+            add const IGNORE_FMT_COMMENTS_HEADER
+            in fn parse_mode {
+                add { ignore_fmt_comments = bool(headers.get(IGNORE_FMT_COMMENTS_HEADER, False)) }
+                add { ignore_fmt_comments=ignore_fmt_comments }
+            }
+        }
+    }
+    step "`blackd_format` accepts the flag `--ignore-fmt-comments` and then sends the header with the value `yes`. Without the flag it sends no such header." {
+        file "src/blackd_format/__init__.py" {
+            in fn build_headers {
+                add {
+                    if args.ignore_fmt_comments:
+                        headers["X-Ignore-Fmt-Comments"] = "yes"
+                }
+            }
+            in fn parse_args {
+                add {
+                    parser.add_argument(
+                        "--ignore-fmt-comments",
+                        action="store_true",
+                        help="Don't respect `# fmt: on/off/skip` comments.",
+                    )
+                }
+            }
+        }
+    }
+}
+
+step "Every caller of `contains_fmt_directive` now passes the active `Mode`, so the option reaches each place that looks for a directive. Without the option, each of these checks gives the same result as before." {
+    step "In `comments.py`, the checks that find the start and the end of protected code pass `mode`. With the option, `normalize_fmt_off` finds no directive and hides no code from the formatter." {
+        file "src/black/comments.py" {
+            rewrite { contains_fmt_directive($comment, $directives) } => { contains_fmt_directive($comment, mode, $directives) }
+        }
+    }
+    step "`make_comment` no longer keeps a comment with a directive exactly as written when the option is on. For example, `#note # fmt: skip` becomes `# note # fmt: skip`." {
+        file "src/black/comments.py" {
+            in fn make_comment { replace { contains_fmt_directive(content) } => { contains_fmt_directive(content, mode) } }
+        }
+    }
+    step "Three helpers in `comments.py` had no access to the settings. They get a `mode` parameter, and their callers pass it. The helpers decide whether a comment starts protected code and where a line break must follow protected code." {
+        file "src/black/comments.py" {
+            in fn _should_process_fmt_comment { add { mode: Mode } }
+            in fn _is_fmt_off_region_before_newline { add { mode: Mode } }
+            in fn _needs_newline_after { add { mode: Mode } }
+            rewrite { _should_process_fmt_comment(comment, leaf) } => { _should_process_fmt_comment(comment, leaf, mode) }
+            rewrite { _is_fmt_off_region_before_newline($leaf) } => { _is_fmt_off_region_before_newline($leaf, mode) }
+            rewrite { _needs_newline_after(node, next_node) } => { _needs_newline_after(node, next_node, mode) }
+        }
+    }
+    step "The line generator and the blank line logic pass their mode too. With the option, `# fmt: off` above a node no longer stops `normalize_invisible_parens` from changing its parentheses. A `# fmt: on` comment also gets no special treatment for blank lines." {
+        file "src/black/linegen.py" {
+            in fn visit_STANDALONE_COMMENT {
+                rewrite { contains_fmt_directive($line, $directives) } => { contains_fmt_directive($line, self.mode, $directives) }
+                replace { contains_fmt_directive($line) } => { contains_fmt_directive($line, self.mode) }
+            }
+            in fn normalize_invisible_parens {
+                replace { contains_fmt_directive(pc.value, FMT_OFF) } => { contains_fmt_directive(pc.value, mode, FMT_OFF) }
+            }
+        }
+        file "src/black/lines.py" {
+            replace { contains_fmt_directive($comment, $directives) } => { contains_fmt_directive($comment, self.mode, $directives) }
+        }
+    }
+    step "The `--line-ranges` code in `ranges.py` keeps unselected lines as they are. It carries `mode` from `convert_unchanged_lines` down to `_ends_with_fmt_skip`, the only function there that looks for a directive. No new test combines `--line-ranges` with the option." {
+        step "`_format_str_once` passes its mode to `convert_unchanged_lines`. That function hands it to both of its passes: the visitor for top-level statements and the line by line conversion." {
+            file "src/black/__init__.py" {
+                replace { convert_unchanged_lines(src_node, lines) } => { convert_unchanged_lines(src_node, lines, mode) }
+            }
+            file "src/black/ranges.py" {
+                add { from black.mode import Mode }
+                in fn convert_unchanged_lines {
+                    add { mode: Mode }
+                    replace { _TopLevelStatementsVisitor(lines_set, replacements) } => { _TopLevelStatementsVisitor(lines_set, replacements, mode) }
+                    replace { _convert_unchanged_line_by_line(src_node, lines_set) } => { _convert_unchanged_line_by_line(src_node, lines_set, mode) }
+                }
+            }
+        }
+        step "The visitor stores the mode, and both passes give it to the functions that turn a node into verbatim text." {
+            file "src/black/ranges.py" {
+                in fn __init__ in class _TopLevelStatementsVisitor {
+                    add { mode: Mode }
+                    add { self._mode = mode }
+                }
+                in class _TopLevelStatementsVisitor {
+                    rewrite { _convert_node_to_standalone_comment($..args) } => { _convert_node_to_standalone_comment($..args, self._mode) }
+                }
+                in fn _convert_unchanged_line_by_line {
+                    add { mode: Mode }
+                    rewrite { _convert_nodes_to_standalone_comment($..args, lines_set=lines_set) } => { _convert_nodes_to_standalone_comment($..args, lines_set=lines_set, mode=mode) }
+                    replace { _convert_node_to_standalone_comment($..args) } => { _convert_node_to_standalone_comment($..args, mode) }
+                }
+            }
+        }
+        step "The two conversion functions pass the mode through `_str_with_standalone_comments`, which joins the text of the nodes. `_ends_with_fmt_skip` uses it there to decide whether a line break must follow a `# fmt: skip`." {
+            file "src/black/ranges.py" {
+                in fn _convert_node_to_standalone_comment {
+                    add { mode: Mode }
+                    replace { _str_with_standalone_comments(node) } => { _str_with_standalone_comments(node, mode=mode) }
+                }
+                in fn _convert_nodes_to_standalone_comment {
+                    add { mode: Mode }
+                    replace { _str_with_standalone_comments(*nodes) } => { _str_with_standalone_comments(*nodes, mode=mode) }
+                }
+                in fn _str_with_standalone_comments {
+                    add { mode: Mode }
+                    replace { _ends_with_fmt_skip(text) } => { _ends_with_fmt_skip(text, mode) }
+                }
+                in fn _ends_with_fmt_skip {
+                    add { mode: Mode }
+                    replace { contains_fmt_directive($comment, $directives) } => { contains_fmt_directive($comment, mode, $directives) }
+                }
+            }
+        }
+    }
+}
+
+step "The new tests prove that Black formats protected code when the option is on, and that `blackd_format` sends the header. No new test covers the `black` command line flag, the header in the `blackd` server, or the cache key." {
+    step "This case covers `# fmt: off` with and without a matching `# fmt: on`, at the top level and inside brackets. All the code gets the normal format, and each comment stays." {
+        add file "tests/data/cases/ignore_fmtonoff.py"
+    }
+    step "This case covers `# fmt: skip` on simple statements, one-line compound statements, block headers, and lines inside brackets. All the code gets the normal format. A comment can end on a different line: the one inside the `if (` condition moves to the end of the joined `if` header. A later run without the option then applies `# fmt: skip` to that new line." {
+        add file "tests/data/cases/ignore_fmtskip.py"
+    }
+    step "The test helper reads `--ignore-fmt-comments` from the `# flags:` line of a case file and sets it in the `Mode`. The two new case files need this." {
+        file "tests/util.py" {
+            in fn get_flags_parser { add { parser.add_argument("--ignore-fmt-comments", default=False, action="store_true") } }
+            in fn parse_mode { add { ignore_fmt_comments=args.ignore_fmt_comments } }
+        }
+    }
+    step "`test_build_headers` now also passes `--ignore-fmt-comments` and expects `X-Ignore-Fmt-Comments: yes` in the headers." {
+        file "tests/test_blackd_format.py" {
+            in fn test_build_headers {
+                add { "--ignore-fmt-comments" }
+                add { "X-Ignore-Fmt-Comments": "yes" }
+            }
+        }
+    }
+}
+
+step "The documents describe the command line option and the `blackd` header, and the change log announces the option. The option text gives its purpose: to find directives that could be removed. The header text says that its presence is enough, but the server ignores an empty value." {
+    file "docs/usage_and_configuration/the_basics.md" changed {
+        insert "#### `--ignore-fmt-comments`\n\nStop respecting `# fmt: on/off/skip` comments. Useful to identify any that could be\nremoved.\n\n" before "(labels/exit-code)=\n"
+    }
+    file "docs/usage_and_configuration/black_as_a_server.md" changed {
+        insert "- `X-Ignore-Fmt-Comments`: corresponds to the `--ignore-fmt-comments` command line flag.\n  If present, `# fmt: on/off/skip` will be ignored.\n" after "  not an empty string, a diff of the formats will be output.\n"
+    }
+    file "CHANGES.md" changed {
+        insert "- Add `--ignore-fmt-comments` option (#5822)\n" after "  when the pattern matches only the directory, like `^/generated/$` (#5833)\n"
+    }
+}

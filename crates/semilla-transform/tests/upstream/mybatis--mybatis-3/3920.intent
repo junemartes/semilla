@@ -1,0 +1,57 @@
+step "`TypeHandlerRegistry.getInstance` now passes the raw class of a parameterized type, such as `Map` for `Map<String, Object>`, to a handler's `Class` constructor. Before, it tried that constructor only when `javaType` was itself a `Class`. Result-map parsing of a generic property then failed when the handler had only a `Class` constructor. Look twice at a handler with only a `Class` and a no-arg constructor: a generic type now selects the `Class` one, not the no-arg one." {
+    file "src/main/java/org/apache/ibatis/type/TypeHandlerRegistry.java" {
+        step "`rawClass` returns a `Class` unchanged and returns the raw type of a `ParameterizedType`. It returns null for each other `Type`, such as a generic array or a type variable." {
+            add fn rawClass
+        }
+        step "`getInstance` tries the `Class` constructor when `rawClass` finds a class, and passes that class. When `rawClass` returns null, it goes on to the no-arg constructor, as before. The `Type` constructor still comes first and still receives the full generic type. A generic `#{…}` parameter that names a `typeHandler` also uses this lookup, so the change applies there too." {
+            in fn getInstance {
+                add {
+                    // Try constructor with Class argument
+                    Class<?> classArg = rawClass(javaType);
+                } before { if (javaType instanceof Class) { … } }
+                replace { if (javaType instanceof Class) { $..body } } => { if (classArg != null) { $..body } }
+                replace {
+                    c = handlerClass.getConstructor(Class.class);
+                    return (TypeHandler<T>) c.newInstance(javaType);
+                } => {
+                    return (TypeHandler<T>) handlerClass.getConstructor(Class.class).newInstance(classArg);
+                }
+            }
+        }
+    }
+}
+
+step "In `getInstance`, the `Type` and no-arg constructor calls no longer go through the shared local `c`. Their order, arguments, and errors stay the same." {
+    file "src/main/java/org/apache/ibatis/type/TypeHandlerRegistry.java" {
+        in fn getInstance {
+            step "Each lookup calls `newInstance` directly on the constructor that it finds, so the variable `c` goes." {
+                remove { Constructor<?> c; }
+                replace {
+                    c = handlerClass.getConstructor(Type.class);
+                    return (TypeHandler<T>) c.newInstance(javaType);
+                } => {
+                    return (TypeHandler<T>) handlerClass.getConstructor(Type.class).newInstance(javaType);
+                }
+                replace {
+                    c = handlerClass.getConstructor();
+                    return (TypeHandler<T>) c.newInstance();
+                } => {
+                    return (TypeHandler<T>) handlerClass.getConstructor().newInstance();
+                }
+            }
+            step "Two comments name the constructor that the code below them tries." {
+                add comment "// Try constructor with Type argument" before { try { c = handlerClass.getConstructor(Type.class); … } catch (NoSuchMethodException ignored) { } }
+                add comment "// Try no-arg constructor" before { try { c = handlerClass.getConstructor(); … } catch (NoSuchMethodException e) { … } }
+            }
+        }
+    }
+}
+
+step "The new tests prove which constructor `getInstance` selects for a generic type, in direct calls and through a parsed mapper file. No test covers a `Type` that is neither a `Class` nor a `ParameterizedType`. The new tests do not cover a generic type in a `#{…}` parameter." {
+    step "`ClassConstructorTypeHandlerTest` calls `getInstance` with `Map<String, Object>` and `List<String>`, and expects a `Class`-only handler to receive `Map.class` and `List.class`. A handler with a `Class` and a no-arg constructor must also receive `Map.class`. A handler with a `Type` and a `Class` constructor must receive the full `Map<String, String>`. A handler with only a no-arg constructor is still created. A handler with only a `String` constructor still fails with a `TypeException` caused by `NoSuchMethodException`. The last test parses the mapper file and checks the type that each handler of the result map received. The nested handler classes do no JDBC work, and most only store their constructor argument." {
+        add file "src/test/java/org/apache/ibatis/type/ClassConstructorTypeHandlerTest.java"
+    }
+    step "The mapper file declares a `typeHandler` for five properties of the test class `Credential`. The `Class`-only handler serves `name`, a plain `String`, and the generic `data` and `tags`. It also serves `explicitData`, where `javaType=\"java.util.Map\"` replaces the generic setter type. `metadata` uses the handler with a `Type` constructor. The test only parses the `select` and does not run it." {
+        add file "src/test/resources/org/apache/ibatis/type/ClassConstructorTypeHandlerMapper.xml"
+    }
+}

@@ -1,0 +1,36 @@
+step "A pool now opens its connections with the `charset` option of the pool. Before, `Mysql.createConnection` opened them with `UTF8_GENERAL_CI`. The cause is that a pool builds `ConnectionConfig` twice, and the first result stores the charset as `charsetNumber`, not as `charset`. The second build found no `charset` in it and took the default." {
+    step "Without `charset`, the constructor now takes `options.charsetNumber`, and `UTF8_GENERAL_CI` only when that is missing or 0. Callers can thus also pass `charsetNumber` directly, with no validation. An unknown `charset` name on a pool still falls back to `UTF8_GENERAL_CI` with no error. The Readme does not name `charsetNumber`, and no test covers the change." {
+        file "lib/ConnectionConfig.js" {
+            in fn ConnectionConfig {
+                replace { Charsets.UTF8_GENERAL_CI } => { options.charsetNumber || Charsets.UTF8_GENERAL_CI }
+            }
+        }
+    }
+}
+
+step "The `charset` option accepts 68 more collation names. Before, `getCharsetNumber` returned `undefined` for these names, and a direct connection sent the number 0 with no error. All old names keep their numbers. No test covers the new names." {
+    file "lib/protocol/constants/charsets.js" {
+        step "The 22 `UTF8MB4_*` names have the numbers 45, 46, and 224 to 243." {
+            add { exports.UTF8MB4_GENERAL_CI = 45; … exports.UTF8MB4_BIN = 46; }
+            add { exports.UTF8MB4_UNICODE_CI = 224; … exports.UTF8MB4_SINHALA_CI = 243; }
+        }
+        step "The 22 `UTF16_*` names have the numbers 54, 55, and 101 to 120." {
+            add { exports.UTF16_GENERAL_CI = 54; … exports.UTF16_BIN = 55; }
+            add { exports.UTF16_UNICODE_CI = 101; … exports.UTF16_SINHALA_CI = 120; }
+        }
+        step "The 22 `UTF32_*` names have the numbers 60, 61, and 160 to 179." {
+            add { exports.UTF32_GENERAL_CI = 60; … exports.UTF32_BIN = 61; }
+            add { exports.UTF32_UNICODE_CI = 160; … exports.UTF32_SINHALA_CI = 179; }
+        }
+        step "The existing `UCS2_*` and `UTF8_*` families each get their Sinhala collation, with the numbers 147 and 211." {
+            add { exports.UCS2_SINHALA_CI = 147; }
+            add { exports.UTF8_SINHALA_CI = 211; }
+        }
+    }
+}
+
+step "The comment that asks for a generation script goes away. The message says that a script generated the constants and links to it, but the repository does not contain the script. The lines of the old names differ only in the spaces before `=`." {
+    file "lib/protocol/constants/charsets.js" {
+        comment "not sure where I got this from" => ""
+    }
+}

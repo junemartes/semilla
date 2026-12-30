@@ -1,0 +1,268 @@
+step "The watch test helper `runMochaWatchAsync` now waits for test runs that it observes in the child's output. Before, it slept 2 seconds before and 2 seconds after `change`, the callback that edits a watched file. It now calls `change` after the first completed run and stops the child after `expectedRuns` completed runs. A wait that exceeds its time budget fails with the child's `STDOUT` and `STDERR` in the error." {
+    file "test/integration/helpers.js" {
+        step "`createWatchRunObserver` collects both output streams and checks all pending waits after each chunk. The `json` detector counts segments of `STDOUT` that parse as JSON. The `marker` detector counts the \"waiting for changes\" messages on `STDERR`. All waits of one observer share one deadline, `budgetMs` after its creation." {
+            add fn createWatchRunObserver
+        }
+        step "`WATCH_RUN_MARKER` is the message that `marker` counts. Watch mode omits it when a rerun is already scheduled at the end of a run, so `marker` does not count such a run." {
+            add const WATCH_RUN_MARKER
+        }
+        in fn runMochaWatchAsync {
+            step "The helper takes its own options out of `opts` and passes only the rest to the child process. The defaults are 2 expected runs, the `marker` detector, and the shared budget. `noRerun` is for tests that expect no rerun. Together with `expectedRuns`, it throws an error before the child starts. The option `sleepMs` no longer exists." {
+                add {
+                    const {
+                        expectedRuns = 2,
+                        noRerun = false,
+                        firstRunCrashPattern = null,
+                        runDetector = "marker",
+                        budgetMs = DEFAULT_WATCH_BUDGET_MS,
+                        ...spawnOpts
+                    } = opts;
+                }
+                add { if (noRerun && opts.expectedRuns !== undefined) { … } }
+                remove { sleepMs: 2000 }
+                replace { ...opts, fork: $fork } => { ...spawnOpts, fork: $fork }
+            }
+            step "The observer attaches to the child directly after the start. The empty `catch` only prevents an unhandled rejection when a wait fails first. The later `await resultPromise` reports a process error only when all waits succeed." {
+                add { resultPromise.catch(() => {}); }
+                add { const observer = createWatchRunObserver(mochaProcess, { runDetector, budgetMs }); }
+            }
+            step "`change` now also receives `waitForRuns`, so a test can wait between several edits." {
+                replace { change(mochaProcess) } => { change(mochaProcess, { waitForRuns: observer.waitForRuns }) }
+            }
+            step "Watch mode starts the first run only after the file watcher is ready, so the edit in `change` is not lost. With `firstRunCrashPattern`, the first wait ends when `STDERR` matches the pattern, because a file that fails to load gives no countable run. When the total of `expectedRuns` is complete, the helper stops the child at once, so it no longer sees a surplus rerun that starts later. The waits and `change` run in a `try`, and its `finally` stops the child after a success or an error." {
+                replace {
+                    await sleep(opts.sleepMs);
+                    await $call;
+                    await sleep(opts.sleepMs);
+                } => {
+                    try {
+                        // The first watch run only starts inside chokidar's `ready` handler, and
+                        // file events from before then are ignored (`ignoreInitial` in
+                        // lib/cli/watch-run.js) -- so a completed first run proves the watcher
+                        // is armed and `change` cannot be lost. If watch mode ever starts the
+                        // first run before the watcher is ready (e.g. mochajs/mocha#5409), this
+                        // gate needs an explicit watcher-ready signal instead.
+                        if (firstRunCrashPattern) {
+                            await observer.waitForStderr(
+                                firstRunCrashPattern,
+                                "the first (crashing) watch run to print its error",
+                            );
+                        } else {
+                            await observer.waitForRuns(1);
+                        }
+
+                        await $call;
+
+                        if (noRerun) {
+                            // Give an erroneous rerun time to show up
+                            await sleep(WATCH_NO_RERUN_GRACE_MS);
+                        } else {
+                            await observer.waitForRuns(expectedRuns);
+                        }
+                    } finally {
+                        await shutdownWatchChild(mochaProcess, closed);
+                    }
+                }
+            }
+        }
+        step "With `noRerun`, the helper sleeps `WATCH_NO_RERUN_GRACE_MS` after `change` instead of the second wait. This is always the full 2 seconds, and it is not part of the budget." {
+            add const WATCH_NO_RERUN_GRACE_MS
+        }
+        step "The documentation of the helper describes the new waits and each new option." {
+            doc fn runMochaWatchAsync
+        }
+    }
+    step "`DEFAULT_WATCH_BUDGET_MS` is 50 seconds. It has its own module to avoid circular dependencies, as the first comment there says. The other comment tells suites to keep their test timeout above the budget, so that the helper's error comes before Mocha's timeout." {
+        add file "test/integration/constants.mjs"
+        file "test/integration/helpers.js" {
+            add { const { DEFAULT_WATCH_BUDGET_MS } = require("./constants.mjs"); }
+        }
+    }
+}
+
+step "The helper now always stops the watch child, also when a wait or `change` throws. Before, an error in `change` left the child running. Look twice: a failure to send `SIGINT` no longer throws an error." {
+    file "test/integration/helpers.js" {
+        step "`shutdownWatchChild` sends `SIGINT`, as an IPC message when the child was forked. It sends `SIGKILL` after 10 seconds and stops waiting after 12 seconds. This time is not part of the wait budget. A slow shutdown after a failed wait can thus let Mocha's own timeout hide the helper's error." {
+            add const WATCH_EXIT_TIMEOUT_MS
+            add const WATCH_KILL_GRACE_MS
+            add fn shutdownWatchChild
+        }
+        in fn runMochaWatchAsync {
+            step "The inline signal code goes away. It threw \"failed to send signal to subprocess\" when it could not send the signal. The `finally` block after the waits calls `shutdownWatchChild` in its place. `closed` resolves at the `close` event of the child and ends the shutdown early." {
+                add { const closed = new Promise((resolve) => { … }); }
+                remove { if (!(mochaProcess.connected ? … : …)) { … } }
+            }
+        }
+    }
+}
+
+step "`runMochaWatchJSONAsync`, the variant that returns one JSON result for each run, now ignores output that is not valid JSON. Before, such output made `JSON.parse` throw. Look twice: a truncated extra run after the expected ones now passes unnoticed. Only a call with `noRerun` still reports it." {
+    file "test/integration/helpers.js" {
+        step "The parse code moves out of the helper, because the observer needs it too. `getJsonSegments` removes the cursor codes and splits the output at each line erasure, as before. `parseWatchJSONOutput` parses each segment and drops those that fail." {
+            add fn parseWatchJSONOutput
+            add fn getJsonSegments
+            in fn runMochaWatchJSONAsync {
+                replace {
+                    return (
+                        res.output
+                            // eslint-disable-next-line no-control-regex
+                            .replace(/\u001b\[\?25./g, "")
+                            .split("\u001b[2K")
+                            .filter((x) => x)
+                            .map((x) => JSON.parse(x))
+                    );
+                } => { return parseWatchJSONOutput(res.output); }
+            }
+        }
+        step "The JSON helper selects the `json` detector unless the caller sets a different one. It converts a string `opts` to `{ cwd }` first, because it now spreads `opts`." {
+            in fn runMochaWatchJSONAsync {
+                add { if (typeof opts === "string") { opts = { cwd: opts }; } } before { const res = await runMochaWatchAsync(…); }
+                replace { runMochaWatchAsync([...args, "--reporter", "json"], opts, change) } => { runMochaWatchAsync([...args, "--reporter", "json"], { runDetector: "json", ...opts }, change) }
+            }
+            doc fn runMochaWatchJSONAsync
+        }
+        step "With `noRerun` and the `json` detector, a segment that does not parse throws an error after the shutdown. It means that the shutdown cut off the output of an unwanted rerun. A rerun that has printed nothing yet still passes unnoticed. The check does not run with `firstRunCrashPattern`." {
+            add fn getUnparsedSegments
+            in fn runMochaWatchAsync {
+                add { if (noRerun && runDetector === "json" && !firstRunCrashPattern) { … } }
+            }
+        }
+    }
+}
+
+step "`RawResult`, the raw result of a child process that the test helpers start, now has a `stderr` field. It holds text only when the caller sets the new option `separateStderr`. Without the option, piped `STDERR` still goes into `output`, and `stderr` is an empty string." {
+    file "test/integration/helpers.js" {
+        step "`createSubprocess`, the function under all these helpers, selects the target of the `STDERR` data." {
+            in fn createSubprocess {
+                add { let stderrOutput = ""; }
+                wrap { mocha.stderr.on("data", listener); } => {
+                    if (opts.separateStderr) {
+                        mocha.stderr.on("data", (data) => {
+                            stderrOutput += data;
+                        });
+                    } else {
+                        …
+                    }
+                }
+                add { stderr: stderrOutput }
+            }
+            doc fn createSubprocess
+        }
+        step "The watch helper sets the option and pipes `STDERR`, because the observer reads it. Before, the child inherited `STDERR` by default, and its messages appeared in the terminal of the test run." {
+            in fn runMochaWatchAsync {
+                replace { "inherit" } => { "pipe" }
+                add { separateStderr: true } after { stdio: ["pipe", "pipe", "inherit"] }
+            }
+        }
+        step "The type description of `RawResult` names the new field." {
+            text "Array of program arguments\n@property {string} command - Complete command executed" => "Array of program arguments\n@property {string} command - Complete command executed\n@property {string} stderr - Process stderr output"
+        }
+    }
+}
+
+step "`touchFile`, the test helper that touches or creates a file, now sets a new modification time at each call. Before, each call on an existing file set the same time, which a polling file watcher cannot see as a change." {
+    file "test/integration/helpers.js" {
+        step "Each time is at least 1 second after the previous one, so quick calls set times in the future." {
+            replace { const touchRef = new Date(); } => { let lastTouchedTime = Date.now(); }
+            in fn touchFile {
+                add { lastTouchedTime = Math.max(lastTouchedTime + 1000, Date.now()); }
+                add { const touchTime = new Date(lastTouchedTime); }
+                rewrite { touchRef } => { touchTime }
+            }
+        }
+        step "A file that `touchFile` creates now gets this time too. Before, it kept the time of its creation." {
+            in fn touchFile {
+                add { fs.utimesSync(filepath, touchTime, touchTime); } after { fs.closeSync(fd); }
+            }
+        }
+        step "The documentation warns that a watcher can still merge quick touches of one file." {
+            doc fn touchFile
+        }
+    }
+}
+
+step "Seven `--watch` tests now state how many runs they expect, or that they expect no rerun. The other tests still pass only the working directory and use the default of 2 runs." {
+    file "test/integration/options/watch.spec.js" {
+        step "The suite timeout becomes 60 seconds, which is 10 seconds above the wait budget. The npm script for these tests sets 10 seconds." {
+            add { const { DEFAULT_WATCH_BUDGET_MS } = require("../constants.mjs"); }
+            add { this.timeout(DEFAULT_WATCH_BUDGET_MS + 10_000); }
+        }
+        step "Four tests prove that a change to an unmatched or ignored file causes no rerun. They now set `noRerun` and still expect exactly 1 result." {
+            replace { runMochaWatchJSONAsync($args, tempDir, $change).then((results) => { expect(results.length, "to equal", 1); }) } => { runMochaWatchJSONAsync($args, { cwd: tempDir, noRerun: true }, $change).then((results) => { expect(results.length, "to equal", 1); }) } where $args == { [testFile, "--watch-files", "dir/*.xyz"] }
+            replace { tempDir, () => { touchFile(gitFile); $..rest } } => { { cwd: tempDir, noRerun: true }, () => { touchFile(gitFile); $..rest } }
+            replace { [testFile, "--watch-files", "dir/*.xyz", "--watch-ignore", "dir/*ignore*"], tempDir } => { [testFile, "--watch-files", "dir/*.xyz", "--watch-ignore", "dir/*ignore*"], { cwd: tempDir, noRerun: true } }
+            replace { [testFile, "--watch-files", "dir/[ab].js"], tempDir } => { [testFile, "--watch-files", "dir/[ab].js"], { cwd: tempDir, noRerun: true } }
+        }
+        step "The crash test waits for `SyntaxError` on `STDERR` before it repairs the file. It then expects 1 parsed run, because the crashed run prints no JSON." {
+            replace {
+                it("reruns test when watched test file crashes", function () {
+                    $..setup
+                    return runMochaWatchJSONAsync([testFile], tempDir, $change).then($verify);
+                });
+            } => {
+                it("reruns test when watched test file crashes", function () {
+                    $..setup
+                    return runMochaWatchJSONAsync([testFile], { cwd: tempDir, firstRunCrashPattern: /SyntaxError/, expectedRuns: 1 }, $change).then($verify);
+                });
+            }
+        }
+        step "The crash test in the parallel group goes away. It never passed `--parallel`, so it repeated the serial crash test. No test covers a crash in parallel watch mode, before or after this change." {
+            remove { it("reruns test when watched test file is crashed", …); }
+        }
+        step "The test that adds `lib`, `lib/dir`, and a file waits for the rerun of each new directory. It then sleeps 1 more second before the next creation. It still expects 4 runs." {
+            add { const expectedRunCount = 4; }
+            add { const graceMs = 1_000; }
+            replace { tempDir, async () => $body } => { { cwd: tempDir, expectedRuns: expectedRunCount }, async (mochaProcess, { waitForRuns }) => $body }
+            replace { fs.mkdirSync(libPath); await sleep(1000); } => { fs.mkdirSync(libPath); await waitForRuns(2); // wait for second run
+                await sleep(graceMs); // grace
+            }
+            replace { fs.mkdirSync(dirPath); await sleep(1000); } => { fs.mkdirSync(dirPath); await waitForRuns(3); // wait for third run
+                await sleep(graceMs);
+            }
+            replace { expect(results, "to have length", 4); } => { expect(results, "to have length", expectedRunCount); }
+        }
+        step "The listener leak test waits for each rerun and then pauses 250 ms, instead of a fixed second for each touch. It looks for `MaxListenersExceededWarning` in `stderr`, because the helper no longer puts `STDERR` into `output`. Look twice: this test keeps its timeout of 20 seconds under a budget of 50 seconds. When a run is missing, Mocha's timeout comes before the helper's error." {
+            add {
+                // we want to cause _n + 1_ reruns (n + 2 total runs), which should cause the warning
+                // to occur if the listeners aren't properly destroyed
+                const totalRuns = process.getMaxListeners() + 2;
+            } before { return expect(runMochaWatchAsync(…), …); }
+            replace { { cwd: tempDir, stdio: "pipe" } } => { { cwd: tempDir, expectedRuns: totalRuns } }
+            replace {
+                async () => {
+                    // we want to cause _n + 1_ reruns, which should cause the warning
+                    // to occur if the listeners aren't properly destroyed
+                    const iterations = new Array(process.getMaxListeners() + 1);
+                    // eslint-disable-next-line no-unused-vars
+                    for await (const _ of iterations) {
+                        $touch;
+                        await sleep(1000);
+                    }
+                }
+            } => {
+                async (mochaProcess, { waitForRuns }) => {
+                    // 1-based indexing, starting with second run
+                    for (let run = 2; run <= totalRuns; run++) {
+                        $touch;
+                        await waitForRuns(run);
+                        // watchers coalesce same-file touches made in very quick
+                        // succession; space them out so every touch causes a rerun
+                        if (run < totalRuns) await sleep(250);
+                    }
+                }
+            }
+            replace { output: $check } => { stderr: $check }
+        }
+    }
+}
+
+step "The six watch tests for global setup and teardown fixtures set a wait budget of 8.5 seconds. The npm script for integration tests sets a timeout of 10 seconds, so the default budget of 50 seconds is too long here. A failed wait leaves 1.5 seconds for the shutdown of the child." {
+    file "test/integration/plugins/global-fixtures.spec.js" {
+        add { const watchBudgetMs = 8500; } before { describe("when mocha run in serial mode", …); }
+        rewrite { runMochaWatchAsync($args, tempDir, $change) } => { runMochaWatchAsync($args, { cwd: tempDir, budgetMs: watchBudgetMs }, $change) }
+    }
+}
+
+step "The README of the integration tests lists `stderr` as a property of `RawResult`." {
+    file "test/integration/README.md" changed "`output` and `command`" => "`output`, `command`, and `stderr`"
+}

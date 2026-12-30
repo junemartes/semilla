@@ -1,0 +1,102 @@
+step "Nock Back, the fixture recorder of nock, gets the mode `update`. Each `nockBack` call in this mode deletes the existing fixture, sends the requests to the real servers, and records a new fixture. In `record` mode, an existing fixture is replayed and never recorded again. The old fixture is gone before the new one exists, so a run that never calls `nockDone` loses it." {
+    file "lib/back.js" {
+        step "`update` is a copy of `record` without its two conditions. `start` always records, and `finish` always writes the file. `start` calls `removeFixture` in place of `load`, so the `before` and `after` hooks never run. `afterRecord` and the `recorder` options work as in `record`." {
+            copy const record to update {
+                replace { load(fixture, options) } => { removeFixture(fixture) }
+                replace { if (!context.isLoaded) { $..body } } => { $..body }
+                replace { if (context.isRecording) { $..body } } => { $..body }
+            }
+        }
+        step "`removeFixture` deletes the fixture file if it exists and returns a context with no scopes. `assertScopesFinished` does nothing in this context, because no recorded nock is loaded. It uses `fs.rmSync` where Node has it and `fs.unlinkSync` elsewhere. One Node version runs only one of these two branches, but `.nycrc.yml` demands 100 percent branch coverage." {
+            add fn removeFixture
+        }
+        step "The entry in `Modes` makes `setMode('update')` and `NOCK_BACK_MODE=update` valid. Before, both threw `Unknown mode: update`. The type `BackMode` in `types/index.d.ts` does not get the new name, so TypeScript still rejects `setMode('update')`. The new comment says that http calls are allowed, but `setMode` disables them until the first `nockBack` call starts the recorder." {
+            in const Modes{ 
+                add { update } after { record }
+                add comment "// allow http calls, record all nocks, don't use recorded nocks" before { lockdown }
+            }
+        }
+    }
+}
+
+step "The tests for `update` are a copy of the `record` suite with a different mode and two different cases. They prove that a new fixture is written, that `afterRecord` can format it, and that recorder options apply. The `afterRecord` filter case does not check the filtered content of the file. No test checks that the content of an existing fixture is replaced." {
+    file "tests/test_back.js" {
+        copy { describe('record mode', () => { … }) } to before { describe('lockdown mode', () => { … }) } {
+            step "Each test runs in `update` mode. The setup also copies `wrong_uri.json` to a `temp_` file, because the mode deletes the fixture that it opens." {
+                replace { 'record mode' } => { 'update mode' }
+                add { let fixturePath } after { let fixtureLoc }
+                add { fixturePath = path.resolve(__dirname, 'fixtures') } after { fixtureLoc = path.resolve(__dirname, 'fixtures', fixture) }
+                replace { nockBack.setMode('record') } => { nockBack.setMode('update') }
+                add { fs.copyFileSync(path.resolve(fixturePath, 'wrong_uri.json'), path.resolve(fixturePath, 'temp_wrong_uri.json')) } after { nockBack.setMode('record') }
+                replace { nockBackWithoutFs.setMode('record') } => { nockBackWithoutFs.setMode('update') }
+            }
+            step "With an existing fixture for a different address, a request to a local server now succeeds with status 217. The `record` test expects the error `Disallowed net connect` here. The test then checks only that the fixture file exists." {
+                replace { "shouldn't allow outside calls" } => { 'should allow outside calls' }
+                replace { 'wrong_uri.json' } => { 'temp_wrong_uri.json' }
+                replace {
+                    http
+                      .get('http://other.example.test', () => expect.fail())
+                      .on('error', err => {
+                        expect(err.message).to.equal(
+                          'Nock: Disallowed net connect for "other.example.test:80/"'
+                        )
+                        nockDone()
+                        done()
+                      })
+                } => {
+                    startHttpServer(requestListener).then(server => {
+                      const request = http.request(
+                        {
+                          host: 'localhost',
+                          path: '/',
+                          port: server.address().port,
+                        },
+                        response => {
+                          nockDone()
+                          expect(response.statusCode).to.equal(217)
+                          expect(
+                            fs.existsSync(`${fixturePath}/temp_wrong_uri.json`)
+                          ).to.be.true()
+                          done()
+                        }
+                      )
+                      request.on('error', () => expect.fail())
+                      request.end()
+                    })
+                }
+            }
+            step "With an existing fixture for `www.example.test`, the request must fail, which shows that the recorded reply is not used. The test needs a real network error for this host. Its check `lengthOf.at.least(0)` on the scopes is always true." {
+                step "The test opens a temporary copy of `good_request.json`, so the mode does not delete the shared fixture." {
+                    replace { 'should load recorded tests' } => { "shouldn't load recorded tests" }
+                    add { fs.copyFileSync(path.resolve(fixturePath, 'good_request.json'), path.resolve(fixturePath, 'temp_good_request.json')) } before { nockBack('good_request.json', …) }
+                    replace { nockBack('good_request.json', $f) } => { nockBack('temp_good_request.json', $f) }
+                }
+                step "A response now fails the test, and the `error` event of the request ends it. The minimum number of scopes goes from 1 to 0." {
+                    replace { expect(this.scopes).to.have.lengthOf.at.least(1) } => { expect(this.scopes).to.have.lengthOf.at.least(0) }
+                    replace {
+                        http.get($url, () => {
+                          this.assertScopesFinished()
+                          $..end
+                        })
+                    } => {
+                        http.get($url, () => {
+                          expect.fail()
+                        }).on('error', () => {
+                          $..end
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`npm test` now names the coverage reporters `lcov` and `text` on the `nyc` command line. `lcov` writes the HTML report that `npm run test:coverage` opens, and `text` prints a coverage table in the terminal." {
+    file "package.json" changed "nyc mocha tests" => "nyc --reporter=lcov --reporter=text mocha tests"
+}
+
+step "The README lists `update` among the Nock Back modes: it removes the recorded nocks and records new ones." {
+    file "README.md" changed {
+        insert "- update: remove recorded nocks, record nocks\n\n" before "- lockdown: use recorded nocks"
+    }
+}

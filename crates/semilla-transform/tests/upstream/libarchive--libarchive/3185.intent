@@ -1,0 +1,404 @@
+step "The 7-Zip reader now rejects a variable-length number in the archive header when it exceeds INT64_MAX. Before, such a value stayed in a `uint64_t`, and a later cast could truncate it or make it negative. Counts and indexes get the limit `UMAX_ENTRY` (100,000,000) in one shared parser instead of a separate check after most calls. The pull request adds no test for the new failures." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "`parse_7zip_int64` replaces `parse_7zip_uint64`, the reader of the variable-length 7z number. It collects the bits in a local `uint64_t` and returns -1 when the value exceeds INT64_MAX. On failure `*val` now stays unchanged. Pack positions, stream sizes, and the sizes of header properties use it." {
+            rename fn parse_7zip_uint64 => parse_7zip_int64
+            replace { static int parse_7zip_uint64(struct archive_read *, uint64_t *); } => { static int parse_7zip_int64(struct archive_read *, int64_t *); }
+            in fn parse_7zip_uint64 {
+                replace { uint64_t *val } => { int64_t *val }
+                add { uint64_t v; } before { const unsigned char *p; }
+                replace { *val = 0; } => { v = 0; }
+                replace { *val |= ((uint64_t)*p) << (8 * i); } => { v |= ((uint64_t)*p) << (8 * i); }
+                replace { *val += ((uint64_t)(avail & (mask - 1))) << (8 * i); } => { v += ((uint64_t)(avail & (mask - 1))) << (8 * i); }
+                add { if (v > (uint64_t)INT64_MAX) return (-1); } after { for (…) { … } }
+                add { *val = (int64_t)v; } before { return (0); }
+            }
+        }
+        step "`parse_7zip_size` reads a count, an index, or a length for memory. It returns -1 when the value exceeds `UMAX_ENTRY`, so the cast to `size_t` is safe on 32-bit systems. `UMAX_ENTRY` becomes a signed literal because the compared value is signed." {
+            add { static int parse_7zip_size(struct archive_read *, size_t *); }
+            add fn parse_7zip_size
+            replace { #define UMAX_ENTRY ARCHIVE_LITERAL_ULL(100000000) } => { #define UMAX_ENTRY ARCHIVE_LITERAL_LL(100000000) }
+        }
+        step "The counts of pack streams, coders, folders, substreams, and files now come from `parse_7zip_size`. So do the stream counts, the property size of a coder, and the bind pair indexes. The separate checks against `UMAX_ENTRY` after these calls go away, but the limit stays the same. A `NumFolders` above the limit now goes to `failed` in `read_CodersInfo` and still returns -1." {
+            rewrite { parse_7zip_uint64(a, $v) } => { parse_7zip_size(a, $v) } where $v in { &(pi->numPackStreams), &(f->numCoders), &(f->coders[i].numInStreams), &(f->coders[i].numOutStreams), &(f->coders[i].propertiesSize), &(f->bindPairs[i].inIndex), &(f->bindPairs[i].outIndex), &(ci->numFolders), &(f[i].numUnpackStreams), &(zip->numFiles) }
+            rewrite { if (UMAX_ENTRY < $v) return (-1); } => { } where $v in { pi->numPackStreams, f->coders[i].numInStreams, f->coders[i].numOutStreams, f->coders[i].propertiesSize, f->bindPairs[i].inIndex, f->bindPairs[i].outIndex, ci->numFolders }
+        }
+        step "`files_info_numfiles_is_sane` compares the number of files with the unpack streams and the remaining header bytes. It moves next to `read_Header`, its only caller. It loses its own `UMAX_ENTRY` check, because `parse_7zip_size` already enforces that limit." {
+            move { static int files_info_numfiles_is_sane(const struct _7zip *zip) { … } } to after { static void free_Header(struct _7z_header_info *h) { … } } {
+                replace { uint64_t empty_stream_map_bytes; } => { int64_t empty_stream_map_bytes; }
+                remove { if (zip->numFiles > UMAX_ENTRY) return (0); }
+            }
+            add { static int files_info_numfiles_is_sane(const struct _7zip *); }
+        }
+        step "`slurp_central_directory` reads the start header. A `next_header_size` above INT64_MAX is now the fatal error \"Malformed 7-Zip archive\". The check of a negative `next_header_offset` moves before the test for an empty archive. An archive with a negative offset and size 0 now fails, where it returned `ARCHIVE_EOF` before." {
+            in fn slurp_central_directory {
+                replace { uint64_t next_header_offset; } => { int64_t next_header_offset; }
+                replace { uint64_t next_header_size; } => { int64_t next_header_size; }
+                move { if (((int64_t)next_header_offset) < 0) { … } } to after { next_header_offset = archive_le64dec(p + 12); } {
+                    replace { ((int64_t)next_header_offset) < 0 } => { next_header_offset < 0 }
+                }
+                add { if (next_header_size < 0) { … } } after { next_header_size = archive_le64dec(p + 20); }
+                replace { bytes_avail >= (ssize_t)next_header_offset } => { bytes_avail >= next_header_offset }
+            }
+        }
+    }
+}
+
+step "Sums of values from the archive now use checked additions, which report an overflow instead of a wrapped result. An overflow in a header sum or in a seek target is an error. Look twice at the encoded header: a pack stream of size 0 no longer fails at the offset check. The message says that the pull request resolves GHSA-m4vx-w6j3-jp82, but it does not describe that defect." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "The internal header `archive_integer.h` gives the helpers `archive_ckd_add_i64`, `archive_ckd_add_size`, and `archive_ckd_mul_i64`. Each stores the result through its first argument and returns nonzero on an overflow." {
+            add { #include "archive_integer.h" }
+        }
+        step "`decode_encoded_header_info` checks that the first pack stream ends before the header. Both checks repeat what `read_StreamsInfo` already enforces before them, with the error \"Malformed 7-Zip archive\". The old condition also rejected `sizes[0] == 0`. The new one drops this test, and the message does not mention it. The tests for negative values are gone because the parser already rejects them." {
+            in fn decode_encoded_header_info {
+                add { int64_t pi_end; }
+                add { if (archive_ckd_add_i64(&pi_end, si->pi.pos, si->pi.sizes[0])) { … } }
+                replace { zip->header_offset < si->pi.pos + si->pi.sizes[0] || (int64_t)(si->pi.pos + si->pi.sizes[0]) < 0 || si->pi.sizes[0] == 0 || (int64_t)si->pi.pos < 0 } => { zip->header_offset < pi_end }
+            }
+        }
+        step "The absolute seek targets add `seek_base`, the file offset directly after the 32-byte start header. `slurp_central_directory` and `seek_pack` now report \"Seek error\" when that sum overflows. An overflow of `seek_base` itself is \"Malformed 7-Zip archive\"." {
+            in fn slurp_central_directory {
+                replace { zip->seek_base = (uint64_t)data_offset + 32; } => { if (archive_ckd_add_i64(&zip->seek_base, data_offset, 32)) { archive_set_error(&a->archive, -1, "Malformed 7-Zip archive"); return (ARCHIVE_FATAL); } }
+                replace { if (seek_compat(a, next_header_offset + zip->seek_base, SEEK_SET, 1) < 0) { $..b } } => { { int64_t target; if (archive_ckd_add_i64(&target, zip->seek_base, next_header_offset) || seek_compat(a, target, SEEK_SET, 1) < 0) { $..b } } }
+            }
+            in fn seek_pack {
+                add { int64_t target; } before { if (0 > seek_compat(…)) { … } }
+                replace { 0 > seek_compat(a, pack_offset + zip->seek_base, SEEK_SET, 1) } => { archive_ckd_add_i64(&target, zip->seek_base, pack_offset) || 0 > seek_compat(a, target, SEEK_SET, 1) }
+            }
+        }
+        step "`read_StreamsInfo` computes the position of each pack stream and the index of the first pack stream of each folder. The checked additions replace comparisons with UINT64_MAX and UINT32_MAX. The upper bounds stay: positions must not pass `header_offset`, and indexes must not pass `numPackStreams`." {
+            in fn read_StreamsInfo {
+                replace { uint64_t packPos; } => { int64_t packPos; }
+                replace { packPos > UINT64_MAX - si->pi.sizes[i] } => { archive_ckd_add_i64(&packPos, packPos, si->pi.sizes[i]) }
+                remove { packPos += si->pi.sizes[i]; }
+                replace { uint32_t packIndex; } => { size_t packIndex; }
+                remove { if (f[i].numPackedStreams > UINT32_MAX) return (-1); }
+                remove { if (packIndex > UINT32_MAX - (uint32_t)f[i].numPackedStreams) return (-1); }
+                remove { packIndex += (uint32_t)f[i].numPackedStreams; }
+                replace { packIndex > si->pi.numPackStreams } => { archive_ckd_add_size(&packIndex, packIndex, f[i].numPackedStreams) || packIndex > si->pi.numPackStreams }
+            }
+        }
+        step "`read_Folder` adds the input and output streams of up to four coders. These sums had no overflow check before. With the limit of 100,000,000 for each coder, they cannot overflow a 32-bit `size_t`." {
+            in fn read_Folder {
+                replace { uint64_t numInStreamsTotal = 0; } => { size_t numInStreamsTotal = 0; }
+                replace { uint64_t numOutStreamsTotal = 0; } => { size_t numOutStreamsTotal = 0; }
+                replace { numInStreamsTotal += f->coders[i].numInStreams; } => { if (archive_ckd_add_size(&numInStreamsTotal, numInStreamsTotal, f->coders[i].numInStreams) || archive_ckd_add_size(&numOutStreamsTotal, numOutStreamsTotal, f->coders[i].numOutStreams)) return (-1); }
+                remove { numOutStreamsTotal += f->coders[i].numOutStreams; }
+            }
+        }
+        step "`read_SubStreamsInfo` checks the total number of unpack streams against `UMAX_ENTRY` once, after the loop, and not at each folder. The sum of the substream sizes must now fit in `int64_t`. The new overflow error of `numDigests` sets `errno` to ENOMEM, but the limit on the total makes it unreachable." {
+            in fn read_SubStreamsInfo {
+                replace { uint64_t *usizes; } => { int64_t *usizes; }
+                move { uint32_t numDigests; } to after { uint64_t *usizes; } { replace { uint32_t } => { size_t } }
+                move { unsigned i; } to after { size_t unpack_streams; } { replace { unsigned } => { size_t } }
+                replace { if (f[i].numUnpackStreams > UMAX_ENTRY - unpack_streams) { return (-1); } } => { if (archive_ckd_add_size(&unpack_streams, unpack_streams, f[i].numUnpackStreams)) return (-1); }
+                remove { unpack_streams += (size_t)f[i].numUnpackStreams; }
+                add { if (unpack_streams > UMAX_ENTRY) return (-1); }
+                replace { uint64_t size, sum; } => { int64_t size, sum; }
+                move { unsigned pack; } to after { uint64_t size, sum; } { replace { unsigned } => { size_t } }
+                replace { *usizes > UINT64_MAX - sum } => { archive_ckd_add_i64(&sum, sum, *usizes++) }
+                remove { sum += *usizes++; }
+                replace { numDigests += (uint32_t)f[i].numUnpackStreams; } => { if (archive_ckd_add_size(&numDigests, numDigests, f[i].numUnpackStreams)) { errno = ENOMEM; return (-1); } }
+                replace { int di = 0; } => { size_t di = 0; }
+            }
+        }
+        step "`align_size` rounds a buffer size up to a multiple of 1024 for `extract_pack_stream`. When the round-up overflows, it returns the size unchanged, so the allocation is never smaller than `minimum`. The first allocation now stores `uncompressed_buffer_size` only after `malloc` succeeds." {
+            add { static size_t align_size(size_t); }
+            add fn align_size
+            in fn extract_pack_stream {
+                replace { zip->uncompressed_buffer_size = UBUFF_SIZE; } => { size_t new_size = UBUFF_SIZE; }
+                replace { if (zip->uncompressed_buffer_size < minimum) { zip->uncompressed_buffer_size = minimum + 1023; zip->uncompressed_buffer_size &= ~0x3ff; } } => { if (new_size < minimum) new_size = align_size(minimum); }
+                replace { malloc(zip->uncompressed_buffer_size) } => { malloc(new_size) }
+                add { zip->uncompressed_buffer_size = new_size; } after { if (zip->uncompressed_buffer == NULL) { archive_set_error(…); return (ARCHIVE_FATAL); } }
+                replace { size_t new_size; } => { size_t new_size = align_size(minimum); }
+                remove { new_size = minimum + 1023; }
+                remove { new_size &= ~0x3ff; }
+            }
+        }
+    }
+}
+
+step "On 32-bit systems, a skip of 4 GiB or more of entry data now skips the full length. Before, a cast to `size_t` cut the length. The reader now skips in requests of at most 16 MiB." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "`skip_stream` takes the length as `int64_t` and returns `ARCHIVE_OK` or an error, not the number of bytes. Its caller never used that number." {
+            replace { static int64_t skip_stream(struct archive_read *, size_t); } => { static int skip_stream(struct archive_read *, int64_t); }
+            replace { static int64_t skip_stream(struct archive_read *a, size_t skip_bytes) { $..b } } => { static int skip_stream(struct archive_read *a, int64_t skip_bytes) { $..b } }
+            in fn skip_stream {
+                replace { size_t bytes = skip_bytes; } => { int64_t bytes = skip_bytes; }
+                replace { bytes -= (size_t)skipped_bytes; } => { bytes -= skipped_bytes; }
+                rewrite { return (skip_bytes); } => { return (ARCHIVE_OK); }
+            }
+            in fn archive_read_format_7zip_read_data_skip {
+                replace { int64_t bytes_skipped; } => { int r; }
+                replace { bytes_skipped = skip_stream(a, (size_t)zip->entry_bytes_remaining); } => { r = skip_stream(a, zip->entry_bytes_remaining); }
+                replace { if (bytes_skipped < 0) return ((int)bytes_skipped); } => { if (r < 0) return (r); }
+            }
+        }
+        step "Before any folder is decoded, `skip_stream` only adds the length to `skipped_bytes` of the folder. An overflow of that sum is now the fatal error \"Too many bytes to skip\"." {
+            in fn skip_stream {
+                add { int64_t *v; } before { zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes += skip_bytes; }
+                replace { zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes += skip_bytes; } => { v = &zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes; }
+                add { if (archive_ckd_add_i64(v, *v, skip_bytes)) { … } } after { zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes += skip_bytes; }
+            }
+        }
+        step "`MAX_READ` names the 16 MiB limit that `archive_read_format_7zip_read_data` already had. `skip_stream` and the skip loop of `read_stream` now use it too. The macro has no parentheses around its product, which is harmless in the present comparisons and assignments." {
+            add { #define MAX_READ 16 * 1024 * 1024 }
+            in fn archive_read_format_7zip_read_data {
+                replace { size_t bytes_to_read = 16 * 1024 * 1024; } => { size_t bytes_to_read = MAX_READ; }
+                comment "Don't try to read more than 16 MB at a time" => ""
+                replace { (uint64_t)bytes_to_read } => { (int64_t)bytes_to_read }
+            }
+            in fn skip_stream {
+                add { size_t request; } before { skipped_bytes = read_stream(a, &p, bytes, 0); }
+                add { if (bytes > MAX_READ) request = MAX_READ; else request = (size_t)bytes; } before { skipped_bytes = read_stream(a, &p, bytes, 0); }
+                replace { read_stream(a, &p, bytes, 0) } => { read_stream(a, &p, request, 0) }
+            }
+            in fn read_stream {
+                replace { uint64_t skip_bytes = 0; } => { int64_t skip_bytes = 0; }
+                add { size_t request; }
+                add { if (skip_bytes > MAX_READ) request = MAX_READ; else request = (size_t)skip_bytes; }
+                replace { get_uncompressed_data(a, buff, (size_t)skip_bytes, 0) } => { get_uncompressed_data(a, buff, request, 0) }
+            }
+        }
+    }
+}
+
+step "`read_consume`, which releases the consumed bytes of a pack stream, now returns an error when the input ends early. Only the skip of the BCJ2 main stream in `setup_decode_folder` checks the result. All other callers still ignore it." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "On an error, `read_consume` keeps `pack_stream_bytes_unconsumed` and `stream_offset` as they were. Before, it advanced the offset and cleared the count in this case too. A caller that ignores the error thus leaves the bytes for the next call." {
+            replace { static void read_consume(struct archive_read *); } => { static int read_consume(struct archive_read *); }
+            replace { static void read_consume(struct archive_read *a) { $..b } } => { static int read_consume(struct archive_read *a) { $..b } }
+            in fn read_consume {
+                add { int64_t r; } before { __archive_read_consume(a, zip->pack_stream_bytes_unconsumed); }
+                replace { __archive_read_consume(a, zip->pack_stream_bytes_unconsumed); } => { if ((r = __archive_read_consume(a, zip->pack_stream_bytes_unconsumed)) < 0) return ((int)r); }
+                add { return (ARCHIVE_OK); } after { if (zip->pack_stream_bytes_unconsumed) { … } }
+            }
+        }
+        step "`setup_decode_folder` skips the BCJ2 main stream to reach the three sub streams. A truncated input now stops the setup there. The skip length also keeps its 64 bits on 32-bit systems." {
+            in fn setup_decode_folder {
+                replace {
+                    zip->pack_stream_bytes_unconsumed = (size_t)zip->pack_stream_inbytes_remaining;
+                    read_consume(a);
+                } => {
+                    zip->pack_stream_bytes_unconsumed = zip->pack_stream_inbytes_remaining;
+                    if ((r = read_consume(a)) < 0) return (r);
+                }
+            }
+        }
+    }
+}
+
+step "The reader now compares codec IDs in 64 bits on every platform. Before, `codec` and `codec2` were `unsigned long`, so 32-bit systems and 64-bit Windows kept only the low 32 bits. A longer ID could match a known codec there. The reader now rejects such an ID." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "`decode_codec_id` builds the ID from the bytes in the header with checked arithmetic. The limit stays INT64_MAX. On an overflow, `*id` can hold a partial value, but the only caller then rejects the folder." {
+            replace { static int decode_codec_id(const unsigned char *, size_t, uint64_t *); } => { static int decode_codec_id(const unsigned char *, size_t, int64_t *); }
+            in fn decode_codec_id {
+                replace { uint64_t *id } => { int64_t *id }
+                replace { uint64_t v = 0; } => { *id = 0; }
+                replace { v > (uint64_t)INT64_MAX / 256 } => { archive_ckd_mul_i64(id, *id, 256) || archive_ckd_add_i64(id, *id, codecId[i]) }
+                remove { v <<= 8; }
+                remove { v += codecId[i]; }
+                remove { *id = v; }
+            }
+        }
+        step "The codec fields become `int64_t`. The value -1 still means that a folder has no second codec, and the two tests for it lose their cast." {
+            in struct _7z_coder { replace { uint64_t codec; } => { int64_t codec; } }
+            in struct _7zip {
+                replace { unsigned long codec; } => { int64_t codec; }
+                replace { unsigned long codec2; } => { int64_t codec2; }
+            }
+            rewrite { zip->codec2 == (unsigned long)-1 } => { zip->codec2 == -1 }
+        }
+        step "The four error messages with a codec ID print it with `%jX` and a cast to `uintmax_t`, so the full ID appears." {
+            in fn init_decompression {
+                replace { "Unexpected codec ID: %lX", zip->codec2 } => { "Unexpected codec ID: %jX", (uintmax_t)zip->codec2 }
+                replace { "Unexpected codec ID: %lX", zip->codec } => { "Unexpected codec ID: %jX", (uintmax_t)zip->codec }
+                replace { "Crypto codec not supported yet (ID: 0x%lX)", zip->codec } => { "Crypto codec not supported yet (ID: 0x%jX)", (uintmax_t)zip->codec }
+                replace { "Unknown codec ID: %lX", zip->codec } => { "Unknown codec ID: %jX", (uintmax_t)zip->codec }
+            }
+        }
+    }
+}
+
+step "`decompress` now limits the buffer sizes for bzip2 and zlib to UINT_MAX, the largest size that these libraries accept in one call. Before, a cast kept only the low 32 bits, so a buffer of exactly 4 GiB became 0. Look twice at the result: the byte counts still start from the original sizes. After a limit applies, `*used` or `*outbytes` also counts the bytes that were cut off, as before." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        in fn decompress {
+            step "The bzip2 branch gets the two limits, and its casts now name `unsigned int`, the type of the bzip2 fields." {
+                in arm { _7Z_BZ2 } {
+                    add { if (t_avail_in > UINT_MAX) t_avail_in = UINT_MAX; } before { zip->bzstream.next_in = (char *)(uintptr_t)t_next_in; }
+                    add { if (t_avail_out > UINT_MAX) t_avail_out = UINT_MAX; } before { zip->bzstream.next_in = (char *)(uintptr_t)t_next_in; }
+                }
+                replace { (uint32_t)t_avail_in } => { (unsigned int)t_avail_in }
+                replace { (uint32_t)t_avail_out } => { (unsigned int)t_avail_out }
+            }
+            step "The Deflate branch gets the same two limits before it fills the zlib stream." {
+                in arm { _7Z_DEFLATE } {
+                    add { if (t_avail_in > UINT_MAX) t_avail_in = UINT_MAX; } before { zip->stream.next_in = (Bytef *)(uintptr_t)t_next_in; }
+                    add { if (t_avail_out > UINT_MAX) t_avail_out = UINT_MAX; } before { zip->stream.next_in = (Bytef *)(uintptr_t)t_next_in; }
+                }
+            }
+        }
+    }
+}
+
+step "The fields follow one rule: `int64_t` for sizes and offsets in the archive, `size_t` for counts, indexes, and sizes in memory. Values within the new limits give the same result as before, except where a 32-bit system truncated or rejected them." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "In the structures of the parsed header, stream counts and indexes become `size_t`. Pack positions, pack sizes, and unpacked sizes become `int64_t`. The arrays for these sizes keep elements of 8 bytes." {
+            in struct _7z_folder {
+                rewrite { uint64_t $n; } => { size_t $n; } where $n in { numCoders, numInStreams, numOutStreams, propertiesSize, numBindPairs, inIndex, outIndex, numPackedStreams, numUnpackStreams }
+                replace { uint64_t *unPackSize; } => { int64_t *unPackSize; }
+                replace { uint32_t packIndex; } => { size_t packIndex; }
+                replace { uint64_t skipped_bytes; } => { int64_t skipped_bytes; }
+            }
+            in struct _7z_coders_info { replace { uint64_t numFolders; } => { size_t numFolders; } }
+            in struct _7z_pack_info {
+                replace { uint64_t pos; } => { int64_t pos; }
+                replace { uint64_t numPackStreams; } => { size_t numPackStreams; }
+                replace { uint64_t *sizes; } => { int64_t *sizes; }
+                replace { uint64_t *positions; } => { int64_t *positions; }
+            }
+            in struct _7z_substream_info { replace { uint64_t *unpackSizes; } => { int64_t *unpackSizes; } }
+            in fn read_PackInfo { rewrite { sizeof(uint64_t) } => { sizeof(int64_t) } }
+        }
+        step "In `struct _7zip_entry` and `struct _7zip`, the state of the reader, the remaining byte counts and header offsets become `int64_t`. The entry, folder, and pack stream indexes become `size_t`. An entry without data has the index -1, so its test now compares with `(size_t)-1`." {
+            in struct _7zip_entry {
+                replace { uint32_t folderIndex; } => { size_t folderIndex; }
+                replace { uint32_t ssIndex; } => { size_t ssIndex; }
+            }
+            in struct _7zip {
+                rewrite { uint64_t $n; } => { int64_t $n; } where $n in { header_bytes_remaining, header_offset, seek_base, entry_bytes_remaining, folder_outbytes_remaining, pack_stream_inbytes_remaining }
+                rewrite { size_t $n; } => { int64_t $n; } where $n in { pack_stream_bytes_unconsumed, main_stream_bytes_remaining }
+                rewrite { unsigned $n; } => { size_t $n; } where $n in { folder_index, pack_stream_index, pack_stream_remaining }
+                rewrite { uint64_t $n; } => { size_t $n; } where $n in { numFiles, bcj2_outPos }
+            }
+            in fn archive_read_format_7zip_read_header { replace { (uint32_t)-1 } => { (size_t)-1 } }
+        }
+        step "Comparisons between the new signed fields and unsigned values get a cast to `uint64_t`. Comparisons of two signed values lose theirs. The cast is correct only while the field is not negative, because it turns a negative value into a very large one." {
+            in fn header_bytes { replace { zip->header_bytes_remaining < rbytes } => { (uint64_t)zip->header_bytes_remaining < rbytes } }
+            in fn read_Folder { replace { zip->header_bytes_remaining < f->numBindPairs } => { (uint64_t)zip->header_bytes_remaining < f->numBindPairs } }
+            in fn decompress { replace { zip->tmp_stream_bytes_avail > zip->main_stream_bytes_remaining } => { zip->tmp_stream_bytes_avail > (uint64_t)zip->main_stream_bytes_remaining } }
+            in fn extract_pack_stream {
+                rewrite { (uint64_t)bytes_avail } => { bytes_avail }
+                replace { bytes_in > zip->pack_stream_inbytes_remaining } => { bytes_in > (uint64_t)zip->pack_stream_inbytes_remaining }
+                replace { bytes_out > zip->folder_outbytes_remaining } => { bytes_out > (uint64_t)zip->folder_outbytes_remaining }
+            }
+            in fn setup_decode_folder { replace { zip->folder_outbytes_remaining > SIZE_MAX } => { (uint64_t)zip->folder_outbytes_remaining > SIZE_MAX } }
+        }
+        step "Casts to `size_t` and `unsigned` disappear where the field already has the type of its use." {
+            rewrite { (size_t)$x } => { $x } where $x in { pi->numPackStreams, f->numCoders, f->coders[i].propertiesSize, f->numBindPairs, ci->numFolders, folder->numOutStreams, si->ci.numFolders, zip->numFiles, coder1->propertiesSize, sindex }
+            in fn setup_decode_folder { rewrite { (unsigned)$x } => { $x } where $x in { folder->numPackedStreams, folder->packIndex } }
+        }
+        step "The loop counters and indexes that run over these counts become `size_t`. The zero tests of `entries_remaining` and `pack_stream_remaining`, which were already unsigned, now use `== 0`. In `free_Folder` and `archive_read_format_7zip_read_header`, the counter also moves into the block that uses it." {
+            rewrite { unsigned i; } => { size_t i; } except in fn read_CodersInfo, in fn read_Times, in fn read_SubStreamsInfo, in fn free_Folder
+            rewrite { unsigned j; } => { size_t j; }
+            in fn free_Folder { move { unsigned i; } to before { for (…) { … } } { replace { unsigned } => { size_t } } }
+            in fn read_Bools { replace { unsigned i, mask = 0, avail = 0; } => { size_t i; unsigned mask = 0, avail = 0; } }
+            in fn archive_read_format_7zip_read_header {
+                move { uint64_t fidx = 0; } to before { folder = &(zip->si.ci.folders[zip_entry->folderIndex]); } { replace { uint64_t } => { size_t } }
+                replace { zip->entries_remaining <= 0 } => { zip->entries_remaining == 0 }
+            }
+            in fn seek_pack { replace { zip->pack_stream_remaining <= 0 } => { zip->pack_stream_remaining == 0 } }
+            in fn read_Header {
+                replace { uint32_t folderIndex, indexInFolder; } => { size_t folderIndex, indexInFolder; }
+                replace { int eindex, empty_streams, sindex; } => { size_t eindex, empty_streams, sindex; }
+            }
+            in fn Bcj2_Decode { replace { unsigned int i, j; } => { size_t i, j; } }
+        }
+        step "`read_Header` reads property sizes as `int64_t`. The limit SIZE_MAX / 4 gets a cast for the signed comparison." {
+            in fn read_Header {
+                rewrite { uint64_t size; } => { int64_t size; }
+                replace { size > SIZE_MAX / 4 } => { size > (int64_t)(SIZE_MAX / 4) }
+            }
+        }
+        step "`folder_uncompressed_size` returns the size of the output stream that no bind pair uses. It returns `int64_t` and counts down with `size_t`. The loop condition changes from `--n >= 0` to `n-- > 0`, which visits the same indexes." {
+            replace { static uint64_t folder_uncompressed_size(struct _7z_folder *); } => { static int64_t folder_uncompressed_size(struct _7z_folder *); }
+            replace { static uint64_t folder_uncompressed_size(struct _7z_folder *f) { $..b } } => { static int64_t folder_uncompressed_size(struct _7z_folder *f) { $..b } }
+            in fn folder_uncompressed_size {
+                replace { int n = (int)f->numOutStreams; } => { size_t n = f->numOutStreams; }
+                replace { unsigned pairs = (unsigned)f->numBindPairs; } => { size_t pairs = f->numBindPairs; }
+                replace { --n >= 0 } => { n-- > 0 }
+                replace { (uint64_t)n } => { n }
+            }
+        }
+        step "`setup_decode_folder` no longer rejects a BCJ2 main stream larger than SIZE_MAX, because `main_stream_bytes_remaining` now has 64 bits. This matters only on 32-bit systems. The same check stays for the three sub streams, which need one buffer in memory each." {
+            in fn setup_decode_folder {
+                replace { uint64_t sunpack[3] = {-1, -1, -1}; } => { int64_t sunpack[3] = {-1, -1, -1}; }
+                replace { uint64_t remaining; } => { int64_t remaining; }
+                rewrite { (size_t)folder->unPackSize[$n] } => { folder->unPackSize[$n] }
+                remove { if (remaining > SIZE_MAX) { … } }
+                replace { sunpack[i] == (uint64_t)-1 } => { sunpack[i] == -1 }
+            }
+        }
+        step "In the BCJ2 decoder, `dest` still has 32 bits, so the jump target stays the same without the casts to `uint32_t`. The PPMd branch counts the bytes to flush in a signed value and decrements it only above 0." {
+            in fn Bcj2_Decode { replace { (uint32_t)zip->bcj2_outPos + (uint32_t)outPos + 4 } => { zip->bcj2_outPos + outPos + 4 } }
+            in fn decompress {
+                replace { uint64_t flush_bytes; } => { int64_t flush_bytes; }
+                replace { if (flush_bytes) flush_bytes--; } => { if (flush_bytes > 0) flush_bytes--; }
+            }
+        }
+        step "`check_7zip_header_in_sfx` returns the number of bytes to advance in the search for the 7z signature. Its type becomes `size_t`, and the values stay the same." {
+            replace { static int check_7zip_header_in_sfx(const unsigned char *); } => { static size_t check_7zip_header_in_sfx(const unsigned char *); }
+            replace { static int check_7zip_header_in_sfx(const unsigned char *p) { $..b } } => { static size_t check_7zip_header_in_sfx(const unsigned char *p) { $..b } }
+            in fn get_data_offset { replace { int step = check_7zip_header_in_sfx(p); } => { size_t step = check_7zip_header_in_sfx(p); } }
+        }
+        step "Two more casts go away: the CRC in the \"7-Zip bad CRC\" message is already `unsigned long`, and the delta distance fits without one." {
+            in fn archive_read_format_7zip_read_data { replace { (unsigned long)zip->entry_crc32 } => { zip->entry_crc32 } }
+            in fn init_decompression { replace { (uint32_t)coder2->properties[0] + 1 } => { coder2->properties[0] + 1 } }
+        }
+    }
+}
+
+step "Three header values that the reader stored but never used no longer have a field. When the header contains one, the reader still parses it and still fails when it exceeds `UMAX_ENTRY`." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "`packedStreams` listed the input streams that come directly from the archive. `read_Folder` no longer allocates this array, whose length came from the header. With one packed stream it still fails when every input stream has a bind pair." {
+            in struct _7z_folder { remove { uint64_t *packedStreams; } }
+            in fn free_Folder { remove { free(f->packedStreams); } }
+            in fn read_Folder {
+                remove { f->packedStreams = calloc((size_t)f->numPackedStreams, sizeof(*f->packedStreams)); }
+                remove { if (f->packedStreams == NULL) return (-1); }
+                add comment "/* packedStreams are not needed; parse/verify nonetheless */" before { if (f->numPackedStreams == 1) { … } else { … } }
+                remove { f->packedStreams[0] = i; }
+                add { size_t packedStream; } before { if (parse_7zip_uint64(a, &(f->packedStreams[i])) < 0) return (-1); }
+                replace { parse_7zip_uint64(a, &(f->packedStreams[i])) } => { parse_7zip_size(a, &packedStream) }
+                remove { if (UMAX_ENTRY < f->packedStreams[i]) return (-1); }
+            }
+        }
+        step "`dataStreamIndex` is the index of external folder data. `read_CodersInfo` reads it into a local variable." {
+            in struct _7z_coders_info { remove { uint64_t dataStreamIndex; } }
+            in fn read_CodersInfo {
+                replace { unsigned i; } => { size_t dataStreamIndex, i; }
+                replace { parse_7zip_uint64(a, &(ci->dataStreamIndex)) } => { parse_7zip_size(a, &dataStreamIndex) }
+                remove { if (UMAX_ENTRY < ci->dataStreamIndex) return (-1); }
+            }
+        }
+        step "`dataIndex` is the index of external time data. `read_Times` reads it into a local variable, so it no longer needs the `_7z_header_info` parameter." {
+            in struct _7z_header_info { remove { uint64_t dataIndex; } }
+            replace { static int read_Times(struct archive_read *, struct _7z_header_info *, int); } => { static int read_Times(struct archive_read *, int); }
+            in fn read_Times {
+                remove { struct _7z_header_info *h }
+                replace { unsigned i; } => { size_t dataIndex, i; }
+                replace { parse_7zip_uint64(a, &(h->dataIndex)) } => { parse_7zip_size(a, &dataIndex) }
+                remove { if (UMAX_ENTRY < h->dataIndex) goto failed; }
+            }
+            in fn read_Header { replace { read_Times(a, h, type) } => { read_Times(a, type) } }
+        }
+    }
+}
+
+step "Names and comments become consistent, with no change of behavior." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "The archive parameter of `archive_read_format_7zip_has_encrypted_entries` is now `a`, as in the other functions. The prototype of the capabilities function drops its parameter name." {
+            in fn archive_read_format_7zip_has_encrypted_entries { rename _a => a }
+            replace { static int archive_read_support_format_7zip_capabilities(struct archive_read *a); } => { static int archive_read_support_format_7zip_capabilities(struct archive_read *); }
+        }
+        step "Comments lose the typo \"Decord\" and a grammar error. The Zstandard comments on the buffer members move above their lines." {
+            text "Decord" => "Decode"
+            text "we already has skipped" => "we already have skipped"
+            in fn decompress {
+                comment "// src, size, pos" => ""
+                comment "// dst, size, pos" => ""
+                add comment "/* src, size, pos */" before { ZSTD_inBuffer input = { t_next_in, t_avail_in, 0 }; }
+                add comment "/* dst, size, pos */" before { ZSTD_outBuffer output = { t_next_out, t_avail_out, 0 }; }
+            }
+        }
+    }
+}

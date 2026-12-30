@@ -1,0 +1,122 @@
+step "The public type `dig.Graph`, which stores registered objects and constructors and resolves them, is now `dig.Container`. The old name mixed up this type with the object graph that it builds. This is a breaking change: no alias keeps the old name, so code that names `dig.Graph` no longer compiles. The methods keep their names, parameter types, and logic, so callers that only use the result of `dig.New()` compile as before." {
+    step "`New` returns `*Container`, and `*Container` is the receiver of every method that `*Graph` had. The internal `graphNode` interface, its two `value` implementations, and the callback types in the tests take `*Container` too." {
+        rename Graph => Container
+    }
+    step "The comments of the exported API describe a container instead of a dependency graph. The comment of `Reset` still says \"Reset the graph\"." {
+        file "dig.go" {
+            text "a new Dependency Injection Graph" => "a new DI Container"
+            text "Graph facilitates" => "Container facilitates"
+            text "Register an object in the dependency graph." => "Register an object in the Container"
+            text "provided args in the dependency graph" => "provided args in the Container"
+            text "representation of the entire graph" => "representation of the entire Container"
+        }
+    }
+}
+
+step "`Register` returns a different error text for an argument whose type is neither a pointer nor a function. The text now starts with \"registration must be done\" instead of \"graph injection must be done\". The pull request message does not name this change, which breaks callers that compare the text. `TestRegister` compares with the variable `errParamType`, so no test checks the literal text." {
+    file "dig.go" {
+        text "graph injection must be done" => "registration must be done"
+    }
+}
+
+step "In the methods of `Container`, the variable for the container is `c` instead of `g`. The name `c` was already in use for registered values, so those get new names. The logic and the locking stay the same." {
+    step "Each method of `Container` has the receiver `c`. The `value` methods in `node.go` keep the parameter name `g`." {
+        file "dig.go" {
+            rename local g => c
+        }
+    }
+    step "The value to register is `t` in `Register`, `MustRegister`, and the loop of `RegisterAll`. The variadic parameter of `RegisterAll` and `MustRegisterAll` is `types`, although it holds objects and constructors, not types." {
+        file "dig.go" {
+            in fn Register { rename local c => t }
+            in fn MustRegister { rename local c => t }
+            in fn RegisterAll {
+                rename local c => t
+                rename local cs => types
+            }
+            in fn MustRegisterAll { rename local cs => types }
+        }
+    }
+    step "`registerConstructor` calls its function argument `constr`, and its comments use the new words. It still stores the node before the cycle check and deletes it when the check finds a cycle." {
+        file "dig.go" {
+            in fn registerConstructor {
+                rename local c => constr
+                text "part of the graph to properly" => "part of the container to properly"
+                text "delete from the graph" => "delete from the container"
+            }
+            text "c must be a function that returns" => "constr must be a function that returns"
+        }
+    }
+}
+
+step "The source file and its two test files take the name of the new type. The package path stays the same, so imports do not change." {
+    file "dig.go" => "container.go"
+    file "dig_test.go" => "container_test.go"
+    file "dig_setup_test.go" => "container_setup_test.go"
+}
+
+step "The tests prove the same behavior as before through the renamed type. No test case, input, or expected result changes." {
+    step "The container under test is `c` instead of `g` in each test and in each callback of the test tables." {
+        file "dig_test.go" {
+            rename local g => c
+        }
+    }
+    step "In `TestPanicConstructor`, the constructor that panics is `ty`, because `c` now names the container." {
+        file "dig_test.go" {
+            in fn TestPanicConstructor { rename local c => ty }
+        }
+    }
+}
+
+step "`doc.go` loses its full MIT license header, and the package comment is now the first line of the file. The pull request message does not name this removal. The `lint` target of the `Makefile` runs a license header check over the Go files, so confirm that the removal is intended." {
+    file "doc.go" {
+        comment "Permission is hereby granted, free of charge" => ""
+    }
+}
+
+step "The documents teach `dig.Container` and separate the container, which holds the registrations, from the object graph, which `Resolve` builds." {
+    step "The package comment uses \"container\" and \"registering\" for \"graph\" and \"injecting\", and its examples use `c`. Two new texts have language errors: \"Package dig is the dig - A dependency injection framework\" and \"I am an thing\"." {
+        file "doc.go" {
+            text "is the Dependency Injection Graph." => "is the dig - A dependency injection framework for Go."
+            text "of an object to the graph." => "of an object to the container."
+            text "Injecting an object" => "Registering an object"
+            text "resolutions within the graph." => "resolutions within the container."
+            text "g := dig.New()" => "c := dig.New()"
+            text "g.Register(&Fake{Name: \"I am an injected thing\"})" => "c.Register(&Fake{Name: \"I am an thing\"})"
+            text "g.Resolve(" => "c.Resolve("
+            text "illustrates injecting" => "illustrates registering"
+            text "to be present in the graph" => "to be present in the container."
+            text "g.Register(NewObject)" => "c.Register(NewObject)"
+            text "from the graph by type." => "from the container by building the object graph."
+            text "same type in the graph." => "same type in the container."
+        }
+    }
+    step "A new Status section in the package comment says that the package is in beta and that the API can change. The README already had this section." {
+        file "doc.go" {
+            text "Register and Resolve.\n//" => "Register and Resolve.\n//\n// Status\n//\n// BETA. Expect potential API changes.\n//"
+        }
+    }
+    step "The README gets the title \"dig - A dependency injection framework for Go\" and the same new words and examples. It also has the error \"I am an thing\"." {
+        file "README.md" changed {
+            replace "Dependency Injection Graph" => "dig - A dependency injection framework for Go"
+            replace "graph" => "container" after "a constructor of an object to the "
+            replace "Injecting" => "Registering"
+            replace "graph" => "container" after "for all resolutions within the "
+            replace "g := dig.New()\nerr := g.Register(&Fake{Name: \"I am an injected thing\"})" => "c := dig.New()\nerr := c.Register(&Fake{Name: \"I am an thing\"})"
+            replace "g.Resolve(&f1)" => "c.Resolve(&f1)"
+            replace "injecting" => "registering"
+            replace "graph\n" => "container.\n" after "to be present in the "
+            replace "g" => "c" before " := dig.New()\n\ntype Dep"
+            replace "g.Register(NewObject)" => "c.Register(NewObject)"
+            replace "graph by type" => "container by building the object graph"
+            replace "graph" => "container" after "objects of the same type in the "
+            replace "g" => "c" before " := dig.New()\n\nvar o"
+            replace "g.Resolve(&o)" => "c.Resolve(&o)"
+            replace "g.Resolve(&d)" => "c.Resolve(&d)"
+        }
+    }
+    step "The changelog announces the rename of `dig.Graph` to `dig.Container` under the unreleased version 0.2." {
+        file "CHANGELOG.md" changed {
+            insert "- Rename `dig.Graph` to `dig.Container`.\n" before "- Remove the package-level functions"
+        }
+    }
+}

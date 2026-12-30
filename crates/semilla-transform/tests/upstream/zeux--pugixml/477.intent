@@ -1,0 +1,284 @@
+step "Reads of a name, a value, or a number load each DOM field once and keep it in a local variable. This makes them cheaper in compact mode (`PUGIXML_COMPACT`), where a field is a packed offset and not a pointer. Each read there decodes the offset, or searches a hash table when the offset did not fit. Results and defaults stay the same in both modes, and the change adds no test." {
+    file "src/pugixml.cpp" {
+        step "The seven numeric and boolean `as_*` getters of `xml_attribute` read `value` once, where they read it twice before. A null handle and a null `value` still return `def`." {
+            rewrite { return (_attr && _attr->value) ? $convert(_attr->value) : def; } => {
+                if (!_attr) return def;
+                const char_t* value = _attr->value;
+                return value ? $convert(value) : def;
+            }
+        }
+        step "The same getters of `xml_text` read `value` of `d` once. `d` is the text node, or an element that holds its own value. When `d` is null, the result is still `def`." {
+            rewrite { return (d && d->value) ? $convert(d->value) : def; } => {
+                if (!d) return def;
+                const char_t* value = d->value;
+                return value ? $convert(value) : def;
+            }
+        }
+        step "Both `as_string` getters return the loaded pointer, or `def` when the handle or the value is null. The old `+ 0` turned the packed field into a raw pointer for the `?:` operator. The typed local variable now does this." {
+            replace { return (_attr && _attr->value) ? _attr->value + 0 : def; } => {
+                if (!_attr) return def;
+                const char_t* value = _attr->value;
+                return value ? value : def;
+            }
+            replace { return (d && d->value) ? d->value + 0 : def; } => {
+                if (!d) return def;
+                const char_t* value = d->value;
+                return value ? value : def;
+            }
+        }
+        step "`name()` of an attribute and of a node loads the name once. It still returns an empty string, not null, when the handle or the name is null." {
+            replace { return (_attr && _attr->name) ? _attr->name + 0 : PUGIXML_TEXT(""); } => {
+                if (!_attr) return PUGIXML_TEXT("");
+                const char_t* name = _attr->name;
+                return name ? name : PUGIXML_TEXT("");
+            }
+            replace { return (_root && _root->name) ? _root->name + 0 : PUGIXML_TEXT(""); } => {
+                if (!_root) return PUGIXML_TEXT("");
+                const char_t* name = _root->name;
+                return name ? name : PUGIXML_TEXT("");
+            }
+        }
+        step "`value()` of an attribute and of a node, and `xml_text::get()`, load the value once. They still return an empty string for a null handle or a null value." {
+            rewrite { return ($item && $item->value) ? $item->value + 0 : PUGIXML_TEXT(""); } => {
+                if (!$item) return PUGIXML_TEXT("");
+                const char_t* value = $item->value;
+                return value ? value : PUGIXML_TEXT("");
+            }
+        }
+    }
+}
+
+step "Searches through children, siblings, and attributes, and the walks in `path()`, load the name or the value of each visited item once. Before, the null check and each later use read the field again. The visit order and the first match stay the same. Look twice at `child_value()`: it now also reads the value of children that are not text." {
+    file "src/pugixml.cpp" {
+        step "Four lookups by name keep the name of the current item in `iname`: `child`, `attribute` without a hint, `next_sibling`, and `previous_sibling`. An item with a null name still never matches." {
+            rewrite { if (i->name && impl::strequal(name_, i->name)) $found:stmt } => {
+                {
+                    const char_t* iname = i->name;
+                    if (iname && impl::strequal(name_, iname))
+                        $found
+                }
+            }
+        }
+        step "Two more loops get the same edit around a larger body. One is the first loop of `attribute` with a hint, which searches from the hint to the end. The other is the loop over the children in `find_child_by_attribute` with a node name." {
+            rewrite { if (i->name && impl::strequal(name_, i->name)) { $..found } } => {
+                {
+                    const char_t* iname = i->name;
+                    if (iname && impl::strequal(name_, iname))
+                    {
+                        $..found
+                    }
+                }
+            }
+        }
+        step "The second loop of `attribute` with a hint starts again at the first attribute and stops at the hint. It keeps the name in `jname`. The update of the hint after a match does not change." {
+            replace { if (j->name && impl::strequal(name_, j->name)) { $..found } } => {
+                {
+                    const char_t* jname = j->name;
+                    if (jname && impl::strequal(name_, jname))
+                    {
+                        $..found
+                    }
+                }
+            }
+        }
+        step "Both `find_child_by_attribute` overloads load the attribute name once. They load the attribute value once too, and still only after the name matches. A null value still compares as an empty string." {
+            rewrite { if (a->name && impl::strequal(attr_name, a->name) && impl::strequal(attr_value, a->value ? a->value + 0 : PUGIXML_TEXT(""))) $found:stmt } => {
+                {
+                    const char_t* aname = a->name;
+                    if (aname && impl::strequal(attr_name, aname))
+                    {
+                        const char_t* avalue = a->value;
+                        if (impl::strequal(attr_value, avalue ? avalue : PUGIXML_TEXT("")))
+                            $found
+                    }
+                }
+            }
+        }
+        step "`child_value()` loads the value of each child before it checks that the child is a text node. Before, it read the value only for text nodes. The result is the same, but in compact mode a child with a value that is not text, such as a comment, now costs one decode. The check of the node's own value above this loop still reads the field twice." {
+            replace { if (impl::is_text_node(i) && i->value) return i->value; } => {
+                {
+                    const char_t* ivalue = i->value;
+                    if (impl::is_text_node(i) && ivalue)
+                        return ivalue;
+                }
+            }
+        }
+        step "`path()` walks from the node to the root two times: first to measure the names, then to copy them. The first walk loads each name once instead of twice. The second walk loads it once instead of three times." {
+            replace { offset += (i != _root); } => {
+                const char_t* iname = i->name;
+                offset += (i != _root);
+            }
+            replace { i->name ? impl::strlength(i->name) : 0 } => { iname ? impl::strlength(iname) : 0 }
+            replace { if (j->name) { $..copy } } => {
+                const char_t* jname = j->name;
+                if (jname)
+                {
+                    $..copy
+                }
+            }
+            replace { impl::strlength(j->name) } => { impl::strlength(jname) }
+            replace { memcpy(&result[offset], j->name, …) } => { memcpy(&result[offset], jname, …) }
+        }
+        step "`first_element_by_path` loads the name of each child once before it compares the name with the path segment." {
+            replace { if (j->name && impl::strequalrange(j->name, $..range)) { $..descend } } => {
+                const char_t* jname = j->name;
+                if (jname && impl::strequalrange(jname, $..range))
+                {
+                    $..descend
+                }
+            }
+        }
+    }
+}
+
+step "Seven getters for neighbors, first items, and last items return early for a null handle. Those that read one link twice now read it once. An absent neighbor or item still gives an empty handle." {
+    file "src/pugixml.cpp" {
+        step "`previous_attribute()` and `previous_sibling()` load the backward link into `prev`. This link is circular: on the first item it points to the last one. `prev->next_*` is null only in that case, and the result is then empty." {
+            replace { return _attr && _attr->prev_attribute_c->next_attribute ? xml_attribute(_attr->prev_attribute_c) : xml_attribute(); } => {
+                if (!_attr) return xml_attribute();
+                xml_attribute_struct* prev = _attr->prev_attribute_c;
+                return prev->next_attribute ? xml_attribute(prev) : xml_attribute();
+            }
+            replace {
+                if (_root->prev_sibling_c->next_sibling) return xml_node(_root->prev_sibling_c);
+                else return xml_node();
+            } => {
+                xml_node_struct* prev = _root->prev_sibling_c;
+                return prev->next_sibling ? xml_node(prev) : xml_node();
+            }
+        }
+        step "`last_attribute()` and `last_child()` load the first item into `first` and follow its circular backward link to the last item. An empty list still gives an empty handle." {
+            replace { return _root && _root->first_attribute ? xml_attribute(_root->first_attribute->prev_attribute_c) : xml_attribute(); } => {
+                if (!_root) return xml_attribute();
+                xml_attribute_struct* first = _root->first_attribute;
+                return first ? xml_attribute(first->prev_attribute_c) : xml_attribute();
+            }
+            replace { return _root && _root->first_child ? xml_node(_root->first_child->prev_sibling_c) : xml_node(); } => {
+                if (!_root) return xml_node();
+                xml_node_struct* first = _root->first_child;
+                return first ? xml_node(first->prev_sibling_c) : xml_node();
+            }
+        }
+        step "`next_attribute()`, `first_attribute()`, and `first_child()` only change their form, from `?:` to an early return. They already read the link once." {
+            replace { return _attr ? $handle : xml_attribute(); } => {
+                if (!_attr) return xml_attribute();
+                return $handle;
+            }
+            replace { return _root ? $handle : xml_attribute(); } => {
+                if (!_root) return xml_attribute();
+                return $handle;
+            }
+            in fn xml_node::first_child {
+                replace { return _root ? $handle : xml_node(); } => {
+                    if (!_root) return xml_node();
+                    return $handle;
+                }
+            }
+        }
+    }
+}
+
+step "The internal functions that remove a node or an attribute, or insert one before or after a given one, load the old neighbor links before they write any sibling link. Before, they read these links again between the writes. Look twice here, because a wrong saved link would corrupt the tree. The resulting lists are the same, because no write in between changes a saved link to a different value." {
+    file "src/pugixml.cpp" {
+        step "An insert after an item saves its forward link in `next`. When `next` is null, the new item is the last one, and the first item's backward link must point to it." {
+            in fn insert_node_after {
+                replace {
+                    if (node->next_sibling) node->next_sibling->prev_sibling_c = child;
+                    else $last:stmt
+                    child->next_sibling = node->next_sibling;
+                } => {
+                    xml_node_struct* next = node->next_sibling;
+                    if (next)
+                        next->prev_sibling_c = child;
+                    else
+                        $last
+                    child->next_sibling = next;
+                }
+            }
+            in fn insert_attribute_after {
+                replace {
+                    if (place->next_attribute) place->next_attribute->prev_attribute_c = attr;
+                    else $last:stmt
+                    attr->next_attribute = place->next_attribute;
+                } => {
+                    xml_attribute_struct* next = place->next_attribute;
+                    if (next)
+                        next->prev_attribute_c = attr;
+                    else
+                        $last
+                    attr->next_attribute = next;
+                }
+            }
+        }
+        step "An insert before an item saves its backward link in `prev`. When the forward link of `prev` is null, the item was the first one, and the new item becomes the first." {
+            in fn insert_node_before {
+                replace {
+                    if (node->prev_sibling_c->next_sibling) node->prev_sibling_c->next_sibling = child;
+                    else $first:stmt
+                    child->prev_sibling_c = node->prev_sibling_c;
+                } => {
+                    xml_node_struct* prev = node->prev_sibling_c;
+                    if (prev->next_sibling)
+                        prev->next_sibling = child;
+                    else
+                        $first
+                    child->prev_sibling_c = prev;
+                }
+            }
+            in fn insert_attribute_before {
+                replace {
+                    if (place->prev_attribute_c->next_attribute) place->prev_attribute_c->next_attribute = attr;
+                    else $first:stmt
+                    attr->prev_attribute_c = place->prev_attribute_c;
+                } => {
+                    xml_attribute_struct* prev = place->prev_attribute_c;
+                    if (prev->next_attribute)
+                        prev->next_attribute = attr;
+                    else
+                        $first
+                    attr->prev_attribute_c = prev;
+                }
+            }
+        }
+        step "A removal saves both links and then joins the two neighbors. For an only item, `prev` is the item itself and `next` is null. The first `else` then writes the item's own backward link with the value it already has. The second `else` makes the list empty." {
+            in fn remove_node {
+                replace {
+                    if (node->next_sibling) node->next_sibling->prev_sibling_c = node->prev_sibling_c;
+                    else parent->first_child->prev_sibling_c = node->prev_sibling_c;
+                    if (node->prev_sibling_c->next_sibling) node->prev_sibling_c->next_sibling = node->next_sibling;
+                    else parent->first_child = node->next_sibling;
+                } => {
+                    xml_node_struct* next = node->next_sibling;
+                    xml_node_struct* prev = node->prev_sibling_c;
+                    if (next)
+                        next->prev_sibling_c = prev;
+                    else
+                        parent->first_child->prev_sibling_c = prev;
+                    if (prev->next_sibling)
+                        prev->next_sibling = next;
+                    else
+                        parent->first_child = next;
+                }
+            }
+            in fn remove_attribute {
+                replace {
+                    if (attr->next_attribute) attr->next_attribute->prev_attribute_c = attr->prev_attribute_c;
+                    else node->first_attribute->prev_attribute_c = attr->prev_attribute_c;
+                    if (attr->prev_attribute_c->next_attribute) attr->prev_attribute_c->next_attribute = attr->next_attribute;
+                    else node->first_attribute = attr->next_attribute;
+                } => {
+                    xml_attribute_struct* next = attr->next_attribute;
+                    xml_attribute_struct* prev = attr->prev_attribute_c;
+                    if (next)
+                        next->prev_attribute_c = prev;
+                    else
+                        node->first_attribute->prev_attribute_c = prev;
+                    if (prev->next_attribute)
+                        prev->next_attribute = next;
+                    else
+                        node->first_attribute = next;
+                }
+            }
+        }
+    }
+}

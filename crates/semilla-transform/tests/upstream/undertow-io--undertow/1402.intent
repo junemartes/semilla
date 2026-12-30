@@ -1,0 +1,41 @@
+step "The new option `SSL_SNI_HOSTNAME` sets the server name (SNI) that a TLS client of Undertow sends in the handshake. A caller that connects by IP can now name the correct host. The default also changes: without the option, a new connection to an IP address no longer sets a server name." {
+    step "`SSL_SNI_HOSTNAME` is a `String` option with no default value. Its documentation promises the URL host name when the option is not set. `wrapExistingConnection` with a URI, which starts TLS on an open connection, does not always keep this promise. Its fallback is the host name of the connection peer." {
+        file "core/src/main/java/io/undertow/UndertowOptions.java" {
+            add field SSL_SNI_HOSTNAME
+        }
+    }
+    step "The choice of the name moves from `handleEvent`, which runs when a new client connection opens, to `setSNIHostName`. The option wins, for a host name and for an IP address. Without it, the method uses the host string of the destination only if that string is not the IP address in text form. If neither gives a name, the method does not touch the server names." {
+        file "core/src/main/java/io/undertow/protocols/ssl/UndertowXnioSsl.java" {
+            in fn handleEvent in class StreamConnectionChannelListener {
+                move {
+                    InetAddress address = destination.getAddress();
+                    …
+                    params.setServerNames(Collections.singletonList(new SNIHostName(hostnameValue)));
+                } => {
+                    setSNIHostName(destination, optionMap, params);
+                } to fn setSNIHostName {
+                    remove { InetAddress address = destination.getAddress(); }
+                    replace { destination.getHostString() } => { optionMap.get(UndertowOptions.SSL_SNI_HOSTNAME) }
+                    step "Before, an IPv4 address went out as the server name. An IPv6 address caused a reverse lookup, and the connection failed when the lookup gave no name. Now neither address is used as a name, and this code does no reverse lookup." {
+                        replace { address instanceof Inet6Address && hostnameValue.contains(":") } => { hostnameValue == null && destination != null && !destination.getHostString().equals(destination.getAddress().getHostAddress()) }
+                        replace { address.getHostName() } => { destination.getHostString() }
+                        comment "WFLY-13748 get hostname" => "// just add the SNIHostName if it's a hostname, SNI cannot be an IP address"
+                    }
+                    wrap { params.setServerNames(…); } => { if (hostnameValue != null) { … } }
+                }
+            }
+            remove { import java.net.Inet6Address; }
+            remove { import java.net.InetAddress; }
+        }
+    }
+}
+
+step "`wrapExistingConnection` with a URI, which starts TLS on an open connection, now takes the fallback name from the connection peer instead of the URI. Look twice: `WebSocketClient` calls it for a `wss` URI after an HTTP proxy opened the tunnel, so the peer is the proxy and not the target. The code runs only if the engine has no server name yet; otherwise the new option has no effect here. No new test covers this path." {
+    file "core/src/main/java/io/undertow/protocols/ssl/UndertowXnioSsl.java" {
+        replace { sslParameters.setServerNames(Collections.singletonList(new SNIHostName(destinationURI.getHost()))); } => { setSNIHostName(connection.getPeerAddress(InetSocketAddress.class), optionMap, sslParameters); }
+    }
+}
+
+step "`HttpClientSNITestCase` starts an HTTPS server that answers with the server names it received, and connects to it with `UndertowClient`. A host name in the URL arrives as the server name. An IP address gives an empty answer. With the option set, the server receives the option value, both for an IP address and for a different host name. All four tests are skipped when the server address does not resolve to a host name." {
+    add file "core/src/test/java/io/undertow/client/http/HttpClientSNITestCase.java" unlike { import java . net . Inet6Address }: "the test uses the type to put an IPv6 address in brackets" unlike { import java . net . InetAddress }: "the test resolves the server address itself"
+}

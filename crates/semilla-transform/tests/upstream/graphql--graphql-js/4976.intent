@@ -1,0 +1,46 @@
+step "`print` now builds its text with `reduce`, a new internal bottom-up AST walk, and no longer with the general `visit`. The purpose is speed: the message reports 15% to 59% more throughput than the parent commit. The text for a valid AST stays the same. Look twice at malformed input: `print` threw a `TypeError` for a `null` entry in a child list, and now it omits the entry." {
+    step "`print` passes its callback table to `reduce`. The depth option and the final `render` call stay the same." {
+        file "src/language/printer.ts" {
+            replace { import type { ASTReducer } from './visitor.ts'; } => { import type { ASTReducer } from './reducer.ts'; }
+            replace { import { visit } from './visitor.ts'; } => { import { reduce } from './reducer.ts'; }
+            in fn print {
+                replace { visit(ast, printDocASTReducer) } => { reduce(ast, printDocASTReducer) }
+            }
+        }
+    }
+    step "`Required` makes the table complete for the compiler: a node kind with no print callback is now a type error. It also selects the overload of `reduce` whose result is never `undefined`." {
+        file "src/language/printer.ts" {
+            replace { ASTReducer<PrintBuffer> } => { Required<ASTReducer<PrintBuffer>> }
+        }
+    }
+    step "Each entry of the table is now the callback itself, not an object with a `leave` callback. `reduce` has no enter phase, so the wrapper has no use. The parameters and the body of each callback stay the same." {
+        file "src/language/printer.ts" {
+            rewrite { $kind: { leave: $callback } } => { $kind: $callback }
+            replace { OperationDefinition: { leave(node) { $..body } } } => { OperationDefinition(node) { $..body } }
+            replace { Field: { leave({ $..fields }) { $..body } } } => { Field({ $..fields }) { $..body } }
+        }
+    }
+}
+
+step "The new internal module `reducer.ts` turns an AST into one value, from the leaves to the root. A callback gets its node with each child already replaced by the result for that child. Unlike `visit`, it gives no special meaning to a returned `false`, `null`, `undefined`, or `BREAK` (the stop signal of `visit`): each one is a normal result. The public `visit` and its own `ASTReducer` type do not change." {
+    step "`ASTReducer` here maps a node kind to one plain callback, while the type of the same name in `visitor.ts` maps it to `enter` and `leave`. A `Frame` holds one open node or list, its position, and the results so far. The overloads return `R` for a complete reducer and `R | undefined` for a partial one, because a kind with no callback gives `undefined`." {
+        add file "src/language/reducer.ts"
+    }
+    step "`ReducedField` gives the type of a node field after the reduction: `R` for a child node, a list of `R` for a list of nodes, and the old type for other data. It is an exact copy of the private type in `visitor.ts`, so the two must stay in step by hand." {
+        copy type ReducedField in file "src/language/visitor.ts" to ReducedField in file "src/language/reducer.ts"
+    }
+    step "`reduce` walks with its own stack, so a deep AST cannot overflow the call stack. It writes results into new arrays and shallow copies, so the input stays unchanged. A value with a missing or unknown `kind` throws `Invalid AST Node`, as in `visit`. A `null` or `undefined` field keeps its value, but such an entry in a list is dropped, and no test covers that drop." {
+        file "src/language/reducer.ts" { add fn reduce }
+    }
+}
+
+step "The tests fix the contract of `reduce` and check that `print` accepts frozen input." {
+    step "The new file proves the order (children first), an unchanged input, and the `Invalid AST Node` error for `null`, a missing kind, and unknown kinds such as `constructor`. A type with 10,000 nested lists reduces without a stack overflow. A missing callback gives `undefined`. `false`, `null`, `undefined`, `BREAK`, an array, and an AST node each stay as the result when a callback returns them." {
+        add file "src/language/__tests__/reducer-test.ts"
+    }
+    step "A selection set that holds one frozen field object two times prints the field two times. The test checks the indented form and the one-line form with `maxIndentDepth: 0`." {
+        file "src/language/__tests__/printer-test.ts" {
+            add { it('prints shared frozen nodes without modifying them', …) }
+        }
+    }
+}

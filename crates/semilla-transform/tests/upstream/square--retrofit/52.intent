@@ -1,0 +1,197 @@
+step "The tests of the `android` and `io` modules run again. Their classes are plain JUnit 4 classes, but no method had `@Test`, so JUnit found no test in them. Each `test…` method now has the annotation. No production code changes." {
+    step "`ShakeDetectorTest` runs its three tests of the shake detection: the initial state, the slow sample rate of the LG Ally, and `clear`." {
+        file "android/src/test/java/retrofit/android/ShakeDetectorTest.java" {
+            add { import org.junit.Test; }
+            add { @Test }
+        }
+    }
+    step "The five test classes of `io` run. They cover file deletion, the file-backed queue `QueueFile`, the classes `TypedByteArray` and `TypedFile`, and the null check `Objects.nonNull`." {
+        file "io/src/test/java/retrofit/io/FilesTest.java", "io/src/test/java/retrofit/io/QueueFileTest.java", "io/src/test/java/retrofit/io/TypedByteArrayTest.java", "io/src/test/java/retrofit/io/TypedFileTest.java", "io/src/test/java/retrofit/io/internal/ObjectsTest.java" {
+            add { import org.junit.Test; }
+            add { @Test }
+        }
+    }
+    step "`setUp` and `tearDown` of `QueueFileTest` become public. JUnit 4 rejects a `@Before` or `@After` method that is not public, so the class could not run with `protected`." {
+        file "io/src/test/java/retrofit/io/QueueFileTest.java" {
+            in fn setUp { replace { protected } => { public } }
+            in fn tearDown { replace { protected } => { public } }
+        }
+    }
+}
+
+step "The three test classes of `http` change from JUnit 3 to JUnit 4. They no longer extend `TestCase`, so a method runs only when it has `@Test`. Look twice at `HttpRequestBuilderTest.testRegex`: it ran before, but it gets no `@Test` and silently stops running." {
+    step "`HttpRequestBuilderTest` loses the `TestCase` base class, and seven of its eight tests get `@Test`. `testRegex` is the one without it. It is the only direct test of `getPathParameters`, which finds the `{name}` parts of a path." {
+        file "http/src/test/java/retrofit/http/HttpRequestBuilderTest.java" {
+            remove { import junit.framework.TestCase; }
+            add { import org.junit.Test; }
+            remove { extends TestCase }
+            add { @Test }
+        }
+    }
+    step "`RestAdapterTest` loses the base class, and all its tests get `@Test`. `setUp` drops `@Override` because no parent method exists now. Its `@Before` annotation makes JUnit 4 call it before each test." {
+        file "http/src/test/java/retrofit/http/RestAdapterTest.java" {
+            remove { import junit.framework.TestCase; }
+            add { import org.junit.Test; }
+            remove { extends TestCase }
+            replace { @Override @Before } => { @Before }
+            rewrite { @SuppressWarnings("unchecked") public void $test() throws IOException { $..body } } => { @SuppressWarnings("unchecked") @Test public void $test() throws IOException { $..body } }
+        }
+    }
+    step "`FetcherTest` loses the base class, and its one test gets `@Test`. The mock HTTP client in this file still uses `junit.framework.Assert` for two checks." {
+        file "http/src/test/java/retrofit/http/FetcherTest.java" {
+            remove { import junit.framework.TestCase; }
+            add { import org.junit.Test; }
+            remove { extends TestCase }
+            add { @Test }
+        }
+    }
+}
+
+step "The tests state their checks with FEST, a library of fluent assertions: `assertThat(actual).isEqualTo(expected)`. The expected values stay the same. Two things differ: `QueueFileTest` now compares byte arrays by content, and most custom failure messages are lost." {
+    step "`QueueFileTest` compares the byte arrays from the queue by content. JUnit `assertEquals` compares two `byte[]` by identity, so these checks would fail on the new array that `peek` returns. The checks of sizes, lengths, and single bytes keep their meaning. `fail` still comes from JUnit." {
+        file "io/src/test/java/retrofit/io/QueueFileTest.java" {
+            replace { import static org.junit.Assert.assertEquals; } => { import static org.fest.assertions.Assertions.assertThat; }
+            rewrite { assertEquals($expected, $actual) } => { assertThat($actual).isEqualTo($expected) } where $expected != { length }
+            rewrite { assertEquals(length, $expected) } => { assertThat(length).isEqualTo($expected) }
+        }
+    }
+    step "The two block checks of `QueueFileTest` call `as(…)` after `isEqualTo(…)`. A failed `isEqualTo` throws first, so the text with the block number and the byte index never appears." {
+        file "io/src/test/java/retrofit/io/QueueFileTest.java" {
+            replace { assertEquals($message, (byte) $block, $actual) } => { assertThat($actual).isEqualTo((byte) $block).as($message) }
+            replace { assertEquals("Block " + (expectedBlockNumber) + " corrupted at byte index " + i, expectedBlockNumber, value[i]) } => { assertThat(value[i]).isEqualTo(expectedBlockNumber).as("Block " + expectedBlockNumber + " corrupted at byte index " + i) }
+        }
+    }
+    step "`ShakeDetectorTest` drops the message \"shaking\" from its checks of `isShaking`. `assertContent`, the helper that compares the samples of the queue, also calls `as(…)` too late. Its list of samples and its sample index do not appear in a failure." {
+        file "android/src/test/java/retrofit/android/ShakeDetectorTest.java" {
+            remove { import static org.junit.Assert.assertEquals; }
+            remove { import static org.junit.Assert.assertFalse; }
+            replace { import static org.junit.Assert.assertTrue; } => { import static org.fest.assertions.Assertions.assertThat; }
+            rewrite { assertFalse("shaking", $actual) } => { assertThat($actual).isFalse() }
+            rewrite { assertTrue("shaking", $actual) } => { assertThat($actual).isTrue() }
+            rewrite { assertEquals($message, $expected, $actual) } => { assertThat($actual).isEqualTo($expected).as($message) }
+        }
+    }
+    step "`FilesTest` checks the same results of `Files.delete`. Its one message stands before `isTrue()`, so a failure still shows it. `fail` now comes from FEST." {
+        file "io/src/test/java/retrofit/io/FilesTest.java" {
+            remove { import static org.junit.Assert.assertFalse; }
+            replace { import static org.junit.Assert.assertTrue; } => { import static org.fest.assertions.Assertions.assertThat; }
+            replace { import static org.junit.Assert.fail; } => { import static org.fest.assertions.Fail.fail; }
+            rewrite { assertTrue($actual) } => { assertThat($actual).isTrue() }
+            rewrite { assertFalse($actual) } => { assertThat($actual).isFalse() }
+            replace { assertTrue("unable to delete temporary file", $actual) } => { assertThat($actual).as("unable to delete temporary file").isTrue() }
+        }
+    }
+    step "`TypedByteArrayTest` and `TypedFileTest` compare the objects and their hash codes with `isEqualTo` and `isNotEqualTo`. The short messages, such as \"hash code\" and \"file length\", are gone. The checks of the text and the length of a `TypedFile` expect the same values as before." {
+        file "io/src/test/java/retrofit/io/TypedByteArrayTest.java" {
+            replace { import static org.junit.Assert.assertEquals; } => { import static org.fest.assertions.Assertions.assertThat; }
+            remove { import static org.junit.Assert.assertFalse; }
+            replace { assertEquals("equals", a1, a2) } => { assertThat(a1).isEqualTo(a2) }
+            replace { assertEquals("hashCode", $a, $b) } => { assertThat($a).isEqualTo($b) }
+            replace { assertFalse("equals", a1.equals(b)) } => { assertThat(a1).isNotEqualTo(b) }
+            replace { assertFalse("hashCode", $a == $b) } => { assertThat($a).isNotEqualTo($b) }
+        }
+        file "io/src/test/java/retrofit/io/TypedFileTest.java" {
+            replace { import static org.junit.Assert.assertEquals; } => { import static org.fest.assertions.Assertions.assertThat; }
+            remove { import static org.junit.Assert.assertFalse; }
+            replace { assertFalse("equals", a.equals(b)) } => { assertThat(a).isNotEqualTo(b) }
+            replace { assertFalse("hash code", $a == $b) } => { assertThat($a).isNotEqualTo($b) }
+            replace { assertEquals(a1, a2) } => { assertThat(a1).isEqualTo(a2) }
+            replace { assertEquals("hash code", $a, $b) } => { assertThat($a).isEqualTo($b) }
+            replace { assertEquals($path + " (PNG)", $actual) } => { assertThat($actual).isEqualTo($path + " (PNG)") }
+            replace { assertEquals("length", 0, $actual) } => { assertThat($actual).isZero() }
+            replace { assertEquals("file length", $expected, $actual) } => { assertThat($actual).isEqualTo($expected) }
+            replace { assertEquals("typed file length", $expected, $actual) } => { assertThat($actual).isEqualTo($expected) }
+        }
+    }
+    step "`ObjectsTest` puts the text \"fail\" in the variable `message`. The test passes it to `nonNull` and expects it as the message of the `NullPointerException`." {
+        file "io/src/test/java/retrofit/io/internal/ObjectsTest.java" {
+            replace { import static org.junit.Assert.assertEquals; } => { import static org.fest.assertions.Assertions.assertThat; }
+            replace { import static org.junit.Assert.fail; } => { import static org.fest.assertions.Fail.fail; }
+            add { String message = "fail"; }
+            replace { Objects.nonNull(null, "fail") } => { Objects.nonNull(null, message) }
+            replace { assertEquals("fail", $actual) } => { assertThat($actual).isEqualTo(message) }
+        }
+    }
+    step "`HttpRequestBuilderTest` checks the request type with `isInstanceOf`, and the URI and the body with `isEqualTo`. The helper `expectParams` checks path parameters with FEST too, but only `testRegex` calls it. `fail` came from `TestCase` and now comes from FEST." {
+        file "http/src/test/java/retrofit/http/HttpRequestBuilderTest.java" {
+            add { import static org.fest.assertions.Assertions.assertThat; }
+            add { import static org.fest.assertions.Fail.fail; }
+            rewrite { assertEquals($expected, $actual) } => { assertThat($actual).isEqualTo($expected) }
+            replace { assertTrue(calculated.contains(val)) } => { assertThat(calculated).contains(val) }
+            rewrite { assertTrue(request instanceof $type) } => { assertThat(request).isInstanceOf($type.class) }
+        }
+    }
+    step "`RestAdapterTest` compares the URI of each request with the expected one. The message \"uri should match expectations\" is gone." {
+        file "http/src/test/java/retrofit/http/RestAdapterTest.java" {
+            add { import static org.fest.assertions.Assertions.assertThat; }
+            replace { assertEquals("uri should match expectations", expectedUri, $actual) } => { assertThat($actual).isEqualTo(expectedUri) }
+        }
+    }
+    step "`FetcherTest` compares the fetched bytes directly with `{ 1, 2, 3 }`. The local variable `output` and the handwritten message go away. The checks of the call counts keep their limits." {
+        file "http/src/test/java/retrofit/http/FetcherTest.java" {
+            add { import static org.fest.assertions.Assertions.assertThat; }
+            in fn testSuccessfulFetch {
+                rewrite { assertEquals(1, $actual) } => { assertThat($actual).isEqualTo(1) }
+                replace { assertTrue(uiThread.calls > 1) } => { assertThat(uiThread.calls).isGreaterThan(1) }
+                remove { byte[] output = sink.toArray(); }
+                replace { assertTrue("Expected {1, 2, 3}. Got " + Arrays.toString(output), Arrays.equals($expected, output)) } => { assertThat(sink.toArray()).isEqualTo($expected) }
+            }
+        }
+    }
+}
+
+step "The build gets the library `fest-assert` 1.4 for the tests." {
+    step "The parent `pom.xml` sets the version once in `fest.version`. Its managed dependency sets no scope, so each module must set `test` itself." {
+        file "pom.xml" changed {
+            insert "        <fest.version>1.4</fest.version>\n" after "<junit.version>4.10</junit.version>\n"
+            insert "            <dependency>\n                <groupId>org.easytesting</groupId>\n                <artifactId>fest-assert</artifactId>\n                <version>${fest.version}</version>\n            </dependency>\n" after "<version>${junit.version}</version>\n            </dependency>\n"
+        }
+    }
+    step "`android`, `http`, and `io` declare the library with the scope `test`, so it does not reach the users of the published artifacts." {
+        files under "android" ending "pom.xml" changed "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n" => "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n        <dependency>\n            <groupId>org.easytesting</groupId>\n            <artifactId>fest-assert</artifactId>\n            <scope>test</scope>\n        </dependency>\n"
+        files under "http" ending "pom.xml" changed "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n" => "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n        <dependency>\n            <groupId>org.easytesting</groupId>\n            <artifactId>fest-assert</artifactId>\n            <scope>test</scope>\n        </dependency>\n"
+        files under "io" ending "pom.xml" changed "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n" => "            <artifactId>junit</artifactId>\n            <scope>test</scope>\n        </dependency>\n        <dependency>\n            <groupId>org.easytesting</groupId>\n            <artifactId>fest-assert</artifactId>\n            <scope>test</scope>\n        </dependency>\n"
+    }
+}
+
+step "Small cleanups in the tests change no behavior." {
+    step "The three tests that expect an `IllegalArgumentException` name the caught exception `expected`. The name replaces the comment \"Expected\" in the empty `catch` blocks." {
+        file "http/src/test/java/retrofit/http/HttpRequestBuilderTest.java" {
+            rename local e => expected
+            comment "Expected" => ""
+        }
+    }
+    step "The imports of `HttpRequestBuilderTest` and `RestAdapterTest` get a new order: libraries first, then `javax`, then `java`." {
+        file "http/src/test/java/retrofit/http/HttpRequestBuilderTest.java" {
+            move { import org.apache.http.HttpMessage; … import org.apache.http.client.methods.HttpUriRequest; } to after { import com.google.gson.Gson; }
+            move { import javax.inject.Named; } to before { import java.io.ByteArrayOutputStream; }
+        }
+        file "http/src/test/java/retrofit/http/RestAdapterTest.java" {
+            move { import java.io.IOException; … import java.util.concurrent.Executor; } to after { import javax.inject.Provider; }
+            move { import org.apache.http.HttpMessage; … import org.junit.Before; } to after { import com.google.gson.Gson; }
+        }
+    }
+    step "`FetcherTest` names each EasyMock method that it imports. The wildcard import goes away." {
+        file "http/src/test/java/retrofit/http/FetcherTest.java" {
+            replace { import static org.easymock.EasyMock.*; } => {
+                import static org.easymock.EasyMock.anyInt;
+                import static org.easymock.EasyMock.createMock;
+                import static org.easymock.EasyMock.expect;
+                import static org.easymock.EasyMock.expectLastCall;
+                import static org.easymock.EasyMock.replay;
+                import static org.easymock.EasyMock.verify;
+            }
+        }
+    }
+    step "The empty comment after the static field `N` in `QueueFileTest` goes away. The value stays 254." {
+        file "io/src/test/java/retrofit/io/QueueFileTest.java" {
+            replace {
+                private static int N = $size; //
+                private static byte[][] values = $values;
+            } => {
+                private static int N = $size;
+                private static byte[][] values = $values;
+            }
+        }
+    }
+}

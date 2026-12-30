@@ -1,0 +1,169 @@
+step "`@JsonFormat` can now choose the unit of a numeric timestamp for one property or type, with the feature `READ_DATE_TIMESTAMPS_AS_NANOSECONDS`. Before, only the `DeserializationFeature` of the same name on the mapper decided this, and the annotation had no effect. The five deserializers for the types below ask the annotation first. Without the feature in the annotation, the mapper setting still decides." {
+    step "For `Instant`, `OffsetDateTime` and `ZonedDateTime`, an integer is seconds when the feature is on and milliseconds when it is off. A quoted integer follows the same rule when the property has no custom pattern. Decimal numbers do not use the feature." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserializer.java" {
+            add fn shouldReadTimestampsAsNanoseconds
+            in fn _fromLong {
+                replace { context.isEnabled(DeserializationFeature.READ_DATE_TIMESTAMPS_AS_NANOSECONDS) } => { shouldReadTimestampsAsNanoseconds(context) }
+            }
+        }
+    }
+    step "For `Duration`, an integer is also seconds when the feature is on and milliseconds when it is off. A unit in `pattern` still wins over both the annotation feature and the mapper feature." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserializer.java" {
+            add fn shouldReadTimestampsAsNanoseconds
+            in fn _fromTimestamp {
+                replace { ctxt.isEnabled(DeserializationFeature.READ_DATE_TIMESTAMPS_AS_NANOSECONDS) } => { shouldReadTimestampsAsNanoseconds(ctxt) }
+            }
+        }
+    }
+    step "`LocalDateTime`, `LocalTime` and `OffsetTime` read arrays, and the feature applies to the element after the seconds. With the feature off, a value below 1000 is milliseconds. A value of 1000 or more is always nanoseconds, also when the annotation turns the feature off." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserializer.java" {
+            add fn shouldReadTimestampsAsNanoseconds
+            in fn deserialize {
+                rewrite { context.isEnabled(DeserializationFeature.READ_DATE_TIMESTAMPS_AS_NANOSECONDS) } => { shouldReadTimestampsAsNanoseconds(context) }
+            }
+        }
+    }
+}
+
+step "Each deserializer takes the feature from the format settings of the property or type when Jackson adapts it to that property. This also changes strict mode for `Instant` types and the extension points of `DurationDeserializer`. No test covers these two side effects." {
+    step "When the annotation changes the time zone feature or the timestamp feature, `InstantDeserializer` makes a copy that carries both and keeps the leniency. Before, an `ADJUST_DATES_TO_CONTEXT_TIME_ZONE` override made a copy that was always lenient. With `lenient = FALSE`, that override and no pattern, the copy now stays strict, so an empty string can fail instead of giving null. A custom pattern still resets the copy to lenient, because `withDateFormat` drops the setting." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserializer.java" {
+            in fn _withFormatOverrides {
+                replace { Boolean B = $feature; } => { Boolean adjustToContextTZOverride = $feature; }
+                add { Boolean readTimestampsAsNanosOverride = …; } after { Boolean B = …; }
+                replace { !Objects.equals(B, deser._adjustToContextTZOverride) } => { !Objects.equals(adjustToContextTZOverride, deser._adjustToContextTZOverride) || !Objects.equals(readTimestampsAsNanosOverride, deser._readTimestampsAsNanosOverride) }
+                replace { new InstantDeserializer<T>(deser, B) } => { new InstantDeserializer<>(deser, deser._isLenient, deser._formatter, deser._shape, adjustToContextTZOverride, readTimestampsAsNanosOverride) }
+            }
+        }
+    }
+    step "`DurationDeserializer.createContextual` collects the leniency, the unit and the timestamp feature, and makes at most one copy. It returns `this` when none of them differs. It no longer calls `withLeniency` or `withConverter`, so a subclass that overrides these methods loses that hook. An unknown `pattern` still reports a bad definition." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserializer.java" {
+            add { import java.util.Objects; }
+            in fn createContextual {
+                add { boolean leniency = _isLenient; }
+                add { DurationUnitConverter unitConverter = _durationUnitConverter; }
+                add { Boolean timestampsAsNanosOverride = _readTimestampsAsNanosOverride; }
+                replace { Boolean leniency = $value; if (leniency != null) { deser = deser.withLeniency(leniency); } } => { leniency = $value; }
+                replace { DurationUnitConverter p = DurationUnitConverter.from(pattern); } => { unitConverter = DurationUnitConverter.from(pattern); }
+                replace { p == null } => { unitConverter == null }
+                remove { deser = deser.withConverter(p); }
+                add { timestampsAsNanosOverride = format.getFeature(…); } after { if (format.hasPattern()) { … } }
+                add { if (leniency != _isLenient || …) { … } }
+            }
+        }
+    }
+    step "The deserializers for `LocalDateTime`, `LocalTime` and `OffsetTime` now override `_withFormatOverrides`, the hook of the base class for format settings. They apply the inherited settings first, and make a second copy only when the feature differs from the current value. That copy is always the library class, so a subclass must override this method to keep its own type." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserializer.java" {
+            add { import java.util.Objects; }
+            add fn _withFormatOverrides unlike fn _withFormatOverrides: "a new override of the same hook in a different class; it handles only the new feature and builds its own type"
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserializer.java" {
+            add { import com.fasterxml.jackson.databind.BeanProperty; }
+        }
+    }
+}
+
+step "The deserializers store the annotation value in the new protected field `_readTimestampsAsNanosOverride`. Null means that the annotation does not set the feature. The existing constructors keep their signatures." {
+    step "The field starts as null in a new deserializer. The existing copy constructors take it from the base, so a change of leniency does not lose it." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserializer.java" {
+            add field _readTimestampsAsNanosOverride
+            replace { _adjustToContextTZOverride = null; } => { this._adjustToContextTZOverride = null; }
+            add { this._readTimestampsAsNanosOverride = null; } after { _adjustToContextTZOverride = null; }
+            rewrite { _adjustToContextTZOverride = base._adjustToContextTZOverride; } => {
+                _adjustToContextTZOverride = base._adjustToContextTZOverride;
+                _readTimestampsAsNanosOverride = base._readTimestampsAsNanosOverride;
+            }
+            add { _readTimestampsAsNanosOverride = base._readTimestampsAsNanosOverride; } after { _adjustToContextTZOverride = adjustToContextTimezoneOverride; }
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserializer.java","datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserializer.java", "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserializer.java" {
+            add field _readTimestampsAsNanosOverride
+            add { _readTimestampsAsNanosOverride = null; }
+            add { _readTimestampsAsNanosOverride = base._readTimestampsAsNanosOverride; }
+        }
+    }
+    step "Each of the five classes gets a protected constructor that sets all its format settings in one copy. The four date and time classes call a new constructor of `JSR310DateTimeDeserializerBase`, their common base, that sets leniency, formatter and shape together." {
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/JSR310DateTimeDeserializerBase.java" {
+            add { protected JSR310DateTimeDeserializerBase(JSR310DateTimeDeserializerBase<T> base, Boolean leniency, DateTimeFormatter formatter, JsonFormat.Shape shape) { … } } unlike fn JSR310DateTimeDeserializerBase: "a new overload that takes all three settings; the old overloads stay"
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserializer.java" {
+            add { protected InstantDeserializer(InstantDeserializer<T> base, Boolean leniency, DateTimeFormatter formatter, JsonFormat.Shape shape, Boolean adjustToContextTimezoneOverride, Boolean readTimestampsAsNanosOverride) { … } } unlike fn InstantDeserializer: "a new overload that takes every format setting; the old overloads stay"
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserializer.java" {
+            add { protected DurationDeserializer(DurationDeserializer base, Boolean leniency, DurationUnitConverter converter, Boolean readTimestampsAsNanosOverride) { … } }
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserializer.java" {
+            add { protected LocalDateTimeDeserializer(LocalDateTimeDeserializer base, Boolean leniency, DateTimeFormatter formatter, JsonFormat.Shape shape, Boolean readTimestampsAsNanosOverride) { … } }
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserializer.java" {
+            add { protected LocalTimeDeserializer(LocalTimeDeserializer base, Boolean leniency, DateTimeFormatter formatter, JsonFormat.Shape shape, Boolean readTimestampsAsNanosOverride) { … } }
+        }
+        file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserializer.java" {
+            add { protected OffsetTimeDeserializer(OffsetTimeDeserializer base, Boolean leniency, DateTimeFormatter formatter, JsonFormat.Shape shape, Boolean readTimestampsAsNanosOverride) { … } }
+        }
+    }
+}
+
+step "New tests prove that `without` in the annotation turns the feature off for all seven types while the mapper has it on. The tests that use `with` prove less: the mapper has the feature on there too, so they also pass without this change. No test turns the feature off on the mapper and on in the annotation." {
+    step "Each test class gets two wrapper classes, one with the feature on in `@JsonFormat` and one with it off." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetDateTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/ZonedDateTimeDeserTest.java" {
+            add class WrapperWithReadTimestampsAsNanosDisabled
+            add class WrapperWithReadTimestampsAsNanosEnabled
+        }
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetDateTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/ZonedDateTimeDeserTest.java" {
+            add { import com.fasterxml.jackson.annotation.JsonFormat.Feature; }
+        }
+    }
+    step "For `Duration`, 13498 with the feature on and 13498000 with it off both give 13498 seconds." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/DurationDeserTest.java" {
+            add fn testDeserializationAsInt05
+            add fn testDeserializationAsInt06
+        }
+    }
+    step "For `Instant`, the epoch seconds with the feature on and the epoch milliseconds with it off give the same instant." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserTest.java" {
+            add fn testDeserializationAsInt04Nanoseconds
+            add fn testDeserializationAsInt04Milliseconds
+        }
+    }
+    step "For `OffsetDateTime`, the tests check both units. They also check that the offset is UTC by default and follows the time zone of the mapper when it is set." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetDateTimeDeserTest.java" {
+            add fn testDeserializationAsInt04NanosecondsWithoutTimeZone
+            add fn testDeserializationAsInt04NanosecondsWithTimeZone
+            add fn testDeserializationAsInt04MillisecondsWithoutTimeZone
+            add fn testDeserializationAsInt04MillisecondsWithTimeZone
+        }
+    }
+    step "For `ZonedDateTime`, 1001 with the feature off gives 1.001 seconds after the epoch. The value 1 with the feature on gives one second after the epoch." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/ZonedDateTimeDeserTest.java" {
+            add { import java.time.LocalDateTime; }
+            add fn testDeserializationAsInt01
+            add fn testDeserializationAsInt02
+        }
+    }
+    step "For the three array types, a last number of 57 gives 57 nanoseconds with the feature on and 57 milliseconds with it off. The value 4257 gives 4257 nanoseconds even with the feature off." {
+        file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalDateTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserTest.java", "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetTimeDeserTest.java" {
+            add fn testDeserializationAsTimestamp05Nanoseconds
+            add fn testDeserializationAsTimestamp05Milliseconds01
+            add fn testDeserializationAsTimestamp05Milliseconds02
+        }
+    }
+}
+
+step "`StrictWrapper` in `LocalTimeDeserTest` now holds a `LocalTime` instead of a `LocalDateTime`. The test that rejects `25:45` in strict mode therefore checks the `LocalTime` deserializer. Before, it used the one for `LocalDateTime`, which rejects every `HH:mm` value because the date is missing." {
+    file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/LocalTimeDeserTest.java" {
+        remove { import java.time.LocalDateTime; }
+        in class StrictWrapper {
+            rewrite { LocalDateTime } => { LocalTime }
+        }
+    }
+}
+
+step "Two cleanups change no behavior. `InstantDeserializer` uses the diamond `<>` in `withDateFormat` and `withLeniency`. `OffsetDateTimeDeserTest` drops an import of `assertNull` that its wildcard import already covers." {
+    file "datetime/src/main/java/com/fasterxml/jackson/datatype/jsr310/deser/InstantDeserializer.java" {
+        in fn withDateFormat { replace { new InstantDeserializer<T>($..args) } => { new InstantDeserializer<>($..args) } }
+        in fn withLeniency { replace { new InstantDeserializer<T>($..args) } => { new InstantDeserializer<>($..args) } }
+    }
+    file "datetime/src/test/java/com/fasterxml/jackson/datatype/jsr310/deser/OffsetDateTimeDeserTest.java" {
+        remove { import static org.junit.Assert.assertNull; }
+    }
+}

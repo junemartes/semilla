@@ -1,0 +1,362 @@
+step "`Statement` now holds its SQLite statement in a `std::shared_ptr<sqlite3_stmt>` instead of the hand-written reference counter `Statement::Ptr`. As before, each `Column` shares the pointer, so SQLite finalizes the statement when the last `Statement` or `Column` that uses it goes away. The connection handle was inside `Ptr` and is now a separate member." {
+    step "The private class `Ptr` goes away with its counter, its copy and move constructors, and its casts to `sqlite3*` and `sqlite3_stmt*`. The public alias `Statement::TStatementPtr` takes its place. `Column` no longer needs to be a friend, because the alias is public. Comments in several headers still name `Statement::Ptr`." {
+        file "include/SQLiteCpp/Statement.h" {
+            remove { friend class Column; }
+            remove {
+                private:
+                /**
+                 * @brief Shared pointer to the sqlite3_stmt SQLite Statement Object.
+                 *
+                 * Manage the finalization of the sqlite3_stmt with a reference counter.
+                 *
+                 * This is a internal class, not part of the API (hence full documentation is in the cpp).
+                 */
+                // TODO Convert this whole custom pointer to a C++11 std::shared_ptr with a custom deleter
+                class Ptr { … };
+            }
+            add { using TStatementPtr = std::shared_ptr<sqlite3_stmt>; } after { const char* getErrorMsg() const noexcept; }
+            replace { #include <climits> } => { #include <memory> }
+            comment "For INT_MAX" => ""
+        }
+        file "src/Statement.cpp" {
+            comment "Internal class : shared pointer" => ""
+            remove { Statement::Ptr::Ptr(const Statement::Ptr& aPtr) : … { … } }
+            remove { Statement::Ptr::Ptr(Ptr&& aPtr) : … { … } }
+            remove { Statement::Ptr::~Ptr() { … } }
+        }
+    }
+    step "`mpSQLite` holds the connection and `mpPreparedStatement` holds the shared statement. The constructor calls `prepareStatement`, which reads `mQuery` and `mpSQLite`. These two members must therefore stay declared before `mpPreparedStatement`. The count and the two flags get their start values at the declaration. The map of column names becomes the last member and loses its type alias `TColumnNames`." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace {
+                private:
+                /// Map of columns index by name (mutable so getColumnIndex can be const)
+                typedef std::map<std::string, int> TColumnNames;
+                private:
+                std::string mQuery;
+            } => {
+                std::string mQuery;
+            }
+            move { sqlite3* mpSQLite; } to before { Ptr mStmtPtr; }
+            replace { Ptr mStmtPtr; } => { TStatementPtr mpPreparedStatement; }
+            replace { int mColumnCount; } => { int mColumnCount{0}; }
+            replace { bool mbHasRow; } => { bool mbHasRow{false}; }
+            replace { bool mbDone; } => { bool mbDone{false}; }
+            comment "Map of columns index by name" => ""
+            move { mutable TColumnNames mColumnNames; } to after { bool mbDone; } {
+                replace { mutable TColumnNames mColumnNames; } => {
+                    /// Map of columns index by name (mutable so getColumnIndex can be const)
+                    mutable std::map<std::string, int> mColumnNames{};
+                } unlike { std : : map < std }: "the alias TColumnNames is gone, so the member names the map type itself"
+            }
+        }
+        file "src/Statement.cpp" {
+            replace {
+                mStmtPtr(aDatabase.getHandle(), mQuery), // prepare the SQL query, and ref count (needs Database friendship)
+                mColumnCount(0),
+                mbHasRow(false),
+                mbDone(false)
+            } => {
+                mpSQLite(aDatabase.getHandle()),
+                mpPreparedStatement(prepareStatement()) // prepare the SQL query (needs Database friendship)
+            }
+            replace { sqlite3_column_count(mStmtPtr) } => { sqlite3_column_count(mpPreparedStatement.get()) }
+        }
+    }
+    step "`prepareStatement` compiles the query and gives the result a deleter that calls `sqlite3_finalize`. It still throws `SQLite::Exception` with the SQLite error when the compilation fails." {
+        file "include/SQLiteCpp/Statement.h" {
+            add { TStatementPtr prepareStatement(); } after { void checkIndex(const int aIndex) const { … } }
+        }
+        file "src/Statement.cpp" {
+            replace {
+                /**
+                 * @brief Prepare the statement and initialize its reference counter
+                 *
+                 * @param[in] apSQLite  The sqlite3 database connexion
+                 * @param[in] aQuery    The SQL query string to prepare
+                 */
+                Statement::Ptr::Ptr(sqlite3* apSQLite, std::string& aQuery) : mpSQLite(apSQLite), mpStmt(NULL), mpRefCount(NULL)
+                {
+                    const int ret = sqlite3_prepare_v2(apSQLite, aQuery.c_str(), static_cast<int>(aQuery.size()), &mpStmt, NULL);
+                    if (SQLITE_OK != ret)
+                    {
+                        throw SQLite::Exception(apSQLite, ret);
+                    }
+                    mpRefCount = new unsigned int(1);
+                }
+            } => {
+                // Prepare SQLite statement object and return shared pointer to this object
+                Statement::TStatementPtr Statement::prepareStatement()
+                {
+                    sqlite3_stmt* statement;
+                    const int ret = sqlite3_prepare_v2(mpSQLite, mQuery.c_str(), static_cast<int>(mQuery.size()), &statement, nullptr);
+                    if (SQLITE_OK != ret)
+                    {
+                        throw SQLite::Exception(mpSQLite, ret);
+                    }
+                    return Statement::TStatementPtr(statement, [](sqlite3_stmt* stmt) { sqlite3_finalize(stmt); });
+                }
+            }
+        }
+    }
+    step "Error codes, error messages, and change counts now come from `mpSQLite`. The old code got the same connection through the cast of `Ptr`." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { SQLite::Exception(mStmtPtr, aRet) } => { SQLite::Exception(mpSQLite, aRet) }
+        }
+        file "src/Statement.cpp" {
+            rewrite { sqlite3_errcode(mStmtPtr) } => { sqlite3_errcode(mpSQLite) }
+            rewrite { SQLite::Exception(mStmtPtr, ret) } => { SQLite::Exception(mpSQLite, ret) }
+            rewrite { sqlite3_changes(mStmtPtr) } => { sqlite3_changes(mpSQLite) }
+            replace { sqlite3_extended_errcode(mStmtPtr) } => { sqlite3_extended_errcode(mpSQLite) }
+            replace { sqlite3_errmsg(mStmtPtr) } => { sqlite3_errmsg(mpSQLite) }
+        }
+    }
+    step "`Column` stores a `TStatementPtr` and passes the raw pointer to each SQLite call. `getColumn` and `getColumns` give it a copy of the shared pointer of the statement. Code can now also assign one `Column` to another, which the private assignment operator of `Ptr` prevented before." {
+        file "include/SQLiteCpp/Column.h" {
+            add { #include <memory> }
+            add { struct sqlite3_stmt; } before { namespace SQLite { … } }
+            replace { Statement::Ptr mStmtPtr; } => { Statement::TStatementPtr mStmtPtr; }
+            replace { Column(mStmtPtr, Is) } => { Column(mpPreparedStatement, Is) }
+        }
+        file "src/Column.cpp" {
+            rewrite { mStmtPtr } => { mStmtPtr.get() } except in fn Column::Column
+            replace { const char* pText = $e; } => { auto pText = $e; }
+            replace { const char *data = $e; } => { auto data = $e; }
+        }
+        file "src/Statement.cpp" {
+            rewrite { Column(mStmtPtr, $i) } => { Column(mpPreparedStatement, $i) }
+        }
+    }
+}
+
+step "Most functions of a `Statement` that holds no SQLite statement now throw a clear `SQLite::Exception`. The creation of a `Column` from an empty pointer throws too. A `Statement` is in this state after a move, or when its SQL text is empty. Before, the null pointer went to SQLite, and the result depended on the function." {
+    step "`getPreparedStatement` returns the raw pointer, or throws \"Statement was not prepared.\" when it is null." {
+        file "include/SQLiteCpp/Statement.h" {
+            add { sqlite3_stmt* getPreparedStatement() const; } after { void checkIndex(const int aIndex) const { … } }
+        }
+        file "src/Statement.cpp" {
+            add fn Statement::getPreparedStatement after { Statement::Ptr::Ptr(sqlite3* apSQLite, std::string& aQuery) : … { … } }
+        }
+    }
+    step "The `bind` and `bindNoCopy` functions, `clearBindings`, `getIndex`, `getExpandedSQL`, and the functions that read column data or names use this check. For a null statement, `getIndex` returned 0 before, and `clearBindings` read through the null pointer." {
+        file "src/Statement.cpp" {
+            rewrite { mStmtPtr } => { getPreparedStatement() } except in fn Statement::Statement, in fn tryReset, in fn executeStep, in fn exec, in fn tryExecuteStep, in fn getColumn, in fn getChanges, in fn getBindParameterCount, in fn getErrorCode, in fn getExtendedErrorCode, in fn getErrorMsg
+        }
+    }
+    step "`tryReset` and `getBindParameterCount` are `noexcept`, so they pass the pointer without the check. SQLite accepts null there. `reset` on a moved statement therefore still does not throw." {
+        file "src/Statement.cpp" {
+            replace { sqlite3_reset(mStmtPtr) } => { sqlite3_reset(mpPreparedStatement.get()) }
+            replace { sqlite3_bind_parameter_count(mStmtPtr) } => { sqlite3_bind_parameter_count(mpPreparedStatement.get()) }
+        }
+    }
+    step "The constructor of `Column` throws \"Statement was destroyed\" for an empty pointer, so it is no longer `noexcept`. It is also `explicit` and takes a const reference." {
+        file "include/SQLiteCpp/Column.h" {
+            replace {
+                public:
+                /**
+                 * @brief Encapsulation of a Column in a Row of the result.
+                 *
+                 * @param[in] aStmtPtr  Shared pointer to the prepared SQLite Statement Object.
+                 * @param[in] aIndex    Index of the column in the row of result, starting at 0
+                 */
+                Column(Statement::Ptr& aStmtPtr, int aIndex) noexcept;
+            } => {
+                public:
+                /**
+                 * @brief Encapsulation of a Column in a Row of the result.
+                 *
+                 * @param[in] aStmtPtr  Shared pointer to the prepared SQLite Statement Object.
+                 * @param[in] aIndex    Index of the column in the row of result, starting at 0
+                 */
+                explicit Column(const Statement::TStatementPtr& aStmtPtr, int aIndex);
+            }
+        }
+        file "src/Column.cpp" {
+            replace { Column::Column(Statement::Ptr& aStmtPtr, int aIndex) noexcept : $..i { } } => {
+                Column::Column(const Statement::TStatementPtr& aStmtPtr, int aIndex) : $..i
+                {
+                    if (!aStmtPtr)
+                    {
+                        throw SQLite::Exception("Statement was destroyed");
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A `Statement` can now be the target of a move assignment, and a move also takes the cache of column names. The two moves leave a different source behind." {
+    step "The move assignment is the compiler default. It copies the connection handle, the column count, and the two flags, and it does not reset them in the source. After it, `hasRow()` and `getColumnCount()` of the source can still return the old values. No test covers this operator." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace {
+                // Statement is non-copyable
+                Statement(const Statement&) = delete;
+            } => {
+                Statement& operator=(Statement&& aStatement) noexcept = default;
+
+                // Statement is non-copyable
+                Statement(const Statement&) = delete;
+            }
+        }
+    }
+    step "The move constructor still clears the count, the flags, and the connection handle of the source. The handle needs its own line now, because `Ptr` cleared it before. The constructor now also moves `mColumnNames`, so the new object does not build this map again." {
+        file "src/Statement.cpp" {
+            replace { mStmtPtr(std::move(aStatement.mStmtPtr)) } => { mpSQLite(aStatement.mpSQLite), mpPreparedStatement(std::move(aStatement.mpPreparedStatement)) }
+            add { mColumnNames(std::move(aStatement.mColumnNames)) }
+            add { aStatement.mpSQLite = nullptr; }
+        }
+    }
+}
+
+step "The integer overloads of `bind` now take `int32_t`, `uint32_t`, and `int64_t`, and the overloads for `long` are gone. The message says that these types cover `long`, but that is true only where `int64_t` or `int32_t` is `long`. Before, `int`, `long`, and `long long` each had an overload on every platform. Look twice here, because existing callers can now fail to compile with an ambiguous call." {
+    step "The parameters change in the three groups of overloads: by index, by `const char*` name, and by `std::string` name. On 64-bit Linux with glibc, `int64_t` is `long`, so a `long long` argument is ambiguous. On Windows, `int64_t` is `long long`, so a `long` argument is ambiguous. Unchanged tests in `tests/Statement_test.cpp` still bind both types." {
+        file "include/SQLiteCpp/Statement.h", "src/Statement.cpp" {
+            rewrite { const int aValue } => { const int32_t aValue }
+            rewrite { const unsigned aValue } => { const uint32_t aValue }
+            rewrite { const long long aValue } => { const int64_t aValue }
+        }
+        file "src/Statement.cpp" {
+            text "Bind an int value" => "Bind an 32bits int value"
+        }
+    }
+    step "Each group had an `#if` on the size of `long` that sent a `long` to the `int` or the `long long` overload. These three blocks are removed. `Statement.h` uses the new types but does not include `<cstdint>` itself." {
+        file "include/SQLiteCpp/Statement.h" {
+            remove {
+                #if (LONG_MAX == INT_MAX)
+                …
+                void bind(const int aIndex, const long aValue) { bind(aIndex, static_cast<int>(aValue)); }
+                #else
+                …
+                void bind(const int aIndex, const long aValue) { … }
+                #endif
+            }
+            remove {
+                #if (LONG_MAX == INT_MAX)
+                …
+                void bind(const char* apName, const long aValue) { bind(apName, static_cast<int>(aValue)); }
+                #else
+                …
+                void bind(const char* apName, const long aValue) { … }
+                #endif
+            } unlike fn bind: "the overload for long is gone; the similar overloads existed before and only change a type"
+            remove {
+                #if (LONG_MAX == INT_MAX)
+                …
+                void bind(const std::string& aName, const long aValue) { bind(aName.c_str(), static_cast<int>(aValue)); }
+                #else
+                …
+                void bind(const std::string& aName, const long aValue) { … }
+                #endif
+            } unlike fn bind: "the overload for long is gone; the similar overloads existed before and only change a type"
+        }
+    }
+}
+
+step "More of the API works with const objects. A const `Statement` can read its columns, and a const `Database` can prepare a statement." {
+    step "`getIndex`, both `getColumn` overloads, and `getExpandedSQL` are now const. The documentation of `getColumn` still says that the method is not const." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { int getIndex(const char * const apName); } => { int getIndex(const char * const apName) const; }
+            replace { Column getColumn(const int aIndex); } => { Column getColumn(const int aIndex) const; }
+            replace { Column getColumn(const char* apName); } => { Column getColumn(const char* apName) const; }
+            replace { std::string getExpandedSQL(); } => { std::string getExpandedSQL() const; }
+        }
+        file "src/Statement.cpp" {
+            replace { int Statement::getIndex(const char * const apName) $b } => { int Statement::getIndex(const char * const apName) const $b }
+            replace { Column Statement::getColumn(const int aIndex) $b } => { Column Statement::getColumn(const int aIndex) const $b }
+            replace { Column Statement::getColumn(const char* apName) $b } => { Column Statement::getColumn(const char* apName) const $b }
+            replace { std::string Statement::getExpandedSQL() $b } => { std::string Statement::getExpandedSQL() const $b }
+        }
+    }
+    step "The two constructors of `Statement` take `const Database&`. The pull request message does not list this change." {
+        file "include/SQLiteCpp/Statement.h", "src/Statement.cpp" {
+            rewrite { Database& aDatabase } => { const Database& aDatabase }
+        }
+    }
+}
+
+step "Two functions of `Statement` get simpler code with the same results." {
+    step "`tryExecuteStep` returns `SQLITE_MISUSE` first when the query is already done. Otherwise it runs one step. Only `SQLITE_DONE` sets `mbDone`, and an error still leaves both flags false." {
+        file "src/Statement.cpp" {
+            in fn tryExecuteStep {
+                replace {
+                    if (false == mbDone)
+                    {
+                        const int ret = sqlite3_step(mStmtPtr);
+                        if (SQLITE_ROW == ret) $row
+                        else if (SQLITE_DONE == ret) // no (more) row ready : the query has finished executing
+                        {
+                            mbHasRow = false;
+                            mbDone = true;
+                        }
+                        else
+                        {
+                            mbHasRow = false;
+                            mbDone = false;
+                        }
+
+                        return ret;
+                    }
+                    else
+                    {
+                        // Statement needs to be reseted !
+                        return SQLITE_MISUSE;
+                    }
+                } => {
+                    if (mbDone)
+                    {
+                        return SQLITE_MISUSE; // Statement needs to be reseted !
+                    }
+
+                    const int ret = sqlite3_step(mpPreparedStatement.get());
+                    if (SQLITE_ROW == ret) $row
+                    else
+                    {
+                        mbHasRow = false;
+                        mbDone = SQLITE_DONE == ret; // check if the query has finished executing
+                    }
+                    return ret;
+                }
+            }
+        }
+    }
+    step "`getColumnIndex` uses `auto` for the iterator, because the type `TColumnNames` no longer exists." {
+        file "src/Statement.cpp" {
+            replace { const TColumnNames::const_iterator iIndex = $e; } => { const auto iIndex = $e; }
+            replace { (*iIndex).second } => { iIndex->second }
+        }
+    }
+}
+
+step "The tests cover a column that outlives its statement, reads through a const statement, and a statement after a move. No test reaches the two new exception messages." {
+    step "`Column.shared_ptr` destroys the `Statement` and then still reads 42 and \"fortytwo\" from its columns. It also assigns a new column to an old variable. After the query is done and destroyed, `getName()` still returns \"id\"." {
+        file "tests/Column_test.cpp" {
+            add { TEST(Column, shared_ptr) { … } }
+        }
+    }
+    step "`Statement.moveConstructor` now finds and reads a column through a const statement. It also expects `getColumnIndex` and `getColumn` to throw on the moved source. The source has no columns and no row, so these calls throw older errors: an unknown column name and a missing row. The test no longer checks that the column count of the source is 0, although the code still sets it." {
+        file "tests/Statement_test.cpp" {
+            replace {
+                TEST(Statement, moveConstructor)
+                {
+                    $..a
+                    EXPECT_EQ(0, query.getColumnCount());
+                    $..b
+                }
+            } => {
+                TEST(Statement, moveConstructor)
+                {
+                    $..a
+                    $..b
+                    // Const statement lookup
+                    const auto const_query = std::move(moved);
+                    auto index = const_query.getColumnIndex("value");
+                    EXPECT_EQ(1, index);
+                    EXPECT_NO_THROW(const_query.getColumn(index));
+
+                    // Moved statements should throw
+                    EXPECT_THROW(query.getColumnIndex("value"), SQLite::Exception);
+                    EXPECT_THROW(query.getColumn(index), SQLite::Exception);
+                }
+            }
+        }
+    }
+}

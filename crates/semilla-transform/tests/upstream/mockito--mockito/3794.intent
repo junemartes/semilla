@@ -1,0 +1,26 @@
+step "Users can now spy on the static methods of a class with `Mockito.spyStatic`. In the returned `MockedStatic` scope, each static method runs its real code until the test stubs it. Before, a caller had to pass `CALLS_REAL_METHODS` to `mockStatic` for this. All six overloads end in the existing `mockStatic(Class, MockSettings)`, so the scope is still one thread and still ends at `close()`." {
+    file "mockito-core/src/main/java/org/mockito/Mockito.java" {
+        step "The caller names the class, and optionally a name for the spy in error messages. Both overloads build new settings with `CALLS_REAL_METHODS` as the default answer." {
+            add { public static <T> MockedStatic<T> spyStatic(Class<T> classToSpy) { … } }
+            add { public static <T> MockedStatic<T> spyStatic(Class<T> classToSpy, String name) { … } }
+        }
+        step "This overload takes the settings of the caller and always replaces their default answer with `CALLS_REAL_METHODS`. The replacement changes the `MockSettings` object of the caller, so a later mock from the same object also calls real methods. The Javadoc says that only the name is considered, but the code passes all settings on. For example, extra interfaces or a spied instance still cause a `MockitoException`." {
+            add { public static <T> MockedStatic<T> spyStatic(Class<T> classToSpy, MockSettings mockSettings) { … } }
+        }
+        step "These overloads take no class: they read it from the component type of the empty varargs array `reified`. The first two delegate to the third with new settings. The third throws `IllegalArgumentException` when `reified` is null or holds a value. It then calls the overload for a class and settings, which forces the default answer." {
+            add { public static <T> MockedStatic<T> spyStatic(T... reified) { … } }
+            add { public static <T> MockedStatic<T> spyStatic(String name, T... reified) { … } }
+            add { public static <T> MockedStatic<T> spyStatic(MockSettings mockSettings, T... reified) { … } }
+        }
+    }
+}
+
+step "The new class `SpyStaticTest` runs all six overloads against a small `Dummy` class with static methods. Unstubbed methods return their real result, also while a different method is stubbed. `reset()` and the end of the scope restore the real method, and a different thread never sees the stub. Verification counts real calls, and it fails with the usual errors for missing or unexpected calls. The overload with settings and `reified` rejects a value and null. A second spy of the same class in one thread throws `MockitoException`. No test passes settings with a different default answer, so the forced override is not covered. No test checks that the spy name appears in an error message." {
+    add file "mockito-integration-tests/inline-mocks-tests/src/test/java/org/mockitoinline/SpyStaticTest.java"
+}
+
+step "The Javadoc of the class `Mockito`, which is the user manual, gets section 57 about `spyStatic` and a link to it in the table of contents. Its example shows the real call, the stubbed call, and the restored method after the scope. The section gives 5.23.0 as the first version with this API." {
+    file "mockito-core/src/main/java/org/mockito/Mockito.java" {
+        doc class Mockito
+    }
+}

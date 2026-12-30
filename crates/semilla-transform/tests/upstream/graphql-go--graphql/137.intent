@@ -1,0 +1,218 @@
+step "The lexer now reads the request in place from a byte slice. Before, it converted the whole request to `[]rune` for each character that it read, which allocated a full copy each time. All token positions change from rune counts to byte offsets. A valid request with a multi-byte character now lexes to its end; before, it failed there with `Invalid character <EOF>`." {
+    step "`Source` holds the text of a request. Its public field `Body` changes from `string` to `[]byte`, so code that sets or reads it as a string no longer compiles." {
+        file "language/source/source.go" { in struct Source { replace { Body string } => { Body []byte } } }
+    }
+    step "`runeAt` replaces `charCodeAt` and also returns the width of the character in bytes. ASCII takes a fast path, and other bytes go through `utf8.DecodeRune`. Look twice at the end of the input: the code is now 0, not -1. The width there is the constant `utf8.RuneError` (65533), so a caller must check the position before it adds the width." {
+        file "language/lexer/lexer.go" {
+            replace {
+                func charCodeAt(body string, position int) rune {
+                    r := []rune(body)
+                    if len(r) > position {
+                        return r[position]
+                    }
+                    return -1
+                }
+            } => {
+                func runeAt(body []byte, position int) (code rune, charWidth int) {
+                    if len(body) <= position {
+                        return 0, utf8.RuneError
+                    }
+                    c := body[position]
+                    if c < utf8.RuneSelf {
+                        return rune(c), 1
+                    }
+                    r, n := utf8.DecodeRune(body[position:])
+                    return r, n
+                }
+            }
+            add { "unicode/utf8" }
+        }
+    }
+    step "`readToken` and `positionAfterWhitespace` read with `runeAt`. The skip over spaces, commas, comments, and the byte order mark advances by the byte width. A `foo` after a byte order mark and a space now starts at 4, not at 2." {
+        file "language/lexer/lexer.go" {
+            in fn readToken {
+                replace { code := charCodeAt(body, position) } => { code, codeLength := runeAt(body, position) }
+                add {
+                    next1, _ := runeAt(body, position+1)
+                    next2, _ := runeAt(body, position+2)
+                } before { if charCodeAt(body, position+1) == 46 && … { … } }
+                replace { charCodeAt(body, position+1) } => { next1 }
+                replace { charCodeAt(body, position+2) } => { next2 }
+            }
+            in fn positionAfterWhitespace {
+                replace { body string } => { body []byte }
+                rewrite { code := charCodeAt(body, position) } => { code, n := runeAt(body, position) }
+                rewrite { position++ } => { position += n }
+            }
+        }
+    }
+    step "A name token takes its value directly from the byte range, so `runeStringValueAt` and its rune copy go away. The dropped test `code != 0` has no effect, because 0 is in none of the accepted ranges." {
+        file "language/lexer/lexer.go" {
+            remove fn runeStringValueAt
+            in fn readName {
+                replace { code := charCodeAt(body, end) } => { code, n := runeAt(body, end) }
+                replace { (end != bodyLength) && code != 0 && ($..ranges) } => { (end != bodyLength) && ($..ranges) }
+                replace { end++ } => { end += n }
+                replace { runeStringValueAt(body, position, end) } => { string(body[position:end]) }
+            }
+        }
+    }
+    step "`readNumber` and `readDigits` take the byte width of the first character and advance by the width of each character. The accepted numbers stay the same. One message gets worse: for `1.` or `1.0e` at the end of the input, the error now names `\"\\\\u0000\"` instead of `<EOF>`. The cause is the code 0 from `runeAt`, because `printCharCode` prints `<EOF>` only for a negative code." {
+        file "language/lexer/lexer.go" {
+            in fn readNumber {
+                add { codeLength int }
+                rewrite { position++ } => { position += codeLength }
+                rewrite { code = charCodeAt(body, position) } => { code, codeLength = runeAt(body, position) }
+                rewrite { readDigits(s, position, code) } => { readDigits(s, position, code, codeLength) }
+                replace { runeStringValueAt(body, start, position) } => { string(body[start:position]) }
+            }
+            in fn readDigits {
+                add { codeLength int }
+                replace { position++ } => { position += codeLength }
+                replace { code = charCodeAt(body, position) } => { code, codeLength = runeAt(body, position) }
+            }
+            in fn readToken { replace { readNumber(s, position, code) } => { readNumber(s, position, code, codeLength) } }
+        }
+    }
+    step "`readString` collects the value in a `bytes.Buffer`, not by string concatenation. The chunk before an escape is now cut at a byte offset. Before, a rune count indexed the string there, so a multi-byte character before an escape gave a wrong value." {
+        file "language/lexer/lexer.go" {
+            add { "bytes" }
+            in fn readString {
+                add { var n int }
+                replace { var value string } => { var valueBuffer bytes.Buffer }
+                rewrite { code = charCodeAt(body, position) } => { code, n = runeAt(body, position) }
+                rewrite { position++ } => { position += n }
+                replace { value += body[chunkStart : position-1] } => { valueBuffer.Write(body[chunkStart : position-1]) }
+                replace { value += "\"" } => { valueBuffer.WriteRune('"') }
+                replace { value += "\\" } => { valueBuffer.WriteRune('\\') }
+                replace { value += "\b" } => { valueBuffer.WriteRune('\b') }
+                replace { value += "\f" } => { valueBuffer.WriteRune('\f') }
+                replace { value += "\n" } => { valueBuffer.WriteRune('\n') }
+                replace { value += "\r" } => { valueBuffer.WriteRune('\r') }
+                replace { value += "\t" } => { valueBuffer.WriteRune('\t') }
+                replace { value += fmt.Sprintf("%c", charCode) } => { valueBuffer.WriteRune(charCode) }
+                replace { value += runeStringValueAt(body, chunkStart, position) } => {
+                    stringContent := body[chunkStart:position]
+                    valueBuffer.Write(stringContent)
+                    value := valueBuffer.String()
+                }
+            }
+        }
+    }
+}
+step "The escape `\\/` in a string now gives `/`. Before, it gave the two characters `\\/`. The message of the pull request does not name this change, and `TestLexesStrings` still expects the old value." {
+    file "language/lexer/lexer.go" { in fn readString { replace { value += "\\/" } => { valueBuffer.WriteRune('/') } } }
+}
+step "A `\\u` escape with fewer than four bytes after it in the request now returns a syntax error. Before, building the error message sliced past the end of the body and caused a panic. Look twice at the text of both `\\u` errors: `%v` now formats a byte slice. For `\\u0XX1`, the message ends in `\\u[48 88 88 49]`, not in `\\u0XX1`." {
+    file "language/lexer/lexer.go" {
+        in fn readString {
+            add {
+                // Check if there are at least 4 bytes available
+                if len(body) <= position+4 { … }
+            } before { charCode := uniCharCode(…) }
+            rewrite { charCodeAt(body, position+$k) } => { rune(body[position+$k]) }
+        }
+    }
+}
+step "The code around the lexer follows the byte slice. This breaks the public API: external code that builds a `source.Source` must now give `Body` as `[]byte`. Line and column in a syntax error now both come from byte offsets, so a multi-byte character earlier on the line moves the column and the `^` marker to the right." {
+    step "`GetLocation` searches the line breaks in the bytes. Token positions and line-break offsets now use the same unit; before, it compared rune counts with byte offsets." {
+        file "language/location/location.go" {
+            in fn GetLocation {
+                replace { body := "" } => { body := []byte{} }
+                replace { lineRegexp.FindAllStringIndex(body, -1) } => { lineRegexp.FindAllIndex(body, -1) }
+            }
+        }
+    }
+    step "The code that prints the source lines in a syntax error converts the body back to a string. This copy occurs only when an error is built." {
+        file "gqlerrors/syntax.go" { in fn highlightSourceAtLocation { replace { s.Body } => { string(s.Body) } } }
+    }
+    step "`Do`, `Parse`, and `parseValue` still accept the request as a string. Each converts it to bytes one time, when it builds the `Source`." {
+        file "graphql.go" { replace { p.RequestString } => { []byte(p.RequestString) } }
+        file "language/parser/parser.go" { rewrite { Body: body } => { Body: []byte(body) } }
+    }
+}
+step "The lexer compares characters with literals such as `'_'` and `'0'`, not with decimal codes. Each literal has the same value as the number that it replaces, so this part changes no behavior. `char2hex` and the `#` test in `positionAfterWhitespace` keep their numbers." {
+    step "The ranges in `readName`, `readNumber`, and `readDigits` use literals for `_`, the digits, the letters, the signs, the point, and the exponent." {
+        file "language/lexer/lexer.go" {
+            in fn readName {
+                replace { 95 } => { '_' }
+                replace { 48 } => { '0' }
+                replace { 57 } => { '9' }
+                replace { 65 } => { 'A' }
+                replace { 90 } => { 'Z' }
+                replace { 97 } => { 'a' }
+                replace { 122 } => { 'z' }
+            }
+            in fn readNumber {
+                rewrite { 45 } => { '-' }
+                rewrite { 48 } => { '0' }
+                replace { 57 } => { '9' }
+                replace { 46 } => { '.' }
+                replace { 69 } => { 'E' }
+                replace { 101 } => { 'e' }
+                replace { 43 } => { '+' }
+            }
+            in fn readDigits {
+                rewrite { 48 } => { '0' }
+                rewrite { 57 } => { '9' }
+            }
+        }
+    }
+    step "`readString` uses literals for the quote, the backslash, and the character of each escape. The comment `// u` goes away, because `case 'u'` now says the same." {
+        file "language/lexer/lexer.go" {
+            in fn readString {
+                rewrite { 34 } => { '"' }
+                rewrite { 92 } => { '\\' }
+                replace { 47 } => { '/' }
+                replace { 98 } => { 'b' }
+                replace { 102 } => { 'f' }
+                replace { 110 } => { 'n' }
+                replace { 114 } => { 'r' }
+                replace { 116 } => { 't' }
+                replace { 117 } => { 'u' }
+                in arm { 117 } { comment "u" => "" }
+            }
+        }
+    }
+    step "The `switch` of `readToken` selects the token by literals. The letter lists still hold `A` to `Z`, `_`, and `a` to `z`, and the number list still holds `-` and `0` to `9`." {
+        file "language/lexer/lexer.go" {
+            in fn readToken {
+                replace { 33 } => { '!' }
+                replace { 36 } => { '$' }
+                replace { 40 } => { '(' }
+                replace { 41 } => { ')' }
+                rewrite { 46 } => { '.' }
+                replace { 58 } => { ':' }
+                replace { 61 } => { '=' }
+                replace { 64 } => { '@' }
+                replace { 91 } => { '[' }
+                replace { 93 } => { ']' }
+                replace { 123 } => { '{' }
+                replace { 124 } => { '|' }
+                replace { 125 } => { '}' }
+                replace {
+                    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+                    82, 83, 84, 85, 86, 87, 88, 89, 90
+                } => {
+                    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
+                    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'
+                }
+                replace {
+                    95, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
+                    111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122
+                } => {
+                    '_', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n',
+                    'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'
+                }
+                replace { 45, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57 } => { '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' }
+                replace { 34 } => { '"' }
+            }
+        }
+    }
+}
+step "The helpers of the validation tests pass the query as bytes, and the validation rules that they check stay the same. The change adds no test. `lexer_test.go`, `parser_test.go`, and `schema_parser_test.go` still set `Body` to a string, so the tests of the packages `lexer` and `parser` do not compile. The message says that the tests work, but this tree contradicts that." {
+    file "testutil/rules_test_harness.go", "validator_test.go" { rewrite { Body: queryString } => { Body: []byte(queryString) } }
+}
+step "The import of `strings` moves up, before the imports of this project. This changes no behavior." {
+    file "gqlerrors/syntax.go" { move { "strings" } to after { "regexp" } }
+}

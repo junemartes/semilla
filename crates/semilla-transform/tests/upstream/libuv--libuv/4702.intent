@@ -1,0 +1,357 @@
+step "`uv_fs_utime`, `uv_fs_futime` and `uv_fs_lutime` now accept two special timestamps. Infinity sets a timestamp to the current time, and NaN leaves it untouched, for `atime` and `mtime` independently. The existing functions take these values so that libuv does not need a `uv_fs_utime2`. Look twice at z/OS (`utime`, `futime`) and AIX before 7.1 (`utime`): that code still assigns the double directly to a time field, with no special case." {
+    step "The public header names the two values `UV_FS_UTIME_NOW` and `UV_FS_UTIME_OMIT`. They expand to `INFINITY` and `NAN`, so `uv.h` now includes `<math.h>` for every user of the library." {
+        file "include/uv.h" {
+            replace { #include <stdint.h> } => {
+                #include <stdint.h>
+                #include <math.h>
+            }
+            replace { UV_EXTERN int uv_fs_utime($..params); } => {
+                #define UV_FS_UTIME_NOW  (INFINITY)
+                #define UV_FS_UTIME_OMIT (NAN)
+                UV_EXTERN int uv_fs_utime($..params);
+            }
+        }
+    }
+    step "Two internal helpers classify a double by its bits, so that users of libuv do not have to link libm. An exponent of 2047 with a zero mantissa is infinite, and with any other mantissa it is NaN. `uv__isinf` ignores the sign, so negative infinity also means the current time." {
+        file "src/uv-common.h" {
+            add { #include <string.h> } after { #include <stdint.h> }
+            add { static inline int uv__isinf(double d) { … } static inline int uv__isnan(double d) { … } } after {
+                # define UV_PTHREAD_MAX_NAMELEN_NP 16
+                #endif
+            }
+        }
+    }
+    step "On Unix, `uv__fs_to_timespec` maps infinity to `UTIME_NOW` and NaN to `UTIME_OMIT`. The kernel then applies them in `futimens` or `utimensat`. Before, both values went through a cast to `time_t`, which has no defined result for them." {
+        file "src/unix/fs.c" {
+            add {
+                if (uv__isinf(time))
+                  return (struct timespec){UTIME_NOW, UTIME_NOW};
+                if (uv__isnan(time))
+                  return (struct timespec){UTIME_OMIT, UTIME_OMIT};
+            } after { struct timespec ts; }
+        }
+    }
+    step "On Windows, `fs__utime_handle` passes the system time for infinity and a `NULL` pointer for NaN, which `SetFileTime` leaves unchanged. It reads the clock at most once, so two infinite values give equal timestamps. Finite values convert as before." {
+        file "src/win/fs.c" {
+            in fn fs__utime_handle {
+                replace { FILETIME filetime_a, filetime_m; } => {
+                    FILETIME filetime_as, *filetime_a = &filetime_as;
+                    FILETIME filetime_ms, *filetime_m = &filetime_ms;
+                    FILETIME now;
+                }
+                add { if (uv__isinf(atime) || uv__isinf(mtime)) GetSystemTimeAsFileTime(&now); } before { TIME_T_TO_FILETIME(atime, &filetime_a); }
+                replace { TIME_T_TO_FILETIME(atime, &filetime_a); } => {
+                    if (uv__isinf(atime))
+                      filetime_a = &now;
+                    else if (uv__isnan(atime))
+                      filetime_a = NULL;
+                    else
+                      TIME_T_TO_FILETIME(atime, filetime_a);
+                }
+                replace { TIME_T_TO_FILETIME(mtime, &filetime_m); } => {
+                    if (uv__isinf(mtime))
+                      filetime_m = &now;
+                    else if (uv__isnan(mtime))
+                      filetime_m = NULL;
+                    else
+                      TIME_T_TO_FILETIME(mtime, filetime_m);
+                }
+                replace { if (!SetFileTime($h, NULL, &filetime_a, &filetime_m)) { $..fail } } => { if (!SetFileTime($h, NULL, filetime_a, filetime_m)) $..fail }
+            }
+        }
+    }
+}
+
+step "macOS, the BSDs and Solaris now use `futimens` and `utimensat` wherever they still used a `timeval` call. `UTIME_NOW` and `UTIME_OMIT` work only with these `timespec` calls. Finite times keep microsecond precision. Look twice at GNU Hurd: `__GNU__` is no longer in any list, so `uv_fs_futime` and `uv_fs_lutime` now fail there with `UV_ENOSYS`." {
+    step "`uv__fs_futime` calls `futimens` on all nine listed platforms. The branch with `futimes`, and `futimesat` for Solaris, goes away." {
+        file "src/unix/fs.c" {
+            in fn uv__fs_futime {
+                replace {
+                    #if defined(__linux__) || defined(_AIX71) || defined(__HAIKU__) || defined(__GNU__)
+                    $..spec
+                    #elif defined(__APPLE__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__sun)
+                    struct timeval tv[2];
+                    tv[0] = uv__fs_to_timeval(req->atime);
+                    tv[1] = uv__fs_to_timeval(req->mtime);
+                    # if defined(__sun)
+                    return futimesat(req->file, NULL, tv);
+                    # else
+                    return futimes(req->file, tv);
+                    # endif
+                    #elif defined(__MVS__)
+                    $..rest
+                    #endif
+                } => {
+                    #if defined(__APPLE__) || defined(_AIX71) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__HAIKU__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__linux__) || defined(__sun)
+                    $..spec
+                    #elif defined(__MVS__)
+                    $..rest
+                    #endif
+                }
+            }
+        }
+    }
+    step "`uv__fs_utime` calls `utimensat` on the same nine platforms, and its `utimes` branch goes away. The condition for old AIX only moves to one line." {
+        file "src/unix/fs.c" {
+            in fn uv__fs_utime {
+                replace {
+                    #if defined(__linux__) || defined(_AIX71) || defined(__sun) || defined(__HAIKU__)
+                    $..spec
+                    #elif defined(__APPLE__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+                    struct timeval tv[2];
+                    tv[0] = uv__fs_to_timeval(req->atime);
+                    tv[1] = uv__fs_to_timeval(req->mtime);
+                    return utimes(req->path, tv);
+                    #elif defined(_AIX) && !defined(_AIX71)
+                    $..rest
+                    #endif
+                } => {
+                    #if defined(__APPLE__) || defined(_AIX71) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__HAIKU__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__linux__) || defined(__sun)
+                    $..spec
+                    #elif defined(_AIX) && !defined(_AIX71)
+                    $..rest
+                    #endif
+                }
+            }
+        }
+    }
+    step "`uv__fs_lutime` calls `utimensat` with `AT_SYMLINK_NOFOLLOW` on the same nine platforms, and its `lutimes` branch goes away." {
+        file "src/unix/fs.c" {
+            in fn uv__fs_lutime {
+                replace {
+                    #if defined(__linux__) || defined(_AIX71) || defined(__sun) || defined(__HAIKU__) || defined(__GNU__) || defined(__OpenBSD__)
+                    $..spec
+                    #elif defined(__APPLE__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__NetBSD__)
+                    struct timeval tv[2];
+                    tv[0] = uv__fs_to_timeval(req->atime);
+                    tv[1] = uv__fs_to_timeval(req->mtime);
+                    return lutimes(req->path, tv);
+                    #else
+                    $..rest
+                    #endif
+                } => {
+                    #if defined(__APPLE__) || defined(_AIX71) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__HAIKU__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__linux__) || defined(__sun)
+                    $..spec
+                    #else
+                    $..rest
+                    #endif
+                }
+            }
+        }
+    }
+    step "The `timeval` converter has no caller left and is removed. The `timespec` converter now compiles only on the nine platforms that call it, so it no longer needs `UV_UNUSED`." {
+        file "src/unix/fs.c" {
+            remove { UV_UNUSED(static struct timeval uv__fs_to_timeval(double time)) { … } }
+            replace { UV_UNUSED(static struct timespec uv__fs_to_timespec(double time)) { $..b } } => {
+                #if defined(__APPLE__) || defined(_AIX71) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__HAIKU__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__linux__) || defined(__sun)
+                static struct timespec uv__fs_to_timespec(double time) { $..b }
+                #endif
+            }
+        }
+    }
+}
+
+step "The tests pass the special values through all three functions, and check that an omitted timestamp keeps its old value, except the `atime` of a symbolic link. Only synchronous calls get a special value. No test passes `UV_FS_UTIME_NOW` for both timestamps, or negative infinity. Look twice at the missing skips where the special values do not work: `fs_utime` on z/OS and AIX before 7.1, and `fs_futime` on z/OS." {
+    step "`check_utime`, which compares the timestamps of a file with the expected ones, now judges `atime` and `mtime` separately. For infinity it requires a time later than 1739710000, in February 2025. For NaN it checks nothing, but no test passes NaN to it. Look twice at the Windows check of a whole-second `mtime`: as before, it compares `mtime` with `atime`, which can now be infinite." {
+        file "test/test-fs.c" {
+            in fn check_utime {
+                replace {
+                    if (s->st_atim.tv_nsec == 0 && s->st_mtim.tv_nsec == 0) {
+                      /*
+                       * Test sub-second timestamps only when supported (such as Windows with
+                       * NTFS). Some other platforms support sub-second timestamps, but that
+                       * support is filesystem-dependent. Notably OS X (HFS Plus) does NOT
+                       * support sub-second timestamps. But kernels may round or truncate in
+                       * either direction, so we may accept either possible answer.
+                       */
+                    #ifdef _WIN32
+                      ASSERT_DOUBLE_EQ(atime, (long) atime);
+                      ASSERT_DOUBLE_EQ(mtime, (long) atime);
+                    #endif
+                      if (atime > 0 || (long) atime == atime)
+                        $eqa
+                      if (mtime > 0 || (long) mtime == mtime)
+                        $eqm
+                      ASSERT_GE(s->st_atim.tv_sec, (long) atime - 1);
+                      ASSERT_GE(s->st_mtim.tv_sec, (long) mtime - 1);
+                      ASSERT_LE(s->st_atim.tv_sec, (long) atime);
+                      ASSERT_LE(s->st_mtim.tv_sec, (long) mtime);
+                    } else {
+                      double st_atim;
+                      double st_mtim;
+                    #if !defined(__APPLE__) && !defined(__SUNPRO_C)
+                      /* TODO(vtjnash): would it be better to normalize this? */
+                      ASSERT_DOUBLE_GE(s->st_atim.tv_nsec, 0);
+                      ASSERT_DOUBLE_GE(s->st_mtim.tv_nsec, 0);
+                    #endif
+                      st_atim = s->st_atim.tv_sec + s->st_atim.tv_nsec / 1e9;
+                      st_mtim = s->st_mtim.tv_sec + s->st_mtim.tv_nsec / 1e9;
+                      /*
+                       * Linux does not allow reading reliably the atime of a symlink
+                       * since readlink() can update it
+                       */
+                      if (!test_lutime)
+                        ASSERT_DOUBLE_EQ(st_atim, atime);
+                      ASSERT_DOUBLE_EQ(st_mtim, mtime);
+                    }
+                } => {
+                    if (isfinite(atime)) {
+                      /* Test sub-second timestamps only when supported (such as Windows with
+                       * NTFS). Some other platforms support sub-second timestamps, but that
+                       * support is filesystem-dependent. Notably OS X (HFS Plus) does NOT
+                       * support sub-second timestamps. But kernels may round or truncate in
+                       * either direction, so we may accept either possible answer.
+                       */
+                      if (s->st_atim.tv_nsec == 0) {
+                        if (is_win32)
+                          ASSERT_DOUBLE_EQ(atime, (long) atime);
+                        if (atime > 0 || (long) atime == atime)
+                          $eqa
+                        ASSERT_GE(s->st_atim.tv_sec, (long) atime - 1);
+                        ASSERT_LE(s->st_atim.tv_sec, (long) atime);
+                      } else {
+                        double st_atim;
+                        /* TODO(vtjnash): would it be better to normalize this? */
+                        if (!is_apple_or_sunpro_c)
+                          ASSERT_DOUBLE_GE(s->st_atim.tv_nsec, 0);
+                        st_atim = s->st_atim.tv_sec + s->st_atim.tv_nsec / 1e9;
+                        /* Linux does not allow reading reliably the atime of a symlink
+                         * since readlink() can update it
+                         */
+                        if (!test_lutime)
+                          ASSERT_DOUBLE_EQ(st_atim, atime);
+                      }
+                    } else if (isinf(atime)) {
+                      /* We test with timestamps that are in the distant past
+                       * (if you're a Gen Z-er) so check it's more recent than that.
+                       */
+                      ASSERT_GT(s->st_atim.tv_sec, 1739710000);
+                    } else {
+                      ASSERT_OK(0);
+                    }
+
+                    if (isfinite(mtime)) {
+                      /* Test sub-second timestamps only when supported (such as Windows with
+                       * NTFS). Some other platforms support sub-second timestamps, but that
+                       * support is filesystem-dependent. Notably OS X (HFS Plus) does NOT
+                       * support sub-second timestamps. But kernels may round or truncate in
+                       * either direction, so we may accept either possible answer.
+                       */
+                      if (s->st_mtim.tv_nsec == 0) {
+                        if (is_win32)
+                          ASSERT_DOUBLE_EQ(mtime, (long) atime);
+                        if (mtime > 0 || (long) mtime == mtime)
+                          $eqm
+                        ASSERT_GE(s->st_mtim.tv_sec, (long) mtime - 1);
+                        ASSERT_LE(s->st_mtim.tv_sec, (long) mtime);
+                      } else {
+                        double st_mtim;
+                        /* TODO(vtjnash): would it be better to normalize this? */
+                        if (!is_apple_or_sunpro_c)
+                          ASSERT_DOUBLE_GE(s->st_mtim.tv_nsec, 0);
+                        st_mtim = s->st_mtim.tv_sec + s->st_mtim.tv_nsec / 1e9;
+                        ASSERT_DOUBLE_EQ(st_mtim, mtime);
+                      }
+                    } else if (isinf(mtime)) {
+                      /* We test with timestamps that are in the distant past
+                       * (if you're a Gen Z-er) so check it's more recent than that.
+                       */
+                      ASSERT_GT(s->st_mtim.tv_sec, 1739710000);
+                    } else {
+                      ASSERT_OK(0);
+                    }
+                }
+            }
+        }
+    }
+    step "Two constants, `is_win32` and `is_apple_or_sunpro_c`, replace the `#if` blocks inside `check_utime`. The platform conditions stay the same." {
+        file "test/test-fs.c" {
+            add {
+                #ifdef _WIN32
+                static const int is_win32 = 1;
+                #else
+                static const int is_win32 = 0;
+                #endif
+                #if defined(__APPLE__) || defined(__SUNPRO_C)
+                static const int is_apple_or_sunpro_c = 1;
+                #else
+                static const int is_apple_or_sunpro_c = 0;
+                #endif
+            } after { #define PATHMAX 4096 }
+        }
+    }
+    step "`fs_utime` sets both timestamps to a date in 1982 and omits both, and the date must stay. Then it sets only `atime` to now, restores the date, and sets only `mtime` to now." {
+        file "test/test-fs.c" {
+            in fn fs_utime {
+                replace { r = uv_fs_utime(NULL, $..args); ASSERT_OK(r); } => { ASSERT_OK(uv_fs_utime(NULL, $..args)); }
+                add {
+                    check_utime(path, atime, mtime, /* test_lutime */ 0);
+                    ASSERT_OK(uv_fs_utime(NULL, &req, path, UV_FS_UTIME_OMIT, UV_FS_UTIME_OMIT, NULL));
+                    ASSERT_OK(req.result);
+                    uv_fs_req_cleanup(&req);
+                } before { check_utime(path, atime, mtime, 0); }
+                add {
+                    ASSERT_OK(uv_fs_utime(NULL, &req, path, UV_FS_UTIME_NOW, UV_FS_UTIME_OMIT, NULL));
+                    …
+                    check_utime(path, atime, UV_FS_UTIME_NOW, /* test_lutime */ 0);
+                } after { check_utime(path, atime, mtime, 0); }
+            }
+        }
+    }
+    step "`fs_futime` proves the same sequence through an open file descriptor." {
+        file "test/test-fs.c" {
+            in fn fs_futime {
+                add {
+                    check_utime(path, atime, mtime, /* test_lutime */ 0);
+                    ASSERT_OK(uv_fs_futime(NULL, &req, file, UV_FS_UTIME_OMIT, UV_FS_UTIME_OMIT, NULL));
+                    …
+                    ASSERT_OK(uv_fs_futime(NULL, &req, file, atime, mtime, NULL));
+                    ASSERT_OK(req.result);
+                    uv_fs_req_cleanup(&req);
+                } before { check_utime(path, atime, mtime, 0); }
+                add {
+                    ASSERT_OK(uv_fs_futime(NULL, &req, file, UV_FS_UTIME_OMIT, UV_FS_UTIME_NOW, NULL));
+                    ASSERT_OK(req.result);
+                    uv_fs_req_cleanup(&req);
+                    check_utime(path, atime, UV_FS_UTIME_NOW, /* test_lutime */ 0);
+                } after { check_utime(path, atime, mtime, 0); }
+            }
+        }
+    }
+    step "`fs_lutime` runs the same sequence on a symbolic link. `check_utime` does not compare the `atime` of a link when it has a sub-second part. So this test does not prove that an omitted `atime` stays." {
+        file "test/test-fs.c" {
+            in fn fs_lutime {
+                add {
+                    ASSERT_OK(uv_fs_lutime(NULL, &req, symlink_path, UV_FS_UTIME_OMIT, UV_FS_UTIME_OMIT, NULL));
+                    …
+                    check_utime(symlink_path, atime, UV_FS_UTIME_NOW, /* test_lutime */ 1);
+                } before { atime = mtime = 1291404900; }
+            }
+        }
+    }
+    step "The synchronous part of `fs_lutime` checks the result directly and no longer calls `lutime_cb` by hand. So it no longer checks that `fs_type` is `UV_FS_LUTIME`. The asynchronous part still does. Only the asynchronous call runs the callback, so the expected count falls from 2 to 1." {
+        file "test/test-fs.c" {
+            in fn fs_lutime {
+                replace {
+                    atime = mtime = 400497753.25; /* 1982-09-10 11:22:33.25 */
+                    checkme.atime = atime;
+                    checkme.mtime = mtime;
+                    checkme.path = symlink_path;
+                } => { atime = mtime = 400497753.25; /* 1982-09-10 11:22:33.25 */ }
+                move { req.data = &checkme; } to before { r = uv_fs_lutime(loop, &req, symlink_path, atime, mtime, lutime_cb); }
+                replace { lutime_cb(&req); ASSERT_EQ(1, lutime_cb_count); } => {
+                    ASSERT_OK(req.result);
+                    uv_fs_req_cleanup(&req);
+                    check_utime(symlink_path, atime, mtime, /* test_lutime */ 1);
+                }
+                replace { ASSERT_EQ(2, lutime_cb_count); } => { ASSERT_EQ(1, lutime_cb_count); } unlike { ASSERT_EQ ( 1 , lutime_cb_count ) }: "the count after the asynchronous call changes in its place; the check after the synchronous call goes away"
+            }
+        }
+    }
+}
+
+step "The API documentation describes both constants for the three functions. It does not say that z/OS and AIX before 7.1 lack support for them." {
+    file "docs/src/fs.rst" changed {
+        insert "    Passing `UV_FS_UTIME_NOW` as the atime or mtime sets the timestamp to the\n    current time.\n\n    Passing `UV_FS_UTIME_OMIT` as the atime or mtime leaves the timestamp\n    untouched.\n\n" after "    Equivalent to :man:`utime(2)`, :man:`futimes(3)` and :man:`lutimes(3)` respectively.\n\n"
+    }
+}

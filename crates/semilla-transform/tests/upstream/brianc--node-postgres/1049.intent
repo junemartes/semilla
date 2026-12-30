@@ -1,0 +1,171 @@
+step "`pg.connect` now takes its clients from the external `pg-pool` package, not from the internal `lib/pool.js`. It still keeps one pool for each config, and callers keep the same call. A config object that the caller uses again can now get a second pool. `pg-pool` is not in this tree, so its handling of errors and of `done` needs a separate check." {
+    step "`pg.connect` finds the pool by the JSON text of the config, as before. It creates a `Pool` with `this.Client` when none exists, so `pg.native` still pools native clients. A connection string is now parsed into a `ConnectionParameters` object first, so that the pool options can be set on it." {
+        file "lib/index.js" {
+            remove { var pool = require('./pool'); }
+            add { var ConnectionParameters = require('./connection-parameters'); }
+            add { var Pool = require('pg-pool'); }
+            in const connect {
+                add { var poolName = JSON.stringify(config || {}); }
+                add { if (typeof config == 'string') { config = new ConnectionParameters(config); } }
+                add { config = config || {}; }
+                add { this.pools[poolName] = this.pools[poolName] || new Pool(config, this.Client); }
+                replace { this.pools.getOrCreate(config) } => { this.pools[poolName] }
+            }
+        }
+    }
+    step "The old options `poolSize`, `poolIdleTimeout`, and `poolLog` still work: they fill `max`, `idleTimeoutMillis`, and `log` when those are not set. The code writes these three values on the object of the caller, after it computes the pool name. A second call with the same object can thus compute a different name and open a second pool. `connect` no longer reads the defaults `reapIntervalMillis` and `returnToHead`, although `lib/defaults.js` still has them." {
+        file "lib/index.js" {
+            in const connect {
+                add {
+                    //for backwards compatibility
+                    config.max = config.max || config.poolSize || defaults.poolSize;
+                }
+                add { config.idleTimeoutMillis = config.idleTimeoutMillis || config.poolIdleTimeout || defaults.poolIdleTimeout; }
+                add { config.log = config.log || config.poolLog || defaults.poolLog; }
+            }
+        }
+    }
+    step "`pg` still emits `error` with the error and the broken client when a pool reports an error. The old pool passed the client as a second argument. The new handler reads it from `e.client`, so listeners get `undefined` if `pg-pool` does not set that property." {
+        file "lib/index.js" {
+            in const connect {
+                replace { this.emit.bind(this, 'error') } => {
+                    function(e) {
+                        this.emit('error', e, e.client);
+                    }.bind(this)
+                }
+            }
+        }
+    }
+    step "`pg.end` still drains and destroys each pool that `pg.connect` made, then emits `end`. It now calls `drain` and `destroyAllNow` on `pool.pool`, an inner object of the `pg-pool` instance. A `pg-pool` release that changes this inner object breaks `pg.end`." {
+        file "lib/index.js" {
+            in const end {
+                replace { Object.keys(self.pools.all) } => { Object.keys(this.pools) }
+                rewrite { self.pools.all[key] } => { self.pools[key] }
+                replace { pool.drain($..f) } => { pool.pool.drain($..f) }
+                replace { pool.destroyAllNow($..f) } => { pool.pool.destroyAllNow($..f) }
+            }
+        }
+    }
+}
+
+step "`pg.Pool` is a new public export, so a caller can create and own a pool. `pg.pools` changes shape: the pools are now direct properties of it, and `pg.pools.all` and `pg.pools.getOrCreate` no longer exist." {
+    step "`pg.Pool` is the `pg-pool` constructor itself, and `pg.native.Pool` is the same one. Only `pg.connect` passes a client class, so `new pg.native.Pool(config)` does not select the native client. `pg.end` does not close a pool that the caller creates. No test uses `pg.Pool`." {
+        file "lib/index.js" {
+            add { this.Pool = Pool; }
+        }
+    }
+    step "`pg.pools` starts as an empty array, but the code uses it as a dictionary with the pool names as keys. Its `length` does not count the pools." {
+        file "lib/index.js" {
+            replace { pool(clientConstructor) } => { [] }
+        }
+    }
+}
+
+step "The internal pool goes away with its unit tests, and `pg-pool` replaces `generic-pool` as a dependency." {
+    step "`lib/pool.js` wrapped `generic-pool`. It removed a client after a background error or a disconnect, restored the `domain` of the caller, and counted the uses in `client.poolCount`. `pg.connect` now leaves all of this to `pg-pool`." {
+        remove file "lib/pool.js"
+    }
+    step "The range `1.*` accepts each 1.x release of `pg-pool`, but `generic-pool` had the exact version 2.4.2. A new `pg-pool` release can thus change the pooling without a change here." {
+        file "package.json" changed {
+            delete "    \"generic-pool\": \"2.4.2\",\n"
+            insert "    \"pg-pool\": \"1.*\",\n" before "    \"pg-types\""
+        }
+    }
+    step "These unit tests used fake clients and needed no database. They checked the default pool size, the reuse of a pool for an equal config, and the removal of a client after an error or `done(err)`. They also checked `poolCount`, a failed connection, and the idle timeout. No unit test replaces them." {
+        remove file "test/unit/pool/basic-tests.js"
+        remove file "test/unit/pool/timeout-tests.js"
+    }
+}
+
+step "`make test-connection` now builds the `person` test table again on each run. It no longer only checks that the table exists. Any existing `person` table in the target database is lost." {
+    step "`create-test-tables.js` always drops `person`, creates it, and inserts the 26 people. Before, it created and filled the table without a drop, which failed when the table existed. The argument `down` made it only drop the table. That argument now has no effect here." {
+        file "script/create-test-tables.js" {
+            replace {
+                if(args.down) {
+                    console.log("Dropping table 'person'")
+                    $drop                    query.on('end', function() {
+                        console.log("Dropped!");
+                        con.end();
+                    });
+                } else {
+                    console.log("Creating table 'person'");
+                    con.query($create).on('end', function(){
+                        console.log("Created!");
+                        $fill                    });;
+                    $people                }
+            } => {
+                $drop
+                query.on('end', function() {
+                    console.log("Dropped table 'person'")
+                });
+                con.query($create).on('end', function(){
+                    console.log("Created table person");
+                    $fill
+                });
+                $people
+            }
+        }
+    }
+    step "`test-connection.js` connected through the pool, counted the rows of `person`, and exited with 255 and a hint when that failed. The table script replaces it, so the hint is gone." {
+        remove file "script/test-connection.js"
+    }
+    step "`test-connection` runs the table script. The native and the binary tests now depend on it, so each of them also creates the table when it runs alone. The targets `test-connection-binary` and `prepare-test-db` are gone. The new target `test-pool` runs only the pool integration tests in binary mode, and it does not create the table first." {
+        file "Makefile" changed {
+            delete "\t@echo \"make prepare-test-db [connectionString=postgres://<your connection string>]\"\n"
+            replace "\t@node script/test-connection.js $(params)\n\ntest-connection-binary:\n\t@echo \"***Testing binary connection***\"\n\t@node script/test-connection.js $(params) binary\n" => "\t@node script/create-test-tables.js $(params)\n"
+            insert " test-connection" after "test-native: node_modules/pg-native/index.js"
+            replace "test-binary: test-connection-binary" => "test-binary: test-connection"
+            replace "prepare-test-db:\n\t@echo \"***Preparing the database for tests***\"\n\t@find script/create-test-tables.js  | $(node-command)\n" => "test-pool:\n\t@find test/integration/connection-pool -name \"*.js\" | $(node-command) binary\n"
+        }
+    }
+}
+
+step "The integration tests change for the new pool options, for Node 0.10, and for the timing of one test. One test file that did nothing goes away. No test checks how many pools a reused config object creates." {
+    step "The idle timeout test now sets the new option `idleTimeoutMillis` to 50 ms on a copy of the config. Before, it set the global default `poolIdleTimeout` to 200 ms. The test hangs if the pool does not close the idle client. `lodash` is a new development dependency for this copy." {
+        file "test/integration/connection-pool/idle-timeout-tests.js" {
+            add { var _ = require('lodash') }
+            replace { helper.pg.defaults.poolIdleTimeout = 200; } => { const config = _.extend({ }, helper.config, { idleTimeoutMillis: 50 }) }
+            replace { helper.pg.connect(helper.config, $f) } => { helper.pg.connect(config, $f) }
+            text "time out \n" => "time out\n"
+        }
+        file "package.json" changed {
+            insert "    \"lodash\": \"4.13.1\",\n" before "    \"pg-copy-streams\""
+        }
+    }
+    step "The test helper defines a global `Promise` from `promise-polyfill` when the runtime has none, as on Node 0.10. Only the tests get this fallback. The library does not install one for its users." {
+        file "test/test-helper.js" {
+            add {
+                //support for node@0.10.x
+                if (typeof Promise == 'undefined') {
+                    global.Promise = require('promise-polyfill')
+                }
+            }
+        }
+        file "package.json" changed {
+            replace "\"pg-copy-streams\": \"0.3.0\"" => "\"pg-copy-streams\": \"0.3.0\",\n    \"promise-polyfill\": \"5.2.1\""
+        }
+    }
+    step "The test that kills a running `pg_sleep` query now waits 100 ms before the second client connects. The second client finds the session by its query text and expects exactly one row. The assertions stay the same." {
+        file "test/integration/client/query-error-handling-tests.js" {
+            wrap { var client2 = new Client(helper.args); client2.connect(…); } => { setTimeout(function() { … }, 100) }
+        }
+    }
+    step "The removed file tested an error that a query callback throws. It tested nothing before this change: its first line printed a deprecation text and returned." {
+        remove file "test/integration/client/query-callback-error-tests.js"
+    }
+}
+
+step "The README now teaches `new Pool(config)` as the way to pool clients, not `pg.connect` with a connection string. `pg.connect` still works and prints no deprecation warning." {
+    step "The example builds a pool from a config object and names the environment variable for each field. A new paragraph sends the reader to the `pg-pool` documentation." {
+        file "README.md" changed {
+            replace "var pg = require('pg');\nvar conString = \"postgres://username:password@localhost/database\";\n" => "var Pool = require('pg').Pool;\n\nvar config = {\n  user: 'foo', //env var: PGUSER\n  database: 'my_db', //env var: PGDATABASE\n  password: 'secret', //env var: PGPASSWORD\n  port: 5432 //env var: PGPORT\n};\n\nvar pool = new Pool(config);\n"
+            replace "pg.connect(conString, " => "pool.connect("
+            insert "node-postgres uses [pg-pool](https://github.com/brianc/node-pg-pool.git) to manage pooling and only provides a very thin layer on top.  It's highly recommend you read the documentation for [pg-pool](https://github.com/brianc/node-pg-pool.git)\n\n" before "[Check this out for the get up"
+        }
+    }
+    step "The README no longer promises that a switch to `require('pg').native` needs no other code change. It now says that the API differences are few, and it advises against both versions in one process." {
+        file "README.md" changed {
+            replace "__No other code changes are required__.  If you find yourself having to change code other than the require statement when switching from `require('pg')` to `require('pg').native` please report an issue." => "Care has been taken to keep the number of api differences between the two modules to a minimum; however, it is recommend you use either the pure JavaScript or native bindings in both development and production and don't mix & match them in the same process - it can get confusing!"
+        }
+    }
+}

@@ -1,0 +1,108 @@
+step "A `@JSONField(format=…)` annotation on a `Date` field now wins over the date format of `FastJsonConfig`, the settings object of the framework integrations. Before, the config format replaced the annotation format, because it used the same serializer field as the `toJSONStringWithDateFormat` argument. That argument still wins over the annotation. The config format still wins over the global `JSON.DEFFAULT_DATE_FORMAT`." {
+    step "`JSONSerializer` keeps the config format in its own field, `fastJsonConfigDateFormatPattern`, with a public setter and getter. `getDateFormat()` and `getDateFormatPattern()` do not read this field. Code that calls only these two methods no longer sees the config format." {
+        file "src/main/java/com/alibaba/fastjson/serializer/JSONSerializer.java" {
+            add { private String fastJsonConfigDateFormatPattern; }
+            doc field dateFormatPattern
+            add fn setFastJsonConfigDateFormatPattern
+            add fn getFastJsonConfigDateFormatPattern
+        }
+    }
+    step "`writeWithFormat` writes a value with an explicit format, such as the one of the annotation. For a `Date`, it uses the serializer's own date format first, then the `format` argument, then the config format, then `JSON.DEFFAULT_DATE_FORMAT`. The `format` values `unixtime` and `millis` still come before all of these. A null `format` with no serializer date format selects one of the last two, where it caused a `NullPointerException` before." {
+        file "src/main/java/com/alibaba/fastjson/serializer/JSONSerializer.java" {
+            in fn writeWithFormat {
+                wrap { try { dateFormat = new SimpleDateFormat(format, locale); } catch (IllegalArgumentException e) { … } } => {
+                    if (format != null) {
+                        …
+                    } else if (fastJsonConfigDateFormatPattern != null) {
+                        dateFormat = this.generateDateFormat(fastJsonConfigDateFormatPattern);
+                    } else {
+                        dateFormat = this.generateDateFormat(JSON.DEFFAULT_DATE_FORMAT);
+                    }
+                }
+            }
+        }
+    }
+    step "`DateCodec`, which writes dates with no annotation format, now tries the config format before `JSON.DEFFAULT_DATE_FORMAT`. Look twice at the config values `unixtime` and `millis`: they gave a number before. The checks for them read only `getDateFormatPattern()`, so `SimpleDateFormat` now gets the word and throws `IllegalArgumentException`. No test covers this." {
+        file "src/main/java/com/alibaba/fastjson/serializer/DateCodec.java" {
+            in fn write {
+                add {
+                    // 如果是通过FastJsonConfig进行设置，优先从FastJsonConfig获取
+                    String dateFormatPattern = serializer.getFastJsonConfigDateFormatPattern();
+                } before { format = new SimpleDateFormat(JSON.DEFFAULT_DATE_FORMAT, serializer.locale); }
+                add { if (dateFormatPattern == null) { dateFormatPattern = JSON.DEFFAULT_DATE_FORMAT; } } before { format = new SimpleDateFormat(JSON.DEFFAULT_DATE_FORMAT, serializer.locale); }
+                replace { new SimpleDateFormat(JSON.DEFFAULT_DATE_FORMAT, serializer.locale) } => { new SimpleDateFormat(dateFormatPattern, serializer.locale) }
+            }
+        }
+    }
+}
+
+step "`JSON` gets two public methods that take the format of a `FastJsonConfig`. They do the same work as `toJSONBytes` and `writeJSONString` with the same parameters, but they store `dateFormat` as the config format. The existing methods do not change: their `dateFormat` argument still wins over an annotation." {
+    file "src/main/java/com/alibaba/fastjson/JSON.java" {
+        step "`toJSONBytesWithFastJsonConfig` returns the JSON as bytes in the given charset. A date format that is not empty also turns on `WriteDateUseDateFormat`. The new doc says `@since 1.2.55`, which is the version on the doc of the copied `toJSONBytes`." {
+            copy { public static byte[] toJSONBytes(Charset charset, … SerializerFeature... features) { … } } {
+                rename fn toJSONBytes => toJSONBytesWithFastJsonConfig
+                replace { serializer.setDateFormat(dateFormat); } => { serializer.setFastJsonConfigDateFormatPattern(dateFormat); }
+                text "@since 1.2.55" => "Use the date format in FastJsonConfig to serialize JSON\n\n@param  dateFormat the date format in FastJsonConfigs\n@since 1.2.55"
+            }
+        }
+        step "`writeJSONStringWithFastJsonConfig` writes the JSON to an `OutputStream` and returns the number of bytes. It treats an empty or a null date format as not set, as `writeJSONString` does." {
+            copy { public static final int writeJSONString(OutputStream os, Charset charset, Object object, SerializeConfig config, … SerializerFeature... features) throws IOException { … } } {
+                rename fn writeJSONString => writeJSONStringWithFastJsonConfig
+                replace { serializer.setDateFormat(dateFormat); } => { serializer.setFastJsonConfigDateFormatPattern(dateFormat); }
+            }
+        }
+    }
+}
+
+step "The framework integrations pass their `FastJsonConfig` date format through the new methods, except the Spring messaging converter when its output class is `String`. Look twice at `LocalDateTime` values with no annotation: `Jdk8DateCodec` and `JodaCodec` read only `getDateFormatPattern()`. They used the config format before, and now they ignore it and write their ISO 8601 patterns. No test covers this." {
+    step "The JAX-RS provider, the Spring HTTP message converter, and the Spring JSON view write to a stream. They now call `writeJSONStringWithFastJsonConfig` with the same arguments as before." {
+        file "src/main/java/com/alibaba/fastjson/support/jaxrs/FastJsonProvider.java", "src/main/java/com/alibaba/fastjson/support/spring/FastJsonHttpMessageConverter.java", "src/main/java/com/alibaba/fastjson/support/spring/FastJsonJsonView.java" {
+            rewrite { JSON.writeJSONString($..args) } => { JSON.writeJSONStringWithFastJsonConfig($..args) }
+        }
+    }
+    step "The Retrofit converter, the Redis serializer, and the Spring messaging converter make bytes. They now call `toJSONBytesWithFastJsonConfig` with the same arguments as before. The messaging converter changes only for the output class `byte[]`. For the output class `String` it still calls `toJSONString`, so there the config format still replaces the annotation format." {
+        file "src/main/java/com/alibaba/fastjson/support/retrofit/Retrofit2ConverterFactory.java", "src/main/java/com/alibaba/fastjson/support/spring/FastJsonRedisSerializer.java", "src/main/java/com/alibaba/fastjson/support/spring/messaging/MappingFastJsonMessageConverter.java" {
+            rewrite { JSON.toJSONBytes($..args) } => { JSON.toJSONBytesWithFastJsonConfig($..args) }
+        }
+    }
+}
+
+step "`JSONSerializer` builds each `SimpleDateFormat` in one private method, `generateDateFormat`, which sets the locale and the time zone of the serializer. The formats that worked before give the same text." {
+    file "src/main/java/com/alibaba/fastjson/serializer/JSONSerializer.java" {
+        step "The two statements that built the format in `getDateFormat` become the body of `generateDateFormat`. `getDateFormat` still keeps the result for the next call." {
+            in fn getDateFormat {
+                move { dateFormat = new SimpleDateFormat(dateFormatPattern, locale); dateFormat.setTimeZone(timeZone); } => { dateFormat = this.generateDateFormat(dateFormatPattern); } to fn generateDateFormat {
+                    replace { dateFormat = $format; } => { DateFormat dateFormat = $format; }
+                    add { return dateFormat; }
+                }
+            }
+        }
+        step "`writeWithFormat` calls `generateDateFormat` for the given format. If that format is illegal, it still tries again with each `T` in quotes. The separate `setTimeZone` call goes, because the method sets the time zone." {
+            in fn writeWithFormat {
+                replace { new SimpleDateFormat(format, locale) } => { this.generateDateFormat(format) }
+                replace { new SimpleDateFormat(format2, locale) } => { this.generateDateFormat(format2) }
+                remove { dateFormat.setTimeZone(timeZone); }
+            }
+        }
+    }
+}
+
+step "The tests prove the order of the date formats for `java.util.Date` values. Of the integrations, they run only `FastJsonHttpMessageConverter`." {
+    step "`DateFormatPriorityTest` first checks each of the four format sources alone: the config, the `toJSONStringWithDateFormat` argument, the annotation, and `DEFFAULT_DATE_FORMAT`. Three more tests check pairs. The annotation wins over the config format in the HTTP converter. The `toJSONStringWithDateFormat` argument wins over the annotation. The annotation wins over `DEFFAULT_DATE_FORMAT`. No test sets both the config format and a changed `DEFFAULT_DATE_FORMAT`." {
+        add file "src/test/java/com/alibaba/json/bvt/date/DateFormatPriorityTest.java"
+    }
+    step "`JSONSerializerTest1` calls `writeWithFormat` with a `Date`. `test_1` expects the text of the given pattern. `test_2` passes a null format and expects the text of a changed `JSON.DEFFAULT_DATE_FORMAT`. The import of `TimeZone` has no use." {
+        file "src/test/java/com/alibaba/json/bvt/serializer/JSONSerializerTest1.java" {
+            add { import com.alibaba.fastjson.JSON; }
+            add { import java.text.SimpleDateFormat; … import java.util.TimeZone; }
+            add fn test_1
+            add fn test_2
+        }
+    }
+}
+
+step "`JSON.java` no longer imports fastjson's own `IdentityHashMap`. No code in the file used it." {
+    file "src/main/java/com/alibaba/fastjson/JSON.java" {
+        remove { import com.alibaba.fastjson.util.IdentityHashMap; }
+    }
+}

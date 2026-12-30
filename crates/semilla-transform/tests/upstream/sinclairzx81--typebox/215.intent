@@ -1,0 +1,535 @@
+step "A malformed schema now throws before `TypeCompiler` generates code from it or a `Value` function uses it. Each `Visit` function, which selects the handler for a schema, now asks `TypeGuard`, the runtime test for TypeBox schemas. Before, `Visit` looked only at the `Kind` tag, so a string in `maxLength` could enter the generated code. Look twice: one bad or `Type.Unsafe` part now rejects its whole parent, and no new test covers this." {
+    step "`TypeCompiler.Compile` throws `TypeCompilerInvalidTypeError` when no guard accepts the schema. The message no longer names the kind. The error holds the rejected schema in `schema`, which can be the parent of the bad part. An invalid schema in a function parameter or a promise item compiled before, because no check is generated for it, and now throws." {
+        file "src/compiler/compiler.ts" {
+            add { import { TypeGuard } from '../guard/index' }
+            replace {
+                /** Compiles Types for Runtime Type Checking */
+                export namespace TypeCompiler { $..body }
+            } => {
+                export class TypeCompilerInvalidTypeError extends Error {
+                  constructor(public readonly schema: Types.TSchema) {
+                    super('TypeCompiler: Invalid type')
+                  }
+                }
+                /** Compiles Types for Runtime Type Checking */
+                export namespace TypeCompiler { $..body }
+            }
+            in fn Visit {
+                remove { const anySchema = schema as any }
+                replace {
+                    switch (anySchema[Types.Kind]) {
+                      case 'Any': return yield* Any(anySchema, value)
+                      case 'Array': return yield* Array(anySchema, value)
+                      case 'Boolean': return yield* Boolean(anySchema, value)
+                      case 'Constructor': return yield* Constructor(anySchema, value)
+                      case 'Function': return yield* Function(anySchema, value)
+                      case 'Integer': return yield* Integer(anySchema, value)
+                      case 'Literal': return yield* Literal(anySchema, value)
+                      case 'Null': return yield* Null(anySchema, value)
+                      case 'Number': return yield* Number(anySchema, value)
+                      case 'Object': return yield* Object(anySchema, value)
+                      case 'Promise': return yield* Promise(anySchema, value)
+                      case 'Record': return yield* Record(anySchema, value)
+                      case 'Ref': return yield* Ref(anySchema, value)
+                      case 'Self': return yield* Self(anySchema, value)
+                      case 'String': return yield* String(anySchema, value)
+                      case 'Tuple': return yield* Tuple(anySchema, value)
+                      case 'Undefined': return yield* Undefined(anySchema, value)
+                      case 'Union': return yield* Union(anySchema, value)
+                      case 'Uint8Array': return yield* Uint8Array(anySchema, value)
+                      case 'Unknown': return yield* Unknown(anySchema, value)
+                      case 'Void': return yield* Void(anySchema, value)
+                      default: throw new Error(`TypeCompiler: Unknown schema kind '${schema[Types.Kind]}'`)
+                    }
+                } => {
+                    if (TypeGuard.TAny(schema)) { return yield* Any(schema, value) }
+                    else if (TypeGuard.TArray(schema)) { return yield* Array(schema, value) }
+                    else if (TypeGuard.TBoolean(schema)) { return yield* Boolean(schema, value) }
+                    else if (TypeGuard.TConstructor(schema)) { return yield* Constructor(schema, value) }
+                    else if (TypeGuard.TFunction(schema)) { return yield* Function(schema, value) }
+                    else if (TypeGuard.TInteger(schema)) { return yield* Integer(schema, value) }
+                    else if (TypeGuard.TLiteral(schema)) { return yield* Literal(schema, value) }
+                    else if (TypeGuard.TNull(schema)) { return yield* Null(schema, value) }
+                    else if (TypeGuard.TNumber(schema)) { return yield* Number(schema, value) }
+                    else if (TypeGuard.TObject(schema)) { return yield* Object(schema, value) }
+                    else if (TypeGuard.TPromise(schema)) { return yield* Promise(schema, value) }
+                    else if (TypeGuard.TRecord(schema)) { return yield* Record(schema, value) }
+                    else if (TypeGuard.TRef(schema)) { return yield* Ref(schema, value) }
+                    else if (TypeGuard.TSelf(schema)) { return yield* Self(schema, value) }
+                    else if (TypeGuard.TString(schema)) { return yield* String(schema, value) }
+                    else if (TypeGuard.TTuple(schema)) { return yield* Tuple(schema, value) }
+                    else if (TypeGuard.TUndefined(schema)) { return yield* Undefined(schema, value) }
+                    else if (TypeGuard.TUnion(schema)) { return yield* Union(schema, value) }
+                    else if (TypeGuard.TUint8Array(schema)) { return yield* Uint8Array(schema, value) }
+                    else if (TypeGuard.TUnknown(schema)) { return yield* Unknown(schema, value) }
+                    else if (TypeGuard.TVoid(schema)) { return yield* Void(schema, value) }
+                    else { throw new TypeCompilerInvalidTypeError(schema) }
+                }
+            }
+        }
+    }
+    step "`Value.Check` throws `ValueCheckInvalidTypeError` when no guard accepts the schema. Before, a part of unknown kind threw only when the check reached it, so an absent optional property hid it. The guard runs again at each level, so one call tests a nested schema many times. The entry `@sinclair/typebox/value` does not export this class, nor the ones of `Create` and `Cast`." {
+        file "src/value/check.ts" {
+            add { import { TypeGuard } from '../guard/index' }
+            add class ValueCheckInvalidTypeError
+            in fn Visit {
+                replace { const anyReferences = $list } => { const refs = $list }
+                remove { const anySchema = schema as any }
+                replace {
+                    switch (anySchema[Types.Kind]) {
+                      case 'Any': return Any(anySchema, anyReferences, value)
+                      case 'Array': return Array(anySchema, anyReferences, value)
+                      case 'Boolean': return Boolean(anySchema, anyReferences, value)
+                      case 'Constructor': return Constructor(anySchema, anyReferences, value)
+                      case 'Function': return Function(anySchema, anyReferences, value)
+                      case 'Integer': return Integer(anySchema, anyReferences, value)
+                      case 'Literal': return Literal(anySchema, anyReferences, value)
+                      case 'Null': return Null(anySchema, anyReferences, value)
+                      case 'Number': return Number(anySchema, anyReferences, value)
+                      case 'Object': return Object(anySchema, anyReferences, value)
+                      case 'Promise': return Promise(anySchema, anyReferences, value)
+                      case 'Record': return Record(anySchema, anyReferences, value)
+                      case 'Ref': return Ref(anySchema, anyReferences, value)
+                      case 'Self': return Self(anySchema, anyReferences, value)
+                      case 'String': return String(anySchema, anyReferences, value)
+                      case 'Tuple': return Tuple(anySchema, anyReferences, value)
+                      case 'Undefined': return Undefined(anySchema, anyReferences, value)
+                      case 'Union': return Union(anySchema, anyReferences, value)
+                      case 'Uint8Array': return Uint8Array(anySchema, anyReferences, value)
+                      case 'Unknown': return Unknown(anySchema, anyReferences, value)
+                      case 'Void': return Void(anySchema, anyReferences, value)
+                      default: throw new Error(`ValueCheck: Unknown schema kind '${schema[Types.Kind]}'`)
+                    }
+                } => {
+                    if (TypeGuard.TAny(schema)) { return Any(schema, refs, value) }
+                    else if (TypeGuard.TArray(schema)) { return Array(schema, refs, value) }
+                    else if (TypeGuard.TBoolean(schema)) { return Boolean(schema, refs, value) }
+                    else if (TypeGuard.TConstructor(schema)) { return Constructor(schema, refs, value) }
+                    else if (TypeGuard.TFunction(schema)) { return Function(schema, refs, value) }
+                    else if (TypeGuard.TInteger(schema)) { return Integer(schema, refs, value) }
+                    else if (TypeGuard.TLiteral(schema)) { return Literal(schema, refs, value) }
+                    else if (TypeGuard.TNull(schema)) { return Null(schema, refs, value) }
+                    else if (TypeGuard.TNumber(schema)) { return Number(schema, refs, value) }
+                    else if (TypeGuard.TObject(schema)) { return Object(schema, refs, value) }
+                    else if (TypeGuard.TPromise(schema)) { return Promise(schema, refs, value) }
+                    else if (TypeGuard.TRecord(schema)) { return Record(schema, refs, value) }
+                    else if (TypeGuard.TRef(schema)) { return Ref(schema, refs, value) }
+                    else if (TypeGuard.TSelf(schema)) { return Self(schema, refs, value) }
+                    else if (TypeGuard.TString(schema)) { return String(schema, refs, value) }
+                    else if (TypeGuard.TTuple(schema)) { return Tuple(schema, refs, value) }
+                    else if (TypeGuard.TUndefined(schema)) { return Undefined(schema, refs, value) }
+                    else if (TypeGuard.TUnion(schema)) { return Union(schema, refs, value) }
+                    else if (TypeGuard.TUint8Array(schema)) { return Uint8Array(schema, refs, value) }
+                    else if (TypeGuard.TUnknown(schema)) { return Unknown(schema, refs, value) }
+                    else if (TypeGuard.TVoid(schema)) { return Void(schema, refs, value) }
+                    else { throw new ValueCheckInvalidTypeError(schema) }
+                }
+            }
+        }
+    }
+    step "`Value.Create` throws `ValueCreateInvalidTypeError` when no guard accepts the schema, even when the schema has a `default`. The cases for the kinds `Enum` and `Rec` are gone, and a schema with one of these tags now throws. `Type.Enum` is not affected, because it builds a schema of kind `Union`. The functions `Enum` and `Recursive` stay in the file without a caller." {
+        file "src/value/create.ts" {
+            add { import { TypeGuard } from '../guard/index' }
+            add class ValueCreateInvalidTypeError
+            in fn Visit {
+                replace { const anyReferences = $list } => { const refs = $list }
+                remove { const anySchema = schema as any }
+                replace {
+                    switch (anySchema[Types.Kind]) {
+                      case 'Any': return Any(anySchema, anyReferences)
+                      case 'Array': return Array(anySchema, anyReferences)
+                      case 'Boolean': return Boolean(anySchema, anyReferences)
+                      case 'Constructor': return Constructor(anySchema, anyReferences)
+                      case 'Enum': return Enum(anySchema, anyReferences)
+                      case 'Function': return Function(anySchema, anyReferences)
+                      case 'Integer': return Integer(anySchema, anyReferences)
+                      case 'Literal': return Literal(anySchema, anyReferences)
+                      case 'Null': return Null(anySchema, anyReferences)
+                      case 'Number': return Number(anySchema, anyReferences)
+                      case 'Object': return Object(anySchema, anyReferences)
+                      case 'Promise': return Promise(anySchema, anyReferences)
+                      case 'Record': return Record(anySchema, anyReferences)
+                      case 'Rec': return Recursive(anySchema, anyReferences)
+                      case 'Ref': return Ref(anySchema, anyReferences)
+                      case 'Self': return Self(anySchema, anyReferences)
+                      case 'String': return String(anySchema, anyReferences)
+                      case 'Tuple': return Tuple(anySchema, anyReferences)
+                      case 'Undefined': return Undefined(anySchema, anyReferences)
+                      case 'Union': return Union(anySchema, anyReferences)
+                      case 'Uint8Array': return Uint8Array(anySchema, anyReferences)
+                      case 'Unknown': return Unknown(anySchema, anyReferences)
+                      case 'Void': return Void(anySchema, anyReferences)
+                      default: throw new Error(`ValueCreate.Visit: Unknown schema kind '${schema[Types.Kind]}'`)
+                    }
+                } => {
+                    if (TypeGuard.TAny(schema)) { return Any(schema, refs) }
+                    else if (TypeGuard.TArray(schema)) { return Array(schema, refs) }
+                    else if (TypeGuard.TBoolean(schema)) { return Boolean(schema, refs) }
+                    else if (TypeGuard.TConstructor(schema)) { return Constructor(schema, refs) }
+                    else if (TypeGuard.TFunction(schema)) { return Function(schema, refs) }
+                    else if (TypeGuard.TInteger(schema)) { return Integer(schema, refs) }
+                    else if (TypeGuard.TLiteral(schema)) { return Literal(schema, refs) }
+                    else if (TypeGuard.TNull(schema)) { return Null(schema, refs) }
+                    else if (TypeGuard.TNumber(schema)) { return Number(schema, refs) }
+                    else if (TypeGuard.TObject(schema)) { return Object(schema, refs) }
+                    else if (TypeGuard.TPromise(schema)) { return Promise(schema, refs) }
+                    else if (TypeGuard.TRecord(schema)) { return Record(schema, refs) }
+                    else if (TypeGuard.TRef(schema)) { return Ref(schema, refs) }
+                    else if (TypeGuard.TSelf(schema)) { return Self(schema, refs) }
+                    else if (TypeGuard.TString(schema)) { return String(schema, refs) }
+                    else if (TypeGuard.TTuple(schema)) { return Tuple(schema, refs) }
+                    else if (TypeGuard.TUndefined(schema)) { return Undefined(schema, refs) }
+                    else if (TypeGuard.TUnion(schema)) { return Union(schema, refs) }
+                    else if (TypeGuard.TUint8Array(schema)) { return Uint8Array(schema, refs) }
+                    else if (TypeGuard.TUnknown(schema)) { return Unknown(schema, refs) }
+                    else if (TypeGuard.TVoid(schema)) { return Void(schema, refs) }
+                    else { throw new ValueCreateInvalidTypeError(schema) }
+                }
+            }
+        }
+    }
+    step "`Value.Cast` throws `ValueCastInvalidTypeError` when no guard accepts the schema. It also loses the cases for `Enum` and `Rec`, and leaves the functions `Enum` and `Recursive` without a caller. A schema of kind `Rec` threw before too, with the message that recursive schemas cannot be cast." {
+        file "src/value/cast.ts" {
+            add { import { TypeGuard } from '../guard/index' }
+            add class ValueCastInvalidTypeError
+            in fn Visit {
+                replace { const anyReferences = $list } => { const refs = $list }
+                remove { const anySchema = schema as any }
+                replace {
+                    switch (schema[Types.Kind]) {
+                      case 'Any': return Any(anySchema, anyReferences, value)
+                      case 'Array': return Array(anySchema, anyReferences, value)
+                      case 'Boolean': return Boolean(anySchema, anyReferences, value)
+                      case 'Constructor': return Constructor(anySchema, anyReferences, value)
+                      case 'Enum': return Enum(anySchema, anyReferences, value)
+                      case 'Function': return Function(anySchema, anyReferences, value)
+                      case 'Integer': return Integer(anySchema, anyReferences, value)
+                      case 'Literal': return Literal(anySchema, anyReferences, value)
+                      case 'Null': return Null(anySchema, anyReferences, value)
+                      case 'Number': return Number(anySchema, anyReferences, value)
+                      case 'Object': return Object(anySchema, anyReferences, value)
+                      case 'Promise': return Promise(anySchema, anyReferences, value)
+                      case 'Record': return Record(anySchema, anyReferences, value)
+                      case 'Rec': return Recursive(anySchema, anyReferences, value)
+                      case 'Ref': return Ref(anySchema, anyReferences, value)
+                      case 'Self': return Self(anySchema, anyReferences, value)
+                      case 'String': return String(anySchema, anyReferences, value)
+                      case 'Tuple': return Tuple(anySchema, anyReferences, value)
+                      case 'Undefined': return Undefined(anySchema, anyReferences, value)
+                      case 'Union': return Union(anySchema, anyReferences, value)
+                      case 'Uint8Array': return Uint8Array(anySchema, anyReferences, value)
+                      case 'Unknown': return Unknown(anySchema, anyReferences, value)
+                      case 'Void': return Void(anySchema, anyReferences, value)
+                      default: throw Error(`ValueCast.Visit: Unknown schema kind '${schema[Types.Kind]}'`)
+                    }
+                } => {
+                    if (TypeGuard.TAny(schema)) { return Any(schema, refs, value) }
+                    else if (TypeGuard.TArray(schema)) { return Array(schema, refs, value) }
+                    else if (TypeGuard.TBoolean(schema)) { return Boolean(schema, refs, value) }
+                    else if (TypeGuard.TConstructor(schema)) { return Constructor(schema, refs, value) }
+                    else if (TypeGuard.TFunction(schema)) { return Function(schema, refs, value) }
+                    else if (TypeGuard.TInteger(schema)) { return Integer(schema, refs, value) }
+                    else if (TypeGuard.TLiteral(schema)) { return Literal(schema, refs, value) }
+                    else if (TypeGuard.TNull(schema)) { return Null(schema, refs, value) }
+                    else if (TypeGuard.TNumber(schema)) { return Number(schema, refs, value) }
+                    else if (TypeGuard.TObject(schema)) { return Object(schema, refs, value) }
+                    else if (TypeGuard.TPromise(schema)) { return Promise(schema, refs, value) }
+                    else if (TypeGuard.TRecord(schema)) { return Record(schema, refs, value) }
+                    else if (TypeGuard.TRef(schema)) { return Ref(schema, refs, value) }
+                    else if (TypeGuard.TSelf(schema)) { return Self(schema, refs, value) }
+                    else if (TypeGuard.TString(schema)) { return String(schema, refs, value) }
+                    else if (TypeGuard.TTuple(schema)) { return Tuple(schema, refs, value) }
+                    else if (TypeGuard.TUndefined(schema)) { return Undefined(schema, refs, value) }
+                    else if (TypeGuard.TUnion(schema)) { return Union(schema, refs, value) }
+                    else if (TypeGuard.TUint8Array(schema)) { return Uint8Array(schema, refs, value) }
+                    else if (TypeGuard.TUnknown(schema)) { return Unknown(schema, refs, value) }
+                    else if (TypeGuard.TVoid(schema)) { return Void(schema, refs, value) }
+                    else { throw new ValueCastInvalidTypeError(schema) }
+                }
+            }
+        }
+    }
+    step "`Value.Errors` throws `ValueErrorsInvalidTypeError` when no guard accepts the schema. It is a generator, so the error comes when the caller reads the first result, not at the call." {
+        file "src/errors/errors.ts" {
+            add { import { TypeGuard } from '../guard/index' }
+            replace { export namespace ValueErrors { $..body } } => {
+                export class ValueErrorsInvalidTypeError extends Error {
+                  constructor(public readonly schema: Types.TSchema) {
+                    super('ValueErrors: Invalid type')
+                  }
+                }
+                export namespace ValueErrors { $..body }
+            }
+            in fn Visit {
+                replace { const anyReferences = $list } => { const refs = $list }
+                remove { const anySchema = schema as any }
+                replace {
+                    switch (anySchema[Types.Kind]) {
+                      case 'Any': return yield* Any(anySchema, anyReferences, path, value)
+                      case 'Array': return yield* Array(anySchema, anyReferences, path, value)
+                      case 'Boolean': return yield* Boolean(anySchema, anyReferences, path, value)
+                      case 'Constructor': return yield* Constructor(anySchema, anyReferences, path, value)
+                      case 'Function': return yield* Function(anySchema, anyReferences, path, value)
+                      case 'Integer': return yield* Integer(anySchema, anyReferences, path, value)
+                      case 'Literal': return yield* Literal(anySchema, anyReferences, path, value)
+                      case 'Null': return yield* Null(anySchema, anyReferences, path, value)
+                      case 'Number': return yield* Number(anySchema, anyReferences, path, value)
+                      case 'Object': return yield* Object(anySchema, anyReferences, path, value)
+                      case 'Promise': return yield* Promise(anySchema, anyReferences, path, value)
+                      case 'Record': return yield* Record(anySchema, anyReferences, path, value)
+                      case 'Ref': return yield* Ref(anySchema, anyReferences, path, value)
+                      case 'Self': return yield* Self(anySchema, anyReferences, path, value)
+                      case 'String': return yield* String(anySchema, anyReferences, path, value)
+                      case 'Tuple': return yield* Tuple(anySchema, anyReferences, path, value)
+                      case 'Undefined': return yield* Undefined(anySchema, anyReferences, path, value)
+                      case 'Union': return yield* Union(anySchema, anyReferences, path, value)
+                      case 'Uint8Array': return yield* Uint8Array(anySchema, anyReferences, path, value)
+                      case 'Unknown': return yield* Unknown(anySchema, anyReferences, path, value)
+                      case 'Void': return yield* Void(anySchema, anyReferences, path, value)
+                      default: throw new Error(`ValueErrors: Unknown schema kind '${schema[Types.Kind]}'`)
+                    }
+                } => {
+                    if (TypeGuard.TAny(schema)) { return yield* Any(schema, refs, path, value) }
+                    else if (TypeGuard.TArray(schema)) { return yield* Array(schema, refs, path, value) }
+                    else if (TypeGuard.TBoolean(schema)) { return yield* Boolean(schema, refs, path, value) }
+                    else if (TypeGuard.TConstructor(schema)) { return yield* Constructor(schema, refs, path, value) }
+                    else if (TypeGuard.TFunction(schema)) { return yield* Function(schema, refs, path, value) }
+                    else if (TypeGuard.TInteger(schema)) { return yield* Integer(schema, refs, path, value) }
+                    else if (TypeGuard.TLiteral(schema)) { return yield* Literal(schema, refs, path, value) }
+                    else if (TypeGuard.TNull(schema)) { return yield* Null(schema, refs, path, value) }
+                    else if (TypeGuard.TNumber(schema)) { return yield* Number(schema, refs, path, value) }
+                    else if (TypeGuard.TObject(schema)) { return yield* Object(schema, refs, path, value) }
+                    else if (TypeGuard.TPromise(schema)) { return yield* Promise(schema, refs, path, value) }
+                    else if (TypeGuard.TRecord(schema)) { return yield* Record(schema, refs, path, value) }
+                    else if (TypeGuard.TRef(schema)) { return yield* Ref(schema, refs, path, value) }
+                    else if (TypeGuard.TSelf(schema)) { return yield* Self(schema, refs, path, value) }
+                    else if (TypeGuard.TString(schema)) { return yield* String(schema, refs, path, value) }
+                    else if (TypeGuard.TTuple(schema)) { return yield* Tuple(schema, refs, path, value) }
+                    else if (TypeGuard.TUndefined(schema)) { return yield* Undefined(schema, refs, path, value) }
+                    else if (TypeGuard.TUnion(schema)) { return yield* Union(schema, refs, path, value) }
+                    else if (TypeGuard.TUint8Array(schema)) { return yield* Uint8Array(schema, refs, path, value) }
+                    else if (TypeGuard.TUnknown(schema)) { return yield* Unknown(schema, refs, path, value) }
+                    else if (TypeGuard.TVoid(schema)) { return yield* Void(schema, refs, path, value) }
+                    else { throw new ValueErrorsInvalidTypeError(schema) }
+                }
+            }
+        }
+    }
+}
+
+step "`TypeGuard` now also tests the options of a schema, not only its kind and its `type`. A direct caller of the public guards gets `false` for schemas that passed before. The tests are not complete: `minProperties`, `maxProperties` and `uniqueItems` stay unchecked. The compiler still writes `minProperties` and `maxProperties` into its code, so a string there can still inject code." {
+    file "src/guard/guard.ts" {
+        step "New helpers test one value each, and the `IsOptional…` forms also accept `undefined`. `IsNumber` accepts `NaN` and `Infinity`. `IsPattern` accepts each value that `new RegExp` accepts, so `null` and `1` pass as patterns. `IsString` and `IsBoolean` declare the type `value is number`, which is wrong but has no effect at runtime." {
+            add fn IsPattern
+            add fn IsString
+            add fn IsNumber
+            add fn IsBoolean
+            add fn IsOptionalNumber
+            add fn IsOptionalBoolean
+            add fn IsOptionalString
+            add fn IsOptionalPattern
+        }
+        step "The numeric limits must be absent or of type `number`. This applies to the limits of arrays, integers, numbers and `Uint8Array`." {
+            in fn TArray { replace { return $a && $b && $c && $d } => { return ($a && $b && $c && $d && IsOptionalNumber(schema.minItems) && IsOptionalNumber(schema.maxItems)) } }
+            in fn TInteger { replace { return $a && $b && $c } => { return ($a && $b && $c && IsOptionalNumber(schema.multipleOf) && IsOptionalNumber(schema.minimum) && IsOptionalNumber(schema.maximum) && IsOptionalNumber(schema.exclusiveMinimum) && IsOptionalNumber(schema.exclusiveMaximum)) } }
+            in fn TNumber { replace { return $a && $b && $c } => { return ($a && $b && $c && IsOptionalNumber(schema.multipleOf) && IsOptionalNumber(schema.minimum) && IsOptionalNumber(schema.maximum) && IsOptionalNumber(schema.exclusiveMinimum) && IsOptionalNumber(schema.exclusiveMaximum)) } }
+            in fn TUint8Array { replace { return $a && $b && $c && $d } => { return ($a && $b && $c && $d && IsOptionalNumber(schema.minByteLength) && IsOptionalNumber(schema.maxByteLength)) } }
+        }
+        step "A string schema needs numeric length limits, a `pattern` that compiles, and a string `format`. A valid `pattern` can still contain an unescaped `/`. The compiler puts the pattern between two `/` characters, so such a pattern can still end the literal early." {
+            in fn TString { replace { return $a && $b && $c } => { return ($a && $b && $c && IsOptionalNumber(schema.minLength) && IsOptionalNumber(schema.maxLength) && IsOptionalPattern(schema.pattern) && IsOptionalString(schema.format)) } }
+        }
+        step "An object schema is rejected when `additionalProperties` is present and not a boolean. Before, the compiler ignored each value there except `false`, so a schema had no effect. Now a schema there makes `Compile` throw." {
+            in fn TObject { replace { IsObject(schema.properties) } => { IsObject(schema.properties) && IsOptionalBoolean(schema.additionalProperties) } }
+        }
+        step "A record schema is rejected when its key pattern is not a valid regular expression." {
+            in fn TRecord { add { if (!IsPattern(keys[0])) { return false } } }
+        }
+        step "The guards for literals, references and tuples call the new helpers in place of the same `typeof` tests. `IsObject` and `IsArray` only rename their parameter to `value`." {
+            in fn IsObject { rename schema => value }
+            in fn IsArray { rename schema => value }
+            in fn TLiteral { rewrite { typeof schema.const === 'string' } => { IsString(schema.const) } }
+            in fn TLiteral { rewrite { typeof schema.const === 'number' } => { IsNumber(schema.const) } }
+            in fn TLiteral { rewrite { typeof schema.const === 'boolean' } => { IsBoolean(schema.const) } }
+            rewrite { typeof schema.$$ref === 'string' } => { IsString(schema.$$ref) }
+            in fn TTuple { rewrite { typeof $x === 'number' } => { IsNumber($x) } }
+        }
+    }
+}
+
+step "`TypeCompiler` now refuses an object schema with one of nine control characters in a property key. `Property`, the helper that decides between `value.x` and `value['x']`, moves into the compiler file and gets this test." {
+    step "`Property.Check` throws for the character codes 7 to 13, 27 and 127, which include tab and line breaks. Other control characters, quotes and backslashes in a key still enter the generated code without an escape. The `Value` functions do not call this test. The entry `@sinclair/typebox/compiler` now exports `Property`, which was internal before." {
+        file "src/compiler/property.ts" {
+            move { export namespace Property { … } } to file "src/compiler/compiler.ts" {
+                add comment "// -------------------------------------------------------------------\n// Property\n// -------------------------------------------------------------------" before { export namespace Property { … } }
+                rename char => code
+                doc fn Check
+                add fn AssertEscapeCharacters
+                add { AssertEscapeCharacters(propertyName) }
+            }
+        }
+        remove file "src/compiler/property.ts"
+        file "src/compiler/compiler.ts" { remove { import { Property } from './property' } }
+    }
+}
+
+step "The compiler function `Literal` names each type that it can write. It throws for a `const` that is not a string, a number or a boolean. `Visit` cannot reach this error, because `TypeGuard.TLiteral` rejects such a schema first. A string `const` still goes between quotes without an escape, so a quote in it can still inject code." {
+    file "src/compiler/compiler.ts" {
+        in fn Literal {
+            replace { if ($c) { $..s } else { $..n } } => { if (typeof schema.const === 'number' || typeof schema.const === 'boolean') { $..n } else if ($c) { $..s } else { throw Error('TypeCompiler: Literal value should be string, number or boolean') } }
+        }
+    }
+}
+
+step "The folder `src/error` is now `src/errors`. An import of `@sinclair/typebox/error` must change to `@sinclair/typebox/errors`, because no alias stays." {
+    step "The two files move, and their headers name the new path." {
+        folder "src/error" => "src/errors"
+        file "src/errors/errors.ts", "src/errors/index.ts" { text "@sinclair/typebox/value" => "@sinclair/typebox/errors" }
+    }
+    step "The compiler and value modules import from the new folder. Their own exports of `ValueError` and `ValueErrorType` stay the same." {
+        file "src/compiler/compiler.ts", "src/value/value.ts" { rewrite { '../error/errors' } => { '../errors/index' } }
+        file "src/compiler/index.ts", "src/value/index.ts" { rewrite { '../error/errors' } => { '../errors/errors' } }
+    }
+}
+
+step "Some type annotations change, with no effect at runtime. The generators of the compiler return `IterableIterator<string>` in place of `Generator<string>`. In `ValueCreate`, `Integer` takes a `TInteger` and `Self` takes a `TSelf`." {
+    file "src/compiler/compiler.ts" { rewrite { Generator<string> } => { IterableIterator<string> } }
+    file "src/value/create.ts" {
+        in fn Integer { replace { Types.TNumber } => { Types.TInteger } }
+        in fn Self { replace { Types.TRef<any> } => { Types.TSelf } }
+    }
+}
+
+step "The example program now prints the result of `TypeGuard.TNumber` for a number type with `exclusiveMaximum: 1`. The result is `true`." {
+    file "example/index.ts" {
+        add { import { TypeGuard } from '@sinclair/typebox/guard' }
+        add { console.log(TypeGuard.TNumber(Type.Number({ exclusiveMaximum: 1 }))) }
+    }
+}
+
+step "The package version goes from 0.24.23 to 0.24.24." {
+    file "package.json" changed "\"version\": \"0.24.23\"" => "\"version\": \"0.24.24\""
+}
+
+step "The readme corrects the sample output of `C.Errors` and has new benchmark figures." {
+    step "The sample output of `C.Errors` shows `type: 14` in place of the name `ValueErrorType.Number`. The enum is numeric and `Number` is its member 14, so this is what a reader sees at runtime." {
+        file "readme.md" changed {
+            replace "ValueErrorType.Number" => "14" before ",\n                                                     //   schema: { type: 'number' },\n                                                     //   path: '/x'"
+            replace "ValueErrorType.Number" => "14" before ",\n                                                     //   schema: { type: 'number' },\n                                                     //   path: '/y'"
+            replace "ValueErrorType.Number" => "14" before ",\n                                                     //   schema: { type: 'number' },\n                                                     //   path: '/z'"
+        }
+    }
+    step "The section `Compile` now comes before `Validate`, and both tables have new figures. The new compile times of `TypeCompiler` are higher for most types: `ObjectA` goes from 27 ms to 44 ms for 2000 iterations. `TypeCompiler` stays faster than Ajv in each row." {
+        file "readme.md" changed {
+            replace "### Validate\n\nThis benchmark measures validation" => "### Compile\n\nThis benchmark measures compilation"
+            replace "check.ts" => "compile.ts" after "benchmark/"
+            replace "### Compile\n\nThis benchmark measures compilation" => "### Validate\n\nThis benchmark measures validation"
+            replace "compile.ts" => "check.ts" after "benchmark/"
+            replace "│           Number │  4000000   │ '     17 ms' │ '     16 ms' │ '    1.06 x' │
+│           String │  4000000   │ '     74 ms' │ '     37 ms' │ '    2.00 x' │
+│          Boolean │  4000000   │ '     68 ms' │ '     36 ms' │ '    1.89 x' │
+│             Null │  4000000   │ '     68 ms' │ '     36 ms' │ '    1.89 x' │
+│            RegEx │  4000000   │ '    170 ms' │ '    143 ms' │ '    1.19 x' │
+│          ObjectA │  4000000   │ '    122 ms' │ '     84 ms' │ '    1.45 x' │
+│          ObjectB │  4000000   │ '    182 ms' │ '    137 ms' │ '    1.33 x' │
+│            Tuple │  4000000   │ '     82 ms' │ '     48 ms' │ '    1.71 x' │
+│            Union │  4000000   │ '     84 ms' │ '     52 ms' │ '    1.62 x' │
+│        Recursive │  4000000   │ '   1526 ms' │ '    631 ms' │ '    2.42 x' │
+│          Vector4 │  4000000   │ '     80 ms' │ '     42 ms' │ '    1.90 x' │
+│          Matrix4 │  4000000   │ '    157 ms' │ '    113 ms' │ '    1.39 x' │
+│   Literal_String │  4000000   │ '     69 ms' │ '     36 ms' │ '    1.92 x' │
+│   Literal_Number │  4000000   │ '     69 ms' │ '     35 ms' │ '    1.97 x' │
+│  Literal_Boolean │  4000000   │ '     68 ms' │ '     35 ms' │ '    1.94 x' │
+│     Array_Number │  4000000   │ '    119 ms' │ '     60 ms' │ '    1.98 x' │
+│     Array_String │  4000000   │ '    119 ms' │ '     76 ms' │ '    1.57 x' │
+│    Array_Boolean │  4000000   │ '    131 ms' │ '     88 ms' │ '    1.49 x' │
+│    Array_ObjectA │  4000000   │ '  10615 ms' │ '   7053 ms' │ '    1.51 x' │
+│    Array_ObjectB │  4000000   │ '  11305 ms' │ '   8128 ms' │ '    1.39 x' │
+│      Array_Tuple │  4000000   │ '    355 ms' │ '    271 ms' │ '    1.31 x' │
+│      Array_Union │  4000000   │ '    910 ms' │ '    340 ms' │ '    2.68 x' │
+│  Array_Recursive │  4000000   │ '  29101 ms' │ '  10837 ms' │ '    2.69 x' │
+│    Array_Vector4 │  4000000   │ '    381 ms' │ '    212 ms' │ '    1.80 x' │
+│    Array_Matrix4 │  4000000   │ '   1534 ms' │ '   1344 ms' │ '    1.14 x' │
+" => "│           Number │    2000    │ '    382 ms' │ '      8 ms' │ '   47.75 x' │
+│           String │    2000    │ '    305 ms' │ '      7 ms' │ '   43.57 x' │
+│          Boolean │    2000    │ '    305 ms' │ '      5 ms' │ '   61.00 x' │
+│             Null │    2000    │ '    253 ms' │ '      5 ms' │ '   50.60 x' │
+│            RegEx │    2000    │ '    475 ms' │ '     10 ms' │ '   47.50 x' │
+│          ObjectA │    2000    │ '   2812 ms' │ '     44 ms' │ '   63.91 x' │
+│          ObjectB │    2000    │ '   3045 ms' │ '     34 ms' │ '   89.56 x' │
+│            Tuple │    2000    │ '   1324 ms' │ '     19 ms' │ '   69.68 x' │
+│            Union │    2000    │ '   1347 ms' │ '     26 ms' │ '   51.81 x' │
+│          Vector4 │    2000    │ '   1635 ms' │ '     18 ms' │ '   90.83 x' │
+│          Matrix4 │    2000    │ '    928 ms' │ '     10 ms' │ '   92.80 x' │
+│   Literal_String │    2000    │ '    349 ms' │ '      5 ms' │ '   69.80 x' │
+│   Literal_Number │    2000    │ '    379 ms' │ '      5 ms' │ '   75.80 x' │
+│  Literal_Boolean │    2000    │ '    376 ms' │ '      6 ms' │ '   62.67 x' │
+│     Array_Number │    2000    │ '    733 ms' │ '     10 ms' │ '   73.30 x' │
+│     Array_String │    2000    │ '    766 ms' │ '      8 ms' │ '   95.75 x' │
+│    Array_Boolean │    2000    │ '    860 ms' │ '     11 ms' │ '   78.18 x' │
+│    Array_ObjectA │    2000    │ '   3668 ms' │ '     42 ms' │ '   87.33 x' │
+│    Array_ObjectB │    2000    │ '   3809 ms' │ '     41 ms' │ '   92.90 x' │
+│      Array_Tuple │    2000    │ '   2219 ms' │ '     17 ms' │ '  130.53 x' │
+│      Array_Union │    2000    │ '   1709 ms' │ '     26 ms' │ '   65.73 x' │
+│    Array_Vector4 │    2000    │ '   2301 ms' │ '     18 ms' │ '  127.83 x' │
+│    Array_Matrix4 │    2000    │ '   1594 ms' │ '     12 ms' │ '  132.83 x' │
+"
+            replace "│           Number │    2000    │ '    384 ms' │ '      7 ms' │ '   54.86 x' │
+│           String │    2000    │ '    311 ms' │ '      6 ms' │ '   51.83 x' │
+│          Boolean │    2000    │ '    304 ms' │ '      5 ms' │ '   60.80 x' │
+│             Null │    2000    │ '    252 ms' │ '      5 ms' │ '   50.40 x' │
+│            RegEx │    2000    │ '    480 ms' │ '      7 ms' │ '   68.57 x' │
+│          ObjectA │    2000    │ '   2786 ms' │ '     27 ms' │ '  103.19 x' │
+│          ObjectB │    2000    │ '   2946 ms' │ '     22 ms' │ '  133.91 x' │
+│            Tuple │    2000    │ '   1277 ms' │ '     16 ms' │ '   79.81 x' │
+│            Union │    2000    │ '   1288 ms' │ '     16 ms' │ '   80.50 x' │
+│          Vector4 │    2000    │ '   1628 ms' │ '     12 ms' │ '  135.67 x' │
+│          Matrix4 │    2000    │ '    912 ms' │ '      7 ms' │ '  130.29 x' │
+│   Literal_String │    2000    │ '    344 ms' │ '      5 ms' │ '   68.80 x' │
+│   Literal_Number │    2000    │ '    432 ms' │ '      5 ms' │ '   86.40 x' │
+│  Literal_Boolean │    2000    │ '    407 ms' │ '      4 ms' │ '  101.75 x' │
+│     Array_Number │    2000    │ '    788 ms' │ '      9 ms' │ '   87.56 x' │
+│     Array_String │    2000    │ '    823 ms' │ '      7 ms' │ '  117.57 x' │
+│    Array_Boolean │    2000    │ '    816 ms' │ '      5 ms' │ '  163.20 x' │
+│    Array_ObjectA │    2000    │ '   4270 ms' │ '     24 ms' │ '  177.92 x' │
+│    Array_ObjectB │    2000    │ '   4008 ms' │ '     28 ms' │ '  143.14 x' │
+│      Array_Tuple │    2000    │ '   2243 ms' │ '     13 ms' │ '  172.54 x' │
+│      Array_Union │    2000    │ '   1734 ms' │ '     16 ms' │ '  108.38 x' │
+│    Array_Vector4 │    2000    │ '   2348 ms' │ '     14 ms' │ '  167.71 x' │
+│    Array_Matrix4 │    2000    │ '   1608 ms' │ '     11 ms' │ '  146.18 x' │
+" => "│           Number │  4000000   │ '     18 ms' │ '     16 ms' │ '    1.13 x' │
+│           String │  4000000   │ '     74 ms' │ '     43 ms' │ '    1.72 x' │
+│          Boolean │  4000000   │ '     71 ms' │ '     37 ms' │ '    1.92 x' │
+│             Null │  4000000   │ '     70 ms' │ '     37 ms' │ '    1.89 x' │
+│            RegEx │  4000000   │ '    175 ms' │ '    153 ms' │ '    1.14 x' │
+│          ObjectA │  4000000   │ '    124 ms' │ '     87 ms' │ '    1.43 x' │
+│          ObjectB │  4000000   │ '    215 ms' │ '    143 ms' │ '    1.50 x' │
+│            Tuple │  4000000   │ '    101 ms' │ '     51 ms' │ '    1.98 x' │
+│            Union │  4000000   │ '    108 ms' │ '     51 ms' │ '    2.12 x' │
+│        Recursive │  4000000   │ '   1647 ms' │ '    626 ms' │ '    2.63 x' │
+│          Vector4 │  4000000   │ '     83 ms' │ '     41 ms' │ '    2.02 x' │
+│          Matrix4 │  4000000   │ '    154 ms' │ '    105 ms' │ '    1.47 x' │
+│   Literal_String │  4000000   │ '    101 ms' │ '     37 ms' │ '    2.73 x' │
+│   Literal_Number │  4000000   │ '     69 ms' │ '     35 ms' │ '    1.97 x' │
+│  Literal_Boolean │  4000000   │ '     71 ms' │ '     35 ms' │ '    2.03 x' │
+│     Array_Number │  4000000   │ '    117 ms' │ '     61 ms' │ '    1.92 x' │
+│     Array_String │  4000000   │ '    116 ms' │ '     73 ms' │ '    1.59 x' │
+│    Array_Boolean │  4000000   │ '    129 ms' │ '     89 ms' │ '    1.45 x' │
+│    Array_ObjectA │  4000000   │ '  10582 ms' │ '   6854 ms' │ '    1.54 x' │
+│    Array_ObjectB │  4000000   │ '  11539 ms' │ '   8224 ms' │ '    1.40 x' │
+│      Array_Tuple │  4000000   │ '    362 ms' │ '    282 ms' │ '    1.28 x' │
+│      Array_Union │  4000000   │ '    950 ms' │ '    355 ms' │ '    2.68 x' │
+│  Array_Recursive │  4000000   │ '  28047 ms' │ '   9567 ms' │ '    2.93 x' │
+│    Array_Vector4 │  4000000   │ '    372 ms' │ '    200 ms' │ '    1.86 x' │
+│    Array_Matrix4 │  4000000   │ '   1521 ms' │ '   1244 ms' │ '    1.22 x' │
+"
+        }
+    }
+    step "Two empty lines are added before the section `Contribute`. They do not change the rendered page." {
+        file "readme.md" changed { insert "\n\n" before "## Contribute\n" }
+    }
+}
+
+step "The `format` task now wraps lines at 180 characters, not 240. Long lines in `src` and in one test helper get new line breaks. The behavior of that code stays the same." {
+    file "hammer.mjs" { text "--print-width 240" => "--print-width 180" }
+    file "src/typebox.ts" { in fn Enum { replace { ($test ? $a : $b) } => { $test ? $a : $b } } }
+}

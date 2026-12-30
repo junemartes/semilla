@@ -1,0 +1,157 @@
+step "`ExactValidArgs(n)` is now deprecated, and callers should write `MatchAll(ExactArgs(n), OnlyValidArgs)`. The function stays and gives the same results and errors as before. The message says that the check of `ValidArgs` moves to `command.go` and that `OnlyValidArgs` is deprecated. The code does neither: a command checks `ValidArgs` only when its `Args` validator does so." {
+    file "args.go" {
+        move { func ExactValidArgs(n int) PositionalArgs { … } } to after { func MatchAll(pargs ...PositionalArgs) PositionalArgs { … } } {
+            step "The body now delegates to `MatchAll`, which runs its validators in order and returns the first error. The count is still checked before the values, so a call that fails both checks still reports the count." {
+                replace {
+                    return func(cmd *Command, args []string) error {
+                        if err := ExactArgs(n)(cmd, args); err != nil {
+                            return err
+                        }
+                        return OnlyValidArgs(cmd, args)
+                    }
+                } => { return MatchAll(ExactArgs(n), OnlyValidArgs) }
+            }
+            step "The `Deprecated:` line names the replacement for readers and for tools that read this Go convention. The example in `shell_completions.md` still uses `cobra.ExactValidArgs(1)`." {
+                doc fn ExactValidArgs
+            }
+        }
+    }
+}
+step "The comment of `OnlyValidArgs` now says that the list of allowed values is the `ValidArgs` field of `Command`. The function behaves as before: an empty `ValidArgs` still accepts every argument." {
+    file "args.go" { doc fn OnlyValidArgs }
+}
+step "New tests run each count validator on a command that has `ValidArgs` set to `one`, `two`, `three`. They prove that `ValidArgs` alone rejects nothing, and that `MatchAll(OnlyValidArgs, …)` rejects a value outside the list. In each of these combined tests the error comes from `OnlyValidArgs`. No new test passes valid values with a wrong count through that order." {
+    file "args_test.go" {
+        step "`NoArgs` reports `unknown command` for any argument, whether or not `ValidArgs` lists it. With `OnlyValidArgs` first, the argument `a` gives `invalid argument` instead." {
+            add fn TestNoArgs_WithValid_WithArgs after { func TestNoArgsWithArgs(t *testing.T) { … } }
+            add fn TestNoArgs_WithValid_WithInvalidArgs after { func TestNoArgsWithArgs(t *testing.T) { … } }
+            add fn TestNoArgs_WithValidOnly_WithInvalidArgs after { func TestNoArgsWithArgs(t *testing.T) { … } }
+        }
+        step "`ArbitraryArgs` accepts the unlisted value `a` even when `ValidArgs` is set. Only the combination with `OnlyValidArgs` rejects it." {
+            add fn TestArbitraryArgs_WithValid
+            add fn TestArbitraryArgs_WithValid_WithInvalidArgs
+            add fn TestArbitraryArgs_WithValidOnly_WithInvalidArgs
+        }
+        step "`MinimumNArgs(2)` accepts two arguments, listed or not, and reports the count for one argument. With `OnlyValidArgs` first, unlisted values give `invalid argument`, also when there are too few of them." {
+            add fn TestMinimumNArgs_WithValid
+            add fn TestMinimumNArgs_WithValid__WithInvalidArgs
+            add fn TestMinimumNArgs_WithValidOnly_WithInvalidArgs
+            add fn TestMinimumNArgs_WithLessArgs_WithValid after { func TestMinimumNArgsWithLessArgs(t *testing.T) { … } }
+            add fn TestMinimumNArgs_WithLessArgs_WithValid_WithInvalidArgs after { func TestMinimumNArgsWithLessArgs(t *testing.T) { … } }
+            add fn TestMinimumNArgs_WithLessArgs_WithValidOnly_WithInvalidArgs after { func TestMinimumNArgsWithLessArgs(t *testing.T) { … } }
+        }
+        step "`MaximumNArgs(2)` accepts two arguments, listed or not, and reports the count for three. With `OnlyValidArgs` first, unlisted values give `invalid argument`, also when there are too many of them." {
+            add fn TestMaximumNArgs_WithValid
+            add fn TestMaximumNArgs_WithValid_WithInvalidArgs
+            add fn TestMaximumNArgs_WithValidOnly_WithInvalidArgs
+            add fn TestMaximumNArgs_WithMoreArgs_WithValid after { func TestMaximumNArgsWithMoreArgs(t *testing.T) { … } }
+            add fn TestMaximumNArgs_WithMoreArgs_WithValid_WithInvalidArgs after { func TestMaximumNArgsWithMoreArgs(t *testing.T) { … } }
+            add fn TestMaximumNArgs_WithMoreArgs_WithValidOnly_WithInvalidArgs after { func TestMaximumNArgsWithMoreArgs(t *testing.T) { … } }
+        }
+        step "`ExactArgs` checks only the number of arguments: `three a two` passes `ExactArgs(3)` and gives the count error for `ExactArgs(2)`. With `OnlyValidArgs` first, the same input gives `invalid argument` for both numbers." {
+            add fn TestExactArgs_WithValid
+            add fn TestExactArgs_WithValid_WithInvalidArgs
+            add fn TestExactArgs_WithValidOnly_WithInvalidArgs
+            add fn TestExactArgs_WithInvalidCount_WithValid after { func TestExactArgsWithInvalidCount(t *testing.T) { … } }
+            add fn TestExactArgs_WithInvalidCount_WithValid_WithInvalidArgs after { func TestExactArgsWithInvalidCount(t *testing.T) { … } }
+            add fn TestExactArgs_WithInvalidCount_WithValidOnly_WithInvalidArgs after { func TestExactArgsWithInvalidCount(t *testing.T) { … } }
+        }
+        step "`RangeArgs(2, 4)` accepts three arguments, listed or not, and reports the count for one. With `OnlyValidArgs` first, the unlisted value `a` gives `invalid argument` in both cases." {
+            add fn TestRangeArgs_WithValid
+            add fn TestRangeArgs_WithValid_WithInvalidArgs
+            add fn TestRangeArgs_WithValidOnly_WithInvalidArgs
+            add fn TestRangeArgs_WithInvalidCount_WithValid after { func TestRangeArgsWithInvalidCount(t *testing.T) { … } }
+            add fn TestRangeArgs_WithInvalidCount_WithValid_WithInvalidArgs after { func TestRangeArgsWithInvalidCount(t *testing.T) { … } }
+            add fn TestRangeArgs_WithInvalidCount_WithValidOnly_WithInvalidArgs after { func TestRangeArgsWithInvalidCount(t *testing.T) { … } }
+        }
+    }
+}
+step "The tests of `ExactValidArgs` move below `TestMatchAll`, under a `DEPRECATED` heading. They still prove that the function accepts valid input and rejects a wrong count or value. A new case proves that the count is checked before the values." {
+    file "args_test.go" {
+        step "The success case and the case with a wrong count keep their inputs and expected results." {
+            move { func TestExactValidArgs(t *testing.T) { … } } to after { func TestMatchAll(t *testing.T) { … } } {
+                add comment "// DEPRECATED\n" before { func TestExactValidArgs(t *testing.T) { … } }
+            }
+            move { func TestExactValidArgsWithInvalidCount(t *testing.T) { … } } to after { func TestMatchAll(t *testing.T) { … } } {
+                rename TestExactValidArgsWithInvalidCount => TestExactValidArgs_WithInvalidCount
+            }
+        }
+        step "The case with an invalid value now calls `ExactValidArgs(2)` with `three a`, not `ExactValidArgs(3)` with `three a two`. The count is still correct, so the expected error is still `invalid argument`." {
+            move { func TestExactValidArgsWithInvalidArgs(t *testing.T) { … } } to after { func TestMatchAll(t *testing.T) { … } } {
+                rename TestExactValidArgsWithInvalidArgs => TestExactValidArgs_WithInvalidArgs
+                replace { ExactValidArgs(3) } => { ExactValidArgs(2) }
+                replace { executeCommand(c, "three", "a", "two") } => { executeCommand(c, "three", "a") }
+            }
+        }
+        step "The new case passes `three a two` to `ExactValidArgs(2)`, which is wrong in count and in value. It expects the count error." {
+            add fn TestExactValidArgs_WithInvalidCount_WithInvalidArgs after { func TestExactValidArgsWithInvalidCount(t *testing.T) { … } }
+        }
+    }
+}
+step "The existing tests of the other validators get names and helpers that fit the new combinations. Apart from the argument of one `NoArgs` test, they check the same behavior as before." {
+    file "args_test.go" {
+        step "The helper `noArgsWithArgs` takes the rejected argument as a parameter, because the new tests expect the error for `one` and for `a`. The existing test now passes `one` in place of `illegal`." {
+            in fn noArgsWithArgs {
+                add { arg string }
+                replace { `unknown command "illegal" for "c"` } => { `unknown command "` + arg + `" for "c"` }
+            }
+            in fn TestNoArgsWithArgs {
+                replace { "illegal" } => { "one" }
+                replace { noArgsWithArgs(err, t) } => { noArgsWithArgs(err, t, "one") }
+            }
+        }
+        step "The helper that expects `invalid argument \"a\" for \"c\"` is now `validOnlyWithInvalidArgs`. An underscore now separates the validator from the condition in the test names, so a `go test -run` filter with an old full name finds nothing." {
+            rename validWithInvalidArgs => validOnlyWithInvalidArgs
+            rename TestNoArgsWithArgs => TestNoArgs_WithArgs
+            rename TestOnlyValidArgsWithInvalidArgs => TestOnlyValidArgs_WithInvalidArgs
+            rename TestMinimumNArgsWithLessArgs => TestMinimumNArgs_WithLessArgs
+            rename TestMaximumNArgsWithMoreArgs => TestMaximumNArgs_WithMoreArgs
+            rename TestExactArgsWithInvalidCount => TestExactArgs_WithInvalidCount
+            rename TestRangeArgsWithInvalidCount => TestRangeArgs_WithInvalidCount
+        }
+        step "A heading comment starts the group of tests for each validator, and one starts the tests of commands with subcommands." {
+            add comment "// NoArgs\n" before { func TestNoArgs(t *testing.T) { … } }
+            add comment "// OnlyValidArgs\n" before { func TestOnlyValidArgs(t *testing.T) { … } }
+            add comment "// ArbitraryArgs\n" before { func TestArbitraryArgs(t *testing.T) { … } }
+            add comment "// MinimumNArgs\n" before { func TestMinimumNArgs(t *testing.T) { … } }
+            add comment "// MaximumNArgs\n" before { func TestMaximumNArgs(t *testing.T) { … } }
+            add comment "// ExactArgs\n" before { func TestExactArgs(t *testing.T) { … } }
+            add comment "// RangeArgs\n" before { func TestRangeArgs(t *testing.T) { … } }
+            add comment "// Takes(No)Args\n" before { func TestRootTakesNoArgs(t *testing.T) { … } }
+        }
+    }
+}
+step "The user guide separates the validators for the number of arguments from `OnlyValidArgs`, which checks their content. It shows `MatchAll` as the way to require both, and it no longer lists `ExactValidArgs`." {
+    step "The built-in validators now stand before the sentence about the default of `Args`, in two groups. The entries describe the same checks as before. The entry of `OnlyValidArgs` now also says that `ValidArgs` is optional." {
+        file "user_guide.md" changed {
+            delete "- `NoArgs` - the command will report an error if there are any positional args.\n- `ArbitraryArgs` - the command will accept any args.\n- `OnlyValidArgs` - the command will report an error if there are any positional args that are not in the `ValidArgs` field of `Command`.\n- `MinimumNArgs(int)` - the command will report an error if there are not at least N positional args.\n- `MaximumNArgs(int)` - the command will report an error if there are more than N positional args.\n- `ExactArgs(int)` - the command will report an error if there are not exactly N positional args.\n"
+            delete "- `RangeArgs(min, max)` - the command will report an error if the number of args is not between the minimum and maximum number of expected args.\n"
+            insert "The following validators are built in:\n\n- Number of arguments:\n  - `NoArgs` - report an error if there are any positional args.\n  - `ArbitraryArgs` - accept any number of args.\n  - `MinimumNArgs(int)` - report an error if less than N positional args are provided.\n  - `MaximumNArgs(int)` - report an error if more than N positional args are provided.\n  - `ExactArgs(int)` - report an error if there are not exactly N positional args.\n  - `RangeArgs(min, max)` - report an error if the number of args is not between `min` and `max`.\n- Content of the arguments:\n  - `OnlyValidArgs` - report an error if there are any positional args not specified in the `ValidArgs` field of `Command`, which can optionally be set to a list of valid values for positional args.\n\n" before "If `Args` is undefined or `nil`"
+        }
+    }
+    step "The guide no longer mentions `ExactValidArgs`. It does not say that the function is deprecated." {
+        file "user_guide.md" changed {
+            delete "- `ExactValidArgs(int)` - the command will report an error if there are not exactly N positional args OR if there are any positional args that are not in the `ValidArgs` field of `Command`\n"
+        }
+    }
+    step "A paragraph and an example replace the list entry of `MatchAll`. The example does not compile in a program that imports `cobra` in the usual way, because its validators have no `cobra.` prefix. It also sets no `ValidArgs`, so its `OnlyValidArgs` accepts every value." {
+        file "user_guide.md" changed {
+            replace "The following validators are built in:\n" => "Moreover, `MatchAll(pargs ...PositionalArgs)` enables combining existing checks with arbitrary other checks.\nFor instance, if you want to report an error if there are not exactly N positional args OR if there are any positional\nargs that are not in the `ValidArgs` field of `Command`, you can call `MatchAll` on `ExactArgs` and `OnlyValidArgs`, as\nshown below:\n"
+            replace "- `MatchAll(pargs ...PositionalArgs)` - enables combining existing checks with arbitrary other checks (e.g. you want to check the ExactArgs length along with other qualities).\n" => "```go\nvar cmd = &cobra.Command{\n  Short: \"hello\",\n  Args: MatchAll(ExactArgs(2), OnlyValidArgs),\n  Run: func(cmd *cobra.Command, args []string) {\n    fmt.Println(\"Hello, World!\")\n  },\n}\n```\n"
+        }
+    }
+    step "The guide now states the signature that a custom validator must have. Its example calls `cobra.MinimumNArgs(1)` in place of its own length check. With no argument, the example now reports `requires at least 1 arg(s), only received 0`, not `requires a color argument`." {
+        file "user_guide.md" changed {
+            replace "An example of setting the custom validator:\n" => "It is possible to set any custom validator that satisfies `func(cmd *cobra.Command, args []string) error`.\nFor example:\n"
+            replace "    if len(args) < 1 {\n      return errors.New(\"requires a color argument\")\n" => "    // Optionally run one of the validators provided by cobra\n    if err := cobra.MinimumNArgs(1)(cmd, args); err != nil {\n        return err\n"
+            insert "    // Run the custom validation logic\n" before "    if myapp.IsValidColor(args[0]) {"
+        }
+    }
+}
+step "Three lines of the \"Flag Groups\" section of the user guide lose a space at their end. The words stay the same." {
+    file "user_guide.md" changed {
+        delete " " after "flag as well) then"
+        delete " " after "\"username\", \"password\")\n```"
+        delete " " after "if they represent mutually"
+    }
+}

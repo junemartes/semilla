@@ -1,0 +1,335 @@
+step "`experimental_createQueryPersister`, the helper that stores each query in a storage, now restores data together with its stored `dataUpdatedAt`. Before, the restore fetch stored the data with the current time, and a `setTimeout` corrected it later. Stale restored data therefore looked fresh for one render, and code that awaited `queryClient.query()` saw the wrong time. The refetch after a restore now starts in a microtask, not in a timer." {
+    step "`persisterFn`, the function that a query uses as its `persister`, takes the new callback `setDataUpdatedAt` from the query. The query stores the returned data with the time that this callback receives. Code that calls `persisterFn` directly must now pass it. A restore calls it without a check, so a missing callback makes the restore throw." {
+        file "packages/query-persist-client-core/src/createPersister.ts" {
+            in fn persisterFn {
+                add { setDataUpdatedAt: (dataUpdatedAt: number) => void } after { query: Query }
+            }
+            doc fn persisterFn
+        }
+    }
+    step "`fetchPromise` is the promise of the running fetch. The work after a restore, which sets `errorUpdatedAt` and can start a refetch, now waits for it. The query registers its own handler on this promise first, so the restored data is in the state when that work starts. A call of `persisterFn` with no running fetch restores the data, but sets no `errorUpdatedAt` and starts no refetch." {
+        file "packages/query-persist-client-core/src/createPersister.ts" {
+            in fn persisterFn {
+                add {
+                    // Read before the storage access, so that a newer fetch cannot replace it
+                    const fetchPromise = query.promise
+                } before { const matchesFilter = … }
+            }
+        }
+    }
+    step "`noop` handles a rejected fetch promise. If the fetch is cancelled during the restore, the work after the restore does not run. Before, the timer still wrote the stored timestamps and could start a refetch." {
+        file "packages/query-persist-client-core/src/createPersister.ts" {
+            in use "@tanstack/query-core" { add { noop } after { matchQuery } }
+        }
+    }
+    step "A restore reports the stored time before it returns the data. The later work sets `errorUpdatedAt` in a second update and refetches under the same `refetchOnRestore` rules as before. Batched listeners, such as React, run after it and see stale data as `fetching`, but unbatched listeners still see it as `idle` first. A stored entry without data now causes no such work, and `queryFn` runs as before." {
+        file "packages/query-persist-client-core/src/createPersister.ts" {
+            in fn persisterFn {
+                replace {
+                    const restoredData = await retrieveQuery(
+                        query.queryHash,
+                        (persistedQuery: PersistedQuery) => {
+                            // Set proper updatedAt, since resolving in the first pass overrides those values
+                            query.setState({
+                                dataUpdatedAt: persistedQuery.state.dataUpdatedAt,
+                                errorUpdatedAt: persistedQuery.state.errorUpdatedAt,
+                            })
+                            if ($..when) { $..refetch }
+                        },
+                    )
+                    if (restoredData !== undefined) {
+                        return Promise.resolve(restoredData as T)
+                    }
+                } => {
+                    const persistedQuery = await readPersistedQuery(query.queryHash)
+                    if (persistedQuery?.state.data !== undefined) {
+                        setDataUpdatedAt(persistedQuery.state.dataUpdatedAt)
+                        // Runs after the query applies the restored data, and before it notifies batched listeners
+                        fetchPromise?.then(() => {
+                            query.setState({
+                                errorUpdatedAt: persistedQuery.state.errorUpdatedAt,
+                            })
+                            if ($..when) { $..refetch }
+                        }, noop)
+                        return persistedQuery.state.data as T
+                    }
+                }
+            }
+        }
+    }
+    step "The storage read of `retrieveQuery` moves to the new internal function `readPersistedQuery`, which returns the whole stored query and not only its data. `persisterFn` needs the whole entry for the two timestamps. The rules that remove expired, busted, or unreadable entries stay the same. The public `retrieveQuery` calls the new function and still runs its optional callback in a `setTimeout`." {
+        file "packages/query-persist-client-core/src/createPersister.ts" {
+            add {
+                async function retrieveQuery<T>(
+                    queryHash: string,
+                    afterRestoreMacroTask?: (persistedQuery: PersistedQuery) => void,
+                ) {
+                    const persistedQuery = await readPersistedQuery(queryHash)
+                    if (persistedQuery) {
+                        $..restore
+                    }
+                    return
+                }
+            } before { async function persistQueryByKey(…) { … } } {
+                move {
+                    if (afterRestoreMacroTask) { … }
+                    return persistedQuery.state.data as T
+                } to $restore {
+                    comment "Wait for the query to apply" => ""
+                    comment "We must resolve the promise here" => ""
+                }
+            }
+            replace {
+                /**
+                 * Reads the persisted data of a query from storage. Expired, busted, or unreadable entries are
+                 * removed instead.
+                 * @param queryHash - The hash of the query to read.
+                 * @param afterRestoreMacroTask - Scheduled with the persisted query after it is restored.
+                 * @returns A promise that resolves with the persisted data, or `undefined` if nothing was
+                 * restored.
+                 */
+                async function retrieveQuery<T>(
+                    queryHash: string,
+                    afterRestoreMacroTask?: (persistedQuery: PersistedQuery) => void,
+                ) { $..body }
+            } => {
+                /**
+                 * Reads the persisted query from storage. Expired, busted, or unreadable entries are removed
+                 * instead.
+                 * @param queryHash - The hash of the query to read.
+                 * @returns A promise that resolves with the persisted query, or `undefined` if there is none.
+                 */
+                async function readPersistedQuery(
+                    queryHash: string,
+                ): Promise<PersistedQuery | undefined> { $..body }
+            } {
+                replace {
+                    if (isExpiredOrBusted(persistedQuery)) { $..drop } else {
+                        if (afterRestoreMacroTask) {
+                            // Wait for the query to apply the restored data before refetching.
+                            setTimeout(() => afterRestoreMacroTask(persistedQuery), 0)
+                        }
+                        // We must resolve the promise here, as otherwise we will have `loading` state in the app until `queryFn` resolves
+                        return persistedQuery.state.data as T
+                    }
+                } => {
+                    if (isExpiredOrBusted(persistedQuery)) { $..drop } else { return persistedQuery }
+                }
+            }
+        }
+    }
+}
+
+step "Every query persister now receives `setDataUpdatedAt` as its fourth argument. A persister that restores data can call it with the original fetch time, and the query writes data and time in one update. A persister that does not call it gets the current time, as before. Existing persisters with three parameters stay valid." {
+    step "`Query.fetch` keeps the value of the callback for the whole fetch and passes it to `setData` when the fetch succeeds. The value is not cleared between retries. If a persister sets a time and then throws, a later successful attempt that sets no time still stores its data with the old time. No test covers this case." {
+        file "packages/query-core/src/query.ts" {
+            in fn fetch {
+                add {
+                    let updatedAt: number | undefined
+                    const setDataUpdatedAt = (value: number) => {
+                        updatedAt = value
+                    }
+                } before { let fetchFn: () => unknown = … }
+                replace { this.options.persister(queryFn, queryFnContext, this as unknown as Query) } => { this.options.persister(queryFn, queryFnContext, this as unknown as Query, setDataUpdatedAt) }
+                replace { this.setData(data) } => { this.setData(data, { updatedAt }) }
+            }
+        }
+    }
+    step "Infinite queries pass the same callback through `createInfiniteFetch`, the internal function that builds their page fetch. The persister wraps the fetch of all pages, so one time applies to the whole result. `pages` changes from an optional parameter to a required one that can be `undefined`, because a required parameter now follows it." {
+        file "packages/query-core/src/infiniteQueryBehavior.ts" {
+            in fn createInfiniteFetch {
+                replace { pages?: number } => { pages: number | undefined, setDataUpdatedAt: (dataUpdatedAt: number) => void }
+                add { setDataUpdatedAt } after { query }
+            }
+            doc fn createInfiniteFetch
+        }
+        file "packages/query-core/src/query.ts" {
+            in fn fetch { add { setDataUpdatedAt } after { (queryOptions as { pages?: number }).pages } }
+        }
+    }
+    step "The public type `QueryPersister` gets the parameter in both of its forms, with and without a page parameter. Its new doc comment tells authors to call the callback before they return the data. The generated reference pages under `docs/` still show the signature with three parameters." {
+        file "packages/query-core/src/types.ts" {
+            in type QueryPersister {
+                rewrite { query: Query } => { query: Query, setDataUpdatedAt: (dataUpdatedAt: number) => void }
+            }
+            doc type QueryPersister
+        }
+    }
+}
+
+step "The `success` action in `QueryCache` events now names its timestamp `updatedAt`, not `dataUpdatedAt`. A cache listener that reads `action.dataUpdatedAt` now gets `undefined`. The field of the query state keeps the name `dataUpdatedAt`." {
+    step "The action type and the reducer, which turns an action into the next query state, use the new name. Without a value, the reducer still uses the current time." {
+        file "packages/query-core/src/query.ts" {
+            in interface SuccessAction { replace { dataUpdatedAt?: number } => { updatedAt?: number } }
+            replace { action.dataUpdatedAt } => { action.updatedAt }
+        }
+    }
+    step "`Query.setData`, an internal method, spreads its options into the action, because the names now match. Its type now requires the options object and makes `manual` optional, so that a fetch can pass only `updatedAt`. TypeScript code that calls `query.setData(data)` directly no longer compiles, but the call still works at run time." {
+        file "packages/query-core/src/query.ts" {
+            in fn setData {
+                replace { options?: SetDataOptions & { manual: boolean } } => { options: SetDataOptions & { manual?: boolean } }
+                replace {
+                    { data, type: 'success', dataUpdatedAt: options?.updatedAt, manual: options?.manual }
+                } => {
+                    { ...options, data, type: 'success' }
+                }
+            }
+        }
+    }
+}
+
+step "The tests of `query-persist-client-core` prove that a restore shows only the stored time and that a stale restore refetches at once. Five older tests no longer change `query.state` by hand. They restore through a real fetch." {
+    step "For a stale and a fresh entry, each cache event and each plain observer result with the restored data must have the stored `dataUpdatedAt`." {
+        file "packages/query-persist-client-core/src/__tests__/createPersister.test.ts" {
+            add { it.each([ ['stale', 10 * 60 * 1000], … ])(…) } after { it('should store item after successful fetch with async serializer', …) }
+            add { import { sleep } from '@tanstack/query-test-utils' }
+        }
+    }
+    step "A batched listener must see exactly two results for a stale entry: the cached data as `fetching` and stale, then the fresh data as `idle`. The wrong result, cached data as `idle` and not stale, would make this test fail." {
+        file "packages/query-persist-client-core/src/__tests__/createPersister.test.ts" {
+            add { it('should start the refetch of stale restored data before batched listeners are notified', …) } before { describe('persistQuery', …) }
+            in use "@tanstack/query-core" { add { notifyManager } }
+            add { QueryObserverResult } after { QueryKey }
+        }
+    }
+    step "The test of the timestamps now restores through `client.query()`. After the promise resolves, the state must hold the stored `dataUpdatedAt` and `errorUpdatedAt`, and `queryFn` must not run. The stored times are now in the past, so the current time cannot pass as the stored one." {
+        file "packages/query-persist-client-core/src/__tests__/createPersister.test.ts" {
+            in stmt { it('should restore item from the storage and set proper `updatedAt` values' … ) } {
+                replace { const { context, persister, query, queryFn, storageKey } = setupPersister(…) } => { const { client, persister, queryKey, storageKey } = setupPersister(…) }
+                add { const queryFn = vi.fn<() => string>() } before { const dataUpdatedAt = Date.now() }
+                replace { const dataUpdatedAt = Date.now() } => { const dataUpdatedAt = Date.now() - 1000 }
+                add { const errorUpdatedAt = Date.now() - 2000 } before { await storage.setItem(…) }
+                add { errorUpdatedAt } before { data: '' }
+                replace {
+                    await persister.persisterFn(queryFn, context, query)
+                    query.state.data = 'data0'
+                    vi.spyOn(query, 'fetch').mockResolvedValue(undefined)
+                    expect(query.state.dataUpdatedAt).toBe(0)
+                    await vi.advanceTimersByTimeAsync(0)
+                } => {
+                    await expect(
+                        client.query<string>({
+                            queryKey,
+                            queryFn,
+                            persister: persister.persisterFn,
+                        }),
+                    ).resolves.toBe('')
+                }
+                replace {
+                    expect(query.fetch).toHaveBeenCalledTimes(0)
+                    expect(query.state.dataUpdatedAt).toStrictEqual(dataUpdatedAt)
+                } => {
+                    expect(client.getQueryState(queryKey)).toMatchObject({
+                        data: '',
+                        dataUpdatedAt,
+                        errorUpdatedAt,
+                        fetchStatus: 'idle',
+                    })
+                }
+            }
+        }
+    }
+    step "Four tests of the refetch rules now subscribe a `QueryObserver` and count the calls of `queryFn`, not of a mocked `query.fetch`. Stale data refetches once, also with an async deserializer. `refetchOnRestore: 'always'` refetches once even with `staleTime: Infinity`, and `false` never refetches." {
+        file "packages/query-persist-client-core/src/__tests__/createPersister.test.ts" {
+            in use "@tanstack/query-core" { add { QueryObserver } }
+            in stmt { it('should restore item from the storage and refetch when `stale`' … ) } {
+                replace { const { context, persister, query, queryFn, storageKey } = setupPersister(…) } => { const { client, persister, queryFn, queryKey, storageKey } = setupPersister(…) }
+                add { queryFn.mockResolvedValue('fresh') } before { await storage.setItem(…) }
+            }
+            in stmt { it('should restore item from the storage and refetch when `refetchOnRestore` is set to `always`' … ) } {
+                replace { const { context, persister, query, queryFn, storageKey } = setupPersister(…) } => { const { client, persister, queryFn, queryKey, storageKey } = setupPersister(…) }
+                add { queryFn.mockResolvedValue('fresh') } before { await storage.setItem(…) }
+                remove { dataUpdatedAt: Date.now() + 1000 }
+                replace {
+                    await persister.persisterFn(queryFn, context, query)
+                    query.state.isInvalidated = true
+                    vi.spyOn(query, 'fetch').mockResolvedValue(undefined)
+                } => {
+                    const observer = new QueryObserver(client, {
+                        queryKey,
+                        queryFn,
+                        staleTime: Infinity,
+                        persister: persister.persisterFn,
+                    })
+                    const unsubscribe = observer.subscribe(noop)
+                }
+            }
+            in stmt { it('should restore item from the storage and NOT refetch when `refetchOnRestore` is set to false' … ) } {
+                replace { const { context, persister, query, queryFn, storageKey } = setupPersister(…) } => { const { client, persister, queryFn, queryKey, storageKey } = setupPersister(…) }
+                add { queryFn.mockResolvedValue('fresh') } before { await storage.setItem(…) }
+                replace { expect(query.fetch).toHaveBeenCalledTimes(0) } => { unsubscribe() }
+            }
+            in stmt { it('should restore item from the storage with async deserializer' … ) } {
+                replace { const { context, persister, query, queryFn, storageKey } = setupPersister(…) } => { const { client, persister, queryFn, queryKey, storageKey } = setupPersister(…) }
+                add { queryFn.mockResolvedValue('fresh') } before { await storage.setItem(…) }
+            }
+            rewrite {
+                expect(queryFn).toHaveBeenCalledTimes(0)
+                expect(query.fetch).toHaveBeenCalledTimes(1)
+            } => {
+                expect(queryFn).toHaveBeenCalledTimes(1)
+                unsubscribe()
+            }
+            rewrite {
+                await persister.persisterFn(queryFn, context, query)
+                query.state.isInvalidated = true
+                vi.spyOn(query, 'fetch').mockResolvedValue(undefined)
+            } => {
+                const observer = new QueryObserver(client, {
+                    queryKey,
+                    queryFn,
+                    persister: persister.persisterFn,
+                })
+                const unsubscribe = observer.subscribe(noop)
+            } except in stmt { it('should restore item from the storage and refetch when `refetchOnRestore` is set to `always`' … ) }
+        }
+    }
+    step "The other tests that call `persisterFn` directly pass `noop` as `setDataUpdatedAt`, because they restore nothing. Direct calls of `query.setData` pass `{}` as the options that the type now requires. The expected results of these tests stay the same." {
+        file "packages/query-persist-client-core/src/__tests__/createPersister.test.ts" {
+            in use "@tanstack/query-core" { add { noop } }
+            rewrite { await persister.persisterFn(queryFn, context, query) } => { await persister.persisterFn(queryFn, context, query, noop) }
+            rewrite { query.setData('baz') } => { query.setData('baz', {}) }
+        }
+    }
+}
+
+step "The tests of `query-core` prove that the time from a persister reaches the state with the data, for normal and for infinite queries. The type tests fix the new signatures." {
+    step "For a normal query, each cache event with data must have the time that the persister set. The current time must never appear." {
+        file "packages/query-core/src/__tests__/query.test.tsx" {
+            add { it('should apply the data of a persister with the `dataUpdatedAt` it sets', …) }
+        }
+    }
+    step "For an infinite query, the persister sets a time and then fetches the first page. The observer result must have this page and this time. An older test of `createInfiniteFetch` passes `undefined` for `pages` and `noop` for the callback." {
+        file "packages/query-core/src/__tests__/infiniteQueryBehavior.test.tsx" {
+            add { it('should apply the pages of a persister with the `dataUpdatedAt` it sets', …) }
+            add { noop } after { defaultQueryFn }
+            replace { createInfiniteFetch(context, query) } => { createInfiniteFetch(context, query, undefined, noop) }
+        }
+    }
+    step "The type of the fourth persister argument must be `(dataUpdatedAt: number) => void`." {
+        file "packages/query-core/src/__tests__/queryObserver.test-d.tsx" {
+            replace { (persistedQueryFn, _context, query) => { $..body } } => { (persistedQueryFn, _context, query, setDataUpdatedAt) => { $..body } }
+            add { expectTypeOf(setDataUpdatedAt).toEqualTypeOf<(dataUpdatedAt: number) => void>() }
+        }
+    }
+    step "The type tests of `setData` reverse an expectation. A call without options is now a type error, and options without `manual` are now valid. The `success` action must have `updatedAt`." {
+        file "packages/query-core/src/__tests__/query.test-d.tsx" {
+            replace { dataUpdatedAt?: number } => { updatedAt?: number }
+            replace { 'should require manual on the options it is given' } => { 'should require options but not manual' }
+            add comment "// @ts-expect-error options are required" before { query.setData({ value: 'data' }) }
+            add { query.setData({ value: 'data' }, {}) }
+            comment "@ts-expect-error manual is required when options are given" => ""
+            replace { options?: { updatedAt?: number } & { manual: boolean } } => { options: { updatedAt?: number } & { manual?: boolean } }
+            replace { query.setData('data') } => { query.setData('data', {}) }
+        }
+    }
+    step "The type tests of query filters pass `{}` to `setData`. They still expect the result type `unknown`." {
+        file "packages/query-core/src/__tests__/utils.test-d.tsx" {
+            rewrite { query.setData({ a: 1, b: '1' }) } => { query.setData({ a: 1, b: '1' }, {}) }
+        }
+    }
+}
+
+step "The new changeset announces a minor release of `query-core` and a patch release of `query-persist-client-core`. It names the persister argument, the fixed restore, and the renamed action field. It says that the refetch starts before observers are notified, but the code does this only for batched listeners." {
+    add file ".changeset/persister-data-updated-at.md"
+}

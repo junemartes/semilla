@@ -1,0 +1,133 @@
+step "A server can now set default status codes for `null` and `undefined` results with the new `defaults` option. Before, each action needed its own `@OnNull` or `@OnUndefined` decorator. Without `defaults`, the status codes stay the same. Look twice at Koa: when both codes are set, an `undefined` result gets the `null` code." {
+    step "`defaults` is an optional part of `RoutingControllersOptions`, the options of `createExpressServer` and `createKoaServer`. It holds `nullResultCode`, `undefinedResultCode`, and `paramOptions.required`. The two codes are numbers only, but the decorators also accept an error class." {
+        file "src/RoutingControllersOptions.ts" {
+            add field defaults in interface RoutingControllersOptions
+        }
+    }
+    step "`build` takes the code of the decorator when the action has one, and the server default otherwise. The default also replaces the `@HttpCode` status of an action that returns `null` or `undefined`, because the drivers test these codes first. `KoaDriver.handleSuccess` is unchanged and tests `nullResultCode` first after it empties the body. So with 404 for `null` and 204 for `undefined`, a void action on Koa returns 404." {
+        file "src/metadata/ActionMetadata.ts" {
+            in fn build in class ActionMetadata {
+                replace { if (undefinedResultHandler) this.undefinedResultCode = undefinedResultHandler.value; } => {
+                    this.undefinedResultCode = undefinedResultHandler
+                        ? undefinedResultHandler.value
+                        : this.options.defaults && this.options.defaults.undefinedResultCode;
+                }
+                replace { if (nullResultHandler) this.nullResultCode = nullResultHandler.value; } => {
+                    this.nullResultCode = nullResultHandler
+                        ? nullResultHandler.value
+                        : this.options.defaults && this.options.defaults.nullResultCode;
+                }
+            }
+        }
+    }
+}
+
+step "With `defaults.paramOptions.required: true`, a parameter whose decorator does not set `required` becomes required. A request without its value then fails: 400 for a query parameter, or an authorization error for `@CurrentUser`. An explicit `required: false` keeps the parameter optional. The default does not reach every decorator: `@QueryParams`, `@HeaderParams`, and `@CookieParams` stay optional, and `@Session` keeps its own default `true`." {
+    step "Eight decorators now record `undefined` instead of `false` when the caller gives no options. This separates \"not set\" from an explicit `false`. Without `paramOptions` the parameter stays optional, because the check only tests for a true value." {
+        rewrite { options ? options.required : false } => { options ? options.required : undefined }
+    }
+    step "`decorateDefaultParamOptions` fills an undefined `required` with the server default, or with `false` when `paramOptions` has no `required`. It writes into the argument object, which belongs to the global metadata storage. So the first server with `paramOptions` fixes the value for each later server in the process that uses the same controllers. No test covers two servers with different defaults." {
+        file "src/metadata-builder/MetadataBuilder.ts" {
+            add fn decorateDefaultParamOptions in class MetadataBuilder
+            in fn createParams {
+                replace { new ParamMetadata(action, $args) } => { new ParamMetadata(action, this.decorateDefaultParamOptions($args)) }
+            }
+            add { import { ParamMetadataArgs } from "../metadata/args/ParamMetadataArgs"; } after { import {ParamMetadata} from "../metadata/ParamMetadata"; }
+        }
+    }
+}
+
+step "The server options now travel from `createExecutor` to the code that builds the metadata of controllers and actions. The constructors on this path take the options as a new required argument. `ActionMetadata` is a public export, so external code that constructs it must pass the options too." {
+    step "`createExecutor` passes its options to `RoutingControllers`, the class that registers controllers in the driver. `RoutingControllers` gives them to `MetadataBuilder`." {
+        file "src/index.ts" {
+            replace { new RoutingControllers(driver) } => { new RoutingControllers(driver, options) }
+        }
+        file "src/RoutingControllers.ts" {
+            in fn constructor in class RoutingControllers {
+                add { private options: RoutingControllersOptions }
+                replace { new MetadataBuilder() } => { new MetadataBuilder(options) }
+            }
+            add { import { RoutingControllersOptions } from "./RoutingControllersOptions"; } after { import {MetadataBuilder} from "./metadata-builder/MetadataBuilder"; }
+        }
+    }
+    step "`MetadataBuilder` gets its first constructor, which stores the options. It reads the parameter defaults from them and passes them to each `ActionMetadata`." {
+        file "src/metadata-builder/MetadataBuilder.ts" {
+            replace { export class MetadataBuilder { $..members } } => {
+                export class MetadataBuilder {
+                    constructor(private options: RoutingControllersOptions) { }
+                    $..members
+                }
+            }
+            replace { new ActionMetadata(controller, actionArgs) } => { new ActionMetadata(controller, actionArgs, this.options) }
+            add { import { RoutingControllersOptions } from "../RoutingControllersOptions"; } after { import {ResponseHandlerMetadata} from "../metadata/ResponseHandleMetadata"; }
+        }
+    }
+    step "`ActionMetadata` stores the options, and `build` reads the default status codes from them. If a caller omits the argument, `build` throws when an action has no `@OnUndefined` or no `@OnNull`." {
+        file "src/metadata/ActionMetadata.ts" {
+            in fn constructor in class ActionMetadata { add { private options: RoutingControllersOptions } }
+            add { import { RoutingControllersOptions } from "../RoutingControllersOptions"; } after { import {ResponseHandlerMetadata} from "./ResponseHandleMetadata"; }
+        }
+    }
+}
+
+step "The new tests describe the defaults on an Express and a Koa server, both with 404 for `null`, 204 for `undefined`, and required parameters. They expect 204 for a void action and for a promise of void, 404 for `null`, and 400 for a missing query parameter. Two more cases expect that `@OnUndefined(404)` and `required: false` override the defaults. Look twice: these tests do not prove the behavior. The helper `assertRequest` only registers inner `it` cases and returns nothing. Each case here calls it inside an `it`, so the outer case passes before any request. The expected 204 on Koa contradicts the driver, which returns 404 with these settings." {
+    add file "test/functional/defaults.spec.ts"
+}
+
+step "The README gets a section \"Default settings\" with an entry in the table of contents. Its example sets 404 for `null`, 204 for `undefined`, and required parameters on an Express server. The section does not say that a Koa server returns 404 for `undefined` with the same values." {
+    file "README.md" changed {
+        insert "      - [Default settings](#default-settings)\r\n" after "      - [Enable CORS](#enable-cors)\r\n"
+        insert "#### Default settings\r\n\r\nYou can override default status code in routing-controllers options. \r\n\r\n```typescript\r\nimport \"reflect-metadata\";\r\nimport {createExpressServer} from \"routing-controllers\";\r\nimport {UserController} from \"./UserController\";\r\n\r\nconst app = createExpressServer({\r\n    defaults: {\r\n\r\n        //with this option, null will return 404 by default\r\n        nullResultCode: 404,\r\n\r\n        //with this option, void or Promise<void> will return 204 by default \r\n        undefinedResultCode: 204,\r\n        \r\n        paramOptions: {\r\n            //with this option, argument will be required by default\r\n            required: true\r\n        }\r\n    }\r\n});\r\n\r\napp.listen(3000);\r\n```\r\n\r\n" before "## Using middlewares\r\n"
+    }
+}
+
+step "The imports of twelve source files are sorted again, mostly by the imported name. The moved imports keep their names and modules. This step also adds one import, which no code uses." {
+    step "In seven decorator files, the import of the options type now comes before the import from `../index`. The type import has no code at run time, so the load order of the modules does not change." {
+        file "src/decorator/BodyParam.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {ParamOptions} from "../decorator-options/ParamOptions"; } }
+        file "src/decorator/CookieParam.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {ParamOptions} from "../decorator-options/ParamOptions"; } }
+        file "src/decorator/HeaderParam.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {ParamOptions} from "../decorator-options/ParamOptions"; } }
+        file "src/decorator/QueryParam.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {ParamOptions} from "../decorator-options/ParamOptions"; } }
+        file "src/decorator/Session.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {ParamOptions} from "../decorator-options/ParamOptions"; } }
+        file "src/decorator/UploadedFile.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {UploadOptions} from "../decorator-options/UploadOptions"; } }
+        file "src/decorator/UploadedFiles.ts" { move { import {getMetadataArgsStorage} from "../index"; } to after { import {UploadOptions} from "../decorator-options/UploadOptions"; } }
+    }
+    step "`index.ts` is the entry point of the package. Its imports now name the drivers before `RoutingControllers`, and `importClassesFromDirectories` comes last." {
+        file "src/index.ts" {
+            move { import {Driver} from "./driver/Driver"; } to before { import {ExpressDriver} from "./driver/express/ExpressDriver"; }
+            move { import {CustomParameterDecorator} from "./CustomParameterDecorator"; } to before { import {Driver} from "./driver/Driver"; }
+            move { import {RoutingControllers} from "./RoutingControllers"; } to before { import {RoutingControllersOptions} from "./RoutingControllersOptions"; }
+            move { import {MetadataArgsStorage} from "./metadata-builder/MetadataArgsStorage"; } to before { import {RoutingControllers} from "./RoutingControllers"; }
+            move { import {importClassesFromDirectories} from "./util/importClassesFromDirectories"; } to after { import {ValidationOptions} from "class-validator"; }
+        }
+    }
+    step "`RoutingControllers.ts` lists the imported types and classes first and the helper functions last." {
+        file "src/RoutingControllers.ts" {
+            move { import {Action} from "./Action"; } to before { import {ActionMetadata} from "./metadata/ActionMetadata"; }
+            move { import {ActionParameterHandler} from "./ActionParameterHandler"; } to after { import {ActionMetadata} from "./metadata/ActionMetadata"; }
+            move { import {InterceptorInterface} from "./InterceptorInterface"; } to before { import {InterceptorMetadata} from "./metadata/InterceptorMetadata"; }
+            move { import {MetadataBuilder} from "./metadata-builder/MetadataBuilder"; } to after { import {InterceptorMetadata} from "./metadata/InterceptorMetadata"; }
+            move { import {isPromiseLike} from "./util/isPromiseLike"; } to after { import {getFromContainer} from "./container"; }
+            move { import {runInSequence} from "./util/runInSequence"; } to after { import {isPromiseLike} from "./util/isPromiseLike"; }
+        }
+    }
+    step "The two metadata files get the same order by name." {
+        file "src/metadata-builder/MetadataBuilder.ts" {
+            move { import {ActionMetadata} from "../metadata/ActionMetadata"; } to before { import {ControllerMetadata} from "../metadata/ControllerMetadata"; }
+            move { import {InterceptorMetadata} from "../metadata/InterceptorMetadata"; } to after { import {ControllerMetadata} from "../metadata/ControllerMetadata"; }
+            move { import {MiddlewareMetadata} from "../metadata/MiddlewareMetadata"; } to before { import {ParamMetadata} from "../metadata/ParamMetadata"; }
+        }
+        file "src/metadata/ActionMetadata.ts" {
+            move { import {Action} from "../Action"; } to before { import {ActionMetadataArgs} from "./args/ActionMetadataArgs"; }
+            move { import {ClassTransformOptions} from "class-transformer"; } to before { import {ControllerMetadata} from "./ControllerMetadata"; }
+            move { import {InterceptorMetadata} from "./InterceptorMetadata"; } to after { import {ControllerMetadata} from "./ControllerMetadata"; }
+            move { import {ParamMetadata} from "./ParamMetadata"; } to before { import {ResponseHandlerMetadata} from "./ResponseHandleMetadata"; }
+        }
+    }
+    step "`RoutingControllersOptions.ts` also imports `ParamOptions`, but nothing in the file uses it. `defaults.paramOptions` declares its own type with only `required`." {
+        file "src/RoutingControllersOptions.ts" {
+            move { import {AuthorizationChecker} from "./AuthorizationChecker"; } to before { import {ClassTransformOptions} from "class-transformer"; }
+            move { import {CurrentUserChecker} from "./CurrentUserChecker"; } to after { import {ClassTransformOptions} from "class-transformer"; }
+            add { import { ParamOptions } from "./decorator-options/ParamOptions"; } before { import {ValidatorOptions} from "class-validator"; }
+        }
+    }
+}

@@ -1,0 +1,149 @@
+step "Locale names now use a hyphen (`en-us`), and `get_locale` accepts a hyphen or an underscore in any letter case. Before, it only lowercased the input, so `en-us` raised `ValueError` while `en_us` worked. Old underscore names still work. Look twice at the duplicate check for custom locale classes: it compares the raw name, so a custom `en_us` now replaces the built-in `en-us`." {
+    file "arrow/locales.py" {
+        step "`get_locale` lowercases the name and replaces each `_` with `-` before the lookup. An unknown name still raises `ValueError`. The message now shows the normalized name, not the text that the caller passed: `XX_YY` is reported as `xx-yy`." {
+            in fn get_locale {
+                move { name.lower() } => { normalized_locale_name } to let normalized_locale_name {
+                    wrap { name.lower() } => { ….replace("_", "-") }
+                }
+                replace { f"Unsupported locale {name!r}." } => { f"Unsupported locale {normalized_locale_name!r}." }
+            }
+        }
+        step "`__init_subclass__` registers each subclass of `Locale` in `_locale_map`, the table that `get_locale` reads. It now stores the normalized name, so `get_locale` also finds a custom name with capitals, such as `foo-BAR`. The duplicate check above this line still looks up the raw name. A custom class that declares `en_us` raised `LookupError` before, but now it silently replaces `EnglishLocale` as the default locale." {
+            in fn __init_subclass__ {
+                replace { _locale_map[locale_name] = cls } => { _locale_map[locale_name.lower().replace("_", "-")] = cls }
+            }
+        }
+        step "Each built-in name with an underscore now has a hyphen in the public `names` list of its class. Code that reads `names` and compares it with `en_us` no longer matches. Names that already had a hyphen, such as `lv-lv`, stay the same; their underscore forms now work too." {
+            text "en_" => "en-"
+            text "it_" => "it-"
+            text "es_" => "es-"
+            text "fr_" => "fr-"
+            text "el_" => "el-"
+            text "ja_" => "ja-"
+            text "sv_" => "sv-"
+            text "fi_" => "fi-"
+            text "zh_" => "zh-"
+            text "ko_" => "ko-"
+            text "nl_" => "nl-"
+            text "be_" => "be-"
+            text "pl_" => "pl-"
+            text "ru_" => "ru-"
+            text "af_" => "af-"
+            text "uk_" => "uk-"
+            text "mk_" => "mk-"
+            text "de_" => "de-"
+            text "nb_" => "nb-"
+            text "nn_" => "nn-"
+            text "pt_" => "pt-"
+            text "tl_" => "tl-"
+            text "vi_" => "vi-"
+            text "tr_" => "tr-"
+            text "az_" => "az-"
+            text "ar_" => "ar-"
+            text "is_" => "is-"
+            text "da_" => "da-"
+            text "cs_" => "cs-"
+            text "sk_" => "sk-"
+            text "fa_" => "fa-"
+            text "ca_" => "ca-"
+            text "eu_" => "eu-"
+            text "hu_" => "hu-"
+            text "eo_" => "eo-"
+            text "th_" => "th-"
+            text "bn_" => "bn-"
+            text "rm_" => "rm-"
+            text "ro_" => "ro-"
+            text "sl_" => "sl-"
+            text "id_" => "id-"
+            text "ne_" => "ne-"
+            text "sw_" => "sw-"
+        }
+        step "The region codes in `bg_BG` and `he_IL` also become lowercase. Before, `get_locale` could not find these two names, because it lowercased the input but the table kept the capitals. Now `bg_BG`, `bg-bg`, `he_IL`, and `he-il` all work." {
+            text "bg_BG" => "bg-bg"
+            text "he_IL" => "he-il"
+        }
+    }
+}
+
+step "The default locale is now one constant, `DEFAULT_LOCALE`, with the value `en-us`. It replaces the repeated literal `en_us`. A call with no `locale` still uses `EnglishLocale`." {
+    step "`DEFAULT_LOCALE` is in `arrow/constants.py`, and each module that needs the default imports it." {
+        file "arrow/constants.py" { add const DEFAULT_LOCALE }
+        file "arrow/api.py", "arrow/arrow.py", "arrow/factory.py", "arrow/formatter.py", "arrow/parser.py" {
+            add { from arrow.constants import DEFAULT_LOCALE }
+        }
+    }
+    step "The constant is the default of `locale` in the `get` overloads, `Arrow.format`, `Arrow.humanize`, `DateTimeFormatter`, and `DateTimeParser`. `ArrowFactory.get` also uses it when the keyword arguments have no `locale`." {
+        file "arrow/api.py", "arrow/arrow.py", "arrow/factory.py", "arrow/formatter.py", "arrow/parser.py" {
+            rewrite { "en_us" } => { DEFAULT_LOCALE }
+        }
+    }
+    step "The docstrings of `Arrow.humanize` and `ArrowFactory.get` name `en-us` as the default." {
+        file "arrow/arrow.py", "arrow/factory.py" { text "'en_us'" => "'en-us'" }
+    }
+}
+
+step "The locale tests prove the name format, the tolerant lookup, and the registration of custom names. No test covers a custom class that repeats a built-in name with an underscore or capitals, which is the case that the duplicate check now misses." {
+    file "tests/test_locales.py" {
+        step "`test_locale_name_validation` checks each name of each registered locale. A name must be lowercase and have two or five characters. A five-character name must have exactly one hyphen." {
+            in class TestLocaleValidation { add fn test_locale_name_validation }
+        }
+        step "The duplicate test now declares `en-us`. With the old `en_us` it would fail, because that name no longer raises `LookupError`." {
+            in fn test_duplicated_locale_name { replace { "en_us" } => { "en-us" } }
+        }
+        step "`test_get_locale` registers a mock as `locale-name`. It checks that `locale_name`, `locale-name`, and `locale-NAME` all return that mock. The unknown-name check now uses `locale-name` and still expects `ValueError`." {
+            in fn test_get_locale {
+                in stmt { with pytest.raises(ValueError): … } { replace { "locale_name" } => { "locale-name" } }
+                replace { {"locale_name": mock_locale_cls} } => { {"locale-name": mock_locale_cls} }
+                add {
+                    assert result == mock_locale
+                    # Capitalization and hyphenation should still yield the same locale
+                    result = arrow.locales.get_locale("locale-name")
+                    assert result == mock_locale
+                    result = arrow.locales.get_locale("locale-NAME")
+                } after { result = arrow.locales.get_locale("locale_name") }
+            }
+        }
+        step "`TestCustomLocale` declares two custom classes with the names `foo`, `foo-BAR`, and `underscores_ok`. Each name must be found, and so must `foo_bar`. The test does not remove these classes from the shared `_locale_map`, so the validation tests would fail if they ran after it." {
+            add class TestCustomLocale
+        }
+    }
+}
+
+step "The parser tests create `DateTimeParser` with hyphen names such as `fr-fr` and `hu-hu`. The expected results stay the same, so the tests prove that the parser accepts the new names. No parser test uses an underscore name now." {
+    file "tests/test_parser.py" {
+        step "The month-name and ordinal-day tests now use `en-us`, `fr-fr`, `it-it`, and `es-es`." {
+            rewrite { "en_us" } => { "en-us" }
+            rewrite { "fr_fr" } => { "fr-fr" }
+            rewrite { "it_it" } => { "it-it" }
+            replace { "es_es" } => { "es-es" }
+        }
+        step "The two tests that parse Hungarian AM and PM markers use `hu-hu`. The test that finds a Swedish date inside a sentence uses `sv-se`." {
+            rewrite { "hu_hu" } => { "hu-hu" }
+            replace { "sv_se" } => { "sv-se" }
+        }
+    }
+}
+
+step "The README example calls `humanize` with `ko-kr`. It also corrects the shown result to `한시간 전`, the text that `KoreanLocale` already returned for one hour." {
+    file "README.rst" changed {
+        replace "ko_kr" => "ko-kr"
+        replace "1시간 전" => "한시간 전"
+    }
+}
+
+step "Two cleanups change no behavior." {
+    step "Two section comments above `Locale` and `EnglishLocale` go away." {
+        file "arrow/locales.py" {
+            comment "# base locale type." => ""
+            comment "# base locale type implementations." => ""
+        }
+    }
+    step "`test_locale_validation` loops over the values of the locale table, because it never used the keys." {
+        file "tests/test_locales.py" {
+            in fn test_locale_validation {
+                replace { _, locale_cls } => { locale_cls }
+                replace { self.locales.items() } => { self.locales.values() }
+            }
+        }
+    }
+}

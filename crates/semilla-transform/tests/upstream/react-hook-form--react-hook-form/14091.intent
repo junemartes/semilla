@@ -1,0 +1,60 @@
+step "`resetField` now discards the result of a validation that was still pending for the field. Before, a pending `trigger` could put the error of the old value back on the reset field. The discard covers built-in rules and `trigger` with a resolver, the function that validates the whole form. A submit with a resolver has no such check, so its late result can still restore the error." {
+    file "src/logic/createFormControl.ts" {
+        step "`resetField` gives the field a new number from `_registerCallId`, a counter that before only grew when a field was registered. Each mounted field below the name gets the same number, so a reset of `user` also covers `user.name`. This happens with every option, also with `keepError`. A parent gets no new number: after `trigger('user')` with a resolver, a reset of `user.name` does not stop the late error." {
+            add { const callId = ++_registerCallId; }
+            add { _registerCallIds[name] = callId; }
+            add { for (const fieldName of _names.mount) { if (fieldName.startsWith(`${name}.`)) { … } } } before { _updateValidatingFields([name]); }
+        }
+        step "`_isStale` is true when the field was reset or registered after the validation read the counter. It is false for a name that has no number." {
+            add { const _isStale = …; }
+        }
+        step "The three existing checks for a field that was registered again now call `_isStale`, with the same comparison. They now also catch a reset field, so its late result sets no error and does not count as invalid. Look twice at a submit without a resolver: it skips the reset field too. If no other error exists, `onValid` now receives the values from before the reset, even when the reset field failed its rule." {
+            rewrite { _registerCallIds[$n] > registerCallId } => { _isStale($n, registerCallId) } except in let _updateIsFieldValueUpdated
+            in let _updateIsFieldValueUpdated {
+                replace { !(_registerCallIds[name] > registerCallId) } => { !_isStale(name, registerCallId) }
+            }
+        }
+        step "A `trigger()` for the whole form with a resolver replaces all errors. It now keeps the current error of each stale field, or removes the late one when the field has none. An error kept with `keepError` therefore makes `trigger()` return `false`, even when the resolver found no error. A field that is first registered during the run is stale too, so its resolver error is now dropped. No test covers that case." {
+            in let executeSchemaAndUpdateState {
+                add { for (const name of _names.mount) { if (_isStale(name, registerCallId)) { … } } } before { _formState.errors = errors; }
+            }
+        }
+    }
+}
+
+step "A late validation no longer clears the validating state of a field that was reset. `validatingFields` and `isValidating` stay set for a newer validation of that field until it ends. Before, the end of the old validation cleared them too early." {
+    file "src/logic/createFormControl.ts" {
+        step "`_namesNotStale` returns the names that were not reset or registered since the validation read the counter." {
+            add { const _namesNotStale = …; }
+        }
+        step "`trigger` with a resolver, built-in validation, and both branches of `onChange` now clear the state of these names only. A resolver run for the whole form starts from all mounted fields. A resolver submit and the `isValid` update with a resolver still clear every mounted field. Risk: if the `onChange` handler of a field resets that field, the validation that follows no longer clears its own validating state." {
+            replace { _updateIsValidating(names) } => { _updateIsValidating(_namesNotStale(names || [..._names.mount], registerCallId)) }
+            rewrite { _updateIsValidating([$n]) } => { _updateIsValidating(_namesNotStale([$n], registerCallId)) }
+        }
+    }
+}
+
+step "Nine tests prove the behavior for `trigger` and for `onChange` with a built-in rule. No test resets a field during a submit or during `onChange` with a resolver." {
+    file "src/__tests__/useForm/resetField.test.tsx" {
+        step "`createGate` holds each async validation until the test releases it. `release` takes the index of a call, so a test can end the old validation before the new one." {
+            add const createGate
+        }
+        step "After `trigger('username')` and `resetField('username')`, the late error does not appear. One test uses a `validate` rule and one uses a resolver. With the resolver, `trigger` returns `true`." {
+            add { it('discard the result of a validation that was pending when the field was reset', …); }
+            add { it('discard a pending resolver result for the reset field', …); }
+        }
+        step "A second validation starts after the reset, and the old one ends first. The field stays validating without an error until the second one ends, and then shows `username taken`. The tests cover a `validate` rule, a resolver, and `onChange` mode." {
+            add { it('keep the validating state of a validation that starts right after the field was reset', …); }
+            add { it('keep the validating state of a resolver run that starts right after the field was reset', …); }
+            add { it('keep the validating state and error of an onChange validation that starts right after the field was reset', …); }
+        }
+        step "One resolver run validates two fields and one of them is reset. The other field, `email`, still gets its error, and `trigger` returns `false`. The tests cover `trigger()`, `trigger` with a list of names, and a reset of the parent `user`. The two `trigger()` tests also check that `email` alone stays validating until the run ends." {
+            add { it('keep the results and validating state of the other fields when one field is reset during a form-wide resolver run', …); }
+            add { it('return the validity of the other triggered fields when one of them is reset during a resolver run', …); }
+            add { it('keep the results and validating state of the other fields when a parent field is reset during a form-wide resolver run', …); }
+        }
+        step "A field with a manual error is reset with `keepError` during `trigger()`. The error stays when the resolver returns no errors. The test does not check the return value of `trigger()`." {
+            add { it('keep the error of a field reset with keepError during a form-wide resolver run', …); }
+        }
+    }
+}

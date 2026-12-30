@@ -1,0 +1,135 @@
+step "The async `disconnect()` now records the `connection.closed` metric for each close that it starts, also when the close does not end normally. Before, a close that timed out, was cancelled, or ran outside a task recorded nothing. The retry error count had the same gap." {
+    file "redis/asyncio/connection.py" {
+        in fn disconnect in class AbstractConnection {
+            step "The close now runs in a `try`, and the metric code runs in its `finally`. The recorders never suspend, and they catch their own errors. Thus the original timeout or cancellation still reaches the caller." {
+                replace {
+                    # On Python 3.13+, asyncio.timeout() raises RuntimeError when called
+                    # outside a running Task (e.g. during GC finalization or event-loop
+                    # callbacks).  In that context we fall back to a synchronous close.
+                    # See https://github.com/redis/redis-py/issues/3856
+                    if asyncio.current_task() is None:
+                        $..guard
+                    $..close
+                    if error:
+                        $..failed
+                    else:
+                        $..normal
+                } => {
+                    try:
+                        # On Python 3.13+, asyncio.timeout() raises RuntimeError when called
+                        # outside a running Task (e.g. during GC finalization or event-loop
+                        # callbacks).  In that context we fall back to a synchronous close.
+                        # See https://github.com/redis/redis-py/issues/3856
+                        if asyncio.current_task() is None:
+                            $..guard
+                        $..close
+                    finally:
+                        # Reached on every close, including one that times out or is
+                        # cancelled. The recorders never suspend, so awaiting them here is
+                        # safe even while a cancellation propagates.
+                        if error:
+                            $..failed
+                        else:
+                            $..normal
+                }
+                wrap { failure_count is not None and failure_count > self.retry.get_retries() } => { (…) }
+            }
+            step "The parser cleanup, the reset of the reconnect flag, and the check for an open socket now come before the check for a task, outside the `try` and the close timeout. A call with no open socket returns there and still records nothing." {
+                move {
+                    self._parser.on_disconnect()
+                    # Reset the reconnect flag
+                    self.reset_should_reconnect()
+                    if not self.is_connected:
+                        return
+                } to before { if asyncio.current_task() is None: … }
+            }
+            step "Outside a task, the fallback now calls `_close()`, which closes the writer without a wait. It no longer needs `_force_disconnect()`, because `disconnect()` has already done the other cleanup of that method. The `return` now passes through the `finally`, so this close is counted. If `writer.close()` raises here, the close is counted but the socket fields stay set, so a later call can count it again." {
+                replace { self._force_disconnect() } => { self._close() }
+            }
+        }
+    }
+}
+
+step "Two overlapping `disconnect()` calls now close the socket once and record it once. Before, the second call found the socket still set during `wait_closed()`, so it closed and recorded it again. Look twice at the second call: it now returns before the socket is closed, and its `error` is not recorded." {
+    file "redis/asyncio/connection.py" {
+        in fn disconnect in class AbstractConnection {
+            step "`disconnect()` takes the writer into a local variable and clears `_reader` and `_writer` before its first `await`. Thus `is_connected` is False as soon as the close starts, not after `wait_closed()` ends. A concurrent `connect()` can therefore open a new socket while the old one still closes." {
+                add {
+                    # Taken before the first await, as sync does, so a concurrent
+                    # disconnect() finds no socket to close and records nothing.
+                    writer = self._writer
+                } before {
+                    try:
+                        …
+                    except asyncio.TimeoutError:
+                        …
+                }
+                move {
+                    self._reader = None
+                    self._writer = None
+                } to before {
+                    try:
+                        …
+                    except asyncio.TimeoutError:
+                        …
+                }
+            }
+            step "The close and the wait use the local writer. The inner `finally` that cleared the fields after the wait is gone. An `OSError` from the close is still ignored." {
+                remove {
+                    finally:
+                        …
+                }
+                replace { self._writer.close() } => { writer.close() }
+                replace { await self._writer.wait_closed() } => { await writer.wait_closed() }
+                text "handling errors and\nforcefully disconnecting." => "handling errors\nand forcefully disconnecting."
+            }
+        }
+    }
+}
+
+step "Six new tests use a mock recorder to prove when the async close is counted. They do not cover the retry error count after a failed close, or an overlapping call that has its own error." {
+    file "tests/test_asyncio/test_connection_pool.py" {
+        step "This helper gives a connection a mock socket whose `wait_closed()` never ends. It returns an event that is set when the wait starts, so a test can act during the close." {
+            add fn _connect_with_blocking_close
+        }
+        step "A close that exceeds a `socket_connect_timeout` of 0.01 seconds raises `TimeoutError` and records `ERROR` with the error of the caller. A cancelled close raises `CancelledError` and records `APPLICATION_CLOSE`. Each one is recorded once and leaves the connection disconnected." {
+            add fn test_connection_disconnect_records_connection_closed_on_timeout
+            add fn test_connection_disconnect_records_connection_closed_on_cancel
+        }
+        step "A second `disconnect(nowait=True)` starts while the first call waits. The writer is closed once and the metric is recorded once." {
+            add fn test_concurrent_disconnects_record_connection_closed_once
+        }
+        step "With `asyncio.current_task` patched to return None, the close is recorded once as `APPLICATION_CLOSE`. A connection with no socket records nothing, with a task or without one." {
+            add fn test_connection_disconnect_records_connection_closed_without_task
+            add fn test_connection_disconnect_skips_connection_closed_when_not_connected
+        }
+        step "`ConnectionPool.release()` closes a connection marked for reconnect, and the test cancels it during that close. The connection returns to the pool disconnected. The forced close that `release()` does afterwards adds no second record." {
+            add fn test_release_records_connection_closed_once_when_disconnect_cancelled
+        }
+    }
+}
+
+step "`test_async_success_token_renewal`, a test of the credential token manager, no longer uses tokens that can expire on a slow CI runner after 100 ms. This change is separate from the metric fix." {
+    file "tests/test_auth/test_token_manager.py" {
+            step "As in the sync version of this test, the mock provider now makes each token at the request, with a life of 10 seconds. Before, it returned four tokens made in advance, and the first one expired after 100 ms. The test still ends after the first token, so it does not prove a renewal." {
+                copy fn generate_token in fn test_success_token_renewal to generate_token in fn test_async_success_token_renewal
+                in fn test_async_success_token_renewal { replace { [SimpleToken("value", (datetime.now(timezone.utc).timestamp() * 1000) + 100, (datetime.now(timezone.utc).timestamp() * 1000), {"oid": "test"}), SimpleToken("value", (datetime.now(timezone.utc).timestamp() * 1000) + 130, (datetime.now(timezone.utc).timestamp() * 1000) + 30, {"oid": "test"}), SimpleToken("value", (datetime.now(timezone.utc).timestamp() * 1000) + 160, (datetime.now(timezone.utc).timestamp() * 1000) + 60, {"oid": "test"}), SimpleToken("value", (datetime.now(timezone.utc).timestamp() * 1000) + 190, (datetime.now(timezone.utc).timestamp() * 1000) + 90, {"oid": "test"})] } => { (lambda *args, **kwargs: generate_token()) } }
+            }
+            step "The listener now collects each error in `errors`. The test fails with the list of errors when the token manager reports one." {
+                copy fn on_error in fn test_success_token_renewal to on_error in fn test_async_success_token_renewal {
+                    replace {
+                        def on_error(err):
+                            $..body
+                    } => {
+                        async def on_error(err):
+                            $..body
+                    }
+                }
+                in fn test_async_success_token_renewal {
+                    add { errors = [] }
+                    add { mock_listener.on_error = on_error }
+                    add { assert len(errors) == 0, f"Unexpected errors: {errors}" }
+                }
+            }
+    }
+}

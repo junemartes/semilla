@@ -1,0 +1,108 @@
+step "The single file `tests/test_types.py` becomes the package `tests/test_types/`, with one test module for each tested parameter type and one for `convert_type`. Every test case stays and checks the same behavior. The code of Click itself does not change. Look twice at `test_Path.py`: it now defines one helper two times." {
+    step "The package file is empty. The old module goes away after its tests move out. Each new module imports only what its own tests use." {
+        add file "tests/test_types/__init__.py"
+        remove file "tests/test_types.py"
+    }
+    step "`test_IntRange.py` takes `test_range` and `test_range_fail` with their `IntRange` rows only. These are 9 accepted or clamped values and 5 rejected values. The 7 `FloatRange` rows leave the two tables and go to `test_FloatRange.py`." {
+        add file "tests/test_types/test_IntRange.py"
+        file "tests/test_types.py" {
+            move { def test_range(…): … } to file "tests/test_types/test_IntRange.py" {
+                remove { (click.FloatRange(0.5, 1.5), "1.2", 1.2) }
+                remove { (click.FloatRange(0.5, min_open=True), "0.51", 0.51) }
+                remove { (click.FloatRange(max=1.5, max_open=True), "1.49", 1.49) }
+                remove { (click.FloatRange(0.5, clamp=True), "-0.0", 0.5) }
+                remove { (click.FloatRange(max=1.5, clamp=True), "inf", 1.5) }
+            }
+            move { def test_range_fail(…): … } to file "tests/test_types/test_IntRange.py" {
+                remove { (click.FloatRange(0.5, min_open=True), 0.5, "x>0.5") }
+                remove { (click.FloatRange(max=1.5, max_open=True), 1.5, "x<1.5") }
+            }
+        }
+    }
+    step "`test_FloatRange.py` gets its own copies of `test_range` and `test_range_fail`, which keep only the `FloatRange` rows. The two function bodies now exist in both range modules. `test_float_range_no_clamp_open` moves here without a change. It proves that `clamp=True` with an open bound raises `TypeError` in the constructor. When `clamp` is set later, `convert` raises `RuntimeError` for a value above the open bound." {
+        add file "tests/test_types/test_FloatRange.py"
+        copy fn test_range in file "tests/test_types.py" to test_range in file "tests/test_types/test_FloatRange.py" {
+            remove { (click.IntRange(0, 5), "3", 3) }
+            remove { (click.IntRange(5), "5", 5) }
+            remove { (click.IntRange(5), "100", 100) }
+            remove { (click.IntRange(max=5), "5", 5) }
+            remove { (click.IntRange(max=5), "-100", -100) }
+            remove { (click.IntRange(0, clamp=True), "-1", 0) }
+            remove { (click.IntRange(max=5, clamp=True), "6", 5) }
+            remove { (click.IntRange(0, min_open=True, clamp=True), "0", 1) }
+            remove { (click.IntRange(max=5, max_open=True, clamp=True), "5", 4) }
+        }
+        copy fn test_range_fail in file "tests/test_types.py" to test_range_fail in file "tests/test_types/test_FloatRange.py" {
+            remove { (click.IntRange(0, 5), "6", "6 is not in the range 0<=x<=5.") }
+            remove { (click.IntRange(5), "4", "4 is not in the range x>=5.") }
+            remove { (click.IntRange(max=5), "6", "6 is not in the range x<=5.") }
+            remove { (click.IntRange(0, 5, min_open=True), 0, "0<x<=5") }
+            remove { (click.IntRange(0, 5, max_open=True), 5, "0<=x<5") }
+        }
+        file "tests/test_types.py" {
+            move { def test_float_range_no_clamp_open(): … } to file "tests/test_types/test_FloatRange.py"
+        }
+    }
+    step "`test_Path.py` takes the five `click.Path` tests and their two platform helpers without a change to their code. They cover the `-` check under `python -bb`, symlinks, non-UTF-8 names, a line break in a name, and `path_type`. `test_path_type` now stands last. The module imports `os` instead of `os.path`; `os.path` stays available through it." {
+        file "tests/test_types/test_Path.py" { add { import os … import click } }
+        file "tests/test_types.py" {
+            move { def test_path_dash_no_byteswarning(): … } to file "tests/test_types/test_Path.py"
+            move { def _symlinks_supported(): … } to file "tests/test_types/test_Path.py"
+            move { def test_path_resolve_symlink(…): … } to file "tests/test_types/test_Path.py"
+            move { def _non_utf8_filenames_supported(): … } to before { def test_path_surrogates(…): … }
+            move { def test_path_surrogates(…): … } to file "tests/test_types/test_Path.py"
+            move { def test_invalid_path_with_esc_sequence(): … } to file "tests/test_types/test_Path.py"
+            move { def test_path_type(…): … } to file "tests/test_types/test_Path.py"
+        }
+    }
+    step "`test_Path.py` also gets a second, identical `_non_utf8_filenames_supported` after `test_path_surrogates`. Nothing uses this copy: the `skipif` of `test_path_surrogates` calls the first definition before the second one exists. The copy has no effect on the results, but it is dead code." {
+        file "tests/test_types.py" {
+            copy { def _non_utf8_filenames_supported(): … } to after { def test_path_surrogates(…): … }
+        }
+    }
+    step "`test_convert_type.py` takes the five tests of `convert_type`, the function that turns a type or a default value into a Click parameter type. They cover types inferred from defaults and explicit `set`, `frozenset`, and `dict` types. `test_explicit_dict_type_rejects_string` now stands last." {
+        add file "tests/test_types/test_convert_type.py"
+        file "tests/test_types.py" {
+            move { def test_convert_type_from_container_default(…): … } to file "tests/test_types/test_convert_type.py"
+            move { def test_explicit_container_type_splits_string(…): … } to file "tests/test_types/test_convert_type.py"
+            move { def test_type_inferred_from_default(…): … } to file "tests/test_types/test_convert_type.py"
+            move { def test_type_inferred_from_nested_sequence_default(): … } to file "tests/test_types/test_convert_type.py"
+            move { def test_explicit_dict_type_rejects_string(): … } to file "tests/test_types/test_convert_type.py"
+        }
+    }
+    step "The `convert_type` tests now reach `convert_type` and `FuncParamType` through `click.types` instead of a direct import. They call the same function and check the same class as before." {
+        file "tests/test_types.py" {
+            rewrite { convert_type($..args) } => { click.types.convert_type($..args) }
+            rewrite { isinstance(param_type, FuncParamType) } => { isinstance(param_type, click.types.FuncParamType) }
+        }
+    }
+    step "The tests of the other four types move without a change, each to the module of its type. They cover the error text of `Choice`, non-UTF-8 file names in `File`, `ValueError` messages in `FuncParamType`, and the type parameters and subclasses of `ParamType`." {
+        add file "tests/test_types/test_Choice.py"
+        add file "tests/test_types/test_File.py"
+        add file "tests/test_types/test_FuncParamType.py"
+        add file "tests/test_types/test_ParamType.py"
+        file "tests/test_types.py" {
+            move { def test_choice_get_invalid_choice_message(): … } to file "tests/test_types/test_Choice.py"
+            move { def test_file_surrogates(…): … } to file "tests/test_types/test_File.py"
+            move { def test_func_param_type_uses_value_error_message(…): … } to file "tests/test_types/test_FuncParamType.py"
+            move { def test_param_type_input_parameter_defaults_at_runtime(): … } to file "tests/test_types/test_ParamType.py"
+            move { def test_param_type_subclass_omitting_input_parameter(): … } to file "tests/test_types/test_ParamType.py"
+        }
+    }
+}
+
+step "The test of the `FileError` message moves to a new package for exception tests, `tests/test_exceptions/`. It still proves that a non-UTF-8 byte in a file name appears as `�` in the message. The test now uses `click.FileError`, the same class, instead of a direct import." {
+    add file "tests/test_exceptions/__init__.py"
+    add file "tests/test_exceptions/test_FileError.py"
+    file "tests/test_types.py" {
+        move { def test_file_error_surrogates(): … } to file "tests/test_exceptions/test_FileError.py" {
+            replace { FileError(filename="\udcff") } => { click.FileError(filename="\udcff") }
+        }
+    }
+}
+
+step "`test_cast_multi_default` moves without a change to the end of `tests/test_basic.py`. It proves the value that a command receives from the default when `nargs` or `multiple` is set. For example, a `multiple` option with no default gives `()`. An option with `nargs=2`, no `multiple`, and no default gives `None`." {
+    file "tests/test_types.py" {
+        move { def test_cast_multi_default(…): … } to file "tests/test_basic.py"
+    }
+}

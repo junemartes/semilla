@@ -1,0 +1,189 @@
+step "Rendering a cell again costs less work and memory, because `cell.getValue`, `cell.renderValue` and `cell.getContext` no longer go through the general API wrapper. Their results stay the same. Only `NODE_ENV === 'development'` keeps the old memo for `getContext`, so development and production now run different code." {
+    step "`assignPrototypeAPIs` is the helper that puts API methods on a shared prototype. `getValue` and `renderValue` now sit on the cell prototype directly, so a call no longer collects and spreads its arguments." {
+        file "packages/table-core/src/core/cells/coreCellsFeature.ts" {
+            add { import type { Cell } from '../../types/Cell' }
+            add {
+                // Rendering calls these for every cell, so they skip the general wrapper
+                prototype.getValue = function (this: Cell<any, any>) {
+                    return cell_getValue(this)
+                }
+            } before { assignPrototypeAPIs(…) }
+            add {
+                prototype.renderValue = function (this: Cell<any, any>) {
+                    return cell_renderValue(this)
+                }
+            } before { assignPrototypeAPIs(…) }
+            remove { cell_getValue: { fn: (cell) => cell_getValue(cell), } }
+            remove { cell_renderValue: { fn: (cell) => cell_renderValue(cell), } }
+        }
+    }
+    step "Outside development, the first `getContext` call builds the context, and each later call returns that same object with no dependency check. The old memo compared only the cell with itself, so it never rebuilt the context either. The cell stores a function that returns the context. A plain object there would be wrapped by a reactive proxy, and `JSON.stringify` would follow it back to the cell." {
+        file "packages/table-core/src/core/cells/coreCellsFeature.ts" {
+            wrap { assignPrototypeAPIs(…) } => {
+                if (process.env.NODE_ENV === 'development') {
+                    // The general memo logs the timings of the debug options
+                    …
+                } else {
+                    // A context never changes, so it needs no dependency check. The cell
+                    // keeps it behind a function, because a reactive proxy would wrap a plain
+                    // object, and `JSON.stringify` would follow it back to the cell.
+                    prototype.getContext = function (
+                        this: Cell<any, any> & {
+                            _memo_getContext?: () => ReturnType<typeof cell_getContext<any, any>>
+                        },
+                    ) {
+                        if (!this._memo_getContext) {
+                            const context = cell_getContext(this)
+                            this._memo_getContext = () => context
+                        }
+                        return this._memo_getContext()
+                    }
+                }
+            }
+            replace { (cell) => cell_getContext(cell) } => { cell_getContext }
+        }
+    }
+    step "Every new cell starts with the field `_memo_getContext` set to `undefined`, so the first `getContext` call no longer changes the object layout. The field is enumerable: `Object.keys(cell)` now lists it before the first render, not only after it." {
+        file "packages/table-core/src/core/cells/constructCell.ts" {
+            replace { Object.create(cellPrototype) as $t } => { Object.create(cellPrototype) as $t & { _memo_getContext?: unknown } }
+            comment "Only assign instance-specific properties" => ""
+            add {
+                // Only assign instance-specific properties. `cell.getContext` fills in the
+                // first one, which is there from the start so that cells keep one layout.
+                cell._memo_getContext = undefined
+            } before { cell.column = column }
+        }
+    }
+}
+
+step "The table object keeps the fast property layout of V8, where it used to turn into a slow dictionary. Two causes go away: API methods added by plain assignment, and an `options` accessor that each table defined for itself. Look twice here, because reactive proxies see both changes." {
+    step "`assignTableAPIs`, which adds the API methods to the table, now defines a missing name as a property with the value `undefined` before it assigns the method. The assignment still runs an existing setter, and a Vue proxy still updates code that reads this API by name. A Vue effect that lists or deep-watches all keys no longer runs when an API is added after setup. The message names this limit, but no test covers it." {
+        file "packages/table-core/src/utils.ts" {
+            in fn assignTableAPIs {
+                move { memoDeps ? tableMemo(…) : fn } => { method } to let method before { ;(table as Record<string, any>)[fnKey] = memoDeps ? … : fn }
+                add {
+                    if (!(fnKey in table)) {
+                        // V8 turns an object into a slow dictionary when code adds this many
+                        // properties by assigning them, but not when it defines them first
+                        Object.defineProperty(table, fnKey, {
+                            configurable: true,
+                            enumerable: true,
+                            value: undefined,
+                            writable: true,
+                        })
+                    }
+                } before { ;(table as Record<string, any>)[fnKey] = memoDeps ? … : fn }
+                add comment "// Assigning runs setters, and a reactive proxy updates what reads this API" before { ; }
+            }
+        }
+    }
+    step "All tables with an options store now share one accessor for `options`. It finds the store through `this`, not through a closure over one table. `_getOptionsStore` is a new enumerable function on each table that returns its store. A function is necessary because `this` can be a reactive proxy, which would unwrap a store that it reads as a property." {
+        file "packages/table-core/src/core/table/constructTable.ts" {
+            add {
+                // All tables share this accessor. With one of its own, every table after the
+                // first would turn into a slow dictionary in V8. A function returns the store,
+                // because `this` can be a reactive proxy, which would unwrap a store.
+                const optionsAccessor: PropertyDescriptor & ThisType<{ _getOptionsStore: () => Atom<any> }> = $a
+            } {
+                move { { configurable: true, enumerable: true, get() { … }, set(value) { … }, } } to $a {
+                    rewrite { table.optionsStore! } => { this._getOptionsStore() }
+                    comment "or your real update shape" => ""
+                }
+            }
+            in fn constructTable { add { optionsAccessor } after { 'options' } }
+            add { _getOptionsStore: () => table.optionsStore! }
+        }
+    }
+}
+
+step "The Alpine adapter registers each reactive proxy in its cache under itself, so a value that is already a proxy does not get a second one. The new shared `options` accessor makes this necessary: it runs with the proxy as `this` and returns a proxy. Without this line, `table.options.data[0]` and `row.original` would be different objects." {
+    file "packages/alpine-table/src/createTable.ts" {
+        add {
+            // A getter such as `table.options` reads through the proxy and can return
+            // one, which must not get a second proxy
+            proxyCache.set(proxy, proxy)
+        }
+    }
+}
+
+step "Outside development, each memoized row, cell, column and header API keeps one closure per instance instead of three. When a value is recomputed stays the same." {
+    step "`instanceMemo` caches the last dependencies and the last result for one instance. It calls the API again only when the number of dependencies or one of them changes, or when `memoDeps` returns nothing." {
+        file "packages/table-core/src/utils.ts" {
+            add fn instanceMemo
+        }
+    }
+    step "`assignPrototypeAPIs` picks the memo at the first call on each instance. `tableMemo` stays in development because it logs the timings of the debug options. The method now passes on only its first argument, which is the only one that the old memo used." {
+        file "packages/table-core/src/utils.ts" {
+            in fn assignPrototypeAPIs {
+                replace { function (this: any, ...args: Array<any>) {
+                    // Lazily create memo on first access for this instance
+                    if (!this[memoKey]) { $..b }
+                    return this[memoKey](...args)
+                } } => { function (this: any, depArgs?: any) {
+                    // Lazily create memo on first access for this instance
+                    if (!this[memoKey]) { $..b }
+                    return this[memoKey](depArgs)
+                } }
+                replace { this[memoKey] = $m } => { this[memoKey] = process.env.NODE_ENV === 'development' ? $m : instanceMemo(self, fn, memoDeps) }
+                add comment "// Only development builds log the timings of the debug options" before { this[memoKey] = tableMemo(…) }
+            }
+        }
+    }
+    step "The comparison of the dependencies moves out of `memo` into `haveDepsChanged`, so that both memos use the same rule. `memo` gives the same answer as before." {
+        file "packages/table-core/src/utils.ts" {
+            add {
+                function haveDepsChanged(deps?: Array<any>, newDeps?: Array<any>): boolean {
+                    if ($a) return true
+                    $b:stmt return false
+                }
+            } {
+                move { !newDeps || newDeps.length !== deps?.length } to $a
+                move { for (let i = 0; i < newDeps.length; i++) { … } } to $b {
+                    replace { $n !== deps![i] } => { $n !== deps[i] }
+                    replace { { depsChanged = true; break } } => { return true }
+                }
+            }
+            in const memo {
+                replace { let depsChanged = $e } => { const depsChanged = haveDepsChanged(deps, newDeps) }
+                remove { if (!depsChanged && newDeps) { … } }
+            }
+        }
+    }
+}
+
+step "`cell.getIsGrouped` compares the column id with the `groupingColumnId` of the row before it reads the grouping state. The result is the same. When the ids differ, this call no longer reads that state, so the call alone does not make a reactive reader depend on it." {
+    file "packages/table-core/src/features/column-grouping/columnGroupingFeature.utils.ts" {
+        in fn cell_getIsGrouped {
+            replace { column_getIsGrouped(cell.column) && $ids } => { $ids && column_getIsGrouped(cell.column) }
+            add comment "// Compare the ids first, so that only group rows read the grouping state" before { return … }
+        }
+    }
+}
+
+step "New core tests prove that methods, memos, contexts and `options` keep their observable behavior on the faster paths. They do not measure speed or memory." {
+    step "`instanceContracts.test.ts` checks what custom features and apps can rely on. Tables that share a features object keep separate prototypes, and a feature can replace `getValue` or `getContext` for its own table only. Values that an app sets on a row survive the copies that sorting and selection make. Methods return the same results when `this` is a proxy. A first `getContext` call adds no key to the cell, `JSON.stringify` works on a rendered cell, and a copied cell builds its own context. `getIsGrouped` on an old group row becomes false after the grouping is cleared." {
+        add file "packages/table-core/tests/implementation/core/instanceContracts.test.ts"
+    }
+    step "`instanceEnvironments.test.ts` runs the memos with `NODE_ENV` as `development` and as `production`. In both, a result stays the same object until a dependency changes, and a custom API gets its argument and its dependencies. With `debugAll` in development, the row and cell memos still write their logs." {
+        add file "packages/table-core/tests/implementation/core/instanceEnvironments.test.ts"
+    }
+    step "`tableProperties.test.ts` checks that two tables have the same `options` accessor but separate options. A new table API is an ordinary writable, enumerable property. An API name that already has a setter runs that setter. The tests check the property descriptors, not the layout that V8 chooses." {
+        add file "packages/table-core/tests/implementation/core/tableProperties.test.ts"
+    }
+}
+
+step "New adapter tests check object identity and updates in Alpine, React and Vue." {
+    step "In Alpine, the row, the cell, the column and the context all return the same table proxy. `table.options.data[0]` is the same object as `row.original`, which covers the proxy cache change." {
+        add file "packages/alpine-table/tests/unit/instanceIdentity.test.ts"
+    }
+    step "In React, `AppHeader`, `AppFooter` and `AppCell` pass on the exact header or cell that they receive. One header renders correctly as a header and as a footer. The rendered text follows a sort and a hidden column." {
+        add file "packages/react-table/tests/appInstances.test.tsx"
+    }
+    step "In Vue, a table inside `ref` or `reactive` still reads and sets its options. A watcher that reads one API by name runs when `assignTableAPIs` adds that API later. A row or cell kept in a `ref` still renders, follows selection and data changes, and can be watched deeply. A cell in a `ref` returns one stable context." {
+        add file "packages/vue-table/tests/unit/reactiveInstances.test.ts"
+    }
+}
+
+step "The changeset announces a patch release of `@tanstack/table-core` and `@tanstack/alpine-table` with faster rendering and updates and less memory for each rendered cell." {
+    add file ".changeset/faster-cell-rendering.md"
+}

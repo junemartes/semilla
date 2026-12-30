@@ -1,0 +1,14 @@
+step "`eslint -f junit` now prints the lint results as a jUnit XML report. Before, the CLI printed \"Could not find formatter 'junit'.\" and exited with code 1. The sample in the pull request text does not match the code: it has no `<testsuite>`, and it shows warnings as `<error>`. Look twice at the error counts, the unescaped file path, and the entities inside CDATA." {
+    step "The formatter writes one `<testsuite>` for each file that has messages, so a clean run gives an empty `<testsuites>` element. Each message becomes one `<testcase>`, with `<error>` when it is fatal and `<failure>` otherwise, also for a warning. The `errors` attribute is the count of all messages, so it also counts failures and warnings. A message with no `ruleId`, such as a parse error, gets the name `org.eslint.unknown`." {
+        add file "lib/formatters/junit.js"
+    }
+    step "`getMessageType` gives the word `Error` or `Warning` in the text of each test case. It is the same code as in the `compact` formatter. It compares the rule setting with the number 2, so a non-fatal message of a rule set as `[2]` prints `Warning`." {
+        file "lib/formatters/junit.js" { add fn getMessageType }
+    }
+    step "`escapeSpecialCharacters` replaces `&`, both quote characters, `<`, and `>` with XML entities, and `&` goes first to prevent a double escape. The formatter also uses it inside CDATA, where a parser does not decode entities, so a reader sees `&lt;` and not `<`. The formatter does not use it for the file path or the rule name. A path with `&` thus gives invalid XML." {
+        file "lib/formatters/junit.js" { add fn escapeSpecialCharacters }
+    }
+}
+step "The tests compare the full XML, without line breaks, for eight cases. Seven cover no results, an error, a warning, a fatal message, two messages in one file, two files, and a file with no messages. The eighth proves that `<` and `>` become entities in the attribute and in CDATA. No test covers `&`, quotes, a missing `ruleId`, a special character in the file path, or a rule set as an array." {
+    add file "tests/lib/formatters/junit.js"
+}

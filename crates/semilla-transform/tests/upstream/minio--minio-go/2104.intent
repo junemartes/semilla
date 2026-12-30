@@ -1,0 +1,230 @@
+step "The client now recognizes S3 Express endpoints and reads the AWS region from their host name. S3 Express is the AWS storage class for directory buckets, which live in one availability zone. Before, the general `s3.` pattern matched these hosts and returned a wrong region such as `xpress-control.us-west-2`." {
+    file "pkg/s3utils/utils.go" {
+        step "A zonal host is `s3express-<zone>.<region>.amazonaws.com`, with a zone number from 1 to 6. The regional host is `s3express-control.<region>.amazonaws.com`. Each new public function tests a URL for one of these two kinds. No code calls `IsAmazonExpressZonalEndpoint`." {
+            add var amazonS3HostExpress
+            add var amazonS3HostExpressControl
+            add fn IsAmazonExpressRegionalEndpoint
+            add fn IsAmazonExpressZonalEndpoint
+        }
+        step "`GetRegionFromURL` returns the region of a host that fits one of the two Express patterns. `New` stores this value as the region of the client when the caller sets none." {
+            in fn GetRegionFromURL {
+                add {
+                    parts = amazonS3HostExpress.FindStringSubmatch(endpointURL.Hostname())
+                    if len(parts) > 1 {
+                        return parts[1]
+                    }
+                    parts = amazonS3HostExpressControl.FindStringSubmatch(endpointURL.Hostname())
+                    if len(parts) > 1 {
+                        return parts[1]
+                    }
+                }
+            }
+        }
+        step "The general `s3.` pattern now runs last, because its unescaped dot also matches `s3express`. A match that starts with `xpress-`, `dualstack.`, `control.` or `website-` now gives an empty region. An Express host with an unknown zone, such as `az7`, is therefore no Amazon endpoint any more." {
+            in fn GetRegionFromURL {
+                move {
+                    parts = amazonS3HostDot.FindStringSubmatch(endpointURL.Hostname())
+                    if len(parts) > 1 {
+                        return parts[1]
+                    }
+                } to after {
+                    parts = amazonS3HostPrivateLink.FindStringSubmatch(endpointURL.Hostname())
+                    if len(parts) > 1 {
+                        return parts[1]
+                    }
+                } {
+                    replace { return parts[1] } => {
+                        if strings.HasPrefix(parts[1], "xpress-") {
+                            return ""
+                        }
+                        if strings.HasPrefix(parts[1], "dualstack.") || strings.HasPrefix(parts[1], "control.") || strings.HasPrefix(parts[1], "website-") {
+                            return ""
+                        }
+                        return parts[1]
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A client on the regional Express endpoint now sends each request to an Express host for its region. Look twice at the host choice: it ignores the zone of the bucket, and it changes the host for clients on other Amazon endpoints. No test covers it." {
+    step "The new table gives one regional host and a list of zonal hosts for each of seven regions. The `us-east-1` entry for `az6` has a typing error: `3express-use1-az6`. No code reads that entry, because only the first one of a region is used. The file `s3-endpoints.go` is now `endpoints.go`." {
+        file "s3-endpoints.go" => "endpoints.go" {
+            add struct awsS3ExpressEndpoint
+            add var awsS3ExpressEndpointMap
+        }
+    }
+    step "`getS3ExpressEndpoint` returns the regional host, or always the first zonal host when `zonal` is true. A bucket in a different zone of the region thus gets the wrong host. A region outside the table gives an empty host and no error." {
+        file "endpoints.go" { add fn getS3ExpressEndpoint }
+    }
+    step "`makeTargetURL` builds the URL of each request that `newRequest` makes. On the regional Express endpoint, a directory bucket gets the zonal host. A call with no bucket, or with a bucket of another name form, gets the regional host." {
+        file "api.go" {
+            in fn makeTargetURL {
+                wrap { host = getS3Endpoint(bucketLocation, c.s3DualstackEnabled) } => {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) {
+                        if bucketName == "" {
+                            host = getS3ExpressEndpoint(bucketLocation, false)
+                        } else {
+                            // Fetch new host based on the bucket location.
+                            host = getS3ExpressEndpoint(bucketLocation, s3utils.IsS3ExpressBucket(bucketName))
+                        }
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Before, a request for a directory bucket kept the host that the caller configured. On other Amazon endpoints it now goes to the standard S3 host of the region. This includes a client that names a zonal Express endpoint. FIPS and PrivateLink endpoints still keep their host." {
+        file "api.go" {
+            in fn makeTargetURL {
+                replace { && !s3utils.IsS3ExpressBucket(bucketName) } => { }
+            }
+        }
+    }
+}
+
+step "Requests of a client on the regional Express endpoint, and all `CreateSession` requests, are now signed for the service `s3express` instead of `s3`. A streaming upload names `s3express` in its header, but its signatures still use `s3`. Presigned URLs still use `s3`. No test covers the new signatures." {
+    step "`SignV4Express` and `SignV4TrailerExpress` are new public functions. They do the same as `SignV4` and `SignV4Trailer`, but the credential scope and the signing key use the new constant `ServiceTypeS3Express`." {
+        file "pkg/signer/request-signature-v4.go" {
+            add { ServiceTypeS3Express = "s3express" }
+            add fn SignV4Express
+            add fn SignV4TrailerExpress
+        }
+    }
+    step "`StreamingSignV4Express` is a copy of `StreamingSignV4`, which signs an upload in chunks. Only the credential in the `Authorization` header names `s3express`. The seed signature, the chunk signatures and the trailer signature still use `s3`. The header and the signatures thus disagree about the service." {
+        file "pkg/signer/request-signature-streaming.go" {
+            copy fn StreamingSignV4 to StreamingSignV4Express {
+                replace { stReader.setStreamingAuthHeader(req) } => { stReader.setStreamingAuthHeader(req, ServiceTypeS3Express) }
+                doc fn StreamingSignV4Express
+            }
+        }
+    }
+    step "`setStreamingAuthHeader` takes the service name as a parameter. `StreamingSignV4` passes `s3`, so its result does not change." {
+        file "pkg/signer/request-signature-streaming.go" {
+            in fn setStreamingAuthHeader {
+                replace { (req *http.Request) } => { (req *http.Request, serviceType string) }
+                replace { ServiceTypeS3 } => { serviceType }
+            }
+            in fn StreamingSignV4 {
+                replace { stReader.setStreamingAuthHeader(req) } => { stReader.setStreamingAuthHeader(req, ServiceTypeS3) }
+            }
+        }
+    }
+    step "`newRequest` selects the Express signer when the client uses the regional Express endpoint. The streaming signer applies only to an upload over plain HTTP. A client on a zonal Express endpoint still signs for `s3`." {
+        file "api.go" {
+            in fn newRequest {
+                wrap { req = signer.StreamingSignV4(…) } => {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) {
+                        req = signer.StreamingSignV4Express(req, accessKeyID,
+                            secretAccessKey, sessionToken, location, metadata.contentLength, time.Now().UTC(), c.sha256Hasher())
+                    } else {
+                        …
+                    }
+                }
+                wrap { req = signer.SignV4Trailer(…) } => {
+                    if s3utils.IsAmazonExpressRegionalEndpoint(*c.endpointURL) {
+                        req = signer.SignV4TrailerExpress(*req, accessKeyID, secretAccessKey, sessionToken, location, metadata.trailer)
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A request for a directory bucket now starts an Express session only on an Amazon endpoint. The session request normally goes to an Express host. A direct call of the public method `CreateSession` has no endpoint check. A session is a set of temporary credentials for one directory bucket." {
+    step "On another server, a bucket whose name has the directory form now uses the normal credentials of the client. Before, the name alone started a `CreateSession` call." {
+        file "api.go" {
+            in fn newRequest {
+                replace { if $express { return c.CreateSession(…) } } => { if $express && s3utils.IsAmazonEndpoint(*c.endpointURL) { return c.CreateSession(…) } }
+            }
+        }
+    }
+    step "The header `x-amz-s3session-token` is no longer sent with an empty value. This condition does not look at the endpoint. For such a bucket name on another server, the session token of the normal credentials therefore goes out in this header." {
+        file "api.go" {
+            in fn newRequest {
+                replace { if $express { req.Header.Set("x-amz-s3session-token", sessionToken) } } => { if $express && sessionToken != "" { req.Header.Set("x-amz-s3session-token", sessionToken) } }
+            }
+        }
+    }
+    step "`createSessionRequest` takes the host from the Express table and the region of the client, not from the configured endpoint. With no region, as on `s3.amazonaws.com`, or with a region outside the table, the host is empty. A path-style URL, for example for a bucket name with a dot over HTTPS, still goes to the configured endpoint. The request is signed for `s3express`." {
+        file "create-session.go" {
+            in fn createSessionRequest {
+                add { host := getS3ExpressEndpoint(c.region, s3utils.IsS3ExpressBucket(bucketName)) }
+                rewrite { targetURL.Host } => { host }
+                replace { signer.SignV4 } => { signer.SignV4Express }
+            }
+        }
+    }
+    step "`CreateSession` returns the error of the server when the status is not 200. Before, it tried to read the error body as credentials." {
+        file "create-session.go" {
+            in fn CreateSession {
+                add {
+                    if resp.StatusCode != http.StatusOK {
+                        return credentials.Value{}, httpRespToErrorResponse(resp, bucketName, "")
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new method `Client.ListDirectoryBuckets` lists the directory buckets of the account. It is meant for a client on the regional Express endpoint, but it does not check the endpoint. No automatic test covers it." {
+    step "The method returns an iterator that fetches pages of up to 1,000 buckets and follows the continuation token until it is empty. No request runs before the caller starts the loop. A failed page yields one empty `BucketInfo` with the error, then the loop ends. The second return value of the method is always nil, so a caller must check the error inside the loop." {
+        file "api-list.go" { add fn ListDirectoryBuckets }
+        file "api-s3-datatypes.go" { add struct listAllMyDirectoryBucketsResult }
+    }
+    step "`BucketInfo` has the new public field `BucketRegion`, the region of the bucket. `ListBuckets` uses the same type, so its results have the field too. It stays empty when the server does not send it." {
+        file "api-datatypes.go" {
+            in struct BucketInfo { add field BucketRegion }
+        }
+    }
+}
+
+step "The functions that classify an endpoint now ignore the port of the URL. This changes the answer for an Aliyun host, for `s3.amazonaws.com` and `s3-external-1.amazonaws.com`, and for a FIPS host, when the URL has a port. Before, each of them returned false. `IsAmazonGovCloudEndpoint` still compares two hosts with the port included." {
+    file "pkg/s3utils/utils.go" {
+        rewrite { endpointURL.Host } => { endpointURL.Hostname() } except in fn IsAmazonGovCloudEndpoint
+    }
+}
+
+step "The tests prove the region for Express hosts. They do not cover the request host, the signatures, the session or the new list method." {
+    file "pkg/s3utils/utils_test.go" {
+        step "`GetRegionFromURL` must return the region for five zonal hosts and for one regional host. `IsAmazonEndpoint` must accept a zonal host." {
+            in fn TestGetRegionFromURL {
+                add {
+                    {u: "s3express-usw2-az1.us-west-2.amazonaws.com", expectedRegion: "us-west-2"},
+                    {u: "s3express-use1-az5.us-east-1.amazonaws.com", expectedRegion: "us-east-1"},
+                    {u: "s3express-apne1-az4.ap-northeast-1.amazonaws.com", expectedRegion: "ap-northeast-1"},
+                    {u: "s3express-euc1-az2.eu-central-1.amazonaws.com", expectedRegion: "eu-central-1"},
+                    {u: "s3express-usgw1-az3.us-gov-west-1.amazonaws.com", expectedRegion: "us-gov-west-1"},
+                    {u: "s3express-control.us-west-2.amazonaws.com", expectedRegion: "us-west-2"}
+                }
+            }
+            in fn TestIsAmazonEndpoint { add { {"https://s3express-usw2-az1.us-west-2.amazonaws.com", true} } }
+        }
+        step "The region must be empty for a zonal host with the invalid zone `az7` and for `invalid-endpoint.com`." {
+            in fn TestGetRegionFromURL {
+                add {
+                    {u: "s3express-usw2-az7.us-west-2.amazonaws.com", expectedRegion: ""},
+                    {u: "invalid-endpoint.com", expectedRegion: ""}
+                } after { {u: "s3-fips.dualstack.us-west-1.amazonaws.com:80", expectedRegion: "us-west-1"} }
+            }
+        }
+        step "Three existing cases with an empty region move into the same group, with no change to their expected result." {
+            in fn TestGetRegionFromURL {
+                move { {u: "192.168.1.1:80", expectedRegion: ""} } to after { {u: "s3-fips.dualstack.us-west-1.amazonaws.com:80", expectedRegion: "us-west-1"} } {
+                    add comment "// No region found." before { {u: "192.168.1.1:80", expectedRegion: ""} }
+                }
+                move { {u: "s3.amazonaws.com:80", expectedRegion: ""} } to after { {u: "s3-fips.dualstack.us-west-1.amazonaws.com:80", expectedRegion: "us-west-1"} }
+                move { {u: "s3-external-1.amazonaws.com:80", expectedRegion: ""} } to after { {u: "s3-fips.dualstack.us-west-1.amazonaws.com:80", expectedRegion: "us-west-1"} }
+            }
+        }
+    }
+}
+
+step "A new example program connects to the regional Express endpoint of `us-east-1` and prints each directory bucket with its error value. It sets no region, because the client reads it from the host." {
+    add file "examples/s3/list-directory-buckets.go"
+}

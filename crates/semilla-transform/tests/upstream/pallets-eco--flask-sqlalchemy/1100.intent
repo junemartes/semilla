@@ -1,0 +1,333 @@
+step "The `SQLAlchemy` extension object gets `paginate`, `get_or_404`, `first_or_404`, and `one_or_404`. The last two and `paginate` take a `select` statement, and `get_or_404` takes a model and a primary key. Before, only the legacy `Query` class had these helpers. No test in this change calls the three new `_or_404` methods." {
+    step "`db.paginate(select)` returns one page of a select statement as a `Pagination` object. It passes the current session to `SelectPagination`, because a select statement has no session of its own. Look twice at `max_per_page`: the docstring says that it defaults to 100, but the default is `None`. This method passes `None` on, so a request can ask for any `per_page`." {
+        file "src/flask_sqlalchemy/extension.py" {
+            add { from .pagination import Pagination }
+            add { from .pagination import SelectPagination }
+            in class SQLAlchemy {
+                add fn paginate unlike fn paginate: "a new method for select statements with the same page arguments; Query.paginate stays for legacy queries"
+            }
+        }
+    }
+    step "`SelectPagination` applies `unique()` and `scalars()` to the result, so a select of several columns returns only the first column of each row. `unique()` runs after the limit, so a join that repeats a model can give a page with fewer than `per_page` items. The count query counts the rows of the statement as a subquery, without its order and eager loads. It does not remove such duplicates, so `total` can be larger than the number of distinct models." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            add class SelectPagination unlike { sa . orm . lazyload ( … ) }: "a new count query for select statements; it only uses the same loader option as the old count of a Query"
+        }
+    }
+    step "Each `_or_404` method returns the value, or aborts with a 404 error that can show a custom `description`. `get_or_404` aborts when no row has the primary key. `first_or_404` aborts when `scalar()` returns `None`, which also happens when the first column of the first row is NULL. `one_or_404` aborts when the statement gives no row or more than one row." {
+        file "src/flask_sqlalchemy/extension.py" {
+            add { from flask import abort }
+            in class SQLAlchemy {
+                add fn get_or_404 unlike fn get_or_404: "a new method that uses session.get with a model; Query.get_or_404 stays for legacy queries"
+                add fn first_or_404 unlike fn first_or_404: "a new method that executes a select statement; Query.first_or_404 stays for legacy queries"
+            }
+            copy fn one_or_404 in class Query in file "src/flask_sqlalchemy/query.py" to one_or_404 in class SQLAlchemy in file "src/flask_sqlalchemy/extension.py" {
+                add { statement: sa.sql.Select, * } before { description: str | None = None }
+                replace { self.one() } => { self.session.execute(statement).scalar_one() }
+                doc fn one_or_404
+            }
+        }
+    }
+}
+
+step "`Pagination` becomes a base class that runs the queries in its constructor, and code outside the library must not create it any more. Before, the constructor only stored the values that the caller gave it. Code that calls `Pagination(query=…, items=…)`, `Pagination.apply_to_query`, or reads `pagination.query` now fails." {
+    step "The constructor takes the page arguments that `apply_to_query` took, with the same defaults. They are no longer keyword-only. All other keyword arguments go to `_query_args`, where a subclass finds its query." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            in fn __init__ in class Pagination {
+                replace { *, query: sa.orm.Query[t.Any] | None, page: int, per_page: int, total: int | None, items: list[t.Any] } => { page: int | None = None, per_page: int | None = None, max_per_page: int | None = 100, error_out: bool = True, count: bool = True, **kwargs: t.Any }
+                replace { self.query = query } => { self._query_args = kwargs }
+                remove { """The original query that was paginated. This is used to produce :meth:`next`
+        and :meth:`prev` pages.
+        """ }
+            }
+            doc class Pagination
+        }
+    }
+    step "The work of `apply_to_query` moves into the constructor in the same order: check the page arguments, get the items, abort, count. An empty page other than page 1 still gives a 404 error when `error_out` is true. The items and the total now come from the methods `_query_items` and `_query_count`. With `count=False`, `total` is still `None`." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            rename fn _prepare_args => _prepare_page_args
+            move { page, per_page = cls._prepare_args(…) } to before { self.page = page } {
+                replace { cls } => { self }
+            }
+            move { if not items and page != 1 and error_out: … } to before { self.items = items }
+            in fn __init__ in class Pagination {
+                add { items = self._query_items() }
+                replace { self.page = page } => { self.page: int = page }
+                replace { self.per_page = per_page } => { self.per_page: int = per_page }
+                replace { self.items = items } => { self.items: list[t.Any] = items }
+                move { self.total = total
+                    """The total number of items across all pages.""" } to after { """The items on the current page. Iterating over the pagination object is
+        equivalent to iterating over the items.
+        """ } {
+                    replace { self.total = total } => { self.total: int | None = total }
+                }
+            }
+            move {
+                if count:
+                    …
+                else:
+                    total = None
+            } to before { self.total = total } {
+                replace { query.options(sa.orm.lazyload("*")).order_by(None).count() } => { self._query_count() }
+                comment "is not guaranteed to be correct" => ""
+            }
+            remove fn apply_to_query
+            comment "TODO: apply_to_select" => ""
+        }
+    }
+    step "A subclass must implement `_query_items` and `_query_count`, which raise `NotImplementedError` in the base class. `_query_offset` gives both subclasses the index of the first item on the page." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            in class Pagination {
+                add fn _query_offset
+                add fn _query_items
+                add fn _query_count
+            }
+        }
+    }
+}
+
+step "`Pagination.prev` and `Pagination.next` no longer run a count query. They copy `total` from the current page, so a page made with `count=False` keeps `total` as `None` on its neighbors. Before, each call counted again. `error_out` is now keyword-only, so `p.next(True)` raises a `TypeError`." {
+    step "Both methods create an object of the same subclass with the stored query arguments. They do not pass `max_per_page`, so the default of 100 applies, as before. A page with more than 100 items per page therefore gets neighbors with 100, and their offsets do not continue from it." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            rewrite { assert self.query is not None } => { }
+            rewrite { return self.apply_to_query(self.query, page=$page, per_page=$per_page, error_out=$error_out) } => {
+                p = type(self)(page=$page, per_page=$per_page, error_out=$error_out, count=False, **self._query_args)
+                p.total = self.total
+                return p
+            }
+        }
+    }
+    step "The signatures make `error_out` keyword-only, and the docstrings now describe it. Its default stays false, so a page out of range does not abort." {
+        file "src/flask_sqlalchemy/pagination.py" {
+            in fn prev { add { * } before { error_out: bool = False } }
+            in fn next { add { * } before { error_out: bool = False } }
+            doc fn prev
+            doc fn next
+        }
+    }
+}
+
+step "The legacy `Query.paginate` keeps its signature and now returns a `QueryPagination` object. `max_per_page` still defaults to `None` here, although the docstring says 100." {
+    step "`QueryPagination` gets the items with `limit`, `offset`, and `all()`, as `apply_to_query` did. The count query still drops the order. It no longer sets `lazyload(\"*\")`, because `Query.count` disables eager loads itself, as the new comment says." {
+        file "src/flask_sqlalchemy/pagination.py" { add class QueryPagination }
+    }
+    step "`Query.paginate` passes itself as the `query` argument. Its docstring loses a second, repeated note about keyword-only parameters." {
+        file "src/flask_sqlalchemy/query.py" {
+            add { from .pagination import QueryPagination }
+            in fn paginate {
+                replace { Pagination.apply_to_query(self, $..args) } => { QueryPagination(query=self, $..args) }
+            }
+            doc fn paginate
+        }
+    }
+}
+
+step "The pagination tests now prove the behavior of the base class with a small subclass, and of `db.paginate` with a database. One new test in the renamed legacy test file covers `Query.paginate`. No test calls `prev`, or calls `next` on a page from `db.paginate`." {
+    step "`RangePagination` is a test subclass that pages over a range of numbers, so the page arithmetic needs no database. It replaces `_make_page`, which built a `Pagination` with no items. Its slice ends one item too late, so a page holds up to 11 items instead of 10. No test sees this, because the tests of `first` and `last` set `items` by hand or use an empty range." {
+        file "tests/test_pagination.py" {
+            remove fn _make_page
+            add class RangePagination
+            rewrite { _make_page($..args) } => { RangePagination($..args) } except in fn test_0_pages
+        }
+    }
+    step "`test_0_pages` still checks that a total of 0 or `None` gives no pages. It drops the `per_page` parameter, which was 10 in both cases." {
+        file "tests/test_pagination.py" {
+            replace { @pytest.mark.parametrize(("per_page", "total"), [(10, 0), (10, None)]) } => { @pytest.mark.parametrize("total", [0, None]) }
+            in fn test_0_pages {
+                remove { per_page: int }
+                replace { _make_page(per_page=per_page, total=total) } => { RangePagination(total=total) }
+            }
+        }
+    }
+    step "The database tests call `db.paginate(db.select(Todo))` instead of `Todo.query.paginate()`. They check the default page, the query string, `max_per_page`, `count=False`, and the 404 errors. The expected results do not change." {
+        file "tests/test_pagination.py" {
+            in fn __init__ in class _PaginateCallable {
+                add { db: SQLAlchemy }
+                add { self.db = db }
+            }
+            in fn __call__ in class _PaginateCallable {
+                move { {"page": page, "per_page": per_page} } => { qs } to let qs before { with self.app.test_request_context(…): … }
+                replace { self.Todo.query.paginate($..args) } => { self.db.paginate(self.db.select(self.Todo), $..args) }
+                comment "type: ignore[no-any-return]" => ""
+            }
+            in fn paginate { replace { _PaginateCallable(app, Todo) } => { _PaginateCallable(app, db, Todo) } }
+            in fn test_no_items_404 {
+                add { db: SQLAlchemy }
+                replace { Todo.query.paginate() } => { db.paginate(db.select(Todo)) }
+                replace { Todo.query.paginate(page=2) } => { db.paginate(db.select(Todo), page=2) }
+            }
+        }
+    }
+    step "`tests/test_query.py` becomes `tests/test_legacy_query.py`. Its new test pages 150 rows through `Query.paginate`: the first page has 20 items, and `next()` gives page 2 with the same total of 150." {
+        file "tests/test_query.py" => "tests/test_legacy_query.py" {
+            add fn test_paginate unlike { Todo . query . paginate ( … ) }: "a new test of the total and of next(); the removed call was in the test for a page with no items"
+        }
+    }
+    step "The other tests replace `Model.query` with `db.session.execute(sa.select(…))` or `db.session.get`. They check the same results as before: missing tables raise `OperationalError`, the `SELECT` is recorded, and modifications are tracked." {
+        file "tests/test_metadata.py" {
+            rewrite { $model.query.all() } => { db.session.execute(sa.select($model)).scalars() }
+        }
+        file "tests/test_record_queries.py" {
+            replace { Example.query.filter($cond).all() } => { db.session.execute(sa.select(Example).filter($cond)).scalars() }
+        }
+        file "tests/test_track_modifications.py" {
+            rewrite { Example.query.get(1) } => { db.session.get(Example, 1) }
+        }
+    }
+}
+
+step "The documentation teaches the `select` methods first and moves the `Model.query` interface to a separate page. The changelog announces the new methods and says that creating `Pagination` objects by hand is not a public API." {
+    step "The new page `legacy-query.rst` takes the warning, the `Model.query` examples, and the `Query` versions of the 404 helpers from `queries.rst`. It adds a part about `Query.paginate`. No table of contents lists the page, so it has the mark `:orphan:`. Readers reach it by a link in `queries.rst`." {
+        add file "docs/legacy-query.rst"
+        file "docs/queries.rst" changed {
+            delete "Legacy Query Interface
+----------------------
+
+.. warning::
+    SQLAlchemy 2.0 has designated the ``Query`` interface as \"legacy\". It will no
+    longer be updated and may be deprecated in the future. Prefer using
+    ``db.session.execute(db.select(...))`` instead.
+
+Flask-SQLAlchemy adds a ``query`` object to each model. This can be used to query
+instances of a given model. ``User.query`` is a shortcut for ``db.session.query(User)``.
+
+.. code-block:: python
+
+    # get the user with id 5
+    user = User.query.get(5)
+
+    # get a user by username
+    user = User.query.filter_by(username=username).one()
+
+
+"
+            insert "
+
+Legacy Query Interface
+----------------------
+
+You may see uses of ``Model.query`` to build queries. This is an older interface for
+queries that is considered legacy in SQLAlchemy 2.0. Prefer using the
+``db.session.execute(db.select(...))`` pattern instead.
+
+See :doc:`legacy-query` for documentation.
+" at end
+        }
+    }
+    step "`queries.rst` now describes the 404 helpers of the extension object and shows a view for `get_or_404` and one for `one_or_404`. The first new route example has a syntax error: the string `\"/user-by-id/<int:id>` has no closing quote. The page also shows how to get many users with `scalars()`." {
+        file "docs/queries.rst" changed {
+            insert "
+    users = db.session.execute(db.select(User).order_by(User.username)).scalars()
+" after "db.select(User).filter_by(username=username)).one()\n"
+            replace "`````````````````" => "-----------------"
+            replace ".Query.get_or_404" => ".SQLAlchemy.get_or_404"
+            replace ".Query.first_or_404" => ".SQLAlchemy.first_or_404"
+            replace ".Query.one_or_404` will raise a 404 if the query does not return exactly one
+    result," => ".SQLAlchemy.one_or_404` will raise a 404 if the query does not return exactly
+    one result,"
+            replace "    @app.route(\"/user/<username>\")
+    def show_user(username):
+        user = User.query.filter_by(username=username).one_or_404()
+" => "    @app.route(\"/user-by-id/<int:id>)
+    def user_by_id(id):
+        user = db.get_or_404(User, id)
+        return render_template(\"show_user.html\", user=user)
+
+    @app.route(\"/user-by-username/<username>\")
+    def user_by_username(username):
+        user = db.one_or_404(db.select(User).filter_by(username=username))
+"
+            replace "User.query.filter_by(username=username).one_or_404(
+" => "db.one_or_404(
+            db.select(User).filter_by(username=username),
+"
+        }
+    }
+    step "The pagination page and the quickstart use `db.paginate` and `db.get_or_404`. The user list in the quickstart now uses `scalars()`, which gives `User` objects, where `all()` gave rows. The new text calls the result of `scalars()` a list, but it is an iterable result object." {
+        file "docs/pagination.rst" changed {
+            replace "Pagination is currently available through the ``Model.query`` and ``session.query``
+interfaces by calling the :meth:`.Query.paginate` method. This returns a
+:class:`.Pagination` object." => "Call :meth:`.SQLAlchemy.paginate` on a select statement to get a :class:`.Pagination`
+object."
+            replace "User.query.order_by(User.join_date).paginate()" => "db.paginate(db.select(User).order_by(User.join_date))"
+        }
+        file "docs/quickstart.rst" changed {
+            replace "to learn all about it." => "to learn all about it. You'll usually use the ``Result.scalars()``
+method to get a list of results, or the ``Result.first()`` method to get a single
+result."
+            replace ".all()" => ".scalars()" after "db.select(User).order_by(User.username))"
+            replace "User.query.get_or_404(id)" => "db.get_or_404(User, id)" after "def user_detail(id):\n        user = "
+            replace "User.query.get_or_404(id)" => "db.get_or_404(User, id)" after "def user_delete(id):\n        user = "
+        }
+    }
+    step "The API page lists the public members of `Pagination` by hand, so it does not show the constructor arguments. The `Query` section moves below it with the same text." {
+        file "docs/api.rst" changed {
+            delete "Query
+-----
+
+.. module:: flask_sqlalchemy.query
+
+.. autoclass:: Query
+    :members:
+
+
+"
+            replace ".. autoclass:: Pagination
+    :members:
+" => ".. class:: Pagination
+
+    A slice of the total items in a query obtained by applying an offset and limit to
+    based on the current page and number of items per page.
+
+    Don't create pagination objects manually. They are created by
+    :meth:`.SQLAlchemy.paginate` and :meth:`.Query.paginate`.
+
+    .. versionchanged:: 3.0
+        Iterating over a pagination object iterates over its items.
+
+    .. versionchanged:: 3.0
+        Creating instances manually is not a public API.
+
+    .. autoattribute:: page
+    .. autoattribute:: per_page
+    .. autoattribute:: items
+    .. autoattribute:: total
+    .. autoproperty:: first
+    .. autoproperty:: last
+    .. autoproperty:: pages
+    .. autoproperty:: has_prev
+    .. autoproperty:: prev_num
+    .. automethod:: prev
+    .. autoproperty:: has_next
+    .. autoproperty:: next_num
+    .. automethod:: next
+    .. automethod:: iter_pages
+"
+            insert "Query
+-----
+
+.. module:: flask_sqlalchemy.query
+
+.. autoclass:: Query
+    :members:
+
+
+" before "Record Queries\n"
+        }
+    }
+    step "The changelog for the unreleased version announces the four methods and the end of manual `Pagination` objects. It removes `Pagination.apply_to_query` and the claim that the `Pagination` parameters are keyword-only. It still says that `max_per_page` defaults to 100, which neither `paginate` method does." {
+        file "CHANGES.rst" changed {
+            replace "``Pagination``, ``Pagination.iter_pages``, and ``Query.paginate`` parameters are
+    keyword-only." => "``Pagination.iter_pages`` and ``Query.paginate`` parameters are keyword-only."
+            delete "-   ``Pagination.apply_to_query`` can be used instead of ``query.paginate``.\n"
+            replace "``Query.paginate`` ``count`` is more efficient." => "Pagination count query is more efficient."
+            replace "``Pagination`` ``per_page``" => "Pagination ``per_page``"
+            replace "``Pagination`` ``max_per_page``" => "Pagination ``max_per_page``"
+            insert "-   Added ``get_or_404``, ``first_or_404``, ``one_or_404``, and ``paginate`` methods to
+    the extension object. These use SQLAlchemy's preferred ``session.execute(select())``
+    pattern instead of the legacy query interface. :issue:`1088`
+-   Creating ``Pagination`` objects manually is no longer a public API. They should be
+    created with ``db.paginate`` or ``query.paginate``. :issue:`1088`
+" after "first and last item on the page. :issue:`567`\n"
+        }
+    }
+}

@@ -1,0 +1,51 @@
+step "A logrus user can now forward log entries to an existing `log/slog` logger. The new package `hooks/slog` supplies `SlogHook`, a logrus hook for a transition from logrus to slog. Logrus still writes each entry to its own output, so an application that wants only the slog output must discard `Logger.Out`. The message calls this half of issue #1401 and leaves the other half for a later pull request." {
+    step "`NewSlogHook` wraps the given `*slog.Logger` and panics at once when it is nil. The logger is a private field, so another package must use this constructor. A zero `SlogHook` compiles, but its first `Fire` dereferences a nil logger." {
+        file "hooks/slog/slog.go" {
+            add struct SlogHook
+            add fn NewSlogHook
+        }
+    }
+    step "`Fire` sends the time, message, and fields of an entry to the slog handler, with the fields in random map order. The handler gets the context of the entry, or `context.Background()` when the entry has none. `Fire` sends nothing and returns nil when the handler is not enabled for the mapped level. The record has a source position only when the logrus logger has `ReportCaller` on. A handler error goes back to logrus, which prints it to stderr and skips the remaining hooks of that entry." {
+        file "hooks/slog/slog.go" {
+            add fn Fire
+        }
+    }
+    step "`toSlogLevel` chooses the slog level. By default, panic, fatal, and error become `LevelError`, and debug and trace both become `LevelDebug`. Warn and info keep their names, and an unknown level becomes `LevelError`. The slog output therefore cannot tell a fatal entry from an error entry." {
+        file "hooks/slog/slog.go" {
+            add fn toSlogLevel
+        }
+    }
+    step "A caller can set the public field `SlogHook.LevelMapper` to a function of this type to replace the whole default mapping. The function must not return a nil `slog.Leveler`, because `Fire` calls `Level()` on the result with no check." {
+        file "hooks/slog/slog.go" {
+            add type LevelMapper
+        }
+    }
+    step "`Levels` registers the hook for all logrus levels, so the slog handler decides which records it accepts. The level of the logrus logger still applies first: an entry below it never reaches the hook." {
+        file "hooks/slog/slog.go" {
+            add fn Levels
+        }
+    }
+    step "The rest of the file holds the package clause, the imports, and a compile-time check that `*SlogHook` implements `logrus.Hook`. The package has the same name as `log/slog`, so a file that imports both needs an alias." {
+        add file "hooks/slog/slog.go"
+    }
+}
+step "The tests run the hook through a real logrus logger. They cover the level, the fields, the source file, and a handler error. No test covers a nil logger, a disabled level, a context, or the default mapping of levels other than info and error." {
+    step "`TestSlogHook` compares complete output lines without the time. Info maps to `INFO`, and an error entry with one field gives `level=ERROR msg=error chicken=cluck`. With a custom `LevelMapper`, the same error entry comes out as `INFO`." {
+        file "hooks/slog/slog_test.go" {
+            add fn TestSlogHook
+        }
+    }
+    step "`TestSlogHook_error_propagates` proves that logrus reports a handler error on stderr. It replaces the global `os.Stderr` with a pipe, logs through a handler that always returns `boom`, and expects `boom` in the captured text." {
+        file "hooks/slog/slog_test.go" {
+            add fn TestSlogHook_error_propagates
+        }
+    }
+    step "`TestSlogHook_source` turns on `ReportCaller` and the slog option `AddSource`. It expects the source attribute to name `slog_test.go`, the file of the log call. The pattern accepts any line number, so a wrong line does not fail the test." {
+        file "hooks/slog/slog_test.go" {
+            add fn TestSlogHook_source
+        }
+    }
+    step "The rest of the test file holds the imports and `errorHandler`, a slog handler that accepts every level and fails every `Handle` call with `boom`." {
+        add file "hooks/slog/slog_test.go"
+    }
+}

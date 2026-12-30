@@ -1,0 +1,198 @@
+step "The TCP appender can now have several servers, and it connects to the next one when a connection attempt fails. The first server is the primary. Each reconnection starts at the primary again, also after a write error on a secondary. Before, the appender had one server and waited `reconnectionDelay` after each failure." {
+    file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+        step "`openSocket` starts at index 0 of `destinations`, the ordered list of servers, and connects to the server at `hostIndex`. `peerId`, the prefix of the status messages, now names the server of the current attempt. Before, `start` set it once from `remoteHost` and `port`." {
+            in fn openSocket {
+                add { int hostIndex = 0; } before { int errorCount = 0; }
+                add { HostInfo currentHost = getDestinations().get(hostIndex); }
+                add { peerId = "Log destination " + currentHost + ": "; }
+                move comment "Set the SO_TIMEOUT" to before { tempSocket = socketFactory.createSocket(); }
+                replace { new InetSocketAddress(remoteHost, port) } => { new InetSocketAddress(currentHost.host, currentHost.port) }
+            }
+            in fn start { remove { peerId = "Log destination " + remoteHost + ":" + port + ": "; } }
+        }
+        step "After a failure, the loop tries the next server at once. It waits only when the last server of the list fails, and then it starts again at the primary. The wait is `reconnectionDelay` minus the time of the last attempt only. The time spent on the earlier servers does not count." {
+            in fn openSocket {
+                add { hostIndex++; }
+                wrap { long sleepTime = …; if (errorCount++ < …) { … } if (sleepTime > 0) { … } } => {
+                    if( hostIndex >= destinations.size() ) {
+                        hostIndex = 0;
+                        …
+                    }
+                    else {
+                        /*
+                         * Avoid spamming status messages by checking the MAX_REPEAT_CONNECTION_ERROR_LOG.
+                         */
+                        if (errorCount++ < MAX_REPEAT_CONNECTION_ERROR_LOG * destinations.size()) {
+                            addWarn(peerId + "connection failed. Retry with next server ("+getDestinations().get(hostIndex)+").", e);
+                        }
+                    }
+                }
+            }
+            doc fn setReconnectionDelay
+        }
+        step "The limit of logged connection failures was 5 and is now 5 times the number of servers. The count covers all servers together and starts at 0 in each call of `openSocket`. The message for an interrupted wait gets a final period." {
+            in fn openSocket {
+                replace { errorCount++ < MAX_REPEAT_CONNECTION_ERROR_LOG } => { errorCount++ < MAX_REPEAT_CONNECTION_ERROR_LOG * destinations.size() }
+                text "Will no longer attempt reconnection" => "Will no longer attempt reconnection."
+            }
+        }
+    }
+}
+
+step "The new option `reattemptPrimaryConnectionDelay` makes the appender leave a secondary after a time and try the primary again. It is off by default, so the appender stays on a secondary until an error occurs. The message of the pull request calls it `reconnectionToPrimaryDelay`, but that name does not exist in the code." {
+    file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+        step "The setter accepts null, which turns the option off. It throws an `IllegalArgumentException` for a delay of 0 or less." {
+            add field reattemptPrimaryConnectionDelay
+            add fn setReattemptPrimaryConnectionDelay
+            add fn getReattemptPrimaryConnectionDelay
+        }
+        step "`secondaryConnectionTTL` is the clock time at which a secondary connection expires, not a duration. `openSocket` sets it to the start of the successful attempt plus the delay. On the primary, or with the option off, it is `Long.MAX_VALUE` and never expires." {
+            add field secondaryConnectionTTL
+            in fn openSocket {
+                add { if( reattemptPrimaryConnectionDelay != null && hostIndex!=0 ) { … } else { … } }
+            }
+        }
+        step "`onEvent` checks the expiry only after it handles an event or a keep-alive message. Without keep-alive messages, an idle appender stays on the secondary. It flushes and closes the working connection before it knows that the primary is available. If the primary is still down, event handling waits for the failed attempt and then for a new connection to a secondary." {
+            add fn shouldCloseConnection
+            in fn onEvent {
+                add { if( shouldCloseConnection(currentTime) ) { … } }
+            }
+        }
+    }
+}
+
+step "Callers now set the servers with the new method `addDestination`. The error texts tell users to write `<destination>` in the XML configuration, but no test loads such a file. The message of the pull request names a `<hostAddresses>` property, which the code does not have." {
+    file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+        step "`addDestination(String)` reads a comma-separated list of `host[:port]` entries, and a missing port becomes 4560. More than two parts or a port that is not a number throws an `IllegalArgumentException`. The entries before the bad one stay in the list. An entry of only `:` has no parts, so `parts[0]` throws an `ArrayIndexOutOfBoundsException` instead." {
+            add { public void addDestination(final String destination) throws IllegalArgumentException { … } }
+            add { import org.apache.commons.lang.StringUtils; }
+        }
+        step "`addDestination(String, int)` adds one server at the end of the list. It resolves the host at once and throws an `IllegalArgumentException` for an unknown host or a port of 0 or less. A server that does not resolve at that moment is not in the list. If the caller continues after the error, the next server that it adds takes that place." {
+            add { public void addDestination(final String host, final int port) throws IllegalArgumentException { … } }
+        }
+        step "`destinations` keeps the servers in the order of the calls, and `HostInfo` holds one host and port. The public `getDestinations` returns a read-only view. `HostInfo` is a private class, so code outside the appender cannot name the element type." {
+            add field destinations
+            add class HostInfo
+            add fn getDestinations
+            add { import java.util.ArrayList; }
+            add { import java.util.Collections; }
+            add { import java.util.List; }
+        }
+    }
+}
+
+step "`remoteHost` and `port` still work, but they are deprecated and cannot be combined with `<destination>`. `start` turns them into a destination and refuses to start without any destination. Look twice at a restart: with `remoteHost`, a second `start` after `stop` now fails." {
+    file "src/main/java/net/logstash/logback/appender/AbstractLogstashTcpSocketAppender.java" {
+        step "`start` reports an error when `remoteHost` is set and the list already has a server. The first `start` adds `remoteHost` to the list and nothing removes it. A later `start` of the same appender therefore reports this error too. A `port` without `remoteHost` next to a `<destination>` gives no error and has no effect." {
+            in fn start {
+                add { if( destinations.size() > 0 && remoteHost != null ) { … } }
+            }
+        }
+        step "When `remoteHost` is set, `start` logs a deprecation warning and passes the host and port to `addDestination`. That method now does the checks of the host and of the port. Its exception text replaces the old messages for an unknown host and for a missing port." {
+            in fn start {
+                remove { if (port <= 0) { … } }
+                replace { if (errorCount == 0) { try { InetAddress.getByName(remoteHost); } catch (UnknownHostException ex) { addError("unknown host: " + remoteHost); errorCount++; } } } => {
+                    /*
+                     * Handle destination specified using <remoteHost>/<port>
+                     */
+                    if( remoteHost != null ) {
+                        addWarn("<remoteHost>/<port> are DEPRECATED, please use <destination> instead");
+                        try {
+                            addDestination(remoteHost, port);
+                        }
+                        catch(IllegalArgumentException e) {
+                            errorCount++;
+                            addError(e.getMessage());
+                        }
+                    }
+                }
+            }
+        }
+        step "The check for a missing `remoteHost` becomes a check for an empty list, after the old settings are read. Its message tells the user to add a `<destination>`." {
+            in fn start {
+                move { if (remoteHost == null) { … } } to after { if (errorCount == 0) { try { InetAddress.getByName(remoteHost); } … } } {
+                    replace { remoteHost == null } => { destinations.size() == 0 }
+                    replace { "No remote host was configured for appender " + name + "." } => { "No destination was configured. Please use <destination> to add one or more destinations to the appender" }
+                    add comment "/*
+         * Make sure at least one destination has been specified
+         */" before { if (remoteHost == null) { … } }
+                }
+                add comment "/*
+         * Create socket factory
+         */" before { if (errorCount == 0 && socketFactory == null) { … } }
+            }
+        }
+        step "The default thread name prefix still uses `remoteHost` and `port`. With only `<destination>` set, the prefix contains `null:4560`. The new FIXME comment names only the case of several hosts." {
+            in fn start {
+                add comment "//FIXME what if multiple hosts?" after { setThreadNamePrefix(DEFAULT_THREAD_NAME_PREFIX + remoteHost + ":" + port + "-"); }
+            }
+        }
+        step "The setters and getters of `remoteHost` and `port` get `@Deprecated`. The docs of the setters point to `addDestination(String, int)`. The examples in `README.md` still use `remoteHost`." {
+            in fn setRemoteHost { add { @Deprecated } }
+            in fn getRemoteHost { add { @Deprecated } }
+            in fn setPort { add { @Deprecated } }
+            in fn getPort { add { @Deprecated } }
+            doc fn setRemoteHost
+            doc fn setPort
+        }
+    }
+}
+
+step "The tests prove the order of the connection attempts and the refused configurations. They use mock sockets. No test covers `remoteHost` alone, a restart, or a valid comma-separated list." {
+    file "src/test/java/net/logstash/logback/appender/LogstashTcpSocketAppenderTest.java" {
+        step "The three old tests now set the server with `addDestination(\"localhost:10000\")`. Before, the shared `setup` set `remoteHost` and `port` for them." {
+            in fn testEncoderCalled { add { appender.addDestination("localhost:10000"); } }
+            in fn testReconnectOnOpen { add { appender.addDestination("localhost:10000"); } }
+            in fn testReconnectOnWrite { add { appender.addDestination("localhost:10000"); } }
+        }
+        step "With two servers, the appender connects only to a primary that accepts. When the primary refuses, the secondary gets the second attempt. After a failed write or a failed keep-alive message, the appender tries the primary again and then the secondary." {
+            add fn testConnectOnPrimary
+            add fn testReconnectToSecondaryOnOpen
+            add fn testReconnectToSecondaryOnWrite
+            add fn testReconnectToSecondaryOnKeepAlive
+        }
+        step "With a delay of 100 ms, an event sent after that time goes to the secondary first. Then the appender connects to the primary." {
+            add fn testReconnectToPrimaryWhileOnSecondary
+        }
+        step "When both servers refuse, the third attempt goes to the primary. The test sets an upper time limit of 150 ms but no lower limit. It would also pass if the appender did not wait." {
+            add fn testReconnectWaitWhenExhausted
+        }
+        step "With a keep-alive duration of 100 ms, the stream holds exactly two keep-alive messages after 250 ms. The test sleeps for a fixed time, so a slow machine can make it fail." {
+            add fn testKeepAlive
+            add { import java.io.ByteArrayOutputStream; }
+            add { import net.logstash.logback.encoder.SeparatorParser; }
+        }
+        step "The appender does not start when both `remoteHost` and a destination are set. The two calls of the deprecated setters come from the shared `setup`, so no other test uses them now." {
+            add {
+                @Test
+                @SuppressWarnings("deprecation")
+                public void testDestination_MixedType() throws Exception {
+                    $..old
+                    appender.addDestination("localhost:10001");
+                    appender.start();
+                    Assert.assertFalse(appender.isStarted());
+                }
+            } {
+                move { appender.setRemoteHost("localhost"); appender.setPort(10000); } to $old
+            }
+        }
+        step "The appender does not start without a destination. `addDestination` throws for a port that is not a number, is negative, or is 0. The same holds for a bad second entry of a list, but no test checks that the first entry stays." {
+            add fn testDestination_None
+            add fn testDestination_SingleInvalid
+            add fn testDestination_MultipleInvalid
+            add { import org.junit.Assert; }
+        }
+        step "`host` builds a Mockito matcher for a socket address with a given host name and port. The order tests use it with `inOrder` to tell the primary from the secondary." {
+            add fn host
+            add fn hasHostAndPort
+            add { import static org.mockito.Matchers.anyInt; }
+            add { import static org.mockito.Matchers.argThat; }
+            add { import static org.mockito.Mockito.doNothing; }
+            add { import static org.mockito.Mockito.inOrder; }
+            add { import java.net.InetSocketAddress; }
+            add { import java.net.SocketAddress; }
+            add { import org.mockito.ArgumentMatcher; }
+            add { import org.mockito.InOrder; }
+        }
+    }
+}

@@ -1,0 +1,217 @@
+step "Conversion between coordinates and cells now computes on 3D unit vectors (`Vec3d`) instead of latitude and longitude. This covers `latLngToCell`, `cellToLatLng`, and all boundary and vertex coordinates. Results differ in the last floating-point digits, so a point on a cell border can now get the neighboring cell. The message reports about 12 % such mismatches for border points and none for 10,000 random points." {
+    step "`latLngToCell` keeps its resolution and finite-value checks. It then converts the input to a unit vector and gives the rest of the work to the new internal function `vec3ToCell`. That function repeats the resolution check and returns `E_DOMAIN` when a component is NaN or infinite. It does not check that the vector has length 1." {
+        file "src/h3lib/lib/h3Index.c" {
+            move { FaceIJK fijk; _geoToFaceIjk(g, res, &fijk); *out = _faceIjkToH3(&fijk, res); if (ALWAYS(*out)) { … } else { … } } => { Vec3d v = latLngToVec3(*g); return vec3ToCell(&v, res, out); } to fn vec3ToCell {
+                replace { _geoToFaceIjk(g, res, &fijk) } => { _vec3ToFaceIjk(*v, res, &fijk) }
+                add { if (res < 0 || res > MAX_H3_RES) { … } }
+                add { if (!isfinite(v->x) || !isfinite(v->y) || !isfinite(v->z)) { … } }
+            }
+        }
+        file "src/h3lib/include/h3Index.h" {
+            add { H3Error vec3ToCell(const Vec3d *v, int res, H3Index *out); }
+        }
+    }
+    step "`cellToLatLng` now gets the cell center as a vector from the new internal function `cellToVec3` and converts it with `vec3ToLatLng`. An invalid base cell still gives `E_CELL_INVALID`, and the output stays untouched in that case." {
+        file "src/h3lib/lib/h3Index.c" {
+            move { FaceIJK fijk; H3Error e = _h3ToFaceIjk(h3, &fijk); if (e) { … } _faceIjkToGeo(&fijk, H3_GET_RESOLUTION(h3), g); return E_SUCCESS; } => { Vec3d v; H3Error e = cellToVec3(h3, &v); if (e) { return e; } *g = vec3ToLatLng(v); return E_SUCCESS; } to fn cellToVec3 {
+                replace { _faceIjkToGeo(&fijk, H3_GET_RESOLUTION(h3), g) } => { _faceIjkToVec3(&fijk, H3_GET_RESOLUTION(h3), v) }
+            }
+        }
+        file "src/h3lib/include/h3Index.h" {
+            add { H3Error cellToVec3(H3Index h3, Vec3d *v); }
+        }
+    }
+    step "The search for the nearest icosahedron face and the projection onto it now take the vector directly. The angle on the face comes from the new `_vec3AzimuthRads`. The gnomonic scaling after it is the same. The prototypes of the two inner functions move from `faceijk.h` to the top of `faceijk.c`, with a TODO to remove them." {
+        file "src/h3lib/lib/faceijk.c" {
+            rename fn _geoToFaceIjk => _vec3ToFaceIjk
+            rename fn _geoToHex2d => _vec3ToHex2d
+            rename fn _geoToClosestFace => _vec3ToClosestFace
+            in fn _geoToFaceIjk {
+                replace { const LatLng *g } => { Vec3d p }
+                replace { $f(g, $..rest) } => { $f(&p, $..rest) }
+            }
+            replace { void _geoToHex2d(const LatLng *g, int res, int *face, Vec2d *v) { $..b } } => { static void _vec3ToHex2d(const Vec3d *p, int res, int *face, Vec2d *v) { $..b } }
+            in fn _geoToHex2d {
+                replace { $f(g, $..rest) } => { $f(p, $..rest) }
+                replace { _geoAzimuthRads(&faceCenterGeo[*face], g) } => { _vec3AzimuthRads(faceCenterPoint[*face], *p) }
+            }
+            replace { void _geoToClosestFace(const LatLng *g, int *face, double *sqd) { $..b } } => { static void _vec3ToClosestFace(const Vec3d *v, int *face, double *sqd) { $..b } }
+            in fn _geoToClosestFace {
+                remove { Vec3d v3d; }
+                remove { _geoToVec3d(g, &v3d); }
+                comment "determine the icosahedron face" => ""
+                replace { _pointSquareDist(&faceCenterPoint[f], &v3d) } => { vec3DistSq(faceCenterPoint[f], *v) }
+            }
+        }
+        file "src/h3lib/include/faceijk.h", "src/h3lib/lib/faceijk.c" {
+            move { void _geoToHex2d(const LatLng *g, int res, int *face, Vec2d *v); } to after { static const int unitScaleByCIIres[] = { … }; } {
+                replace { void _geoToHex2d(const LatLng *g, int res, int *face, Vec2d *v); } => { static void _vec3ToHex2d(const Vec3d *p, int res, int *face, Vec2d *v); }
+                add comment "// Forward declares to make diff nicer\n// TODO: remove and reorder functions after landing" before { void _geoToHex2d(const LatLng *g, int res, int *face, Vec2d *v); }
+            }
+            move { void _geoToClosestFace(const LatLng *g, int *face, double *sqd); } to before { void _geoToFaceIjk(const LatLng *g, int res, FaceIJK *h) { … } } {
+                replace { void _geoToClosestFace(const LatLng *g, int *face, double *sqd); } => { static void _vec3ToClosestFace(const Vec3d *v, int *face, double *sqd); }
+            }
+        }
+    }
+    step "`_vec3TangentBasis` gives the north and east directions at a point, and `_vec3AzimuthRads` measures the angle from north to a second point. The basis has no valid result at a pole. Both functions only receive icosahedron face centers as the base point, and none of these is a pole." {
+        file "src/h3lib/lib/faceijk.c" {
+            add fn _vec3TangentBasis
+            add fn _vec3AzimuthRads
+        }
+    }
+    step "`_hex2dToVec3` turns a 2D point on a face into a unit vector. It goes the angular distance `r` from the face center along the azimuth `theta`. The old spherical formula set a longitude of exactly 0 at a pole, and the new code has no such case. At a face center the result now comes from the vector table, not from the old latitude and longitude table." {
+        file "src/h3lib/lib/faceijk.c" {
+            rename fn _hex2dToGeo => _hex2dToVec3
+            rename fn _faceIjkToGeo => _faceIjkToVec3
+            replace { void _hex2dToGeo(const Vec2d *v, int face, int res, int substrate, LatLng *g) { $..b } } => { static void _hex2dToVec3(const Vec2d *v, int face, int res, int substrate, Vec3d *v3) { $..b } }
+            in fn _hex2dToGeo {
+                replace { *g = faceCenterGeo[face]; } => { *v3 = faceCenterPoint[face]; }
+                replace { _geoAzDistanceRads(&faceCenterGeo[face], theta, r, g); } => { Vec3d northDir, eastDir; _vec3TangentBasis(faceCenterPoint[face], &northDir, &eastDir); Vec3d dir = vec3LinComb(cos(theta), northDir, sin(theta), eastDir); *v3 = vec3LinComb(cos(r), faceCenterPoint[face], sin(r), dir); vec3Normalize(v3); }
+            }
+            in fn _faceIjkToGeo { replace { LatLng *g } => { Vec3d *g } }
+        }
+    }
+    step "The two boundary functions, for hexagons and for pentagons, compute each vertex and each icosahedron-edge crossing as a vector. They then store it as latitude and longitude. `cellToBoundary`, `directedEdgeToBoundary`, and `vertexToLatLng` use these functions, so all three follow the new math. The logic for the number and the order of the vertices stays the same. The message reports that cell centers and boundaries at resolutions 0 to 4 agree with the old results within about 0.001 mm." {
+        file "src/h3lib/lib/faceijk.c" {
+            rewrite { _hex2dToGeo(&$p, $f, adjRes, 1, &g->verts[g->numVerts]); } => { Vec3d v3; _hex2dToVec3(&$p, $f, adjRes, 1, &v3); g->verts[g->numVerts] = vec3ToLatLng(v3); }
+        }
+    }
+}
+
+step "The CLI command `edgeLengthM` now prints 8 decimals instead of 10, so a script that compares its text output sees a difference. The message does not name this change. `edgeLengthKm` and `edgeLengthRads` still print 10 decimals." {
+    file "src/apps/filters/h3.c" {
+        replace { H3Error err = H3_EXPORT(edgeLengthM)(cell, &length); if (err) { return err; } printf("%.10lf\n", length); } => { H3Error err = H3_EXPORT(edgeLengthM)(cell, &length); if (err) { return err; } printf("%.8lf\n", length); }
+    }
+    file "tests/cli/edgeLengthM.txt" changed "10294.7360861995" => "10294.73608620"
+}
+
+step "The vector functions are now `static inline` in the header `vec3d.h`, and `vec3d.c` is gone. Other source files can thus inline them without link-time optimization. The message says that this turned `latLngToCell` from about 11 % slower into about 3 % faster than before. It reports about 14 % to 25 % less time for `cellToLatLng` and the boundary and vertex functions." {
+    step "The header gets the basic vector operations and `vec3ToLatLng`, the conversion back to latitude and longitude. `vec3Normalize` sets the vector to zero when its norm is 0, also when the squares of tiny components underflow. `vec3ToLatLng` calls `asin(v.z)` with no clamp, so it needs a unit vector: a `z` above 1 gives NaN." {
+        file "src/h3lib/include/vec3d.h" {
+            add { #include <math.h> }
+            add { #include "h3api.h" }
+            add fn vec3ToLatLng
+            add fn vec3LinComb
+            add fn vec3Cross
+            add fn vec3Dot unlike fn _pointSquareDist: "a dot product, not a distance; vec3DistSq takes the place of _pointSquareDist"
+            add fn vec3NormSq
+            add fn vec3Norm
+            add fn vec3Normalize
+            add fn vec3DistSq
+        }
+    }
+    step "`_geoToVec3d` moves from `vec3d.c` into the header as `latLngToVec3`, with the same formula. `vec3DistSq` takes the place of `_pointSquareDist` and its helper `_square`. Both new functions take values, not pointers." {
+        file "src/h3lib/lib/vec3d.c" {
+            move { void _geoToVec3d(const LatLng *geo, Vec3d *v) { … } } to file "src/h3lib/include/vec3d.h" {
+                replace { void _geoToVec3d(const LatLng *geo, Vec3d *v) { double r = cos(geo->lat); v->z = sin(geo->lat); v->x = cos(geo->lng) * r; v->y = sin(geo->lng) * r; } } => { static inline Vec3d latLngToVec3(LatLng geo) { double r = cos(geo.lat); Vec3d out = { .x = cos(geo.lng) * r, .y = sin(geo.lng) * r, .z = sin(geo.lat), }; return out; } }
+                doc fn _geoToVec3d
+            }
+        }
+        remove file "src/h3lib/lib/vec3d.c"
+        file "src/h3lib/include/vec3d.h" {
+            remove { void _geoToVec3d(const LatLng *geo, Vec3d *point); }
+            remove { double _pointSquareDist(const Vec3d *p1, const Vec3d *p2); }
+        }
+        file "CMakeLists.txt" changed { delete "    src/h3lib/lib/vec3d.c\n" }
+    }
+    step "The tool that generates the table of face centers uses `latLngToVec3` for the same conversion." {
+        file "src/apps/miscapps/generateFaceCenterPoint.c" {
+            replace { Vec3d centerPoint; _geoToVec3d(&centerCoords, &centerPoint); } => { Vec3d centerPoint = latLngToVec3(centerCoords); }
+        }
+    }
+}
+
+step "The spherical code that no caller needs any more is removed. The names were internal, not part of the public API. Code outside this repository that links to them breaks." {
+    step "`_geoAzimuthRads` and `_geoAzDistanceRads` did the azimuth and distance math on latitude and longitude. The second one also handled poles and due north or south as special cases." {
+        file "src/h3lib/lib/latLng.c" {
+            remove fn _geoAzimuthRads
+            remove fn _geoAzDistanceRads
+        }
+        file "src/h3lib/include/latLng.h" {
+            remove { double _geoAzimuthRads(const LatLng *p1, const LatLng *p2); }
+            remove { void _geoAzDistanceRads(const LatLng *p1, double az, double distance, LatLng *p2); }
+        }
+    }
+    step "The table `faceCenterGeo` with the face centers in latitude and longitude is gone. Only the vector table `faceCenterPoint` remains in the library." {
+        file "src/h3lib/lib/faceijk.c" { remove var faceCenterGeo }
+        file "src/h3lib/include/faceijk.h" { remove var faceCenterGeo }
+    }
+    step "Of the renamed functions, `faceijk.h` declares only `_vec3ToFaceIjk` and `_faceIjkToVec3`, which `h3Index.c` calls. The face search and the two 2D projections are `static` in `faceijk.c`, so other files cannot call them." {
+        file "src/h3lib/include/faceijk.h" {
+            add { #include "vec3d.h" }
+            replace { void _geoToFaceIjk(const LatLng *g, int res, FaceIJK *h); } => { void _vec3ToFaceIjk(Vec3d p, int res, FaceIJK *h); }
+            replace { void _faceIjkToGeo(const FaceIJK *h, int res, LatLng *g); } => { void _faceIjkToVec3(const FaceIJK *h, int res, Vec3d *g); }
+            remove { void _hex2dToGeo(const Vec2d *v, int face, int res, int substrate, LatLng *g); }
+        }
+    }
+}
+
+step "The tests cover the new vector functions and drop the tests of the removed spherical functions. The removed tests also checked results at exact poles. No new test converts a pole vector back to latitude and longitude." {
+    step "The new test program `testVec3` checks the vector operations and the two new cell functions. A cell at resolution 9 survives the way to a vector and back. `cellToVec3` agrees with `cellToLatLng` for one cell at resolution 7. The file comment names a geodesic polyfill path, which this tree does not have. `vec3ToCell` rejects resolutions -1 and 16 with `E_RES_DOMAIN`, and NaN or infinite components with `E_DOMAIN`. An invalid cell gives `E_CELL_INVALID`." {
+        add file "src/apps/testapps/testVec3.c"
+        file "CMakeLists.txt" changed { insert "    src/apps/testapps/testVec3.c\n" after "    src/apps/testapps/testVec3dInternal.c\n" }
+        file "CMakeTests.cmake" changed { insert "add_h3_test(testVec3 src/apps/testapps/testVec3.c)\n" after "add_h3_test(testVec3dInternal src/apps/testapps/testVec3dInternal.c)\n" }
+    }
+    step "The existing distance and conversion tests call `vec3DistSq` and `latLngToVec3` with the same expected values." {
+        file "src/apps/testapps/testVec3dInternal.c" {
+            remove { #include <stdlib.h> }
+            replace { TEST(_pointSquareDist) } => { TEST(vec3DistSq) }
+            replace { TEST(_geoToVec3d) } => { TEST(latLngToVec3) }
+            rewrite { _pointSquareDist(&$a, &$b) } => { vec3DistSq($a, $b) }
+            rewrite { Vec3d $p; _geoToVec3d(&$c, &$p); } => { Vec3d $p = latLngToVec3($c); }
+        }
+    }
+    step "Two new tests fix the limits of `vec3Normalize`. A component of 1e-163 underflows when squared, so the result is the zero vector. A component of half `DBL_EPSILON` still gives a unit vector." {
+        file "src/apps/testapps/testVec3dInternal.c" {
+            add { TEST(vec3Normalize_smallNonzero) { … } } after { TEST(_pointSquareDist) { … } }
+            add { TEST(vec3Normalize_dblEpsilonHalf) { … } } before { TEST(_geoToVec3d) { … } }
+        }
+    }
+    step "The four tests of `_geoAzDistanceRads` go away with the function: zero distance, due north and south, pole to pole, and there and back." {
+        file "src/apps/testapps/testLatLngInternal.c" {
+            remove { TEST(_geoAzDistanceRads_noop) { … } }
+            remove { TEST(_geoAzDistanceRads_dueNorthSouth) { … } }
+            remove { TEST(_geoAzDistanceRads_poleToPole) { … } }
+            remove { TEST(_geoAzDistanceRads_invertible) { … } }
+        }
+    }
+    step "`constrainLng` gets its first tests with negative input: -2π gives 0, and -3π gives -π." {
+        file "src/apps/testapps/testLatLngInternal.c" {
+            add { t_assert(constrainLng(-2 * M_PI) == 0, "lng -2pi"); }
+            add { t_assert(constrainLng(-3 * M_PI) == -M_PI, "lng -3pi"); }
+        }
+    }
+}
+
+step "The comments follow the new code. The website pages still use the old function names `_geoToHex2d` and `_hex2dToGeo`." {
+    step "The function comments in `faceijk.c` describe vector inputs, state that the input must be on the unit sphere, and mark output parameters." {
+        file "src/h3lib/lib/faceijk.c" {
+            doc fn _geoToFaceIjk
+            doc fn _geoToHex2d
+            doc fn _geoToClosestFace
+            doc fn _hex2dToGeo
+            doc fn _faceIjkToGeo
+            doc fn _faceIjkPentToCellBoundary
+            doc fn _faceIjkPentToVerts
+            doc fn _faceIjkToCellBoundary
+            doc fn _faceIjkToVerts
+        }
+    }
+    step "The comments of `vec3d.h` give the reason for the header-only form and the direction of each axis. The field comments change from `///<` to `///`, so Doxygen no longer ties each one to the member on its line." {
+        file "src/h3lib/include/vec3d.h" {
+            text "3D floating point vector functions.\n" => "3D floating point vector functions.\n *\n * Header-only (static inline) so callers in other translation units\n * can inline these without requiring LTO.\n"
+            doc type Vec3d
+            comment "x component" => "/// towards 0deg lat, 0deg lon"
+            comment "y component" => "/// towards 0deg lat, 90deg lon"
+            comment "z component" => "/// towards north pole"
+        }
+    }
+    step "The license headers of ten changed source files now also name the year 2026." {
+        file "src/apps/miscapps/generateFaceCenterPoint.c", "src/apps/testapps/testVec3dInternal.c", "src/h3lib/include/vec3d.h" { text "2020-2021 Uber" => "2020-2021, 2026 Uber" }
+        file "src/apps/testapps/testLatLngInternal.c" { text "2017-2021 Uber" => "2017-2021, 2026 Uber" }
+        file "src/h3lib/include/faceijk.h", "src/h3lib/include/latLng.h" { text "2016-2021 Uber" => "2016-2021, 2026 Uber" }
+        file "src/h3lib/include/h3Index.h" { text "2018, 2020 Uber" => "2018, 2020, 2026 Uber" }
+        file "src/h3lib/lib/faceijk.c", "src/h3lib/lib/latLng.c" { text "2016-2023 Uber" => "2016-2023, 2026 Uber" }
+        file "src/h3lib/lib/h3Index.c" { text "2021, 2024 Uber" => "2021, 2024, 2026 Uber" }
+    }
+}

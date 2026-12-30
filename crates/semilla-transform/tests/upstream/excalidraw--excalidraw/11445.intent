@@ -1,0 +1,122 @@
+step "Drawing an arrow or a line click by click now records undo entries for committed points only. Before, a click and the final cancel could each record an entry. No test in this change checks the undo stack." {
+    step "The commit zone is the area within `LINE_CONFIRM_THRESHOLD` of the last committed point. When the pointer leaves it, the editor schedules a history capture. `flushSync` then renders, and the store commits before the temporary point is added. So the entry does not contain the temporary point. The state update is the old one, but it now runs before the point exists. Its index is therefore `points.length`, not `points.length - 1`." {
+        file "packages/excalidraw/components/App.tsx" {
+            add {
+                this.store.scheduleCapture();
+                flushSync(() => {
+                    $check
+                    $update
+                });
+            } before { this.scene.mutateElement(multiElement, { points: [...points, pointFrom<LocalPoint>(scenePointerX - rx, scenePointerY - ry)] }, { informMutation: false, isDragging: false }); } {
+                move { invariant(this.state.selectedLinearElement?.initialState, "initialState must be set"); } to $check
+                move { this.setState({ selectedLinearElement: { ...this.state.selectedLinearElement, lastCommittedPoint: points[points.length - 1], … } }); } to $update {
+                    replace { [multiElement.points.length - 1] } => { [multiElement.points.length] }
+                    replace { lastClickedPoint: multiElement.points.length - 1 } => { lastClickedPoint: multiElement.points.length }
+                }
+            } unlike { this . store . scheduleCapture ( … ) }: "a capture on pointer move; the removed call ran on pointer up"
+        }
+    }
+    step "On pointer up, only a drag that creates a line or an arrow schedules a capture. Before, each pointer up during creation did so when both coordinates of the second point were not 0. A click now leaves the capture to a later pointer move or to `actionFinalize`, the action that ends the drawing." {
+        file "packages/excalidraw/components/App.tsx" {
+            remove { if (newElement!.points.length > 1 && newElement.points[1][0] !== 0 && newElement.points[1][1] !== 0) { … } }
+            add { this.store.scheduleCapture(); } before { if (isLinearElement(newElement)) { this.actionManager.executeAction(actionFinalize, "ui", { event: childEvent, sceneCoords }); } } unlike { this . store . scheduleCapture ( … ) }: "a capture for a finished drag only; the removed call depended on the coordinates of the second point"
+        }
+    }
+    step "The first click no longer writes the pointer offset into the second point. The element keeps the two equal points that pointer down gave it. The new comment says that movement creates the point, but the first move only updates the existing second point." {
+        file "packages/excalidraw/components/App.tsx" {
+            remove { const dx = pointerCoords.x - newElement.x; const dy = pointerCoords.y - newElement.y; this.scene.mutateElement(newElement, { points: [newElement.points[0], pointFrom<LocalPoint>(dx, dy)] }, { informMutation: false, isDragging: false }); }
+            add comment "// Movement out of commit area will create the point" before { this.setState({ multiElement: newElement, newElement }); }
+        }
+    }
+    step "When `actionFinalize` drops an uncommitted last point, for example on Escape or Enter, it now returns `CaptureUpdateAction.NEVER`. So the cancel adds no undo entry. The store still updates its snapshot, so changes made since the last capture cannot be undone on their own. All other paths of the action still capture immediately." {
+        file "packages/excalidraw/actions/actionFinalize.tsx" {
+            add { let shouldCommit = true; }
+            add { shouldCommit = false; }
+            replace {
+                // TODO: #7348 we should not capture everything, but if we don't, it leads to incosistencies -> revisit
+                captureUpdate: CaptureUpdateAction.IMMEDIATELY
+            } => {
+                // TODO: #7348 we should not capture everything, but if we don't, it leads to incosistencies -> revisit
+                captureUpdate: shouldCommit ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER
+            }
+        }
+    }
+}
+
+step "The rule for which click ends a multi-point arrow at a bindable element (a shape that an arrow can attach to) changes. One click in the ring just outside the outline now ends the arrow. One click inside the shape, which ended it before, now only commits a point. A second click at the same place then ends the arrow." {
+    step "The pointer down handler now asks `getBindingStrategyForDraggingBindingElementEndpoints`, the function that also decides the final binding. It passes the last point of the arrow. Before, it looked for a shape directly under the last pointer position, without the ring. Lines, and arrows while binding is disabled, get no binding here." {
+        file "packages/excalidraw/components/App.tsx" {
+            add { getBindingStrategyForDraggingBindingElementEndpoints } after { isEligibleFrameChildType }
+            add { const sceneCoords = viewportCoordsToSceneCoords(event, this.state); … const { start, end } = isBindingElement(multiElement) && isBindingEnabled(this.state) ? … : { end: { mode: undefined } }; } before { const hoveredElementForBinding = …; }
+            remove { const hoveredElementForBinding = …; }
+        }
+    }
+    step "The click ends the arrow in three cases. First, the end has an `orbit` binding (at the outline) to an element that the start is not bound to. Second, both ends bind to one element and the end point is outside it. Third, the click is within `LINE_CONFIRM_THRESHOLD` of the last committed point, as before. The feature flag `COMPLEX_BINDINGS` selects a different strategy. There, an end inside another shape can also be `orbit`, so one click can still end the arrow. The second case fails there with more than two points, because the start mode is undefined." {
+        file "packages/excalidraw/components/App.tsx" {
+            add { const elementsMap = this.scene.getNonDeletedElementsMap(); … const boundOutsideFromElsewhere = …; } after { const hoveredElementForBinding = …; }
+            add { const lastCommittedPointIsInsideCommitZone = lastCommittedPoint && $near; } before { if ((isBindingElement(multiElement) && hoveredElementForBinding) || …) { … } } {
+                move { pointDistance(pointFrom(pointerDownState.origin.x - rx, pointerDownState.origin.y - ry), lastCommittedPoint) < LINE_CONFIRM_THRESHOLD } to $near
+            }
+            replace { multiElement.points.length > 1 && lastCommittedPoint && pointDistance(pointFrom(pointerDownState.origin.x - rx, pointerDownState.origin.y - ry), lastCommittedPoint) < LINE_CONFIRM_THRESHOLD } => { multiElement.points.length > 1 && lastCommittedPointIsInsideCommitZone }
+            replace { (isBindingElement(multiElement) && hoveredElementForBinding) || $commitZone } => {
+                boundOutsideFromElsewhere || // Outside -> orbit: Bind immediately
+                endOutsideSameElement || // End outside the start's element: Bind immediately
+                $commitZone
+            }
+        }
+    }
+    step "A pointer move no longer ends the arrow. Before, after a committed point, the next move over a bindable element ran `actionFinalize` without a click. Now that move adds a temporary point when it leaves the commit zone, as it does over empty canvas." {
+        file "packages/excalidraw/components/App.tsx" {
+            remove { const hoveredElement = isArrowElement(this.state.newElement) && …; }
+            replace {
+                if (hoveredElement) {
+                    this.actionManager.executeAction(actionFinalize, "ui", {
+                        event: event.nativeEvent,
+                        sceneCoords: { x: scenePointerX, y: scenePointerY },
+                    });
+                    this.setState({ suggestedBinding: null });
+                    if (!this.state.activeTool.locked) {
+                        resetCursor(this.interactiveCanvas);
+                        this.setState((prevState) => ({
+                            newElement: null,
+                            activeTool: updateActiveTool(this.state, { type: this.state.preferredSelectionTool.type }),
+                            selectedElementIds: makeNextSelectedElementIds({ ...prevState.selectedElementIds, [multiElement.id]: true }, prevState),
+                            selectedLinearElement: new LinearElementEditor(multiElement, this.scene.getNonDeletedElementsMap()),
+                        }));
+                    }
+                } else $rest
+            } => { $rest }
+        }
+    }
+}
+
+step "After `actionFinalize` drops the uncommitted last point of an arrow with an end binding, it computes the binding again at the point that is now last. The end is unbound when no bindable element is there. Before, the arrow kept the binding of the dropped point. An arrow with fewer than two points left is skipped." {
+    file "packages/excalidraw/actions/actionFinalize.tsx" {
+        add { if (isBindingElement(element) && element.endBinding && element.points.length > 1) { … } }
+    }
+}
+
+step "A request to bind an arrow with fewer than two points no longer throws. Both the simple and the `COMPLEX_BINDINGS` strategy log an error with `console.error` and return mode `undefined` for both ends, which keeps the existing bindings. A caller that passes such an arrow by mistake now continues, with only the log as a sign." {
+    file "packages/element/src/binding.ts" {
+        rewrite { invariant(arrow.points.length > 1, "Do not attempt to bind linear elements with a single point"); } => {
+            if (arrow.points.length < 2) {
+                console.error("Attempting to bind a linear element with less than 2 points");
+                // a single-point can't be bound -> cancel
+                return { start: { mode: undefined }, end: { mode: undefined } };
+            }
+        }
+    }
+}
+
+step "The binding tests now state how many clicks end an arrow. They use the default binding strategy only." {
+    step "The new tests draw a three-point arrow from a rectangle back to the same rectangle. An end in the ring outside the outline finishes on one click, from a start in the ring or inside. Both ends then bind to one element and the selection tool is active. An end inside the rectangle leaves the drawing in progress." {
+        file "packages/element/tests/binding.test.tsx" {
+            add { describe("self-binding (both ends to the same element) single-click finalize", () => { … }); }
+        }
+    }
+    step "The resize and rotate tests end their arrow inside the right rectangle, so they now click a second time at (410, 251). Their expectations do not change." {
+        file "packages/element/tests/binding.test.tsx" {
+            rewrite { mouse.moveTo(410, 251); mouse.clickAt(410, 251); } => { mouse.moveTo(410, 251); mouse.clickAt(410, 251); mouse.clickAt(410, 251); }
+        }
+    }
+}

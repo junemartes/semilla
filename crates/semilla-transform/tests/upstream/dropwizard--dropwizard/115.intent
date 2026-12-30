@@ -1,0 +1,30 @@
+step "A `Duration` field can now declare its limits with `@MinDuration` and `@MaxDuration`. Before, such a limit needed a hand-written `@ValidationMethod`, because `@Min` and `@Max` carry no unit. No existing configuration class uses the new annotations, so current validation does not change." {
+    step "Each annotation takes a required `value` and a `unit` that defaults to `TimeUnit.SECONDS`. The error message prints the unit as its enum name, for example `30 SECONDS`. The Javadoc of `@MaxDuration` is wrong: it describes a minimum, but the code enforces a maximum." {
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MinDuration.java"
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MaxDuration.java"
+    }
+    step "The validators convert the field and the limit to nanoseconds, so the two units can differ. A value equal to the limit passes. A `null` value also passes, so a mandatory field still needs `@NotNull`. The class comment of `MaxDurationValidator` calls its limit a minimum by mistake." {
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MinDurationValidator.java"
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MaxDurationValidator.java"
+    }
+}
+
+step "A `Size` field can now declare its limits with `@MinSize` and `@MaxSize`, in the same way as a `Duration`. The default unit is different: a limit with no unit is in bytes. Very large limits need care, because the conversion to bytes can overflow." {
+    step "Each annotation takes a required `value` and a `unit` that defaults to `SizeUnit.BYTES`. The Javadoc of `@MaxSize` has the same error as the one of `@MaxDuration`: it describes a minimum." {
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MinSize.java"
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MaxSize.java"
+    }
+    step "The validators compare the field and the limit in bytes, and they accept an equal value and `null`. The existing `SizeUnit.convert` multiplies by the bits of the unit with no overflow check, so sizes from 2^60 bytes convert wrongly. For example, `@MaxSize(Long.MAX_VALUE)` becomes a limit of -1 byte and rejects even 0 bytes. The class comment of `MaxSizeValidator` calls its limit a minimum by mistake." {
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MinSizeValidator.java"
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/validation/MaxSizeValidator.java"
+    }
+}
+
+step "The tests prove that all four annotations work through `Validator`, the class that returns the error messages of an object. The error tests compare values and limits in different units. No test covers a value equal to its limit, a `null` value, or a default unit. The error tests assert nothing when the default language of the JVM is not English." {
+    step "With limits of 30 seconds, 10 minutes breaks the maximum and 100 milliseconds breaks the minimum. The test expects the exact text of both errors. Values of 10 seconds for the maximum and 100 seconds for the minimum give no error." {
+        add file "dropwizard-core/src/test/java/com/yammer/dropwizard/validation/tests/DurationValidatorTest.java"
+    }
+    step "With limits of 30 kilobytes, 2 gigabytes breaks the maximum and 100 bytes breaks the minimum. The test expects the exact text of both errors. Values of 10 bytes for the maximum and 10 megabytes for the minimum give no error." {
+        add file "dropwizard-core/src/test/java/com/yammer/dropwizard/validation/tests/SizeValidatorTest.java"
+    }
+}

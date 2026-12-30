@@ -1,0 +1,12 @@
+step "Retrofit no longer downloads the contents of a URL to a file: the public class `Fetcher` and its public listener `ProgressListener` are gone. This breaks each application that injects `Fetcher` or implements the listener. The change adds no replacement, and the message gives no reason. REST calls through `RestAdapter` do not use these types and stay the same." {
+    step "`Fetcher.fetch` ran an HTTP GET on the injected `Executor` and wrote the response body to a `ByteSink`, the output interface of the `io` module. After it wrote the full body of a 2xx response, it called `callback.call(null)` on the main thread. When the read of a 2xx body or the write to the sink threw an `IOException`, it called `serverError(null, statusCode)` instead. An `IOException` from the HTTP client became `networkError()`. The nested `DownloadHandler` was the only subclass of `CallbackResponseHandler`, whose `parse` method now has no override. `ByteSink` and its file implementation `ByteSinks` stay public, but no other code in the repository uses them now." {
+        remove file "http/src/main/java/retrofit/http/Fetcher.java"
+    }
+    step "`ProgressListener.hearProgress(int percent)` received the download progress on the main thread. Only `Fetcher` called it, each time the progress grew by more than 5 percentage points. No other class in the repository reports progress." {
+        remove file "http/src/main/java/retrofit/http/ProgressListener.java"
+    }
+}
+
+step "The only test of `Fetcher` goes with it. It proved that a 200 response with three bytes reaches the sink, reports progress, and calls the callback with `null`. It did not cover the failure paths. The test helper `DummyHttpClient` stays, but `FetcherTest` had its only subclass, so no test uses it now." {
+    remove file "http/src/test/java/retrofit/http/FetcherTest.java"
+}

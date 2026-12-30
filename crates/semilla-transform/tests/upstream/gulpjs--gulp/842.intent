@@ -1,0 +1,72 @@
+step "The `gulp` command now runs the separate package `gulp-cli` instead of code in this repository. The code for arguments, gulpfile loading, and logs leaves `bin/gulp.js`. This diff does not contain `gulp-cli`, so a reviewer cannot confirm here that each flag, message, and exit code stays the same. The dependency also has no fixed version." {
+    step "`bin/gulp.js` now only loads `gulp-cli` and calls its export with no arguments. The export must be a function, or the command fails at the start." {
+        file "bin/gulp.js" { add { require('gulp-cli')(); } before { 'use strict'; } }
+    }
+    step "The new dependency is the GitHub repository `gulpjs/gulp-cli`, with no version, tag, or commit. An install takes the current default branch, so two installs of one gulp version can get different CLI code. The message plans a first published version of `gulp-cli` as the dependency." {
+        file "package.json" changed {
+            insert "    \"gulp-cli\": \"gulpjs/gulp-cli\",\n" before "    \"gulp-util\""
+        }
+    }
+    step "The removed start code stored the original directory in `INIT_CWD`, which `docs/CLI.md` still promises. It turned off the log for `--silent` and `--tasks-simple`. It started Liftoff, the library that finds the gulpfile and the local gulp. It logged each load of an external module, each failed load, and each restart with Node flags. An exit listener changed exit code 0 to 1 after a task error." {
+        file "bin/gulp.js" {
+            remove { 'use strict'; … cli.launch({ cwd: argv.cwd, configPath: argv.gulpfile, require: argv.require, completion: argv.completion }, handleArguments); }
+        }
+    }
+    step "The removed `handleArguments` printed the versions for `-v` when no task was named. It exited with code 1 when the local gulp or the gulpfile was missing. It warned when the CLI was newer than the local gulp. Then it changed to the working directory from Liftoff, loaded the gulpfile, and listed or started the tasks." {
+        file "bin/gulp.js" { remove fn handleArguments }
+    }
+    step "The two printers of task lists go away. `logTasks` printed the dependency tree for `--tasks`. `logTasksSimple` printed one task name per line for `--tasks-simple`." {
+        file "bin/gulp.js" {
+            remove fn logTasks
+            remove fn logTasksSimple
+        }
+    }
+    step "The task log goes away. `logEvents` printed the start, the end, and the error of each task, and it set the flag for exit code 1. It also exited with code 1 for an unknown task. `formatError` chose the error text: the message, the plugin error, or the stack." {
+        file "bin/gulp.js" {
+            remove fn formatError
+            remove fn logEvents
+        }
+    }
+}
+step "This repository no longer contains the shell completion for `gulp`. Existing shell profiles call `gulp --completion=<shell>`, so they now depend on `gulp-cli` for the script." {
+    step "The handler of `--completion` goes away. It printed the script with the given name and exited with code 0. For an unknown name it printed an `echo` command and exited with code 5. It threw an error when the flag had no name." {
+        remove file "lib/completion.js"
+    }
+    step "The scripts for bash, fish, PowerShell, and zsh go away, with the README that explains how to enable them. Each script got the task names from `gulp --tasks-simple`." {
+        remove file "completion/README.md"
+        remove file "completion/bash"
+        remove file "completion/fish"
+        remove file "completion/powershell"
+        remove file "completion/zsh"
+    }
+    step "The npm package no longer includes the `completion` folder." {
+        file "package.json" changed {
+            replace "\"bin\",\n    \"completion\"" => "\"bin\""
+        }
+    }
+}
+step "The helper `taskTree` and its test go away. The helper turned the task map into the label and dependency nodes that `--tasks` printed. The test proved that three tasks gave the expected nodes. This repository keeps no test for the task tree, and no test here covers the call to `gulp-cli`." {
+    remove file "lib/taskTree.js"
+    remove file "test/taskTree.js"
+}
+step "`package.json` drops what only the removed code used. A project that loads `gulp/lib/completion` or `gulp/lib/taskTree` directly now fails, because the package has no `lib` folder." {
+    step "Nine runtime dependencies go away, because only the old `bin/gulp.js` loaded them. `gulp-util` stays, because `index.js` still uses it." {
+        file "package.json" changed {
+            delete "    \"archy\": \"^1.0.0\",\n    \"chalk\": \"^0.5.0\",\n"
+            delete "    \"interpret\": \"^0.3.2\",\n    \"liftoff\": \"^0.13.2\",\n    \"minimist\": \"^1.1.0\",\n"
+            delete "    \"pretty-hrtime\": \"^0.2.0\",\n    \"semver\": \"^4.1.0\",\n    \"tildify\": \"^1.0.0\",\n    \"v8flags\": \"^1.0.1\",\n"
+        }
+    }
+    step "The published files and the `lint` script no longer name `lib`, which does not exist now. `lint` still checks `bin` and `index.js`." {
+        file "package.json" changed {
+            delete "    \"lib\",\n"
+            replace "jshint lib bin" => "jshint bin"
+        }
+    }
+}
+step "Publishing no longer builds the man page `gulp.1` from `docs/CLI.md`. The `prepublish` script and its tool `marked-man` go away. The `man` field still names `gulp.1`, but Git ignores that file and no script creates it. A package published from a clean checkout therefore names a man page that it does not contain." {
+    file "package.json" changed {
+        delete "    \"marked-man\": \"^0.1.3\",\n"
+        delete "    \"prepublish\": \"marked-man --name gulp docs/CLI.md > gulp.1\",\n"
+    }
+}

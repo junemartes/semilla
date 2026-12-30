@@ -1,0 +1,71 @@
+step "The deprecated classes `OrderedMultiDict` and `ImmutableOrderedMultiDict` are gone, so code that still uses them now fails instead of getting a `DeprecationWarning`. The message says that `MultiDict` is already ordered because a Python `dict` is ordered. That holds for keys only: `MultiDict` groups all values of one key. For `a=1&b=1&a=2`, its `items(multi=True)` gives both `a` values before `b`, where the ordered classes kept the input order." {
+    step "`from werkzeug.datastructures import OrderedMultiDict` now raises `ImportError`, and attribute access raises `AttributeError`. The same is true for `ImmutableOrderedMultiDict`. Before, this module `__getattr__` warned and returned the private class. The `typing` import served only this function." {
+        file "src/werkzeug/datastructures/__init__.py" {
+            remove { import typing as t }
+            remove fn __getattr__
+        }
+    }
+    step "The submodule `werkzeug.datastructures.structures` had its own `__getattr__` for the same two names. Access through this path now fails too." {
+        file "src/werkzeug/datastructures/structures.py" {
+            remove fn __getattr__
+        }
+    }
+    step "`_OrderedMultiDict` was the class behind the public name, and `_omd_bucket` was the linked-list node that kept its order across keys. Two ordered dicts were equal only with the same item order. `MultiDict` equality ignores the order of the keys. A pickle of the old class no longer loads, because it refers to the class by name." {
+        file "src/werkzeug/datastructures/structures.py" {
+            remove class _omd_bucket
+            remove class _OrderedMultiDict
+        }
+    }
+    step "`_ImmutableOrderedMultiDict` was the read-only variant, and its hash included the position of each item. The hash of the replacement `ImmutableMultiDict` ignores the order. The docstrings of `Request.args` and `Request.form` still suggest a different `parameter_storage_class` when order matters, but Werkzeug no longer ships an ordered one." {
+        file "src/werkzeug/datastructures/structures.py" {
+            remove class _ImmutableOrderedMultiDict
+        }
+    }
+}
+
+step "The tests of the removed classes go, and no new test covers the failed import or the order that `MultiDict` keeps. Two removed tests also covered code that stays." {
+    step "`TestImmutableOrderedMultiDict` proved that the item order changes the hash. That behavior no longer exists." {
+        file "tests/test_datastructures.py" {
+            remove { from werkzeug.datastructures.structures import _ImmutableOrderedMultiDict }
+            remove class TestImmutableOrderedMultiDict
+        }
+    }
+    step "`TestOrderedMultiDict` proved the item order across keys. Its `test_get_description` was the only test that `BadRequestKeyError` shows the missing key when `show_exception` is true. Its `test_iterables` was the only test of `CombinedMultiDict.listvalues`. Both behaviors stay in the code without a test." {
+        file "tests/test_datastructures.py" {
+            remove { from werkzeug.datastructures.structures import _OrderedMultiDict }
+            remove class TestOrderedMultiDict
+        }
+    }
+    step "`test_form_data_ordering` proved that a request with the ordered storage class keeps the order of `foo=1&bar=0&foo=3` in `args`." {
+        file "tests/test_wrappers.py" {
+            remove { from werkzeug.datastructures.structures import _ImmutableOrderedMultiDict }
+            remove fn test_form_data_ordering
+        }
+    }
+}
+
+step "The docstrings of `generate_password_hash` and `check_password_hash` now say that plain hashes are unsupported since 3.0. Before, they announced this as a future change under 2.3. No code changes: an unknown method such as `plain` already raises `ValueError` in both functions." {
+    file "src/werkzeug/security.py" {
+        doc fn generate_password_hash
+        doc fn check_password_hash
+    }
+}
+
+step "The API page drops the two classes, and the 3.2.0 changelog announces their removal. Neither document warns that `MultiDict` loses the order of items across keys." {
+    step "The API page no longer describes the two classes. It also loses the statement that `OrderedMultiDict` preserves the order of the fields." {
+        file "docs/datastructures.rst" changed {
+            delete ".. class:: OrderedMultiDict\n\n    Works like a regular :class:`MultiDict` but preserves the\n    order of the fields.  To convert the ordered multi dict into a\n    list you can use the :meth:`items` method and pass it ``multi=True``.\n\n    In general an :class:`OrderedMultiDict` is an order of magnitude\n    slower than a :class:`MultiDict`.\n\n    .. admonition:: note\n\n       Due to a limitation in Python you cannot convert an ordered\n       multi dict into a regular dict by using ``dict(multidict)``.\n       Instead you have to use the :meth:`to_dict` method, otherwise\n       the internal bucket objects are exposed.\n\n    .. deprecated:: 3.1\n        Will be removed in Werkzeug 3.2. Use ``MultiDict`` instead.\n\n.. class:: ImmutableOrderedMultiDict\n\n    An immutable :class:`OrderedMultiDict`.\n\n    .. deprecated:: 3.1\n        Will be removed in Werkzeug 3.2. Use ``ImmutableMultiDict`` instead.\n\n    .. versionadded:: 0.6\n\n"
+        }
+    }
+    step "The 3.2.0 changelog announces the removal and says that `MultiDict` already retains order. The name `ImmutableOrderedMultiDict` lacks its closing backticks there, so its markup is broken." {
+        file "CHANGES.rst" changed {
+            insert "-   Remove previous deprecated code: :pr:`3099`\n\n    -   ``OrderedMultiDict`` and ``ImmutableOrderedMultiDict are removed.\n        The base ``MultiDict`` already retains order.\n\n" before "-   ``redirect`` returns a ``303`` status code"
+        }
+    }
+}
+
+step "The changelog entry that announces the end of Python 3.9 support now links to pull request 3098 instead of 2966. This correction is independent of the removal." {
+    file "CHANGES.rst" changed {
+        replace "2966" => "3098" after "-   Drop support for Python 3.9. :pr:`"
+    }
+}

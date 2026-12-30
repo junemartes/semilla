@@ -1,0 +1,31 @@
+step "Callers can now cluster points without choosing the number of clusters. The new `mean_shift(data, bandwidth)` returns one integer label for each input point. It uses plain Python with no external library. Look twice at the label assignment: it limits the cluster shapes, contrary to the module docstring." {
+    step "`mean_shift` starts one candidate centroid at each data point and shifts all candidates together. It stops when every candidate moves less than `tolerance` (default `1e-4`), or after `max_iterations` rounds (default 300). At the round limit it uses the unconverged candidates and gives no warning. It then merges the candidates and labels each original point with the index of its nearest centroid. That centroid can differ from the one that the point's own candidate reached. Empty data, a `bandwidth` or `tolerance` of 0 or less, and `max_iterations` below 1 raise `ValueError`. The doctests prove two separate groups, one tight group, and these four errors. No doctest reaches the round limit or labels a point between two clusters." {
+        file "machine_learning/mean_shift.py" { add fn mean_shift }
+    }
+    step "The module docstring describes the algorithm, its cost, and its sources. It claims arbitrarily shaped clusters, like DBSCAN, a density-based clustering algorithm. The code does not keep this claim: nearest-centroid labels cannot give a full ring one label and the group at its center another. The pull request calls DBSCAN an existing implementation, but this tree contains no DBSCAN code." {
+        file "machine_learning/mean_shift.py" { doc file "machine_learning/mean_shift.py" }
+    }
+}
+step "Each round moves a candidate to the plain average of the data points around it. All points in the window have equal weight, and the original data never changes. Each round compares every candidate with every data point, so its cost grows with the square of the input size." {
+    step "`shift_point` returns the mean of the neighbors of one point. It returns the point unchanged when the window holds no data." {
+        file "machine_learning/mean_shift.py" { add fn shift_point }
+    }
+    step "`get_points_within_bandwidth` selects the window. A point at exactly `bandwidth` from the center is inside. No doctest checks this boundary." {
+        file "machine_learning/mean_shift.py" { add fn get_points_within_bandwidth }
+    }
+    step "`compute_mean` averages each coordinate. An empty list raises `ValueError`, but `shift_point` never passes one." {
+        file "machine_learning/mean_shift.py" { add fn compute_mean }
+    }
+    step "`euclidean_distance` measures every distance in the module. Two points with different dimensions raise `ValueError`, so `mean_shift` also fails on data with mixed dimensions." {
+        file "machine_learning/mean_shift.py" { add fn euclidean_distance }
+    }
+    step "`has_converged` is true when a point moved less than `tolerance`. A move of exactly `tolerance` does not count as converged." {
+        file "machine_learning/mean_shift.py" { add fn has_converged }
+    }
+}
+step "`merge_centroids` reduces the final candidates to one centroid for each cluster. It keeps a candidate only when its distance to every kept centroid is at least `bandwidth`. The first candidate wins and no average is taken, so the input order can change the centroids and the labels. The docstring says that centroids within `bandwidth` merge, but two centroids at exactly that distance both stay." {
+    file "machine_learning/mean_shift.py" { add fn merge_centroids }
+}
+step "Running the file as a script runs its doctests and prints each one. An import runs no doctest." {
+    add file "machine_learning/mean_shift.py"
+}

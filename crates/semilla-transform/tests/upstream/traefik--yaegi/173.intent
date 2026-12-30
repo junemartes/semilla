@@ -1,0 +1,273 @@
+step "A multi-assign such as `a, b = b, a` now reads all right-hand values before it stores one, so a swap gives the correct result. Before, the parser pass split it into single assigns that ran in sequence, and both variables got the same value. Look twice at right-hand calls and at map entries: some forms that worked before now lose the value, and no new test covers them." {
+    step "The AST pass keeps a multi-assign as one node. The removed split also replaced the whole child list of the enclosing block, so the statements before the multi-assign were lost." {
+        file "interp/ast.go" {
+            in fn ast {
+                remove { var nbAssign int }
+                remove { var typeSpec bool }
+                remove { nbAssign = len(a.Lhs) }
+                remove { nbAssign = len(a.Names) }
+                remove { if a.Type != nil { typeSpec = true } }
+                move { if anc.node.action == Case { … } } to after { anc.node.child = append(anc.node.child, n) }
+                remove { if anc.node.action == Assign { … } else … }
+            }
+        }
+    }
+    step "`nleft` and `nright` count the names and the values of an assign or a declaration. The later passes use them to find the pairs. A child between the two groups is the declared type." {
+        file "interp/interp.go" {
+            in struct Node {
+                add { nleft int }
+                add { nright int }
+            }
+        }
+        file "interp/ast.go" {
+            in fn ast {
+                in arm { *ast.AssignStmt } {
+                    replace { st.push($node, node) } => {
+                        n := $node
+                        n.nleft = len(a.Lhs)
+                        n.nright = len(a.Rhs)
+                        st.push(n, node)
+                    }
+                }
+                in arm { *ast.ValueSpec } {
+                    replace { st.push($node, node) } => {
+                        n := $node
+                        n.nleft = len(a.Names)
+                        n.nright = len(a.Values)
+                        st.push(n, node)
+                    }
+                }
+            }
+        }
+    }
+    step "`Cfg`, the pass that sets types and frame slots, now handles each pair of the assign in a loop. A call, a channel receive, or a composite literal on the right still sets `n.gen = nop`, which now disables the store of all pairs. Thus `a, b = f(), 2` never stores 2 in `b`. A call writes directly to its left-hand slot, so in `a, b = f(), g(a)` the call `g` gets the new `a`." {
+        file "interp/cfg.go" {
+            in fn Cfg {
+                in arm { AssignStmt, Define } {
+                    wrap { dest, src := … … n.level = level … if dest.action == GetIndex { … } } => { for i := 0; i < n.nleft; i++ { … } }
+                    replace { n.child[0], n.lastChild() } => { n.child[i], n.child[sbase+i] }
+                    wrap { src.typ.cat == NilT } => { src.typ != nil && … }
+                    replace { len(n.child) == 3 } => { atyp != nil }
+                    replace {
+                        // type is provided in var declaration
+                        dest.typ, err = nodeType(interp, scope, n.child[1])
+                    } => { dest.typ = atyp }
+                }
+                add {
+                    var atyp *Type
+                    if n.nleft+n.nright < len(n.child) { … }
+                    var sbase int
+                    if n.nright > 0 { … }
+                    $wire
+                } after { if n.anc.kind == CommClause { … } } { in arm { AssignStmt, Define } { move { wireChild(n) } to $wire } }
+            }
+        }
+    }
+    step "A map entry no longer selects its own generator in `Cfg`. Before, `assignMap` replaced the `nop` of a call, a receive, or a composite literal. Now the `nop` stays, so `m[k] = f()` does not write to the map. `m[k] += v` wrote `v` to the map before, and now it changes only a temporary." {
+        file "interp/cfg.go" {
+            in fn Cfg {
+                replace {
+                    // If LHS is an indirection, get reference instead of value, to allow setting
+                    if dest.action == GetIndex {
+                        if dest.child[0].typ.cat == MapT {
+                            n.gen = assignMap
+                            dest.gen = nop // skip getIndexMap
+                        }
+                    }
+                } => {
+                    if isMapEntry(dest) {
+                        dest.gen = nop // skip getIndexMap
+                    }
+                }
+            }
+            add fn isMapEntry
+        }
+    }
+    step "`assign` now prepares the source, the destination, and the map key of each pair in a loop. The choice of the source function stays the same as for a single assign. A map destination takes its key code from the removed `assignMap`." {
+        file "interp/run.go" {
+            doc fn assign
+            in fn assign {
+                remove { value := genValue(n) }
+                add { dvalue := make([]func(*Frame) reflect.Value, n.nleft) … if n.nright > 0 { … } } after { next := getExec(n.tnext) }
+                wrap { dest, src := … … switch { … } } => { for i := 0; i < n.nleft; i++ { … } }
+                replace { n.child[0], n.lastChild() } => { n.child[i], n.child[sbase+i] }
+                remove { var value1 func(*Frame) reflect.Value }
+                rewrite { value1 = $source } => { svalue[i] = $source }
+            }
+            add {
+                if isMapEntry(dest) {
+                    $key
+                    dvalue[i] = genValue(dest.child[0])
+                } else {
+                    dvalue[i] = genValue(dest)
+                }
+            } after { switch { case dest.typ.cat == InterfaceT: … } } {
+                move { if n.child[0].child[1].typ.cat == InterfaceT { … } else { … } } to $key {
+                    rewrite { n.child[0].child[1] } => { dest.child[1] }
+                    rewrite { value0 = $k } => { ivalue[i] = $k }
+                }
+            }
+            remove fn assignMap
+        }
+    }
+    step "One pair is stored directly, as before. For more pairs, `assign` copies each right-hand value into a temporary and then stores from left to right. A map key is read during the stores, so `k, m[k] = 1, 2` uses the new `k`, unlike Go. Each temporary has the type of its source. A concrete value for an interface variable, or a `nil`, therefore panics in a multi-assign." {
+        file "interp/run.go" {
+            remove { n.exec = func(f *Frame) Builtin { value(f).Set(value1(f)); return next } }
+            add {
+                if n.nleft == 1 {
+                    if s, d, i := svalue[0], dvalue[0], ivalue[0]; i != nil {
+                        n.exec = $entry
+                    } else {
+                        n.exec = $single
+                    }
+                } else { … }
+            } after { n.exec = func(f *Frame) Builtin { value(f).Set(value1(f)); return next } } {
+                move { func(f *Frame) Builtin { value(f).Set(value1(f)); return next } } to $single {
+                    replace { value(f).Set(value1(f)) } => { d(f).Set(s(f)) }
+                }
+                file "interp/run.go" { in fn assignMap {
+                    move { func(f *Frame) Builtin { value(f).SetMapIndex(value0(f), value1(f)); return next } } to $entry {
+                        replace { value(f).SetMapIndex(value0(f), value1(f)) } => { d(f).SetMapIndex(i(f), s(f)) }
+                    }
+                } }
+            }
+        }
+    }
+    step "`call` runs an interpreted function. For a single or multi-assign it now writes the result to the frame slot that `Cfg` gave the call, not through the left node. That write ignores `level`, so `x = f()` in a function does not reach a package-level `x` or the `x` of an outer function. `callBin`, for compiled functions, is unchanged: without the split, both calls in `a, b = p.F(), p.G()` write to `a`." {
+        file "interp/run.go" {
+            in fn call { replace { case Define, AssignStmt, DefineX, AssignXStmt: } => { case DefineX, AssignXStmt: } }
+        }
+    }
+    step "`getFunc` creates the value of a function literal. It now finds its destination with `genValue`, which also follows the frame level of the node." {
+        file "interp/run.go" {
+            in fn getFunc {
+                replace { i := n.findex } => { dest := genValue(n) }
+                replace { f.data[i] } => { dest(f) }
+            }
+        }
+    }
+    step "`isNewDefine` tells whether an identifier is a new name. It now accepts each child before position `nleft`, so all names on the left of a multi-define count. Before, a `Define` node accepted only its first child." {
+        file "interp/cfg.go" {
+            add fn childPos
+            in fn isNewDefine {
+                replace { $define && n.anc.child[0] == n } => { (n.anc.kind == DefineX || $define || n.anc.kind == ValueSpec) && childPos(n) < n.anc.nleft }
+                remove { if n.anc.kind == DefineX && n.anc.lastChild() != n { … } }
+                remove { if n.anc.kind == ValueSpec && n.anc.lastChild() != n { … } }
+            }
+        }
+    }
+}
+
+step "A constant with no value now repeats the type and the expression of the constant before it, as Go requires. Before, it always got the value of `iota`. With `a = 2`, `b = 3`, and then `c`, the value of `c` was 2 and is now 3." {
+    step "The AST pass clones the previous type and the last previous value when it reads the first name. `dup` copies the subtree with new node indexes. Only one value is cloned, so a line with two names and no values, such as `c, d`, has too few values." {
+        file "interp/ast.go" {
+            in fn ast { in arm { *ast.Ident } { add { if n.anc.kind == Define && n.anc.nright == 0 { … } } after { st.push(n, node) } } }
+            add fn dup
+        }
+    }
+    step "`Cfg` no longer adds an `iota` node to a constant with no value." {
+        file "interp/cfg.go" {
+            in fn Cfg { remove { case AssignStmt, Define: if l := len(n.child); … } }
+        }
+    }
+    step "A binary expression directly under a declaration with a type now takes the declared type. In `a uint8 = 2 * iota`, the product is `uint8` and not `int`." {
+        file "interp/type.go" {
+            in fn nodeType {
+                in arm { BinaryExpr } {
+                    wrap { t, err = nodeType(interp, scope, n.child[0]) … if t.untyped { … } } => {
+                        if a := n.anc; a.kind == Define && len(a.child) > a.nleft+a.nright {
+                            t, err = nodeType(interp, scope, a.child[a.nleft])
+                        } else {
+                            …
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`Gta`, the pass that registers package-level symbols, now loops over the names of a declaration, because the AST pass no longer splits it. Look twice at a declaration with a type: its symbol holds the `iota` counter, not the source value." {
+    step "A declared type is read once, before the loop over the names. It is the child after the names, and it is absent when the names and the values are all the children." {
+    file "interp/gta.go" {
+        in fn Gta { in arm { Define } {
+            replace { var typ *Type } => { var atyp *Type }
+            replace {
+                if len(n.child) > 1 {
+                    typ, err = nodeType(interp, scope, n.child[1])
+                } else {
+                    typ, err = nodeType(interp, scope, n.anc.child[0].child[1])
+                }
+            } => {
+                if n.nleft+n.nright < len(n.child) {
+                    atyp, err = nodeType(interp, scope, n.child[n.nleft])
+                    if err != nil {
+                        return false
+                    }
+                }
+            }
+        } }
+    }
+    }
+    step "The loop registers one symbol for each name. With no declared type, the type and the value come from the matching source. With a declared type, the value is the counter, so the package type `[N]int` after `const N int = 5` reads 0 as its size. In a constant block, the counter grows for each name, not for each line." {
+    file "interp/gta.go" {
+        in fn Gta { in arm { Define } {
+            add { var sbase int … if n.nright > 0 { … } } after { if len(n.child) > 1 { … } else { … } }
+            wrap { if typ.cat == NilT { … } … if n.anc.kind == ConstDecl { … } } => { for i := 0; i < n.nleft; i++ { … } }
+            add { dest, src := n.child[i], n.child[sbase+i] }
+            add { typ := atyp }
+            move { var val interface{} = iotaValue } to before { if typ.cat == NilT { … } }
+            add {
+                if typ == nil {
+                    typ, err = nodeType(interp, scope, src)
+                    $check
+                    val = src.val
+                }
+            } { move { if err != nil { return false } } to $check }
+            remove { if len(n.child) > 1 { val = n.child[1].val } }
+            replace { n.child[0].ident } => { dest.ident }
+        } }
+    }
+    }
+}
+
+step "Character and string literals now get their Go value through `strconv`. Before, the escape `\\n` in a string stayed two characters, and a character literal took only its first byte after the quote." {
+    file "interp/ast.go" {
+        in fn ast {
+            replace { n.val = rune(a.Value[1]) } => { n.val, _, _, _ = strconv.UnquoteChar(a.Value[1:len(a.Value)-1], '\'') } unlike { a . Value [ 1 : … ] }: "the character case needs the same slice of the text between the quotes; the string case stops using it"
+            replace { n.val = a.Value[1 : len(a.Value)-1] } => { n.val, _ = strconv.Unquote(a.Value) }
+        }
+    }
+}
+
+step "`Eval` now returns early when the `NoRun` option is set. With `AstDot` also set, it stops after the AST graph, so type and CFG errors are no longer reported. With `NoRun` alone, it still stops after the CFG pass." {
+    file "interp/interp.go" {
+        in fn Eval {
+            in stmt { if i.astDot { … } } { add { if i.noRun { return res, err } } }
+            add { if i.noRun { return res, err } } after { if i.cfgDot { … } }
+            replace { if !i.noRun { $..body } } => { $..body }
+        }
+    }
+}
+
+step "The error for a literal of an unsupported type now says `missing` instead of `missign`, and it also prints the value." {
+    file "interp/type.go" {
+        replace { n.cfgError("missign support for type %T", n.val) } => { n.cfgError("missing support for type %T: %v", v, n.val) }
+    }
+}
+
+step "Seven new programs in `_test` prove swaps and implicit constants. The existing test loops run each program and compare its output. No new program assigns a call result in a multi-assign or to a map entry." {
+    step "These programs swap two variables, rotate three, and swap two slice entries." {
+        add file "_test/assign3.go"
+        add file "_test/assign4.go"
+        add file "_test/assign5.go"
+    }
+    step "These programs swap two map entries, and mix a variable, a map entry, and a slice entry in one assign." {
+        add file "_test/assign6.go"
+        add file "_test/assign7.go"
+    }
+    step "`const4` expects 3 for a constant that follows `b = 3`. `const5` expects `0 2 4` and the type `uint8` from `a uint8 = 2 * iota` and two names with no value." {
+        add file "_test/const4.go"
+        add file "_test/const5.go"
+    }
+}

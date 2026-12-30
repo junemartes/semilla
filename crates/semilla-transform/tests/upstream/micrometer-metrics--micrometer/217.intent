@@ -1,0 +1,294 @@
+step "`Timer` and `DistributionSummary` get `takeSnapshot(boolean)`, which returns the count, total, max, percentiles, and histogram buckets in one object. Before, a caller made one call for each percentile and bucket, and each call could merge histograms again when a new value arrived. The method is abstract in both public interfaces, so an implementation outside this repository no longer compiles. The change adds no test for it." {
+    step "The parameter `supportsAggregablePercentiles` selects the buckets. With `true`, the snapshot also holds the percentile histogram buckets, if the meter enables them. With `false`, it holds only the SLA boundaries, which are the bucket limits that the user configures." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/Timer.java" {
+            add { HistogramSnapshot takeSnapshot(boolean supportsAggregablePercentiles); } after { double histogramCountAtValue(long valueNanos); }
+        }
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/DistributionSummary.java" {
+            add { HistogramSnapshot takeSnapshot(boolean supportsAggregablePercentiles); } after { double histogramCountAtValue(long value); }
+        }
+    }
+    step "`HistogramSnapshot` is the result type. A missing percentile or bucket array becomes an empty array, so a caller never gets null. `mean()` divides the stored total by the stored count, and it is 0 when the count is 0. The variants with a `TimeUnit` read the stored numbers as nanoseconds, so they are correct only for a timer. The two array getters return the internal arrays without a copy." {
+        add file "micrometer-core/src/main/java/io/micrometer/core/instrument/HistogramSnapshot.java"
+    }
+    step "`ValueAtPercentile` pairs a percentile, such as 0.95, with the value there. `value(TimeUnit)` converts that value from nanoseconds." {
+        add file "micrometer-core/src/main/java/io/micrometer/core/instrument/ValueAtPercentile.java"
+    }
+    step "`CountAtValue` pairs a bucket boundary with the number of recorded values from 0 to that boundary. `value(TimeUnit)` converts the boundary from nanoseconds." {
+        add file "micrometer-core/src/main/java/io/micrometer/core/instrument/CountAtValue.java"
+    }
+    step "The abstract base classes pass their own count, total, and max to the histogram. `AbstractTimer` passes the times in nanoseconds. These three numbers are read before the histogram lock. A value recorded at the same time can thus be in the buckets but not in the count." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractTimer.java" {
+            add fn takeSnapshot
+        }
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractDistributionSummary.java" {
+            add fn takeSnapshot
+        }
+    }
+    step "A composite meter forwards the call to its first child meter only, as it does for `percentile`. With no child, it uses a no-op meter." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/composite/CompositeTimer.java" {
+            add { import io.micrometer.core.instrument.HistogramSnapshot; }
+            add fn takeSnapshot
+        }
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/composite/CompositeDistributionSummary.java" {
+            add { import io.micrometer.core.instrument.HistogramSnapshot; }
+            add fn takeSnapshot
+        }
+    }
+    step "The no-op meters return the shared empty snapshot: all numbers are 0 and both arrays are empty." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/noop/NoopTimer.java" {
+            add { import io.micrometer.core.instrument.HistogramSnapshot; }
+            add fn takeSnapshot
+        }
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/noop/NoopDistributionSummary.java" {
+            add { import io.micrometer.core.instrument.HistogramSnapshot; }
+            add fn takeSnapshot
+        }
+    }
+}
+
+step "`TimeWindowHistogramBase`, the sliding-window histogram behind both meters, reads all percentiles and buckets under one lock. It merges the current window at most once for each snapshot. All percentiles and buckets of one snapshot therefore describe the same data. The Atlas, StatsD, Dropwizard, and simple registries do not use the snapshot and still make one call for each percentile and bucket." {
+    step "`takeSnapshot` rotates the window, takes the lock, merges new values, and then reads both arrays. It copies `count`, `total`, and `max` from its caller without a check against the histogram." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+            add fn takeSnapshot
+            add { import io.micrometer.core.instrument.HistogramSnapshot; }
+        }
+    }
+    step "The histogram now keeps its `HistogramConfig`, which names the percentiles and buckets to read. `takeValueSnapshot` returns null when no percentile is configured. `takeCountSnapshot` returns null when the meter publishes no histogram or when the bucket set is empty. The second case occurs for a percentile histogram without SLA boundaries when the caller passes `false`." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+            add { private final HistogramConfig histogramConfig; }
+            add { this.histogramConfig = histogramConfig; }
+            add fn takeValueSnapshot
+            add fn takeCountSnapshot
+            add { import io.micrometer.core.instrument.CountAtValue; }
+            add { import io.micrometer.core.instrument.ValueAtPercentile; }
+            add { import java.util.Iterator; }
+            add { import java.util.Set; }
+        }
+    }
+    step "The merge of new values moves from the private helper `get` to `accumulateIfStale`, which the snapshot also uses. The caller must hold the lock. `percentile` and `histogramCountAtValue` now rotate, lock, and merge in their own bodies. Their results stay the same." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+            add fn accumulateIfStale
+            move { if (accumulatedHistogramStale) { … } } to fn accumulateIfStale
+            remove fn get
+            remove { import java.util.function.ToDoubleFunction; }
+            replace { return get(h -> valueAtPercentile(h, percentile * 100)); } => {
+                rotate();
+                synchronized (this) {
+                    accumulateIfStale();
+                    return valueAtPercentile(accumulatedHistogram, percentile * 100);
+                }
+            }
+            replace { return get(h -> countAtValue(h, value)); } => {
+                rotate();
+                synchronized (this) {
+                    accumulateIfStale();
+                    return countAtValue(accumulatedHistogram, value);
+                }
+            }
+        }
+    }
+    step "A new overload `percentile(double, TimeUnit)` converts the result from nanoseconds. `AbstractTimer.percentile` calls it and no longer converts the value itself. Its result stays the same." {
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+            add { public final double percentile(double percentile, TimeUnit unit) { … } } unlike fn percentile: "a new overload on the histogram; the method of AbstractTimer stays and calls it"
+            add { import io.micrometer.core.instrument.util.TimeUtils; }
+            add { import java.util.concurrent.TimeUnit; }
+        }
+        file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractTimer.java" {
+            replace { TimeUtils.nanosToUnit(histogram.percentile(percentile), unit) } => { histogram.percentile(percentile, unit) }
+        }
+    }
+}
+
+step "`DatadogMeterRegistry` writes the sum, count, average, max, and percentiles of a meter from one snapshot. This also removes a failure that the message does not name. Before, any timer or summary caused a `NullPointerException`, so `publish` logged \"failed to send metrics\" and skipped that batch and all later ones. No test covers `publish`." {
+    file "implementations/micrometer-registry-datadog/src/main/java/io/micrometer/datadog/DatadogMeterRegistry.java" {
+        step "For a timer, all time values stay in milliseconds, the base time unit. The old loop looked up the percentiles in `histogramConfigs`, a private map that hides the map of the same name in `StepMeterRegistry`. Nothing fills the private map, so the lookup returned null. The loop now reads the snapshot, but the unused map stays in the class." {
+            replace {
+                long wallTime = $now;
+                Stream.Builder<String> metrics = $builder;
+                metrics.add(writeMetric($a, wallTime, timer.totalTime(getBaseTimeUnit())));
+                metrics.add(writeMetric($b, wallTime, timer.count()));
+                metrics.add(writeMetric($c, wallTime, timer.mean(getBaseTimeUnit())));
+                metrics.add(writeMetric($d, wallTime, timer.max(getBaseTimeUnit())));
+            } => {
+                final long wallTime = $now;
+                final HistogramSnapshot snapshot = timer.takeSnapshot(false);
+                final Stream.Builder<String> metrics = $builder;
+                metrics.add(writeMetric($a, wallTime, snapshot.total(getBaseTimeUnit())));
+                metrics.add(writeMetric($b, wallTime, snapshot.count()));
+                metrics.add(writeMetric($c, wallTime, snapshot.mean(getBaseTimeUnit())));
+                metrics.add(writeMetric($d, wallTime, snapshot.max(getBaseTimeUnit())));
+            }
+            replace {
+                for (double percentile : histogramConfigs.get(timer).getPercentiles()) {
+                    metrics.add(writeMetric(idWithSuffix($id,percentileFormat.format(percentile) + "percentile"), wallTime, timer.percentile(percentile, getBaseTimeUnit())));
+                }
+            } => {
+                for (ValueAtPercentile v : snapshot.percentileValues()) {
+                    metrics.add(writeMetric(idWithSuffix($id,percentileFormat.format(v.percentile()) + "percentile"), wallTime, v.value(getBaseTimeUnit())));
+                }
+            }
+        }
+        step "For a distribution summary, the values have no time unit and are written as they are. The percentile loop had the same null lookup and now reads the snapshot." {
+            in fn writeSummary {
+                replace {
+                    long wallTime = $now;
+                    Stream.Builder<String> metrics = $builder;
+                    metrics.add(writeMetric($a, wallTime, summary.totalAmount()));
+                    metrics.add(writeMetric($b, wallTime, summary.count()));
+                    metrics.add(writeMetric($c, wallTime, summary.mean()));
+                    metrics.add(writeMetric($d, wallTime, summary.max()));
+                } => {
+                    final long wallTime = $now;
+                    final HistogramSnapshot snapshot = summary.takeSnapshot(false);
+                    final Stream.Builder<String> metrics = $builder;
+                    metrics.add(writeMetric($a, wallTime, snapshot.total()));
+                    metrics.add(writeMetric($b, wallTime, snapshot.count()));
+                    metrics.add(writeMetric($c, wallTime, snapshot.mean()));
+                    metrics.add(writeMetric($d, wallTime, snapshot.max()));
+                }
+                replace {
+                    for (double percentile : histogramConfigs.get(summary).getPercentiles()) {
+                        metrics.add(writeMetric(idWithSuffix($id,percentileFormat.format(percentile) + "percentile"), wallTime, summary.percentile(percentile)));
+                    }
+                } => {
+                    for (ValueAtPercentile v : snapshot.percentileValues()) {
+                        metrics.add(writeMetric(idWithSuffix($id,percentileFormat.format(v.percentile()) + "percentile"), wallTime, v.value()));
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`PrometheusMeterRegistry` takes one snapshot for each meter at each scrape and builds all samples from it. The sample names and labels stay the same. It passes `true`, so the scrape still contains the percentile histogram buckets when the meter enables them." {
+    file "implementations/micrometer-registry-prometheus/src/main/java/io/micrometer/prometheus/PrometheusMeterRegistry.java" {
+        step "Both meter types now decide from the snapshot, not from the `HistogramConfig`. Quantile samples appear when the snapshot has percentiles. Bucket samples, and the change of the collector type to `HISTOGRAM`, occur when it has bucket counts. The `_count` sample also comes from the snapshot." {
+            rewrite { histogramConfig.getPercentiles().length > 0 } => { percentileValues.length > 0 }
+            rewrite { histogramConfig.isPublishingHistogram() } => { histogramCounts.length > 0 }
+            rewrite { for (double percentile : histogramConfig.getPercentiles()) { $..body } } => { for (ValueAtPercentile v : percentileValues) { $..body } }
+            rewrite { Collector.doubleToGoString(percentile) } => { Collector.doubleToGoString(v.percentile()) }
+            replace { summary.count() } => { snapshot.count() }
+            in fn newTimer { replace { timer.count() } => { snapshot.count() } }
+        }
+        step "For a distribution summary, the quantile values, the bucket counts, the sum, and the max come from the snapshot without a conversion. The `le` label of a bucket still divides the boundary by 10^9, as if it were nanoseconds. The old code had this conversion too." {
+            in fn newDistributionSummary {
+                add {
+                    final HistogramSnapshot snapshot = summary.takeSnapshot(true);
+                    final ValueAtPercentile[] percentileValues = snapshot.percentileValues();
+                    final CountAtValue[] histogramCounts = snapshot.histogramCounts();
+                }
+                replace { summary.percentile(percentile) } => { v.value() }
+                replace { for (long bucket : histogramConfig.getHistogramBuckets(true)) { $..body } } => { for (CountAtValue c : histogramCounts) { $..body } }
+                add { final long bucket = c.value(); }
+                replace { summary.histogramCountAtValue(bucket) } => { c.count() }
+                replace { summary.totalAmount() } => { snapshot.total() }
+                replace { summary.max() } => { snapshot.max() }
+            }
+        }
+        step "For a timer, the snapshot converts the quantile values, the bucket boundaries, the sum, and the max to seconds. The boundary `Long.MAX_VALUE` still becomes `+Inf`." {
+            in fn newTimer {
+                add {
+                    final HistogramSnapshot snapshot = timer.takeSnapshot(true);
+                    final ValueAtPercentile[] percentileValues = snapshot.percentileValues();
+                    final CountAtValue[] histogramCounts = snapshot.histogramCounts();
+                }
+                replace { timer.percentile(percentile, TimeUnit.SECONDS) } => { v.value(TimeUnit.SECONDS) }
+                replace {
+                    for (long bucket : histogramConfig.getHistogramBuckets(true)) {
+                        List<String> histogramValues = $values;
+                        if (bucket == Long.MAX_VALUE) { $..inf } else { $..other }
+                        $..rest
+                    }
+                } => {
+                    for (CountAtValue c : histogramCounts) {
+                        final List<String> histogramValues = $values;
+                        if (c.value() == Long.MAX_VALUE) { $..inf } else { $..other }
+                        $..rest
+                    }
+                }
+                replace { TimeUtils.nanosToUnit(bucket, TimeUnit.SECONDS) } => { c.value(TimeUnit.SECONDS) }
+                replace { timer.histogramCountAtValue(bucket) } => { c.count() }
+                replace { timer.totalTime(TimeUnit.SECONDS) } => { snapshot.total(TimeUnit.SECONDS) }
+                replace { timer.max(TimeUnit.SECONDS) } => { snapshot.max(TimeUnit.SECONDS) }
+            }
+        }
+    }
+}
+
+step "`InfluxMeterRegistry` writes the sum, count, mean, upper, and percentile fields of a meter from one snapshot. The field names stay the same. The percentiles come from the snapshot and no longer from the `histogramConfigs` map of `StepMeterRegistry`. That map is still filled, but no code reads it now." {
+    file "implementations/micrometer-registry-influx/src/main/java/io/micrometer/influx/InfluxMeterRegistry.java" {
+        step "For a timer, all time fields stay in milliseconds, the base time unit." {
+            replace {
+                Stream.Builder<Field> fields = $builder;
+                fields.add(new Field("sum", timer.totalTime(getBaseTimeUnit())));
+                fields.add(new Field("count", timer.count()));
+                fields.add(new Field("mean", timer.mean(getBaseTimeUnit())));
+                fields.add(new Field("upper", timer.max(getBaseTimeUnit())));
+            } => {
+                final HistogramSnapshot snapshot = timer.takeSnapshot(false);
+                final Stream.Builder<Field> fields = $builder;
+                fields.add(new Field("sum", snapshot.total(getBaseTimeUnit())));
+                fields.add(new Field("count", snapshot.count()));
+                fields.add(new Field("mean", snapshot.mean(getBaseTimeUnit())));
+                fields.add(new Field("upper", snapshot.max(getBaseTimeUnit())));
+            }
+            replace {
+                for (double percentile : histogramConfigs.get(timer).getPercentiles()) {
+                    fields.add(new Field(format.format(percentile) + "_percentile", timer.percentile(percentile, getBaseTimeUnit())));
+                }
+            } => {
+                for (ValueAtPercentile v : snapshot.percentileValues()) {
+                    fields.add(new Field(format.format(v.percentile()) + "_percentile", v.value(getBaseTimeUnit())));
+                }
+            }
+        }
+        step "For a distribution summary, the fields hold the recorded amounts without a conversion." {
+            in fn writeSummary {
+                replace {
+                    Stream.Builder<Field> fields = $builder;
+                    fields.add(new Field("sum", summary.totalAmount()));
+                    fields.add(new Field("count", summary.count()));
+                    fields.add(new Field("mean", summary.mean()));
+                    fields.add(new Field("upper", summary.max()));
+                } => {
+                    final HistogramSnapshot snapshot = summary.takeSnapshot(false);
+                    final Stream.Builder<Field> fields = $builder;
+                    fields.add(new Field("sum", snapshot.total()));
+                    fields.add(new Field("count", snapshot.count()));
+                    fields.add(new Field("mean", snapshot.mean()));
+                    fields.add(new Field("upper", snapshot.max()));
+                }
+                replace {
+                    for (double percentile : histogramConfigs.get(summary).getPercentiles()) {
+                        fields.add(new Field(format.format(percentile) + "_percentile", summary.percentile(percentile)));
+                    }
+                } => {
+                    for (ValueAtPercentile v : snapshot.percentileValues()) {
+                        fields.add(new Field(format.format(v.percentile()) + "_percentile", v.value()));
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`AbstractDistributionSummary` gets the equality and the config getter that `AbstractTimer` already has. The message does not name this change." {
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractDistributionSummary.java" {
+        step "Two summaries are now equal when their meter ids are equal. Before, a subclass without its own `equals`, such as `StepDistributionSummary`, compared by object identity." {
+            copy fn equals in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractTimer.java" to equals in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractDistributionSummary.java"
+            copy fn hashCode in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractTimer.java" to hashCode in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractDistributionSummary.java"
+            add { import io.micrometer.core.instrument.util.MeterEquivalence; }
+        }
+        step "The new public method `statsConfig()` returns the `HistogramConfig` from the constructor. No code in the repository calls it on a summary." {
+            add { private final HistogramConfig histogramConfig; }
+            add { this.histogramConfig = histogramConfig; }
+            copy fn statsConfig in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractTimer.java" to statsConfig in file "micrometer-core/src/main/java/io/micrometer/core/instrument/AbstractDistributionSummary.java"
+        }
+    }
+}
+
+step "The private helper `tagValues` of `PrometheusMeterRegistry` becomes static. It uses no instance state, so its result stays the same." {
+    file "implementations/micrometer-registry-prometheus/src/main/java/io/micrometer/prometheus/PrometheusMeterRegistry.java" {
+        in fn tagValues { add { static } }
+    }
+}

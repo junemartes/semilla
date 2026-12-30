@@ -1,0 +1,46 @@
+step "A converter on a whole source object now also works when that object is nested in a larger source. `using(c).map(source, destination.getX())` creates a source mapping, which passes the complete source object to the converter. When the type map of an enclosing type merged this mapping, a converter typed for the nested object received the enclosing object and failed. The risk is a merged source mapping with no converter and no skip: it set no value before, but now it maps the nested object." {
+    step "`createMergedCopy`, which adapts a nested mapping to the enclosing type map, now returns a `PropertyMappingImpl` with the path to the nested source object. The engine follows this path, so a condition and a converter get the nested object as their source. The engine stops at a `SourceMapping` that has no converter, but it does not stop at a `PropertyMappingImpl`. No test covers a merged mapping without a converter or a null nested object." {
+        file "core/src/main/java/org/modelmapper/internal/SourceMappingImpl.java" {
+            add { import java.util.ArrayList; }
+            in fn createMergedCopy {
+                replace { return new SourceMappingImpl(this, mergedMutators); } => {
+                    List<PropertyInfo> mutators = new ArrayList<PropertyInfo>();
+                    mutators.addAll(mergedMutators);
+                    mutators.addAll(destinationMutators);
+                    return new PropertyMappingImpl(mergedAccessors, mutators, getOptions());
+                }
+            }
+        }
+    }
+    step "The merge constructor of `SourceMappingImpl` goes away because `createMergedCopy` was its only caller. It had no parameter for the path to the nested source object, so the merged mapping lost that path." {
+        file "core/src/main/java/org/modelmapper/internal/SourceMappingImpl.java" {
+            remove { SourceMappingImpl(SourceMappingImpl mapping, List<? extends PropertyInfo> mergedMutators) { … } }
+        }
+    }
+}
+
+step "A mapping can now give back the options that created it, so the merged property mapping keeps the skip setting, condition, converter, and provider." {
+    step "`getOptions` returns a new `MappingOptions`, the internal holder of these settings. It does not set `mapFromSource`, so that flag is false in the result. The `PropertyMappingImpl` constructor does not read the flag." {
+        file "core/src/main/java/org/modelmapper/internal/MappingImpl.java" {
+            add fn getOptions
+        }
+    }
+    step "The field `skipType` replaces the boolean `skip` and keeps the number that tells which `skip` method was called. `isSkipped` still returns true for each number except 0." {
+        file "core/src/main/java/org/modelmapper/internal/MappingImpl.java" {
+            replace { private boolean skip; } => { private int skipType; }
+            replace { this.skip = options.skipType != 0; } => { this.skipType = options.skipType; }
+            replace { skip = copy.skip; } => { skipType = copy.skipType; }
+            in fn isSkipped { replace { skip } => { skipType != 0 } }
+        }
+    }
+}
+
+step "The explicit constructors of `MappingImpl` and `PropertyMappingImpl` accept a list of any `PropertyInfo` type as the destination path, not only `List<Mutator>`. The merged path is a `List<PropertyInfo>`. The constructors still copy the list, and existing callers compile without a change." {
+    file "core/src/main/java/org/modelmapper/internal/MappingImpl.java", "core/src/main/java/org/modelmapper/internal/PropertyMappingImpl.java" {
+        rewrite { List<Mutator> destinationMutators } => { List<? extends PropertyInfo> destinationMutators }
+    }
+}
+
+step "The new test maps a `WrapperDTO` whose author and library each hold an `AddressDTO`. The only explicit mapping uses a converter from the whole `AddressDTO` to the `Coordinate` of an `Address`. The test expects x = 1 for the author and y = 4 for the library, so each converter call must receive its own nested address. It also expects the author name and the library street, which have no explicit mapping." {
+    add file "core/src/test/java/org/modelmapper/functional/converter/ConvertNestedObjectTest.java"
+}

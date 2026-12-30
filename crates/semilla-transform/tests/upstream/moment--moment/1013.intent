@@ -1,0 +1,11 @@
+step "`moment.lang('hr')` now gives Croatian dates, calendar phrases, and relative times. Before, Node found no `lang/hr.js`, and the call silently kept the current language. The change does not rebuild the bundles in `min/`, so they still have no Croatian." {
+    step "The definition is based on the Slovenian file `lang/sl.js` and keeps its date formats, ordinals, and week rules: Monday starts the week, and week 1 contains January 1. In `calendar`, Sunday, Wednesday, and Saturday of the next week use fixed words, as does last Saturday (`prošle subote`). The other days of both weeks insert the weekday name. Check the grammar for last Sunday and Wednesday: the code gives `prošlu nedjelja`, but Croatian needs `prošlu nedjelju`. One day, month, or year is always `dan`, `mjesec`, or `godinu`, also after the prefixes `za` (future) and `prije` (past)." {
+        file "lang/hr.js" { add file "lang/hr.js" }
+    }
+    step "`translate` selects the Croatian word form for minutes, hours, and plural days, months, and years. The numbers 2, 3, and 4 have their own form, except for days. Check the rule for larger numbers: it ignores the last digit, so 21 hours gives `21 sati` and 22 minutes gives `22 minuta`. After `za` and `prije`, `jedna minuta` becomes `jedne minute`, and `jedan sat` becomes `jednog sata`. This form fits `prije`, but `za` needs `jednu minutu` and `jedan sat`." {
+        file "lang/hr.js" { add fn translate }
+    }
+}
+step "The new test file checks the Croatian texts and the week numbers through the public API. The month tests parse the full and the short names, also in lower and upper case. The `from` test fixes the relative times without a prefix, including `44 minuta` and `21 sati`. Only `par sekundi` and `5 dana` are tested with a prefix, so `za jedne minute` and `prije jednog sata` have no test. The tests for the next and the last week repeat the format strings of the language file. They prove which format is selected, not that its words are correct. They cover five weekdays in each run, and the current date decides which ones. The week tests cover years that start on each of the seven weekdays." {
+    add file "test/lang/hr.js"
+}

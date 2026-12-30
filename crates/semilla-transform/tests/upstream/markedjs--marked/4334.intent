@@ -1,0 +1,133 @@
+step "With the default tokenizers, a long multi-line list item no longer takes quadratic time in the search for setext headings. Inside a list item, `blockTokens` reads paragraph text one line at a time. Before, each line ran the `lheading` tokenizer, which can scan all the lines that follow. Now a failed scan on a plain text line makes the next lines skip it, until a new heading can start." {
+    file "src/Lexer.ts" {
+        in fn blockTokens {
+            step "Two local variables hold the skip state of one `blockTokens` call. `lheadingBlocked` means that an earlier scan already covered the current line. `lheadingTableStop` is the remaining source length at a table that ended that scan, or 0." {
+                add { let lheadingBlocked = false; }
+                add { let lheadingTableStop = 0; }
+            }
+            step "`lheading` runs only when `lheadingBlocked` is false. After a failed scan, the lexer takes the table position from `state.lheadingTableStop` and clears that field. When the source is past the start of that table, the skip ends and `lheading` runs again." {
+                replace {
+                    if (token = this.tokenizer.lheading(src)) {
+                        $..body
+                        continue;
+                    }
+                } => {
+                    if (lheadingBlocked && src.length < lheadingTableStop) {
+                        lheadingBlocked = false;
+                        lheadingTableStop = 0;
+                    }
+                    if (!lheadingBlocked) {
+                        if (token = this.tokenizer.lheading(src)) {
+                            $..body
+                            lheadingTableStop = 0;
+                            continue;
+                        }
+                        if (this.state.lheadingTableStop) {
+                            lheadingTableStop = this.state.lheadingTableStop;
+                            this.state.lheadingTableStop = undefined;
+                        } else {
+                            lheadingTableStop = 0;
+                        }
+                    }
+                }
+            }
+            step "The `text` branch decides whether the next lines can skip the scan. It does so only if the remaining source has a line break after its first character, so an item with one line does no extra work. A plain line sets `lheadingBlocked`, but a line that cannot start a heading, such as `2. x`, does not. A line that looks like an interrupting block clears it, for example `# h` when a custom `heading` tokenizer declines it." {
+                in stmt { if (token = this.tokenizer.text(src)) } {
+                    add { if (src.indexOf('\n', 1) !== -1) { … } } after { src = src.substring(token.raw.length); }
+                }
+            }
+        }
+        step "`#useLheadingSkip` caches, for each lexer, whether the skip is safe. It is false in pedantic mode, or when `lheading`, `space`, `code`, `hr`, `list`, `html`, `def`, `table`, or `text` is not the default tokenizer. With such a custom tokenizer, the scan still runs on every line, so its cost can stay quadratic. The message leaves `table` out of its list, but the code checks it." {
+            add { #useLheadingSkip: boolean | undefined; }
+        }
+    }
+}
+
+step "The skip ends where a new setext heading can start, so that a later heading in the same item is still found. Look twice at a line that contains U+2028 or U+2029, because the `.` of the heading rule cannot cross these characters. The scan fails there, but nothing clears `lheadingBlocked`. A setext heading below such a line in the same text run was found before and is now missed, and no test covers this." {
+    file "src/Lexer.ts" {
+        in fn blockTokens {
+            step "A new token from a block extension, or from a block tokenizer other than `text` and `lheading`, clears `lheadingBlocked`, because it ends the run of text. A single line break that `space` adds to the last token does not clear it." {
+                rewrite { tokens.push(token); } => { tokens.push(token); lheadingBlocked = false; } except in stmt { if (token = this.tokenizer.lheading(src)) }, in stmt { if (this.state.top && (token = this.tokenizer.paragraph(cutSrc))) }, in stmt { if (token = this.tokenizer.text(src)) }
+            }
+            step "A paragraph clears `lheadingBlocked` too, also when its text joins the paragraph before it." {
+                in stmt { if (this.state.top && (token = this.tokenizer.paragraph(cutSrc))) } {
+                    add { lheadingBlocked = false; } after { src = src.substring(token.raw.length); }
+                }
+            }
+            step "A `code` or `def` token that joins the text before it clears `lheadingBlocked` only when one of its later lines is blank or looks like an interrupting block. An example is a link definition with a label that contains the line `# bar`. The message says that multi-line GFM text gets this check too, but the code does not do that." {
+                rewrite { this.inlineQueue.at(-1)!.src = lastToken.text; } => {
+                    this.inlineQueue.at(-1)!.src = lastToken.text;
+                    if (lheadingBlocked && token.raw.includes('\n') && other.lheadingContInterrupt.test(token.raw)) {
+                        lheadingBlocked = false;
+                    }
+                } except in stmt { if (this.state.top && (token = this.tokenizer.paragraph(cutSrc))) }, in stmt { if (token = this.tokenizer.text(src)) }
+            }
+        }
+    }
+}
+
+step "`lheading` now reports where a GFM table made it reject a heading. The lines after the start of that table were not ruled out as a heading, so the lexer must scan them again." {
+    file "src/Tokenizer.ts" {
+        in fn lheading {
+            replace { if (tableColumns(header, this.rules)) return; } => {
+                if (tableColumns(header, this.rules)) {
+                    if (this.lexer) this.lexer.state.lheadingTableStop = src.length - start;
+                    return;
+                }
+            }
+        }
+    }
+    file "src/Lexer.ts" {
+        add { lheadingTableStop?: number; }
+    }
+}
+
+step "Three new rules in `other`, the shared table of regular expressions, classify a line for the skip. They come from the same parts as the setext heading rule. Custom tokenizers can also read them through `this.rules.other`." {
+    file "src/rules.ts" {
+        step "`lheadingStartBlocker` matches a line that cannot start a setext heading, because it begins with a list marker and a space, or with a code indent. `lheadingLineInterrupt` matches a line that is blank or looks like a block that ends the scan. `lheadingContInterrupt` finds such a line after a line break inside a token." {
+            add const lheadingStartBlockerCore after { const lheading = createLheading(headingInterrupt); }
+            add const lheadingInterruptCore after { const lheading = createLheading(headingInterrupt); }
+            add const lheadingContInterruptCore after { const lheading = createLheading(headingInterrupt); }
+        }
+        step "The old `other` object becomes the private `_other`, because the three rules need `createLheading`, which itself reads the list rule from that object. The exported `other` now comes after them and holds all the old entries and the three new ones." {
+            replace { export const other = { $..entries }; } => { const _other = { $..entries }; }
+            add { export const other = { ..._other, … }; } before { const _paragraph = … }
+        }
+        step "`createLheading`, which puts the block patterns into a heading rule, takes the rule template as its new first parameter `core`. The replacements and their order stay the same, but the comments that explained each one are gone." {
+            in const createLheading {
+                add { core: RegExp } before { headingInterruptRegex: RegExp }
+                replace { other.listInterruptsParagraph } => { _other.listInterruptsParagraph }
+                replace { edit(lheadingCore) } => { edit(core) }
+                wrap { edit(lheadingCore).replace('listInterrupt', listInterrupt)….getRegex() } => { { return …; } }
+                comment "a list interrupts only where" => ""
+                comment "a list can start a block with any number" => ""
+                comment "indented code can start a block" => ""
+                comment "fenced code blocks can interrupt" => ""
+                comment "blockquote can interrupt" => ""
+                comment "ATX heading can interrupt" => ""
+                comment "thematic break can interrupt" => ""
+                comment "block html of types (1) to (6) can interrupt" => ""
+            }
+        }
+        step "The two existing heading rules, normal and legacy, pass `lheadingCore` as the template, so their patterns do not change." {
+            replace { createLheading(headingInterrupt) } => { createLheading(lheadingCore, headingInterrupt) }
+            replace { createLheading(legacyHeadingInterrupt, /bull /) } => { createLheading(lheadingCore, legacyHeadingInterrupt, /bull /) }
+        }
+    }
+}
+
+step "The tests check that long list items give the right HTML and that the skip does not lose a heading." {
+    step "Ten inputs with about 25,000 lines in one list item must render to the exact HTML; the file itself sets no time limit. Two inputs hold only plain lines, lazy or indented. Five end with a heading, a quote, a thematic break, a fence, or a table before a `===` line. The last three alternate plain lines with `2. x`, `|---|---|`, or `|`." {
+        add file "test/specs/redos/quadratic_multiline_list_lheading.cjs"
+    }
+    step "With the default tokenizers, a setext heading is found after a link definition that joins the text, also when the definition holds a `#`, `>`, or `:---` line. It is also found after indented code with a blank line. An indented `|` line stays inside one heading. All these tests use GFM, where the default `code` never joins text, so none of them covers the new check for a joined `code` token." {
+        file "test/unit/Lexer.test.js" {
+            add { describe('setext heading scans inside list items', () => { … }); }
+        }
+    }
+    step "With a custom `list`, `space`, `code`, `def`, `html`, `text`, `heading`, or `table` tokenizer, a setext heading that contains or follows the affected lines still renders as `<h1>`. The `heading` case keeps the skip active, because that tokenizer is not in the list of checks. It returns a `text` token, and the push of that token clears `lheadingBlocked`." {
+        file "test/unit/marked.test.js" {
+            add { describe('custom tokenizers and setext headings', () => { … }); }
+        }
+    }
+}

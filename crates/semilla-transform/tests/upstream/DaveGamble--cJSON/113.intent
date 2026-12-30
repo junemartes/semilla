@@ -1,0 +1,67 @@
+step "`cJSON_Print` and `cJSON_PrintUnformatted` now print into one growing `printbuffer`, the internal output buffer of `cJSON_PrintBuffered`. Before, they allocated a string for each value and joined the strings of arrays and objects. The text stays the same, but `ensure`, which reserves space in the buffer, now limits it to `INT_MAX` bytes. A `cJSON_Raw` item with a NULL `valuestring` now causes a double free, where the old code returned NULL." {
+    file "cJSON.c" {
+        step "The new helper `print` gives `print_value` a buffer of 256 bytes and copies the text to a new block of the exact size. It frees the buffer and returns NULL when an allocation or `print_value` fails. `buffer->length` stays 0 instead of 256, so the first `ensure` always reallocates the buffer. Look twice at `fail`: for a raw item with a NULL `valuestring`, `print_value` already freed the buffer, and no test covers this case." {
+            add fn print
+        }
+        step "`min` limits the copy in `print` to the smaller of the buffer length and the text length with its end byte." {
+            add macro min
+        }
+        step "The two public functions call `print` with `true` for formatted text and `false` for compact text. The caller still owns the returned string." {
+            in fn cJSON_Print {
+                replace { print_value(item, 0, 1, 0) } => { print(item, true) }
+            }
+            in fn cJSON_PrintUnformatted {
+                replace { print_value(item, 0, 0, 0) } => { print(item, false) }
+            }
+        }
+    }
+}
+
+step "The internal print functions no longer work without a buffer. With a NULL `printbuffer`, they allocated their own result before, and now they return NULL. `cJSON_PrintBuffered` and `cJSON_PrintPreallocated` always pass a buffer, so their behavior stays the same." {
+    file "cJSON.c" {
+        step "`ensure` returns NULL when `p` is NULL, where it returned a new block of `needed` bytes before. The check of `p->buffer` moves up into the same condition. Look twice at a failed `realloc`, which `cJSON_Print` can now reach in the unchanged code below. `ensure` then returns NULL plus the offset, so after the first output the caller writes to an invalid address." {
+            in fn ensure {
+                move { if (p->buffer == NULL) { return NULL; } } to before { if (p == NULL) { … } } {
+                    replace { p->buffer == NULL } => { (p == NULL) || (p->buffer == NULL) }
+                }
+                remove { if (p == NULL) { … } }
+            }
+        }
+        step "`print_number` and `print_string_ptr` return NULL at the start when `p` is NULL. Before, they returned a new string from `ensure`." {
+            in fn print_number { add { if (p == NULL) { return NULL; } } }
+            in fn print_string_ptr { add { if (p == NULL) { return NULL; } } }
+        }
+        step "`print_value` returns NULL when `p` is NULL. The `switch` that prints into the buffer leaves the `if (p)` block and does not change. The second `switch`, which returned a new string for each type, goes away." {
+            in fn print_value {
+                add { if (p == NULL) { return NULL; } }
+                move { switch ((item->type) & 0xFF) { case cJSON_NULL: out = ensure(p, 5); … } } to before { return out; }
+                remove { if (p) { … } else { … } }
+            }
+        }
+        step "`print_array` returns NULL when `p` is NULL. The code that writes the elements into the buffer leaves the `if (p)` block and does not change. The branch that printed each element to its own string goes away with its variables. The loop still tests `fail`, but nothing sets it to `true` now." {
+            in fn print_array {
+                add { if (p == NULL) { return NULL; } }
+                move { i = p->offset; … out = (p->buffer) + i; } to after { if (!numentries) { … } }
+                remove { if (p) { … } else { … } }
+                remove { unsigned char **entries; }
+                remove { unsigned char *ret = NULL; }
+                remove { size_t tmplen = 0; }
+            }
+        }
+        step "`print_object` returns NULL when `p` is NULL. The code that writes the keys and values into the buffer leaves the `if (p)` block. It loses only an extra `;` after the check of `print_value`. The branch that collected the printed names and values in two arrays goes away with its variables." {
+            in fn print_object {
+                add { if (p == NULL) { return NULL; } }
+                move { i = p->offset; … out = (p->buffer) + i; } to after { if (!numentries) { … } } {
+                    remove { ; }
+                }
+                remove { if (p) { … } else { … } }
+                remove { unsigned char **entries = NULL; }
+                remove { unsigned char **names = NULL; }
+                remove { unsigned char *ret = NULL; }
+                remove { unsigned char *str = NULL; }
+                remove { cjbool fail = false; }
+                remove { size_t tmplen = 0; }
+            }
+        }
+    }
+}

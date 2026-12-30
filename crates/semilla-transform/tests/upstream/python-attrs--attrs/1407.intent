@@ -1,0 +1,357 @@
+step "Class creation now compiles the generated `__repr__`, `__eq__`, `__hash__`, and `__init__` or `__attrs_init__` of a class in one `compile` call. Before, each method had its own call. The methods now also share one globals dict and one generated file name. Look twice at the shared dict: names of the user's module can now shadow names that `__repr__`, `__eq__`, and `__hash__` use." {
+    file "src/attr/_make.py" {
+        step "`_eval_snippets` joins all registered scripts, merges their globals, compiles once, and then runs one hook for each script. The init globals contain a copy of the user's module and come last in the merge. A module-level `_compat`, `id`, or `hash` therefore replaces the name that a generated `__repr__` or `__hash__` expects. No test covers this case." {
+            add fn _eval_snippets in class _ClassBuilder
+            in fn build_class in class _ClassBuilder { add { self._eval_snippets() } }
+        }
+        step "`_script_snippets` holds one tuple of script, globals, and hook for each method that waits for `build_class`. The hook receives the class dict and the compiled functions." {
+            in class _ClassBuilder {
+                add { "_script_snippets" }
+                in fn __init__ {
+                    add { self._script_snippets: list[tuple[str, dict, Callable[[dict, dict], Any]]] = [] } after { if getstate_setstate: … }
+                }
+            }
+        }
+        step "`add_repr`, `add_eq`, `add_hash`, `add_init`, and `add_attrs_init` now register a script and a hook. They no longer put the compiled method into the class dict themselves. The hook sets the module, the qualified name, and the docstring, and then stores the method. The two init hooks also set `__annotations__`, which `_make_init` did before." {
+            in class _ClassBuilder {
+                in fn add_repr {
+                    replace { self._cls_dict["__repr__"] = self._add_method_dunders(_make_repr(self._attrs, ns, self._cls)) } => { script, globs = _make_repr_script(self._attrs, ns) }
+                    add fn _attach_repr
+                    add { self._script_snippets.append((script, globs, _attach_repr)) }
+                }
+                in fn add_hash {
+                    replace { self._cls_dict["__hash__"] = self._add_method_dunders(_make_hash($..args)) } => { script, globs = _make_hash_script($..args) }
+                    add fn attach_hash
+                    add { self._script_snippets.append((script, globs, attach_hash)) }
+                }
+                in fn add_init {
+                    replace { self._cls_dict["__init__"] = self._add_method_dunders(_make_init($..args)) } => { script, globs, annotations = _make_init_script($..args) }
+                    add fn _attach_init
+                    add { self._script_snippets.append((script, globs, _attach_init)) }
+                }
+                in fn add_attrs_init {
+                    replace { self._cls_dict["__attrs_init__"] = self._add_method_dunders(_make_init($..args)) } => { script, globs, annotations = _make_init_script($..args) }
+                    add fn _attach_attrs_init
+                    add { self._script_snippets.append((script, globs, _attach_attrs_init)) }
+                }
+                in fn add_eq {
+                    replace { cd["__eq__"] = self._add_method_dunders(_make_eq(self._cls, self._attrs)) } => { script, globs = _make_eq_script(self._attrs) }
+                    add fn _attach_eq before { cd["__ne__"] = … }
+                    add { self._script_snippets.append((script, globs, _attach_eq)) } before { cd["__ne__"] = … }
+                }
+            }
+        }
+        step "The four generators return the source text and the globals, and no longer a compiled function. Their new names end in `_script`. `_make_init_script` also returns the annotations. The generated source does not change, and the constant that `__hash__` mixes in still comes from the old `hash` file name." {
+            rename fn _make_hash => _make_hash_script
+            rename fn _make_eq => _make_eq_script
+            rename fn _make_repr => _make_repr_script
+            replace { def _make_init($..params): $..body } => { def _make_init_script($..params) -> tuple[str, dict, dict]: $..body }
+            in fn _make_hash {
+                replace { (cls, attrs, frozen, cache_hash) } => { (cls: type, attrs: list[Attribute], frozen: bool, cache_hash: bool) -> tuple[str, dict] }
+                replace {
+                    unique_filename = $name
+                    type_hash = hash(unique_filename)
+                } => {
+                    type_hash = hash($name)
+                }
+                replace { return _make_method("__hash__", script, unique_filename, globs) } => { return script, globs }
+            }
+            in fn _make_eq {
+                replace { (cls, attrs) } => { (attrs: list) -> tuple[str, dict] }
+                remove { unique_filename = _generate_unique_filename(cls, "eq") }
+                replace { return _make_method("__eq__", script, unique_filename, globs) } => { return script, globs }
+            }
+            in fn _make_repr {
+                replace { (attrs, ns, cls) } => { (attrs, ns) -> tuple[str, dict] }
+                doc fn _make_repr
+                remove { unique_filename = _generate_unique_filename(cls, "repr") }
+                replace { return _make_method("__repr__", $script, unique_filename, globs=globs) } => { return $script, globs }
+            }
+            in fn _make_init {
+                remove { unique_filename = _generate_unique_filename(cls, "init") }
+                remove { init = _make_method("__attrs_init__" if attrs_init else "__init__", script, unique_filename, globs) }
+                remove { init.__annotations__ = annotations }
+                replace { return init } => { return script, globs, annotations }
+            }
+        }
+        step "`_make_method` becomes `_linecache_and_compile` and returns every name that the script defines, not one method. It still stores the source in `linecache`, so a debugger can show the generated code. The `__getattr__` for cached properties of slotted classes uses it too, and still has its own compile call." {
+            rename fn _make_method => _linecache_and_compile
+            in fn _make_method {
+                replace { (name, script, filename, globs, locals=None) } => { (script: str, filename: str, globs: dict[str, Any] | None, locals: Mapping[str, object] | None = None) -> dict[str, Any] }
+                doc fn _make_method
+                replace { return locs[name] } => { return locs }
+            }
+            in fn _make_cached_property_getattr {
+                replace { return _make_method("__getattr__", $lines, unique_filename, glob, $locals) } => { return _linecache_and_compile($lines, unique_filename, glob, $locals)["__getattr__"] }
+            }
+        }
+    }
+}
+
+step "`_add_hash`, `_add_eq`, and `_add_repr` give methods to the classes of attrs itself, such as `Attribute` and `Factory`. They now compile the script directly, without an entry in `linecache`. A debugger can no longer show the source of these methods. The generated file name now contains the full method name, for example `__eq__` and not `eq`." {
+    file "src/attr/_make.py" {
+        in fn _add_hash {
+            replace { cls.__hash__ = _make_hash($..args) } => {
+                script, globs = _make_hash_script($..args)
+                _compile_and_eval(script, globs, filename=_generate_unique_filename(cls, "__hash__"))
+                cls.__hash__ = globs["__hash__"]
+            }
+        }
+        in fn _add_eq {
+            replace { cls.__eq__ = _make_eq(cls, attrs) } => {
+                script, globs = _make_eq_script(attrs)
+                _compile_and_eval(script, globs, filename=_generate_unique_filename(cls, "__eq__"))
+                cls.__eq__ = globs["__eq__"]
+            }
+        }
+        in fn _add_repr {
+            replace { cls.__repr__ = _make_repr(attrs, ns, cls) } => {
+                script, globs = _make_repr_script(attrs, ns)
+                _compile_and_eval(script, globs, filename=_generate_unique_filename(cls, "__repr__"))
+                cls.__repr__ = globs["__repr__"]
+            }
+        }
+    }
+}
+
+step "All classes now share one module-level `__ne__` function. Before, `_make_ne` created a new function for each class. The logic is the same. On a decorated class, `__ne__` no longer has the module, the qualified name, or the docstring of that class: it reports `attr._make` and `__ne__`." {
+    step "The inner function moves out of its factory `_make_ne`, and the factory goes away." {
+        file "src/attr/_make.py" {
+            move { def __ne__(self, other): … } to before { def _make_eq(cls, attrs): … }
+            remove fn _make_ne
+        }
+    }
+    step "The builder, `_add_eq`, and `cmp_using` assign the shared function. The builder no longer calls `_add_method_dunders` on it. That call would write the names of one class into the function that all classes share." {
+        file "src/attr/_make.py" {
+            in fn add_eq { replace { self._add_method_dunders(_make_ne()) } => { __ne__ } }
+            in fn _add_eq { replace { _make_ne() } => { __ne__ } }
+        }
+        file "src/attr/_cmp.py" {
+            replace { from ._make import _make_ne } => { from ._make import __ne__ }
+            replace { body["__ne__"] = _make_ne() } => { body["__ne__"] = __ne__ }
+        }
+    }
+}
+
+step "`str=True` now needs a `__repr__` that attrs generates in the same call. `add_str` checks the new flag `_repr_added`, because the generated `__repr__` is not in the class dict yet at that time. Look twice: a slotted class with its own `__repr__` and no generated one passed the old check. It now raises `ValueError`, and no test covers that." {
+    file "src/attr/_make.py" {
+        in class _ClassBuilder {
+            step "The flag starts as `False`, and only `add_repr` sets it." {
+                add { "_repr_added" }
+                in fn __init__ { add { self._repr_added = False } }
+                in fn add_repr { add { self._repr_added = True } }
+            }
+            step "The check reads the flag and no longer looks for `__repr__` in the class dict, which holds the user's own methods for slotted classes." {
+                in fn add_str {
+                    remove { repr = self._cls_dict.get("__repr__") }
+                    replace { repr is None } => { not self._repr_added }
+                }
+            }
+        }
+    }
+}
+
+step "The check that skips `add_setattr` for frozen classes moves to `attrs` and no longer covers a frozen base class. It now tests only the `frozen` argument, not the flag of the builder. Look twice at a subclass that inherits frozenness and has a field with an `on_setattr` hook, `init=False`, and no default. Its generated `__setattr__` now replaces the frozen one, so its fields can change; no test covers this." {
+    file "src/attr/_make.py" {
+        in fn add_setattr { remove { if self._frozen: … } }
+        in fn attrs { wrap { builder.add_setattr() } => { if not frozen: … } }
+    }
+}
+
+step "The builder now checks once, in its constructor, if the class has `__module__` and `__qualname__`. Before, each generated method went through three blocks that suppress `AttributeError`." {
+    file "src/attr/_make.py" {
+        in class _ClassBuilder {
+            step "`_add_method_dunders` becomes an attribute that holds one of two methods. The constructor selects the safe one only if a name is missing." {
+                add { "_add_method_dunders" }
+                in fn __init__ {
+                    add {
+                        if not hasattr(self._cls, "__module__") or not hasattr(self._cls, "__qualname__"):
+                            self._add_method_dunders = self._add_method_dunders_safe
+                        else:
+                            self._add_method_dunders = self._add_method_dunders_unsafe
+                    }
+                }
+            }
+            step "The old method stays as `_add_method_dunders_safe`. The new `_add_method_dunders_unsafe` writes the same three values and lets an `AttributeError` pass to the caller." {
+                add fn _add_method_dunders_unsafe
+                replace { def _add_method_dunders(self, method): $..b } => { def _add_method_dunders_safe(self, method: Callable) -> Callable: $..b }
+                in fn _add_method_dunders {
+                    replace { ("Method generated by attrs for class " f"{self._cls.__qualname__}.") } => { f"Method generated by attrs for class {self._cls.__qualname__}." }
+                }
+            }
+        }
+    }
+}
+
+step "The tuple class behind `attrs.fields()` is now built with `type()` and no longer from compiled source text. Access by index and by name gives the same values, but access by name now runs a Python function in place of `itemgetter`. The new class sets no `__slots__`, so each tuple has a `__dict__`. The docstring still shows `__slots__` and `itemgetter`." {
+    file "src/attr/_make.py" {
+        step "Each field name gets a property whose getter keeps its index in a default argument." {
+            in fn _make_attr_tuple_class {
+                replace { (cls_name, attr_names) } => { (cls_name: str, attr_names: list[str]) -> type }
+                replace { attr_class_template = [f"class {attr_class_name}(tuple):", "    __slots__ = ()"] } => { body = {} }
+                replace {
+                    if attr_names:
+                        for i, attr_name in enumerate(attr_names):
+                            attr_class_template.append(f"    {attr_name} = _attrs_property(_attrs_itemgetter({i}))")
+                    else:
+                        attr_class_template.append("    pass")
+                } => {
+                    for i, attr_name in enumerate(attr_names):
+
+                        def getter(self, i=i):
+                            return self[i]
+
+                        body[attr_name] = property(getter)
+                }
+                remove { globs = {"_attrs_itemgetter": itemgetter, "_attrs_property": property} }
+                remove { _compile_and_eval("\n".join(attr_class_template), globs) }
+                replace { return globs[attr_class_name] } => { return type(attr_class_name, (tuple,), body) }
+            }
+            remove { from operator import itemgetter }
+        }
+        step "`_Attributes`, the internal result of `_transform_attrs`, becomes a `NamedTuple` with the same three fields. Its constructor now takes three arguments, not one tuple." {
+            replace {
+                _Attributes = _make_attr_tuple_class(
+                    "_Attributes",
+                    [
+                        # all attributes to build dunder methods for
+                        "attrs",
+                        # attributes that have been inherited
+                        "base_attrs",
+                        # map inherited attributes to their originating classes
+                        "base_attrs_map",
+                    ],
+                )
+            } => {
+                class _Attributes(NamedTuple):
+                    attrs: type
+                    base_attrs: list[Attribute]
+                    base_attrs_map: dict[str, type]
+            }
+            in fn _transform_attrs {
+                replace { _Attributes(($a, $b, $c)) } => { _Attributes($a, $b, $c) }
+            }
+        }
+    }
+}
+
+step "The collection of fields does less work for each field. The resulting `Attribute` objects have the same values. Two details differ: a subclass of the internal `_CountingAttr` is no longer a field definition, and the default alias is written into the existing object." {
+    file "src/attr/_make.py" {
+        step "The class comparison `attr.__class__ is _CountingAttr` replaces `isinstance`. A plain value or a missing one goes to `attrib` as the default, because `NOTHING` is already the default of `attrib`." {
+            in fn _transform_attrs {
+                rewrite { isinstance(attr, _CountingAttr) } => { attr.__class__ is _CountingAttr }
+                replace { not isinstance(a, _CountingAttr) } => { a.__class__ is not _CountingAttr }
+                replace { attrib() if a is NOTHING else attrib(default=a) } => { attrib(a) }
+                replace { len(unannotated) > 0 } => { unannotated }
+            }
+        }
+        step "The default alias is set with `object.__setattr__` on the `Attribute` itself, and no longer on a copy from `evolve`. If a `field_transformer` keeps an object that it returned without an alias, it now sees the alias on it." {
+            in fn _transform_attrs {
+                replace { attrs = [a.evolve(alias=$alias) if not a.alias else a for a in attrs] } => {
+                    for a in attrs:
+                        if not a.alias:
+                            # Evolve is very slow, so we hold our nose and do it dirty.
+                            _OBJ_SETATTR.__get__(a)("alias", $alias)
+                }
+            }
+        }
+        step "`from_counting_attr` passes all 18 values to `Attribute` by position. Before, all of them went by name, most of them from a loop over `Attribute.__slots__`. Look twice: the order must match `Attribute.__init__`, and a new field of `Attribute` now needs an edit here." {
+            in fn _transform_attrs {
+                add { fca = Attribute.from_counting_attr } before { own_attrs = [Attribute.from_counting_attr(…) for …] }
+                replace { Attribute.from_counting_attr(name=attr_name, ca=ca, type=$type) } => { fca(attr_name, ca, $type) }
+            }
+            in fn from_counting_attr {
+                replace { (cls, name, ca, $..rest) } => { (cls, name: str, ca: _CountingAttr, $..rest) }
+                remove { inst_dict = … }
+                replace { cls(name=name, validator=ca._validator, default=ca._default, type=type, cmp=None, inherited=False, **inst_dict) } => {
+                    cls(name, ca._default, ca._validator, ca.repr, None, ca.hash, ca.init, False, ca.metadata, type, ca.converter, ca.kw_only, ca.eq, ca.eq_key, ca.order, ca.order_key, ca.on_setattr, ca.alias)
+                }
+            }
+        }
+    }
+}
+
+step "More internal functions of `_make.py` get type annotations, and the imports take single names. This part does not change behavior." {
+    file "src/attr/_make.py" {
+        step "The annotations state the types of the compile helper, the field collection, the builder argument, `_add_hash`, and the file name helper." {
+            in fn _compile_and_eval {
+                replace { (script, globs, locs=None, filename="") } => { (script: str, globs: dict[str, Any] | None, locs: Mapping[str, object] | None = None, filename: str = "") -> None }
+            }
+            in fn _collect_base_attrs { add { -> tuple[list[Attribute], dict[str, type]] } }
+            in fn _transform_attrs { add { -> _Attributes } }
+            in fn __init__ in class _ClassBuilder { replace { (self, cls, $..rest) } => { (self, cls: type, $..rest) } }
+            in fn _add_hash { replace { (cls, attrs) } => { (cls: type, attrs: list[Attribute]) } }
+            in fn _generate_unique_filename { replace { (cls, func_name) } => { (cls: type, func_name: str) -> str } }
+        }
+        step "`cached_property` and `TypeVar` are now imported by name. The loop variable in `_create_slots_class` becomes `cached_prop`, because the old name would hide the import. `Callable`, `Mapping`, and `Any` serve the new annotations, and `NamedTuple` is the base of `_Attributes`." {
+            remove { import functools }
+            remove { import typing }
+            add { from collections.abc import Callable, Mapping }
+            add { from functools import cached_property }
+            add { from typing import Any, NamedTuple, TypeVar }
+            in fn _create_slots_class {
+                in let cached_properties {
+                    rename local cached_property => cached_prop
+                    replace { functools.cached_property } => { cached_property }
+                }
+            }
+            in fn pipe { replace { typing.TypeVar("A") } => { TypeVar("A") } }
+        }
+    }
+}
+
+step "The tests follow the shared file name, the shared `__ne__`, and the new private functions. They no longer check the module, the qualified name, or the docstring of `__ne__` on a decorated class." {
+    step "`test_filenames` now expects `<attrs generated methods …>` for `__init__`, `__eq__`, and `__hash__`. Two equal classes still share one name, and a different class with the same name still gets `-1`." {
+        file "tests/test_dunders.py" {
+            in fn test_filenames {
+                text "generated init" => "generated methods"
+                text "generated eq" => "generated methods"
+                text "generated hash" => "generated methods"
+            }
+        }
+    }
+    step "The test helper `_add_init` compiles the script from `_make_init_script` itself and then sets `__annotations__`." {
+        file "tests/test_dunders.py" {
+            add { _compile_and_eval } after { _add_repr }
+            in use attr._make { replace { _make_init } => { _make_init_script } }
+            in fn _add_init {
+                replace { cls.__init__ = _make_init($..args) } => {
+                    script, globs, annots = _make_init_script($..args)
+                    _compile_and_eval(script, globs, filename="__init__")
+                    cls.__init__ = globs["__init__"]
+                    cls.__init__.__annotations__ = annots
+                }
+            }
+        }
+    }
+    step "`test_attaches_meta_dunders` and `test_docs` drop `__ne__` from their method lists. The three `cmp_using` tests expect an indent of 4 spaces, not 8, in the `__ne__` docstring before Python 3.13." {
+        file "tests/test_make.py" {
+            in class TestClassBuilder { remove { "__ne__" } }
+            in class TestDocs { remove { "__ne__" } }
+        }
+        file "tests/test_cmp.py" {
+            rewrite { f"{indent}return the result negated." } => { f"{'' if PY_3_13_PLUS else ' ' * 4}return the result negated." }
+        }
+    }
+    step "`test_handles_missing_meta_on_class` replaces the builtin `hasattr`, so that the constructor selects the safe method. It still proves that a method keeps its own module and qualified name when the class has none." {
+        file "tests/test_make.py" {
+            replace { def test_handles_missing_meta_on_class(self): $..body } => { def test_handles_missing_meta_on_class(self, monkeypatch: pytest.MonkeyPatch): $..body }
+            in fn test_handles_missing_meta_on_class {
+                add { orig_hasattr = __builtins__["hasattr"] }
+                add fn our_hasattr
+                add { monkeypatch.setitem(…) }
+                move { b._cls = {} } to before { rv = b._add_method_dunders(fake_meth) }
+                comment "no __module__" => "# No module and qualname"
+            }
+        }
+    }
+    step "The test for a class without fields builds the expected `_Attributes` from three arguments." {
+        file "tests/test_make.py" {
+            replace { _Attributes(($..fields)) } => { _Attributes($..fields) }
+        }
+    }
+}
+
+step "The changelog announces that class creation is 30% to 50% faster. The change contains no benchmark for this number." {
+    add file "changelog.d/1407.change.md"
+}

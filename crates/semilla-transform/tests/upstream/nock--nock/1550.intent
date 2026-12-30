@@ -1,0 +1,115 @@
+step "Sixteen tests of nock's mock HTTP client move from `tests/test_intercept.js` to the new `tests/test_request_overrider.js`. The file name refers to `RequestOverrider`, the function that turns a `ClientRequest` into the mock client. No library code changes. Look twice at the setup: `test_intercept.js` calls `cleanup_after_each`, which resets nock after each test, and the new file does not." {
+    step "The new file starts with a comment that states its scope: parity with the real `http.ClientRequest`, tested mostly with `http` directly. Without `cleanup_after_each`, an interceptor that a test leaves unused stays active for the later tests of this file. The new file also has no `teardown` test, which in `test_intercept.js` checks for leaked global variables." {
+        add file "tests/test_request_overrider.js"
+    }
+    step "The test of the response type now also calls `scope.done()`, which throws if an interceptor of the scope is still unused. The `instanceof` check on `http.IncomingMessage` becomes `t.type`. The callback becomes an arrow function." {
+        file "tests/test_intercept.js" {
+            move { test('response is an http.IncomingMessage instance', …) } to file "tests/test_request_overrider.js" before { test('write callback called', …) } {
+                replace { nock('http://example.test').get('/somepath').reply(200, responseText) } => { const scope = nock('http://example.test').get('/somepath').reply(200, responseText) }
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                replace { t.true(res instanceof http.IncomingMessage) } => {
+                    t.type(res, http.IncomingMessage)
+                    scope.done()
+                }
+            }
+        }
+    }
+    step "Four tests cover the order of the request callbacks. The `write` callback, the `end` callback with and without a body, and the `finish` event must each run before the response callback. The edits change only the style: arrow functions, and in some of the tests `t.true(x)` for `t.equal(x, true)` or `t.is` for `t.equal`." {
+        file "tests/test_intercept.js" {
+            move { test('write callback called', …) } to file "tests/test_request_overrider.js" before { test('end callback called', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+                replace { t.equal(res.statusCode, 200) } => { t.is(res.statusCode, 200) }
+            }
+            move { test('end callback called', …) } to file "tests/test_request_overrider.js" before { test('end callback called when end has callback, but no buffer', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+                replace { t.equal(callbackCalled, true) } => { t.true(callbackCalled) }
+            }
+            move { test('end callback called when end has callback, but no buffer', …) } to file "tests/test_request_overrider.js" before { test('finish event fired before end event', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+                replace { t.equal(callbackCalled, true) } => { t.true(callbackCalled) }
+                replace { t.equal(res.statusCode, 200) } => { t.is(res.statusCode, 200) }
+            }
+            move { test('finish event fired before end event', …) } to file "tests/test_request_overrider.js" before { test('pause response before data', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+                replace { t.equal(finishCalled, true) } => { t.true(finishCalled) }
+                replace { t.equal(res.statusCode, 200) } => { t.is(res.statusCode, 200) }
+            }
+        }
+    }
+    step "Two tests move with no edit. One proves that a response paused for 500 ms emits no data before `resume()`. The other proves that `http.request()` with no options throws nock's own error message. That error comes from `lib/intercept.js`, before `RequestOverrider` runs." {
+        file "tests/test_intercept.js" {
+            move { test('pause response before data', …) } to file "tests/test_request_overrider.js"
+            move { test('should throw expected error when creating request with missing options', …) } to file "tests/test_request_overrider.js" after { test('abort destroys socket', …) }
+        }
+    }
+    step "The test that `http.get` accepts a `URL` object now always runs. Before, it ran only when `url.URL` existed; `package.json` requires Node 8 or later, which has it. The check that `data` is a `Buffer` uses `t.type` and loses its own failure message. The other edits are style: arrow functions and `t.is`." {
+        file "tests/test_intercept.js" {
+            move { test('accept URL as request target', …) } to file "tests/test_request_overrider.js" after { test('pause response before data', …) } {
+                replace { new url.URL('http://example.test') } => { new URL('http://example.test') }
+                rewrite { function($p) { $..b } } => { $p => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+                replace { t.equal(res.statusCode, 200) } => { t.is(res.statusCode, 200) }
+                replace { t.ok(data instanceof Buffer, 'data should be buffer') } => { t.type(data, Buffer) }
+            }
+            remove { if (url.URL) { … } }
+        }
+    }
+    step "Two tests check properties that a client can read: `req.path` holds the requested path, and `res.req` is set on the response. Only the function style changes." {
+        file "tests/test_intercept.js" {
+            move { test('request has path', …) } to file "tests/test_request_overrider.js" after { test('accept URL as request target', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+            }
+            move { test('has a req property on the response', …) } to file "tests/test_request_overrider.js" after { test('request has path', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+            }
+        }
+    }
+    step "The test that `needle` receives a full 1 MiB reply moves with its assertions unchanged. A new TODO asks for a rewrite that tests the root cause of the original bug without `needle`. The callback becomes an arrow function." {
+        file "tests/test_intercept.js" {
+            move { test('resume() is automatically invoked when the response is drained', …) } to file "tests/test_request_overrider.js" after { test('has a req property on the response', …) } {
+                replace { function($..p) { $..b } } => { ($..p) => { $..b } }
+                comment "https://github.com/nock/nock/issues/146" => "// https://github.com/nock/nock/issues/146\n// TODO: This looks like an integration-related regression test, and should\n// be rewritten to test the root cause of the original bug, without use of the\n// needle library."
+            }
+        }
+    }
+    step "Five tests cover `setNoDelay` and the mock socket. The request must accept `setNoDelay` and hand a socket to its `socket` listener. That socket must emit `connect` and `secureConnect`, accept `setKeepAlive`, and be destroyed by `req.abort()`. The checks stay equivalent and callbacks become arrow functions, except one listener that reads `this`, as a new comment says." {
+        file "tests/test_intercept.js" {
+            move { test('.setNoDelay', …) } to file "tests/test_request_overrider.js" after { test('resume() is automatically invoked when the response is drained', …) } {
+                rewrite { function(res) { $..b } } => { res => { $..b } }
+                replace { t.equal(res.statusCode, 200) } => { t.is(res.statusCode, 200) }
+                replace { t.end.bind(t) } => { () => t.end() }
+            }
+            move { test('request emits socket', …) } to file "tests/test_request_overrider.js" after { test('.setNoDelay', …) } {
+                add comment "// Using `this`, so can't use arrow function." before { req.once('socket', …) }
+            }
+            move { test('socket emits connect and secureConnect', …) } to file "tests/test_request_overrider.js" after { test('request emits socket', …) } {
+                rewrite { function($p) { $..b } } => { $p => { $..b } }
+                rewrite { function() { $..b } } => { () => { $..b } }
+            }
+            move { test('socket setKeepAlive', …) } to file "tests/test_request_overrider.js" after { test('socket emits connect and secureConnect', …) } {
+                rewrite { function(socket) { $..b } } => { socket => { $..b } }
+            }
+            move { test('abort destroys socket', …) } to file "tests/test_request_overrider.js" after { test('socket setKeepAlive', …) } {
+                rewrite { function(socket) { $..b } } => { socket => { $..b } }
+                replace {
+                    function() {
+                        // ignore
+                    }
+                } => { () => {} }
+                add comment "// Ignore errors." before { req.once('error', …) }
+                replace { t.ok(socket.destroyed) } => { t.true(socket.destroyed) }
+            }
+        }
+    }
+    step "Only the moved tests used `url` and `needle`, so `test_intercept.js` no longer imports them. The `needle` import moves with its test. The new file imports only `URL` from `url`." {
+        file "tests/test_intercept.js" {
+            remove { const url = require('url') }
+            move { const needle = require('needle') } to file "tests/test_request_overrider.js"
+        }
+    }
+}

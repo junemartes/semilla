@@ -1,0 +1,408 @@
+step "A caller can now set a `ContentDecoder`, the internal callback that receives the body of an HTTP message, until the first body event. Before, a decoder set after the head handler returned had no effect, for example on a paused request. A later call now throws `IllegalStateException`. Look twice at replacement: a decoder that is replaced in the head handler no longer gets `handleClose`." {
+    step "`contentStarted` replaces `inHead` and the second field `initializedDecoder`. One field now holds the decoder, and `contentStarted` says whether it can still change." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            rewrite { private ContentDecoder initializedDecoder; } => { }
+            rewrite { boolean inHead; } => { private boolean contentStarted; }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            remove { private ContentDecoder initializedDecoder; }
+            replace { private boolean inHead; } => { private boolean contentStarted; }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            replace { private ContentDecoder initializedDecoder; } => { private ContentDecoder contentDecoder; }
+            add { private boolean contentStarted; }
+            remove { boolean inHead; }
+        }
+    }
+    step "`contentDecoder` throws when the content has started. Otherwise it calls `init` at once, in the thread of the caller, and then stores the decoder. Before, a decoder set ahead of the head got `init` only when the head arrived. The HTTP/1 server ignored each call outside the request handler." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            rewrite {
+                if (inHead) {
+                    ContentDecoder prev = initializedDecoder;
+                    if (prev != null) {
+                        initializedDecoder = null;
+                        prev.handleClose(false);
+                    }
+                    if (decoder != null) {
+                        $init:stmt
+                        initializedDecoder = decoder;
+                    }
+                    contentDecoder = null;
+                } else {
+                    $set:stmt
+                }
+            } => {
+                if (contentStarted) {
+                    throw new IllegalStateException("Content has already started");
+                }
+                if (decoder != null) {
+                    $init
+                }
+                $set
+            }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            replace {
+                if (inHead) {
+                    ContentDecoder prev = initializedDecoder;
+                    if (prev != null) {
+                        initializedDecoder = null;
+                        prev.handleClose(false);
+                    }
+                    if (decoder != null) {
+                        $init:stmt
+                        initializedDecoder = decoder;
+                    }
+                }
+            } => {
+                if (contentStarted) {
+                    throw new IllegalStateException("Content has already started");
+                }
+                if (decoder != null) {
+                    $init
+                }
+                contentDecoder = decoder;
+            }
+        }
+    }
+    step "`currentDecoder` returns the decoder for a body event. Its first call ends the time in which a caller can set one. With no decoder set, it installs `ContentDecoder.NULL`, which discards the content." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            add fn currentDecoder
+        }
+        file "vertx-core/src/main/java/io/vertx/core/internal/http/ContentDecoder.java" {
+            add { ContentDecoder NULL = …; }
+        }
+    }
+    step "The chunk, end, and close events take the decoder from `currentDecoder`, so each of them starts the content. A decoder set on a stream that closes before its head now gets `handleClose`. Before, it got no call." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            rewrite { ContentDecoder decoder = initializedDecoder; if (decoder != null) { context.dispatch($data, decoder); } } => { context.dispatch($data, currentDecoder()); }
+            rewrite { ContentDecoder decoder = initializedDecoder; if (decoder != null) { $..events } } => { ContentDecoder decoder = currentDecoder(); $..events } except in fn handleData, in fn onData
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            replace {
+                ContentDecoder decoder = initializedDecoder;
+                if (decoder != null && !decoderClosed) { decoderClosed = true; $..close }
+            } => {
+                if (!decoderClosed) { decoderClosed = true; ContentDecoder decoder = currentDecoder(); $..close }
+            }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java" {
+            replace { ContentDecoder decoder = initializedDecoder; if (decoder != null) { decoder.handleEnd(); } } => { currentDecoder().handleEnd(); }
+            replace { Handler<ByteBuf> decoder = initializedDecoder; if (decoder != null) { decoder.handle(chunk); } } => { currentDecoder().handle(chunk); }
+            replace { ContentDecoder decoder = stream.initializedDecoder; if (decoder != null) { $..close } } => { ContentDecoder decoder = stream.currentDecoder(); $..close }
+        }
+    }
+    step "The head event no longer initializes a stored decoder and no longer sets `inHead` around the handler. It only calls the handler. Look twice at `Http2UpgradeClientConnection`, which is unchanged. After an upgrade it sets the same decoder on a second stream, so the decoder now gets `init` twice." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            rewrite {
+                ContentDecoder decoder = contentDecoder;
+                if (decoder != null) {
+                    decoder.init(this);
+                    initializedDecoder = decoder;
+                    contentDecoder = null;
+                }
+                inHead = true;
+                try { $..head } finally { inHead = false; }
+            } => { $..head }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            remove { ContentDecoder decoder = contentDecoder; }
+            remove { if (decoder != null) { decoder.init(this); contentDecoder = null; initializedDecoder = decoder; } }
+            replace { inHead = true; try { $..head } finally { inHead = false; } } => { $..head }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerConnection.java" {
+            replace { req.inHead = true; try { $..head } finally { req.inHead = false; } } => { $..head }
+            replace { next_.inHead = true; try { $..head } finally { next_.inHead = false; } } => { $..head }
+        }
+    }
+    step "The handler of an HTTP/2 push response no longer sets itself as the decoder of the push stream. Each of its decoder methods threw `UnsupportedOperationException`. The new `contentDecoder` calls `init` at once, so the old call would now throw. The push stream now uses `ContentDecoder.NULL`." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/HttpServerResponseImpl.java" {
+            remove { import io.vertx.core.internal.http.ContentDecoder; }
+            remove { import io.vertx.core.internal.http.FlowController; }
+            replace { private static class PushStreamHandler implements ContentDecoder { $..members } } => { private static class PushStreamHandler { $..members } }
+            remove { stream.contentDecoder(this); }
+            in class PushStreamHandler {
+                remove { @Override public void init(FlowController flowController) { … } } unlike fn init: "the removed method threw an exception; the new one belongs to `ContentDecoder.NULL` and does nothing"
+                remove fn handle unlike fn handle: "the removed method threw an exception; the new one belongs to `ContentDecoder.NULL` and does nothing"
+                remove fn handleEnd unlike fn handleEnd: "the removed method threw an exception; the new one belongs to `ContentDecoder.NULL` and does nothing"
+                remove fn handleClose
+            }
+        }
+    }
+    step "The documentation now names the `IllegalStateException` for a call after the start of the content." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/HttpStream.java" {
+            doc fn contentDecoder
+        }
+        file "vertx-core/src/main/java/io/vertx/core/internal/http/HttpServerRequestInternal.java" {
+            doc fn contentDecoder
+        }
+    }
+}
+
+step "An exception from `handle` or `handleEnd` of a decoder now goes to the exception handler of its stream or request. The decoder is then closed with that exception and gets no more content. Before, it stayed active after an exception in `handle`. Look twice: on client, HTTP/2, and HTTP/3 streams with no exception handler, the exception is lost without a report." {
+    step "The new wrapper `SafeContentDecoder` catches the first exception of `handle` or `handleEnd`. To let a paused stream drain, it resumes the flow, then reports the exception and calls `handleClose` with it. Later events, also the normal close, do not reach the decoder. An exception from `handleClose` goes to the context, and one from `init` goes to the caller." {
+        add file "vertx-core/src/main/java/io/vertx/core/http/impl/SafeContentDecoder.java" unlike { decoder . handle ( chunk ) }: "the wrapper is new; the HTTP/1 client still calls its decoder at the old place"
+    }
+    step "Each stream type wraps the decoder before `init`. When `init` throws, the caller gets the exception and the stream keeps its earlier decoder. The client, HTTP/2, and HTTP/3 streams report later failures to `handleException`. On the HTTP/1 client, an exception from the exception handler itself prevents the call of `handleClose`." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            add { import io.vertx.core.http.impl.SafeContentDecoder; }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java" {
+            in fn contentDecoder { add { decoder = new SafeContentDecoder(decoder, context, this::handleException); } before { decoder.init(this); } }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            in fn contentDecoder { add { decoder = new SafeContentDecoder(decoder, context, this::handleException); } before { decoder.init(this); } }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            in fn contentDecoder { add { decoder = new SafeContentDecoder(decoder, context, this::handleException); } before { decoder.init(this); } }
+        }
+    }
+    step "The HTTP/1 server reports the failure to `onException`, which also notifies an unfinished response and reports a request reset to the metrics. For a failure in `handleEnd` the request is already ended, so the exception handler of a plain request is not called." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            in fn contentDecoder {
+                add { decoder = new SafeContentDecoder(decoder, context, this::onException); } before { decoder.init(this); }
+            }
+        }
+    }
+    step "The documentation of `init` says that it runs when the decoder is set. It also says that a failure there is a programming error, which the caller receives." {
+        file "vertx-core/src/main/java/io/vertx/core/internal/http/ContentDecoder.java" {
+            text "passing the {@code flowController}.\n" => "passing the {@code flowController}, this method is called when the decoder is set on the stream.\n *\n * <p>This method is not expected to fail: checking that the decoder can decode the content of a stream belongs to\n * the creation of the decoder. A failure is a programming error, it is thrown to the caller setting the decoder\n * and the decoder is not set.\n"
+        }
+    }
+}
+
+step "`ContentDecoder.handleClose` now takes a `Throwable cause` in place of `boolean abrupt`. The cause is `null` when the stream closed after its end was received. Otherwise it says why the stream closed. Each implementer of this internal interface must change its signature." {
+    step "The interface and three existing implementers in the main code take the new parameter. The two request and response classes still do nothing on close." {
+        file "vertx-core/src/main/java/io/vertx/core/internal/http/ContentDecoder.java" {
+            replace { boolean abrupt } => { Throwable cause }
+            text "abrupt whether the stream closed without receiving the end, e.g. a reset or a connection close, in which case\n *               nothing" => "cause {@code null} when the stream closed after receiving the end, otherwise the cause of the abrupt close,\n *              e.g. a reset or a connection close, in which case nothing"
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/HttpClientRequestBase.java", "vertx-core/src/main/java/io/vertx/core/http/impl/HttpClientResponseImpl.java", "vertx-core/src/main/java/io/vertx/core/http/impl/HttpServerRequestImpl.java" {
+            rewrite { boolean abrupt } => { Throwable cause }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/HttpClientRequestBase.java" {
+            replace { response.handleClose(abrupt); } => { response.handleClose(cause); }
+        }
+    }
+    step "HTTP/2 gives the most exact cause. It is a `StreamResetException` with the code after a reset, else the recorded failure of the stream, else `STREAM_CLOSED_EXCEPTION`. After an abrupt close, `ContentDecoder.NULL` takes the place of the decoder and discards late chunks." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/DefaultHttp2Stream.java" {
+            replace {
+                boolean abrupt = trailers == null;
+                if (abrupt) {
+                    initializedDecoder = null;
+                }
+                decoder.handleClose(abrupt);
+            } => {
+                Throwable cause;
+                if (trailers == null) {
+                    if (reset != -1L) {
+                        cause = new StreamResetException(reset);
+                    } else if (failure != null) {
+                        cause = failure;
+                    } else {
+                        cause = HttpUtils.STREAM_CLOSED_EXCEPTION;
+                    }
+                    contentDecoder = ContentDecoder.NULL;
+                } else {
+                    cause = null;
+                }
+                decoder.handleClose(cause);
+            }
+        }
+    }
+    step "HTTP/1 and HTTP/3 always give `CONNECTION_CLOSED_EXCEPTION` for an abrupt close. A decoder there cannot tell a stream reset from a closed connection, although the new documentation gives a reset as an example of a cause. Late chunks go to `ContentDecoder.NULL` here too." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java" {
+            replace {
+                boolean abrupt = trailers == null;
+                if (abrupt) {
+                    stream.initializedDecoder = null;
+                }
+                decoder.handleClose(abrupt);
+            } => {
+                Throwable cause = trailers == null ? HttpUtils.CONNECTION_CLOSED_EXCEPTION : null;
+                if (cause != null) {
+                    stream.contentDecoder = ContentDecoder.NULL;
+                }
+                decoder.handleClose(cause);
+            }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ServerRequest.java" {
+            replace { decoder.handleClose(false); } => { decoder.handleClose(null); }
+            replace {
+                boolean abrupt = !trailersReceived;
+                if (abrupt) {
+                    initializedDecoder = null;
+                }
+                decoder.handleClose(abrupt);
+            } => {
+                Throwable cause = trailersReceived ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
+                if (cause != null) {
+                    contentDecoder = ContentDecoder.NULL;
+                }
+                decoder.handleClose(cause);
+            }
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http3/Http3Stream.java" {
+            replace {
+                boolean abrupt = !inputShutdown;
+                if (abrupt) {
+                    initializedDecoder = null;
+                }
+                decoder.handleClose(abrupt);
+            } => {
+                Throwable cause = inputShutdown ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
+                if (cause != null) {
+                    contentDecoder = ContentDecoder.NULL;
+                }
+                decoder.handleClose(cause);
+            }
+        }
+    }
+}
+
+step "The multiplex implementation of HTTP/2, which gives each stream its own Netty channel, now turns reads on again when a stream closes. The connection turns reads off when a paused consumer does not take the received data. The message states the aim: a paused stream must close when it is closed." {
+    step "Netty reports a closed stream to `Http2MultiplexHandler.onStreamClosed`, which now calls the connection for servers and clients. The connection sets auto-read on the channel of that stream, if it is still registered." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexConnection.java" {
+            add fn onStreamClosed
+        }
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexHandler.java" {
+            replace {
+                if (connection instanceof Http2MultiplexClientConnection) {
+                    Http2MultiplexClientConnection clientConnection = (Http2MultiplexClientConnection) connection;
+                    clientConnection.refresh();
+                }
+            } => { connection.onStreamClosed(stream.id()); }
+        }
+    }
+    step "The client connection still restarts its keep-alive expiration at each closed stream. It does so in an override of `onStreamClosed`, so `refresh` becomes private." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexClientConnection.java" {
+            add fn onStreamClosed            add { private } before { void refresh() { … } }
+        }
+    }
+    step "The old `onStreamClose` is now `onStreamInactive`. It still runs when the stream channel becomes inactive, and it still removes the channel and closes the stream." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexConnection.java", "vertx-core/src/main/java/io/vertx/core/http/impl/http2/multiplex/Http2MultiplexHandler.java" {
+            rename onStreamClose => onStreamInactive
+        }
+    }
+}
+
+step "The tests cover the late set, the close cause, and decoder failures on HTTP/1, HTTP/2, and HTTP/3. The failure tests run only with the multiplex implementation of HTTP/2. No test checks the reset code in the cause, the missing close of a replaced decoder, or a failure with no exception handler." {
+    step "`ContentDecoderTest` sets the decoder 100 ms after the pause of a request, on an event loop and on a worker. The decoder must get the full body. In each scenario, a set from inside `handle` must throw `IllegalStateException`." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/decoder/ContentDecoderTest.java" {
+            add { import io.netty.buffer.ByteBufUtil; }
+            add { import java.util.concurrent.atomic.AtomicReference; }
+            copy fn testContentDecoderLifecycleInvariantEventLoop to testContentDecoderSetOnPausedRequestEventLoop {
+                replace { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail) } => { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail, true) }
+            }
+            copy fn testContentDecoderLifecycleInvariantWorker to testContentDecoderSetOnPausedRequestWorker {
+                replace { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail) } => { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail, true) }
+            }
+            rewrite { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail) } => { testContentDecoderLifecycleInvariant($model, checkpoint1, checkpoint2, $fail, false) }
+            in fn testContentDecoderLifecycleInvariant {
+                add { boolean paused }
+                add { Buffer received = Buffer.buffer(); }
+                add { AtomicReference<Throwable> setAfterStart = new AtomicReference<>(); }
+                replace {
+                    ((HttpServerRequestInternal)req).contentDecoder($decoder);
+                    assertEquals(List.of("init"), events);
+                } => {
+                    ContentDecoder decoder = $decoder;
+                    if (paused) {
+                        req.pause();
+                        vertx.setTimer(100, id -> {
+                            ((HttpServerRequestInternal)req).contentDecoder(decoder);
+                            assertEquals(List.of("init"), events);
+                            req.resume();
+                        });
+                    } else {
+                        ((HttpServerRequestInternal)req).contentDecoder(decoder);
+                        assertEquals(List.of("init"), events);
+                    }
+                }
+                add { try { ((HttpServerRequestInternal)req).contentDecoder(ContentDecoder.NULL); } catch (Throwable t) { … } } after { events.add("handle"); }
+                add { received.appendBytes(ByteBufUtil.getBytes(chunk)); }
+                add { assertTrue(setAfterStart.get() instanceof IllegalStateException); }
+                add { if (!fail) { assertEquals(expected, received); } }
+            }
+        }
+    }
+    step "The existing close checks now read an abrupt close from a cause that is not `null`." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/decoder/ContentDecoderTest.java", "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpClientStreamTest.java" {
+            rewrite { boolean abrupt } => { Throwable cause }
+            rewrite { abrupt ? "handleClose(abrupt)" : "handleClose" } => { cause != null ? "handleClose(abrupt)" : "handleClose" }
+        }
+        file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpServerStreamTest.java" {
+            replace { assertTrue(abrupt); } => { assertNotNull(cause); }
+            replace { assertFalse(abrupt); } => { assertNull(cause); }
+        }
+    }
+    step "A decoder pauses in `handle` while the client sends 1 MiB, then the server closes the connection. `handleClose` must still run, with an `HttpClosedException`. The HTTP/2 run uses the multiplex implementation, so it covers the auto-read change." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpServerStreamTest.java" {
+            add fn testContentDecoderClosedByServerConnectionCloseWhilePaused        }
+    }
+    step "The test decoder `ContentDecoderBase` records each event and then calls an overridable `…Impl` method. The existing tests override those methods. It is now visible in the package, so the client tests use it too." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpServerStreamTest.java" {
+            replace { private static class ContentDecoderBase implements ContentDecoder { $..members } } => { abstract static class ContentDecoderBase implements ContentDecoder { $..members } }
+            in class ContentDecoderBase {
+                add { final List<String> events = Collections.synchronizedList(new ArrayList<>()); } before { protected FlowController flowController; }
+                replace { public void init(FlowController flowController) { $..b } } => { public final void init(FlowController flowController) { $..b initImpl(flowController); } }
+                replace { public void handle(ByteBuf chunk) { } } => {
+                    public final void handle(ByteBuf chunk) {
+                        synchronized (events) {
+                            if (events.isEmpty() || !events.get(events.size() - 1).equals("handle")) {
+                                events.add("handle");
+                            }
+                        }
+                        handleImpl(chunk);
+                    }
+                }
+                replace { public void handleEnd() { } } => { public final void handleEnd() { events.add("handleEnd"); handleEndImpl(); } }
+                replace { public void handleClose(boolean abrupt) { } } => {
+                    public final void handleClose(Throwable cause) {
+                        events.add(cause == null ? "handleClose" : cause == FAILURE ? "handleClose(failure)" : "handleClose(" + cause + ")");
+                        handleCloseImpl(cause);
+                    }
+                }
+                add fn initImpl
+                add fn handleImpl
+                add fn handleEndImpl
+                add fn handleCloseImpl
+            }
+            rewrite { public void handle(ByteBuf chunk) { $..b } } => { protected void handleImpl(ByteBuf chunk) { $..b } } except in class ContentDecoderBase
+            rewrite { public void handleEnd() { $..b } } => { protected void handleEndImpl() { $..b } } except in class ContentDecoderBase
+            rewrite { public void handleClose(boolean abrupt) { $..b } } => { protected void handleCloseImpl(Throwable cause) { $..b } } except in class ContentDecoderBase
+        }
+    }
+    step "In the server tests, a failure in `handle` or `handleEnd` gives the stream exception, then `handleClose` with the failure, then the stream close. This also holds when the decoder paused before it threw. A failure in `handleClose` goes to the context, in any order with the stream close. A failure in `init` goes only to the caller." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpServerStreamTest.java" {
+            add { import java.util.ArrayList; }
+            add { import java.util.Collections; }
+            add { import java.util.HashSet; }
+            add { import java.util.List; }
+            add { import java.util.concurrent.atomic.AtomicReference; }
+            add { import java.util.function.Supplier; }
+            add { static final RuntimeException FAILURE = …; }
+            add fn testContentDecoderHandleFailure
+            add fn testContentDecoderHandleFailureWhilePaused
+            add fn testContentDecoderHandleEndFailure
+            add fn testContentDecoderHandleCloseFailure
+            add fn testContentDecoderInitFailure
+            add { private void testContentDecoderFailure(Checkpoint checkpoint, Supplier<ContentDecoderBase> decoder, List<String> expected, boolean ordered) throws Exception { … } }
+            add { private void testContentDecoderFailure(Checkpoint checkpoint, Supplier<ContentDecoderBase> decoder, List<String> expected, boolean ordered, String lastChunk) throws Exception { … } }
+        }
+    }
+    step "The client failure tests expect the same event lists for a response body." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/stream/HttpClientStreamTest.java" {
+            add { import io.vertx.test.core.TestUtils; }
+            add { import java.util.HashSet; }
+            add { import java.util.function.Supplier; }
+            add fn testContentDecoderHandleFailure
+            add fn testContentDecoderHandleFailureWhilePaused
+            add fn testContentDecoderHandleEndFailure
+            add fn testContentDecoderHandleCloseFailure
+            add fn testContentDecoderInitFailure
+            add { private void testContentDecoderFailure(Checkpoint checkpoint, Supplier<HttpServerStreamTest.ContentDecoderBase> decoder, List<String> expected, boolean ordered) throws Exception { … } }
+            add { private void testContentDecoderFailure(Checkpoint checkpoint, Supplier<HttpServerStreamTest.ContentDecoderBase> decoder, List<String> expected, boolean ordered, String lastChunk) throws Exception { … } }
+        }
+    }
+}
