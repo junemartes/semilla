@@ -1023,6 +1023,7 @@ dependencies = [
  "semilla-host",
  "semilla-normal",
  "semilla-repo",
+ "semilla-report",
  "semilla-syntax",
  "semilla-tools",
  "semilla-transform",
@@ -1112,6 +1113,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "semilla-report"
+version = "0.1.0"
+dependencies = [
+ "semilla-core",
+ "semilla-syntax",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "semilla-s1"
 version = "0.1.0"
 dependencies = [
@@ -1188,6 +1199,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "semilla-core",
+ "semilla-report",
  "semilla-syntax",
  "serde",
  "serde_json",

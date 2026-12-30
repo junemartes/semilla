@@ -76,7 +76,7 @@ impl Probe {
     /// Makes sure that the build of the workspace has a driver: `find_driver` finds a driver in
     /// `target/debug` of the workspace.
     fn ensure_driver() {
-        if semilla_normal::cargo::find_driver().is_ok() {
+        if semilla_host::cargo::find_driver().is_ok() {
             return;
         }
         let status = Command::new("cargo")

@@ -20,29 +20,6 @@ impl<'a> Trees<'a> {
         }
     }
 
-    /// Writes the hunks of the line diff command and the trees of the diff into the report.
-    pub(super) fn report_diff(&self, report: &mut StepReport, diffs: &BTreeMap<String, FileDiff>, own: bool) {
-        let input = self.input;
-        // Design 55.8: the hunks of the line diff command are a part of the report. A tag place
-        // selects these hunks.
-        report.own_diff = own;
-        if !input.step.tree_before.is_empty() && !input.step.tree_after.is_empty() {
-            report.diff_trees = vec![input.step.tree_before.clone(), input.step.tree_after.clone()];
-        }
-        report.hunks = diffs
-            .iter()
-            .flat_map(|(file, diff)| {
-                diff.git.iter().map(move |hunk| semilla_core::report::DiffHunk {
-                    file: file.clone(),
-                    old_start: hunk.old.0,
-                    old_count: hunk.old.1,
-                    new_start: hunk.new.0,
-                    new_count: hunk.new.1,
-                })
-            })
-            .collect();
-    }
-
     /// The smallest item of a side that has the line, without a `use` item and a module.
     pub(super) fn innermost(&self, side: usize, file: &str, line: usize) -> Option<&'a Item> {
         let items = self.indexes[side].by_file.get(file)?;

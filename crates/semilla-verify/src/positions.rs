@@ -5,11 +5,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::{Category, Position, StepReport};
+use semilla_report::linediff::{GitHunk, StepLines, matches};
 use semilla_syntax::cover::{self, LineToken, Shape, TokenClass};
 use semilla_syntax::tree::Pos;
 use semilla_syntax::{Item, ItemKind, Renames, Workspace};
 
-use crate::linediff::{self, GitHunk, Texts};
 use crate::{StepInput, StepOutcome};
 
 mod facts;
@@ -24,99 +24,6 @@ const DELIMITERS: [&str; 8] = ["{", "}", "(", ")", "[", "]", ",", ";"];
 
 const OLD: usize = 0;
 const NEW: usize = 1;
-
-/// The limit of the edit distance of one diff. A diff above the limit has no equal line (or
-/// token) between its equal start and its equal end: each line there is a changed line.
-const DISTANCE_LIMIT: usize = 2000;
-
-/// The pairs of equal elements of two lists, in order (the diff of Myers). `eq(i, j)` compares
-/// element `i` of the first list with element `j` of the second list.
-pub(crate) fn matches(n: usize, m: usize, eq: &impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
-    let mut start = 0;
-    while start < n && start < m && eq(start, start) {
-        start += 1;
-    }
-    let mut end = 0;
-    while end < n - start && end < m - start && eq(n - 1 - end, m - 1 - end) {
-        end += 1;
-    }
-    let mut out: Vec<(usize, usize)> = (0..start).map(|index| (index, index)).collect();
-    out.extend(
-        middle(n - start - end, m - start - end, &|i, j| eq(start + i, start + j))
-            .into_iter()
-            .map(|(i, j)| (start + i, start + j)),
-    );
-    out.extend((0..end).map(|index| (n - end + index, m - end + index)));
-    out
-}
-
-// The names follow the paper of Myers (1986): `n`, `m`, `k`, and the points `x`, `y`. The
-// casts follow the paper too: a position below 0 compares as a large unsigned value, so it is
-// outside the lists.
-#[allow(clippy::many_single_char_names, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
-fn middle(n: usize, m: usize, eq: &impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
-    if n == 0 || m == 0 {
-        return Vec::new();
-    }
-    let max = (n + m).min(DISTANCE_LIMIT) as isize;
-    let offset = max + 1;
-    // For each diagonal `k` (x - y): the last x of the path with the current distance.
-    let mut ends = vec![0isize; 2 * offset as usize + 1];
-    let mut trace: Vec<Vec<isize>> = Vec::new();
-    for distance in 0..=max {
-        // The row before this distance: the diagonals from -(distance + 1) to distance + 1.
-        trace.push(ends[(offset - distance - 1) as usize..=(offset + distance + 1) as usize].to_vec());
-        let mut k = -distance;
-        while k <= distance {
-            let get = |k: isize| ends[(offset + k) as usize];
-            let mut x = if down(get, k, distance) { get(k + 1) } else { get(k - 1) + 1 };
-            let mut y = x - k;
-            while (x as usize) < n && (y as usize) < m && eq(x as usize, y as usize) {
-                x += 1;
-                y += 1;
-            }
-            ends[(offset + k) as usize] = x;
-            if x as usize >= n && y as usize >= m {
-                // The walk back: each run on a diagonal gives pairs of equal elements.
-                let mut out = Vec::new();
-                let (mut x, mut y) = (n as isize, m as isize);
-                for back in (0..=distance).rev() {
-                    let k = x - y;
-                    if back == 0 {
-                        while x > 0 {
-                            x -= 1;
-                            y -= 1;
-                            out.push((x as usize, y as usize));
-                        }
-                        break;
-                    }
-                    let row = &trace[back as usize];
-                    let get = |k: isize| row[(k + back + 1) as usize];
-                    // The path comes from the diagonal `before` with one step, then a run.
-                    let before = if down(get, k, back) { k + 1 } else { k - 1 };
-                    let from_x = get(before);
-                    let run_start = if before > k { from_x } else { from_x + 1 };
-                    while x > run_start {
-                        x -= 1;
-                        y -= 1;
-                        out.push((x as usize, y as usize));
-                    }
-                    (x, y) = (from_x, from_x - before);
-                }
-                out.reverse();
-                return out;
-            }
-            k += 2;
-        }
-    }
-    Vec::new()
-}
-
-/// The path to diagonal `k` at `distance` comes down from diagonal `k + 1` (else across from
-/// `k - 1`). `row(k)` is the last x on diagonal `k` of the row before.
-fn down(row: impl Fn(isize) -> isize, k: isize, distance: isize) -> bool {
-    k == -distance || (k != distance && row(k - 1) < row(k + 1))
-}
 
 /// The source place of a module on one side (design 56.3).
 struct ModulePlace {
@@ -244,8 +151,6 @@ struct FileDiff {
     pairs: Vec<(usize, usize)>,
     /// True for a Rust file that Semilla parses on each side that has it.
     parsed: bool,
-    /// The hunks of the line diff command.
-    git: Vec<GitHunk>,
     /// For each side: a changed line of this diff (from 1) that is an equal line of the
     /// command, to its changed line of the command. The two lines have the same text.
     alias: [BTreeMap<usize, usize>; 2],
@@ -287,29 +192,6 @@ fn pairs_of(sides: &[Side; 2], hunks: &[GitHunk]) -> Vec<(usize, usize)> {
     }
     pairs.extend((a..sides[OLD].lines.len()).zip(b..sides[NEW].lines.len()));
     pairs
-}
-
-/// The hunks of the diff of Semilla, in the form of the command: the result if git gives no
-/// line diff. A line is equal only with an equal line ending, as in git.
-fn own_hunks(texts: &Texts) -> Vec<GitHunk> {
-    let (old, new) = (linediff::full_lines(texts.old), linediff::full_lines(texts.new));
-    let mut out = Vec::new();
-    let (mut a, mut b) = (0, 0);
-    let end = (old.len(), new.len());
-    for (i, j) in matches(old.len(), new.len(), &|i, j| old[i] == new[j])
-        .into_iter()
-        .chain(std::iter::once(end))
-    {
-        if i > a || j > b {
-            let side = |from: usize, to: usize| if to > from { (from + 1, to - from) } else { (from, 0) };
-            out.push(GitHunk {
-                old: side(a, i),
-                new: side(b, j),
-            });
-        }
-        (a, b) = (i + 1, j + 1);
-    }
-    out
 }
 
 /// One hunk of a line diff: the changed lines (from 1, the end is not in the range) of each
@@ -502,39 +384,12 @@ impl<'a> ItemIndex<'a> {
 }
 
 /// The line diff of each file with a different text in the two trees (design 55.8): the
-/// hunks of the line diff command. The second result is true if git gave no line diff: then
-/// the hunks are the hunks of the diff of Semilla.
-fn file_diffs(input: &StepInput) -> (BTreeMap<String, FileDiff>, bool) {
-    fn text<'w>(workspace: &'w Workspace, file: &str) -> Option<&'w String> {
-        workspace.rust_files.get(file).or_else(|| workspace.other_files.get(file))
-    }
-    let mut files: BTreeSet<&String> = BTreeSet::new();
-    for workspace in [input.before, input.after] {
-        files.extend(workspace.rust_files.keys());
-        files.extend(workspace.other_files.keys());
-    }
-    let changed: Vec<(&String, Option<&String>, Option<&String>)> = files
-        .into_iter()
-        .map(|file| (file, text(input.before, file), text(input.after, file)))
-        .filter(|(_, old, new)| old != new)
-        .collect();
-    let texts: Vec<Texts> = changed
-        .iter()
-        .map(|(_, old, new)| Texts {
-            old: old.map(String::as_str),
-            new: new.map(String::as_str),
-        })
-        .collect();
-    let (hunks, own) = if texts.is_empty() {
-        (Vec::new(), false)
-    } else {
-        match linediff::git_hunks(&texts) {
-            Some(hunks) => (hunks, false),
-            None => (texts.iter().map(own_hunks).collect(), true),
-        }
-    };
+/// hunks of the line diff command. The second result is the line diff of the step.
+fn file_diffs<'w>(input: &StepInput<'_, 'w>) -> (BTreeMap<String, FileDiff>, StepLines<'w>) {
+    let lines = StepLines::of(input.before, input.after);
     let mut out = BTreeMap::new();
-    for ((file, old, new), git) in changed.into_iter().zip(hunks) {
+    for changed in &lines.files {
+        let (file, old, new, git) = (changed.file, changed.old, changed.new, &changed.hunks);
         let parsed = [(old, input.before), (new, input.after)]
             .iter()
             .all(|(text, workspace)| text.is_none() || workspace.parsed_files.contains(file));
@@ -542,19 +397,18 @@ fn file_diffs(input: &StepInput) -> (BTreeMap<String, FileDiff>, bool) {
             Side::new(old, parsed, input.before.editions.get(file).copied()),
             Side::new(new, parsed, input.after.editions.get(file).copied()),
         ];
-        let pairs = pairs_of(&sides, &git);
+        let pairs = pairs_of(&sides, git);
         out.insert(
             file.clone(),
             FileDiff {
                 sides,
                 pairs,
                 parsed,
-                git,
                 alias: Default::default(),
             },
         );
     }
-    (out, own)
+    (out, lines)
 }
 
 /// What the cover check knows about a changed line with no fact.
@@ -769,12 +623,12 @@ struct Assign<'a> {
 /// comment that is in no item), and writes the changed lines with no fact into the report.
 pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     let StepOutcome { report, renames, .. } = outcome;
-    let (mut diffs, own) = file_diffs(input);
+    let (mut diffs, lines) = file_diffs(input);
     if diffs.is_empty() {
         return;
     }
     let trees = Trees::new(input, renames);
-    trees.report_diff(report, &diffs, own);
+    lines.report(input.step, report);
     let moves = trees.moved_items(report);
     Trees::slide(&mut diffs, &moves);
     let mut state = Assign::new(trees, report, &diffs, moves);
@@ -801,33 +655,4 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pairs(a: &str, b: &str) -> Vec<(usize, usize)> {
-        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-        matches(a.len(), b.len(), &|i, j| a[i] == b[j])
-    }
-
-    #[test]
-    fn the_diff_gives_the_pairs_of_equal_elements() {
-        assert_eq!(pairs("abc", "abc"), [(0, 0), (1, 1), (2, 2)]);
-        assert_eq!(pairs("abc", "axc"), [(0, 0), (2, 2)]);
-        assert_eq!(pairs("abcd", "ad"), [(0, 0), (3, 1)]);
-        assert_eq!(pairs("ad", "abcd"), [(0, 0), (1, 3)]);
-        assert_eq!(pairs("", "ab"), []);
-        // Each pair is a pair of equal elements, in order, and the count is the longest.
-        for (a, b, length) in [
-            ("abcabba", "cbabac", 4),
-            ("xaxbxcx", "abc", 3),
-            ("abcdef", "badcfe", 3),
-            ("aaaa", "aa", 2),
-            ("abc", "def", 0),
-        ] {
-            let found = pairs(a, b);
-            assert_eq!(found.len(), length, "{a} {b}");
-            assert!(found.windows(2).all(|pair| pair[0].0 < pair[1].0 && pair[0].1 < pair[1].1), "{a} {b}");
-            assert!(found.iter().all(|(i, j)| a.as_bytes()[*i] == b.as_bytes()[*j]), "{a} {b}");
-        }
-    }
-}
+mod tests;

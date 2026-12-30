@@ -12,8 +12,9 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use semilla_core::view::{TreeNode, WorkspaceGraph};
 use semilla_core::{ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step};
+use semilla_report::Options;
 use semilla_syntax::Workspace;
-use semilla_verify::{Options, StepOutcome};
+use semilla_verify::StepOutcome;
 use serde::{Deserialize, Serialize};
 
 use crate::oracle::NormalOracle;
@@ -582,7 +583,7 @@ fn add_problem(result: &mut CheckResult, problem: String) {
     result.report.accepted = false;
     result.text = format!(
         "{}{}",
-        semilla_verify::views::text_report(&result.report.steps),
+        semilla_report::views::text_report(&result.report.steps),
         summary_line(&result.report)
     );
 }
@@ -840,7 +841,7 @@ impl App {
             }
             None => "none".to_string(),
         };
-        let driver = semilla_normal::cargo::find_driver().ok();
+        let driver = semilla_host::cargo::find_driver().ok();
         let settings = semilla_host::cargo::settings_key(&self.repo.build_base(), driver.as_deref());
         let text = format!("{}|{}|{settings}", file(std::env::current_exe().ok()), file(driver));
         format!("{:016x}", semilla_repo::store::stable_hash(text.as_bytes()))
@@ -854,11 +855,7 @@ impl App {
             ("the Semilla binary", std::env::current_exe().ok()),
             (
                 "the MIR driver",
-                if self.no_bodies {
-                    None
-                } else {
-                    semilla_normal::cargo::find_driver().ok()
-                },
+                if self.no_bodies { None } else { semilla_host::cargo::find_driver().ok() },
             ),
         ];
         tools
@@ -1901,7 +1898,7 @@ impl App {
         for line in &lines {
             put_line(&mut text, line);
         }
-        text.push_str(&semilla_verify::views::step_full_text(&report));
+        text.push_str(&semilla_report::views::step_full_text(&report));
         Ok(match scope {
             Some(commit) => semilla_core::budget::with_commit(&text, &commit),
             None => text,
@@ -2232,7 +2229,7 @@ impl App {
             log: std::sync::Arc::default(),
             added: std::sync::Mutex::default(),
         };
-        let driver = semilla_normal::cargo::find_driver().ok();
+        let driver = semilla_host::cargo::find_driver().ok();
         // Each variable of Semilla can change a check (a test switch, a budget); the timing
         // lines change no result.
         let variables: Vec<String> = std::env::vars()
@@ -2292,7 +2289,7 @@ impl App {
         });
         session.changeset.groups.sort_by(|a, b| a.id.cmp(&b.id));
         let test_items = self.test_items(&session.changeset)?;
-        semilla_verify::organize::place_new_claims(&mut session.changeset, id, &test_items);
+        semilla_report::organize::place_new_claims(&mut session.changeset, id, &test_items);
         self.save_session(&session)
     }
 
@@ -2370,7 +2367,7 @@ impl App {
         .root(tree) else {
             return;
         };
-        let settings = semilla_host::cargo::settings_key(&root.join("build"), semilla_normal::cargo::find_driver().ok().as_deref());
+        let settings = semilla_host::cargo::settings_key(&root.join("build"), semilla_host::cargo::find_driver().ok().as_deref());
         let cache = root.join("mir").join(tree).join(format!("n0-s{settings}"));
         if !cache.join(".complete").exists() || (!marked && cache.join(crate::oracle::BUILD_CODE_FILE).exists()) {
             return;
@@ -2502,7 +2499,7 @@ impl App {
         let test_items = self.test_items(&set)?;
         set.subgroups.clear();
         for group in set.groups.clone() {
-            let suggestion = semilla_verify::organize::suggest(&set, &group.id, &result.report.steps, &test_items);
+            let suggestion = semilla_report::organize::suggest(&set, &group.id, &result.report.steps, &test_items);
             set.subgroups.extend(suggestion);
         }
         // The sources come from one map from the base tree to the head tree: an early step can
@@ -2521,7 +2518,7 @@ impl App {
                     .map(|file| self.tree_form(step, file).map(|checked| checked.4))
             })
             .collect::<Result<Vec<_>>>()?;
-        let net = semilla_verify::views::NetMap {
+        let net = semilla_report::views::NetMap {
             steps: origins.iter().map(|origins| &**origins).collect(),
             base: &base_ws,
             head: &head_ws,
@@ -2534,7 +2531,7 @@ impl App {
         drop(parts_span);
         let graph_span = semilla_core::tasks::span("the graph of the review data");
         let head = self.shared_workspace(&set.head_tree).unwrap_or_default();
-        let mut graph: WorkspaceGraph = semilla_verify::views::graph(&head);
+        let mut graph: WorkspaceGraph = semilla_report::views::graph(&head);
         // The external calls come from the records of the compiled check.
         if !set.steps.is_empty() {
             self.add_external_calls(&mut graph, &head, &set.head_tree, &code);

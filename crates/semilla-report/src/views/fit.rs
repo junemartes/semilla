@@ -249,7 +249,7 @@ fn result_ranges(line: &str) -> Vec<(usize, usize)> {
     let only = semilla_core::report::ConfigNote::NARROW;
     let bytes = line.as_bytes();
     let mut found = Vec::new();
-    for word in crate::equiv::result_words() {
+    for word in crate::words::RESULT_WORDS {
         let mut search = 0;
         while let Some(offset) = line[search..].find(word) {
             let start = search + offset;

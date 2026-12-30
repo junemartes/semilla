@@ -44,7 +44,6 @@ pub mod mirmap;
 mod moves;
 mod num;
 mod opaque;
-pub mod organize;
 pub mod owners;
 mod records;
 mod reexport;
@@ -55,16 +54,15 @@ pub use opaque::{KNOWN_TRAITS, KnownTrait};
 mod srcconfig;
 mod uncompiled;
 pub use uncompiled::{TargetHidden, print_cfg_atoms, target_hidden};
-mod linediff;
 pub mod pattern;
 mod positions;
 mod treespot;
-pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::report::Effect;
 use semilla_core::{Anchor, Category, ChangeSet, ClaimResult, ClaimStatus, Compare, Report, Step, StepReport};
+use semilla_report::{Options, organize};
 
 /// The start of the reason when the derivation of a rename or a move stops for a second change.
 pub(crate) const OTHER_CHANGE: &str = "the step has a second change: ";
@@ -1871,19 +1869,6 @@ fn identity_api_facts(input: &StepInput, outcome: &mut StepOutcome) {
             ..Default::default()
         });
     }
-}
-
-/// The options of a change set check.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Options {
-    /// Require groups (the final check before a review). Without it, missing groups are a warning.
-    pub require_groups: bool,
-    /// Derive a fact for each edit with no claim (design 24.2).
-    pub derive_edits: bool,
-    /// [R146-1] True when the head tree differs from the tree of the last step only in its
-    /// formatting: the check of the library accepts the empty mapping from the one tree to the
-    /// other. The caller runs that check, as for each tree of a session.
-    pub head_formatting_only: bool,
 }
 
 /// Checks a full change set. `load` gives the workspace of a git tree.

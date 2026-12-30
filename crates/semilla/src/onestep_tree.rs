@@ -392,7 +392,7 @@ impl App {
         let (id, kind, why, mut steps) = match found {
             Some(group) => (
                 group.id,
-                semilla_verify::organize::merge_kinds(group.kind, step_kind),
+                semilla_report::organize::merge_kinds(group.kind, step_kind),
                 group.why,
                 group.steps,
             ),

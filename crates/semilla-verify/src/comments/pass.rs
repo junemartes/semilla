@@ -238,7 +238,7 @@ impl<'i, 'o> Pass<'i, 'o> {
         let (old_parts, new_parts) = (parts(old_file, &old.units), parts(new_file, &new.units));
         let part =
             |file: &FileComments, (unit, part): (usize, usize)| (file.units[unit].kind == UnitKind::Docs, file.units[unit].parts[part].text.clone());
-        let found = crate::positions::matches(old_parts.len(), new_parts.len(), &|a, b| {
+        let found = semilla_report::linediff::matches(old_parts.len(), new_parts.len(), &|a, b| {
             part(old_file, old_parts[a]) == part(new_file, new_parts[b])
         });
         self.paired

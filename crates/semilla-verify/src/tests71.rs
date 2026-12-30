@@ -19,7 +19,7 @@ fn report(facts: Vec<Fact>) -> String {
         facts,
         ..Default::default()
     };
-    crate::views::text_report_with(std::slice::from_ref(&step), false)
+    semilla_report::views::text_report_with(std::slice::from_ref(&step), false)
 }
 
 // R71.1-1, the part of a line that repeats: a line below a fact of 120 characters or more that

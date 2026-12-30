@@ -1,0 +1,248 @@
+step "Design 160 puts the compiled level of Semilla in one group of crates behind one boundary: the verifier `semilla-verify`, the crates of the records, and the oracle of the program. No code outside the group can depend on a crate of the group. `semilla-verify` also holds parts that need no compiled code: the organization checks, the text of a report, the net map, and the line diff of a step. The program needs such parts for each language. This step moves them to the new crate `semilla-report`. The new crate depends on `semilla-core` and `semilla-syntax`, and on no crate of the group. `semilla-verify` and the program depend on it. The search for the driver binary moves from `semilla-normal` to `semilla-host`, so the build check of the program names no item of `semilla-normal`. This is the sixth step of design 160, and rule R160-6 states its result. No behavior changes: each printed line, each result word, each hunk of a report, and each count stays. The moved code changes only in visibility, attributes, docs, and paths. The parts below name each exception. `Verdict::word` gives constants of the new crate, and a constant list replaces the function `result_words`. The first half of `file_diffs` and the body of `Trees::report_diff` become methods of the new struct `StepLines`. The field `FileDiff.git` goes, because no code reads it now. The function `StepLines::changed_lines` is new, and only a new test calls it. Two tests are new, and one test helper is a copy. rustfmt changes the layout of two places." {
+    step "The new crate `semilla-report` has the public modules `linediff`, `organize`, `views`, and `words`. Its manifest names three dependencies: `semilla-core`, `semilla-syntax`, and `serde_json` (the organization checks make the JSON value of a role). Its tests also use `tempfile` and the feature `cargo-load` of `semilla-syntax`, because they load a small workspace from a temporary folder." {
+        step "The manifest and `lib.rs` are new. `lib.rs` has the doc of the crate, the declaration of the module `words`, and the test module with its import. The struct `Options` (the options of a check of a change set) moves from `lib.rs` of `semilla-verify` with no change. `organize::check` reads it, and `organize` cannot name an item of `semilla-verify` from the new crate." {
+            add file "crates/semilla-report/Cargo.toml"
+            add file "crates/semilla-report/src/lib.rs"
+            file "crates/semilla-verify/src/lib.rs" {
+                move { pub struct Options … } to file "crates/semilla-report/src/lib.rs"
+            }
+        }
+        step "The tests of the net map in `views/netmap.rs` call `crate::tests::load`. That helper loads a workspace of one crate `demo` from a source text. In `semilla-verify` it is in `tests.rs`, and it stays there for the other tests. The test module of `lib.rs` of the new crate gets a copy: the constant `MANIFEST`, and the body of `load_with` with the manifest text fixed to `MANIFEST`. The copy has the name `load`, it is visible in the crate, and it gets a doc line. It does the same work as the original: it writes the two files, loads the workspace, and makes sure that each node of the source text has its parts." {
+            file "crates/semilla-verify/src/tests.rs" {
+                copy const MANIFEST to MANIFEST in mod tests in file "crates/semilla-report/src/lib.rs"
+                copy fn load_with to load in mod tests in file "crates/semilla-report/src/lib.rs" {
+                    replace { fn load_with(manifest: &str, $src) } => { pub(crate) fn load($src) }
+                    in stmt { std::fs::write(dir.path().join("Cargo.toml"), …) } { replace { manifest } => { MANIFEST } }
+                    doc fn load
+                }
+            }
+        }
+    }
+    step "The modules `organize` (the organization checks) and `views` (the text of a report and the net map, with its five part files) of `semilla-verify` become modules of the new crate. The seven files move from `crates/semilla-verify/src` to `crates/semilla-report/src`, and the two declarations move from `lib.rs` of `semilla-verify` to `lib.rs` of the new crate. Six files have no changed line: a path such as `crate::Options` or `crate::tests::load` names the item of the new crate now. `views/fit.rs` has one changed line, and the step of the result words states it. The code of each function stays. The unit tests in the moved files do not change. They run in the test binary of `semilla-report` now." {
+        file "crates/semilla-verify/src/organize.rs" => "crates/semilla-report/src/organize.rs"
+        file "crates/semilla-verify/src/views.rs" => "crates/semilla-report/src/views.rs"
+        file "crates/semilla-verify/src/views/factlines.rs" => "crates/semilla-report/src/views/factlines.rs"
+        file "crates/semilla-verify/src/views/factlist.rs" => "crates/semilla-report/src/views/factlist.rs"
+        file "crates/semilla-verify/src/views/fit.rs" => "crates/semilla-report/src/views/fit.rs"
+        file "crates/semilla-verify/src/views/netmap.rs" => "crates/semilla-report/src/views/netmap.rs"
+        file "crates/semilla-verify/src/views/report.rs" => "crates/semilla-report/src/views/report.rs"
+        file "crates/semilla-verify/src/lib.rs" {
+            move { pub mod organize; } to file "crates/semilla-report/src/lib.rs"
+            move { pub mod views; } to file "crates/semilla-report/src/lib.rs"
+        }
+    }
+    step "A line of the text output shows one result word for each check of two bodies: `equivalent`, `different`, `not decided`, `not checked`, or `MIR changes`. The cut of a long line (`views/fit.rs`, rule R66.10-6) keeps each of these words. The cut took the list of the words from `semilla-verify` (`equiv::result_words`), and `views` cannot name `semilla-verify` from the new crate. So the words go to the new module `semilla_report::words`, and the verifier reads them from there. The five texts and their order do not change." {
+        step "The new file `words.rs` has one public constant for each word (`EQUIVALENT`, `DIFFERENT`, `NOT_DECIDED`, `NOT_CHECKED`, `MIR_CHANGES`) and the public list `RESULT_WORDS` with the five constants in the order of the old function. `Verdict::word` returns the constant of each kind of verdict, and not a string literal. The text of each constant is the text of the literal that it replaces. The cut of a line in `fit.rs` reads the list `RESULT_WORDS`. It read the vector of `result_words` before: the same five words in the same order." {
+            add file "crates/semilla-report/src/words.rs"
+            file "crates/semilla-verify/src/views/fit.rs" {
+                replace { crate::equiv::result_words() } => { crate::words::RESULT_WORDS }
+            }
+            file "crates/semilla-verify/src/equiv.rs" {
+                in fn word {
+                    replace { "equivalent" } => { semilla_report::words::EQUIVALENT }
+                    replace { "different" } => { semilla_report::words::DIFFERENT }
+                    replace { "not decided" } => { semilla_report::words::NOT_DECIDED }
+                    replace { "not checked" } => { semilla_report::words::NOT_CHECKED }
+                    replace { "MIR changes" } => { semilla_report::words::MIR_CHANGES }
+                }
+            }
+        }
+        step "The function `result_words` made its list from `Verdict::word` for one value of each kind of verdict. So the list always had the word of each kind. The list is a constant now, and only a test can hold this property. The function goes, and its body moves into the new test `the_list_of_the_result_words_has_the_word_of_each_kind_of_verdict` in the test module of `equiv.rs`. The test makes the same list of words, keeps it in the variable `found`, and compares it with `RESULT_WORDS`. The doc line of the function goes with it: the constant `RESULT_WORDS` has that text. The comment of the test says what the test protects: a kind of verdict with no word in the list loses its word in a cut line." {
+            file "crates/semilla-verify/src/equiv.rs" {
+                remove fn result_words
+                in mod tests {
+                    add { #[test] fn the_list_of_the_result_words_has_the_word_of_each_kind_of_verdict() $body } {
+                        file "crates/semilla-verify/src/equiv.rs" {
+                            in fn result_words {
+                                move { { let empty = String::new; … } } to $body {
+                                    replace { $list.iter().map($word).collect() } => { let found: Vec<&str> = $list.iter().map($word).collect(); assert_eq!(found, semilla_report::words::RESULT_WORDS); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The line diff of a step gives each file with a different text in the two trees, with its hunks. The hunks are the hunks of the line diff command (`git diff` with no configuration of the user). When git gives no line diff, they are the hunks of the diff of Semilla. The line diff needs only the texts of the two workspaces. It was in two places of `semilla-verify`: the private module `linediff` (the run of the command) and `positions.rs` (the diff of Myers, the choice between the two diffs, and the write of the hunks into the report). All of it is in the public module `semilla_report::linediff` now, behind one struct, `StepLines`. `positions.rs` keeps the work that needs the syntax tree: the sides of each file, the pairs of equal lines, and the positions. The hunks of each file, their order in the report, and the flag `own_diff` stay." {
+        step "The file `linediff.rs` moves to the new crate, and its declaration moves from `lib.rs` of `semilla-verify` to `lib.rs` of the new crate and becomes public. `GitHunk` becomes public, because `positions.rs` of `semilla-verify` still names it, and its two fields get a doc line. `Texts`, its two fields, `git_hunks`, and `full_lines` become private: only code of the same file names them now. The run of the command does not change." {
+            file "crates/semilla-verify/src/linediff.rs" => "crates/semilla-report/src/linediff.rs" {
+                in struct GitHunk {
+                    replace { pub(crate) } => { pub }
+                    doc field old
+                    doc field new
+                }
+                rewrite { pub(crate) } => { } except in struct GitHunk
+                in struct Texts {
+                    rewrite { pub $f:ident: $t:ty } => { $f: $t }
+                }
+            }
+            file "crates/semilla-verify/src/lib.rs" {
+                move { mod linediff; } to file "crates/semilla-report/src/lib.rs" {
+                    add { pub } before { mod linediff; }
+                }
+            }
+        }
+        step "The diff of Myers moves from `positions.rs` to `linediff.rs`: the constant `DISTANCE_LIMIT`, the functions `matches`, `middle`, and `down`, and the function `own_hunks` (the hunks of the diff of Semilla in the form of the command). The bodies do not change. `matches` becomes public and gets `#[must_use]`, because `positions` and the comment check of `semilla-verify` call it from a different crate. `own_hunks` calls `full_lines` with no module path at its two sites, because the two functions are in one file now. The test of `matches` (`the_diff_gives_the_pairs_of_equal_elements`, with its helper `pairs`) moves to the test module of `linediff.rs` with no change." {
+            file "crates/semilla-verify/src/positions.rs" {
+                move { const DISTANCE_LIMIT … } to file "crates/semilla-verify/src/linediff.rs"
+                move { pub(crate) fn matches … } to file "crates/semilla-verify/src/linediff.rs" {
+                    replace { pub(crate) } => { #[must_use] pub }
+                }
+                move { fn middle … } to file "crates/semilla-verify/src/linediff.rs"
+                move { fn down … } to file "crates/semilla-verify/src/linediff.rs"
+                move { fn own_hunks … } to file "crates/semilla-verify/src/linediff.rs" {
+                    rewrite { linediff::full_lines } => { full_lines }
+                }
+                in mod tests {
+                    move fn pairs to mod tests in file "crates/semilla-report/src/linediff.rs"
+                    move fn the_diff_gives_the_pairs_of_equal_elements to mod tests in file "crates/semilla-report/src/linediff.rs"
+                }
+            }
+        }
+        step "`linediff.rs` gets two public structs. `ChangedFile` is one file with a different text in the two trees: its path, its old text, its new text (`None` if the tree does not have the file), and its hunks. `StepLines` is the line diff of a step: the changed files in the order of their paths, and the flag `own` (true if git gave no line diff). The function `StepLines::of` makes it from the two workspaces. Its body is the first half of `file_diffs` of `positions.rs`, moved: the set of the paths of the two trees, the files whose texts differ, the run of the command, and the hunks of `own_hunks` when the command gives no diff. In the moved code, `input.before` and `input.after` become the parameters `before` and `after`, and `git_hunks` loses its module path. The end of the function is new. It joins each changed file with its hunks and returns the struct. The expression `changed.into_iter().zip(hunks)` there comes from the head of the loop of `file_diffs`. `file_diffs` calls `StepLines::of(input.before, input.after)` at the place of the moved statements. The function `StepLines::changed_lines` is new: it gives the sum of the old count and the new count of each hunk. No code of the program calls it in this pull request. Only the new test of `positions` calls it. The file imports `BTreeSet`, `Step`, `StepReport`, and `Workspace` for the code that arrives." {
+            file "crates/semilla-report/src/linediff.rs" {
+                add { use std::collections::BTreeSet; }
+                add { use semilla_core::{Step, StepReport}; use semilla_syntax::Workspace; }
+                add struct ChangedFile
+                add struct StepLines
+                add impl { StepLines<'w> }
+            }
+            file "crates/semilla-verify/src/positions.rs" {
+                in fn file_diffs {
+                    move { fn text … let (hunks, own) = …; } => { let lines = StepLines::of(input.before, input.after); } to fn of in impl { StepLines<'w> } in file "crates/semilla-verify/src/linediff.rs" {
+                        rewrite { input.before } => { before }
+                        rewrite { input.after } => { after }
+                        replace { linediff::git_hunks } => { git_hunks }
+                        add { let files = $pairs.map(|((file, old, new), hunks)| ChangedFile { file, old, new, hunks }).collect(); StepLines { files, own } } after { let (hunks, own) = …; } {
+                            file "crates/semilla-verify/src/positions.rs" { in fn file_diffs { move { changed.into_iter().zip(hunks) } to $pairs } }
+                        }
+                    }
+                }
+            }
+        }
+        step "`Trees::report_diff` of `positions/state.rs` wrote the line diff into the report of a step: the flag `own_diff`, the two trees of the diff, and one `DiffHunk` for each hunk of each file. It moves to `linediff.rs` and becomes the public method `StepLines::report`. It takes the step as a parameter, and not from the input of `Trees`. It reads the flag from `self.own`, and the path and the hunks from each `ChangedFile`. Before, it read them from the parameter `own`, and from the key and the field `git` of each entry of the map of `file_diffs`. The list of the files and the map have the same files in the same order (the order of the paths), so the report gets the same hunks in the same order. Two of the four sites of `input.step` are in the input of `vec!`: each is an expression there, and the macro reads it as before." {
+            file "crates/semilla-verify/src/positions/state.rs" {
+                move fn report_diff to impl { StepLines<'w> } in file "crates/semilla-report/src/linediff.rs" {
+                    replace { pub(super) fn report_diff(&self, $report, diffs: &BTreeMap<String, FileDiff>, own: bool) } => { pub fn report(&self, step: &Step, $report) }
+                    remove { let input = self.input; }
+                    replace { report.own_diff = own; } => { report.own_diff = self.own; }
+                    rewrite { input.step } => { step }
+                    replace { diffs.iter().flat_map(|(file, diff)| $b) } => { self.files.iter().flat_map(|changed| $b) }
+                    replace { diff.git } => { changed.hunks }
+                    replace { file: file.clone() } => { file: changed.file.clone() }
+                }
+            }
+        }
+        step "In `positions.rs`, `file_diffs` returns the `StepLines` at the place of the flag `own`, so its head gets the lifetime `'w` of the workspaces, and its doc says what the second result is. Its loop reads each `ChangedFile` by a reference and makes the `FileDiff` of the file as before: the sides, the pairs of equal lines, and the flag `parsed`. `pairs_of` gets the same hunks by a reference. The field `FileDiff.git` goes, because `report_diff` was its only reader. `assign` calls `lines.report(input.step, report)` at the place of the call of `report_diff`: after the early return for a step with no changed file, as before. The import of `linediff` names the new crate. It names `StepLines` and `matches`, and it names `Texts` no more." {
+            file "crates/semilla-verify/src/positions.rs" {
+                add { use semilla_report::linediff::{GitHunk, StepLines, matches}; }
+                remove { use crate::linediff::{self, GitHunk, Texts}; }
+                remove field git in struct FileDiff
+                doc fn file_diffs
+                in fn file_diffs {
+                    replace { fn file_diffs(input: &StepInput) -> ($map, bool) } => { fn file_diffs<'w>(input: &StepInput<'_, 'w>) -> ($map, StepLines<'w>) }
+                    replace { for ((file, old, new), git) in changed.into_iter().zip(hunks) } => { for changed in &lines.files }
+                    add { let (file, old, new, git) = (changed.file, changed.old, changed.new, &changed.hunks); }
+                    replace { pairs_of(&sides, &git) } => { pairs_of(&sides, git) }
+                    in stmt { out.insert(…) } { remove { git, } }
+                    replace { (out, own) } => { (out, lines) }
+                }
+                in fn assign {
+                    replace { let (mut diffs, own) } => { let (mut diffs, lines) }
+                    replace { trees.report_diff(report, &diffs, own); } => { lines.report(input.step, report); }
+                }
+            }
+        }
+        step "The test module of `positions.rs` held only the test of `matches`, and that test moved. The module is the new file `positions/tests.rs` now, with one new test: `the_count_of_the_changed_lines_of_a_step_is_the_count_of_the_lines_of_its_hunks`. For two source texts of one crate, the test runs the check of a step with no oracle (`verify_step` with `NoOracle`) and reads `changed_lines` of its report. It makes sure that `StepLines::of(…).changed_lines()` gives the same count. The cases are one changed line (2 and 2), a change of a line ending only (2 and 2), a changed line and a changed line ending in one hunk (4 and 4), a block of four lines that moves to the end of the file (8 and 8), and equal texts (0 and 0). The test takes its step from the helper `step` of `tests.rs`, so that helper becomes visible in the crate." {
+            add file "crates/semilla-verify/src/positions/tests.rs"
+            file "crates/semilla-verify/src/positions.rs" {
+                replace { mod tests { use super::*; … } } => { mod tests; }
+            }
+            file "crates/semilla-verify/src/tests.rs" {
+                in fn step { add { pub(crate) } }
+            }
+        }
+    }
+    step "Each user of `organize`, `views`, `Options`, and `matches` names the new crate. Only paths and imports change. No call gets a different argument. `semilla-verify` exports `Options`, `organize`, and `views` no more." {
+        step "The program names `semilla_report` and not `semilla_verify` in each path to `organize` or `views`: nine sites in `app.rs`, `app_check.rs`, and `onestep_tree.rs`. Two sites are in the input of `format!` (the calls of `views::text_report`): each is an expression there, and the macro reads it as before. `app.rs` imports `Options` from `semilla_report`, and its import of `semilla_verify` keeps only `StepOutcome`." {
+            rewrite { semilla_verify::$m:ident::$x:ident } => { semilla_report::$m::$x } where $m in { organize, views }
+            file "crates/semilla/src/app.rs" {
+                in use semilla_verify { remove { Options } }
+                add { use semilla_report::Options; }
+            }
+        }
+        step "In `semilla-verify`, `lib.rs` imports `Options` and `organize` from the new crate, so its code names them as before. The tests named the views by `crate::views`. `tests.rs` imports `semilla_report::views` and names `views` with no `crate` at 13 sites (one is in the input of `assert!`, as an expression). `tests90.rs` took the name `views` from `use super::*`, and it imports the module now. `tests71.rs` uses the full path at its one site. The comment check (`comments/pass.rs`) calls `matches` by its new path." {
+            file "crates/semilla-verify/src/lib.rs" {
+                add { use semilla_report::{Options, organize}; }
+            }
+            file "crates/semilla-verify/src/tests.rs" {
+                rewrite { crate::views::$x:ident } => { views::$x }
+            }
+            file "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests90.rs" {
+                add { use semilla_report::views; }
+            }
+            file "crates/semilla-verify/src/tests71.rs" {
+                replace { crate::views::text_report_with } => { semilla_report::views::text_report_with }
+            }
+            file "crates/semilla-verify/src/comments/pass.rs" {
+                replace { crate::positions::matches } => { semilla_report::linediff::matches }
+            }
+        }
+    }
+    step "`find_driver` finds the driver binary: the file that the variable `SEMILLA_MIR_DRIVER` names, else a file next to the current program, else a file in `target/debug` of the workspace of Semilla. The program puts the path of the driver into the key of the build settings and into the key of a stored result of the build check. By rule R160-3, that was the one item of `semilla-normal` that the build check of the program named. The function moves to `semilla_host::cargo`, next to `settings_key`, which takes the path. Its code, its doc, its two error texts, and the variable do not change." {
+        step "The function moves from `cargo.rs` of `semilla-normal` to `cargo.rs` of `semilla-host` with no change. The module of `semilla-host` imports `beside_this_program` from its own module `toolchain`, and its doc names the new part. The module of `semilla-normal` still calls `find_driver`, also in its part files `units.rs` and `doctests.rs`. So it imports the function from `semilla_host::cargo`, and it imports `beside_this_program` no more. This import is private: `semilla_normal::cargo::find_driver` is no public path now. rustfmt breaks the longer import list into two lines: a change of layout only, with no statement." {
+            file "crates/semilla-normal/src/cargo.rs" {
+                move { pub fn find_driver … } to file "crates/semilla-host/src/cargo.rs"
+                in use semilla_host::cargo { add { find_driver } }
+                in use semilla_host::toolchain { remove { beside_this_program } }
+            }
+            file "crates/semilla-host/src/cargo.rs" {
+                in use crate::toolchain { add { beside_this_program } }
+                doc file "crates/semilla-host/src/cargo.rs"
+            }
+        }
+        step "Each caller outside the library of `semilla-normal` names `semilla_host::cargo::find_driver`. Only the name of the crate changes in the path. The sites are six in the program (four in `app.rs`, one in `buildcheck.rs`, one in `oracle.rs`) and one in each of nine test files of `semilla-normal`. In `App::tool_warnings` of `app.rs`, the shorter path lets rustfmt put one `if` expression on one line: a change of layout only, with no statement." {
+            rewrite { semilla_normal::$c:ident::find_driver } => { semilla_host::$c::find_driver }
+        }
+    }
+    step "The manifests follow. The program and `semilla-verify` depend on `semilla-report`. The lock file gets the package `semilla-report` with its four dependencies (`semilla-core`, `semilla-syntax`, `serde_json`, and `tempfile` for the tests), and the name of the package in the lists of the program and of `semilla-verify`. No version changes, and no package of a different source comes or goes." {
+        file "crates/semilla/Cargo.toml" changed {
+            insert "semilla-report = { path = \"../semilla-report\" }\n" after "semilla-repo = { path = \"../semilla-repo\" }\n"
+        }
+        file "crates/semilla-verify/Cargo.toml" changed {
+            insert "semilla-report = { path = \"../semilla-report\" }\n" after "semilla-core = { path = \"../semilla-core\" }\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"semilla-report\",\n" after " \"semilla-normal\",\n \"semilla-repo\",\n"
+            insert "[[package]]\nname = \"semilla-report\"\nversion = \"0.1.0\"\ndependencies = [\n \"semilla-core\",\n \"semilla-syntax\",\n \"serde_json\",\n \"tempfile\",\n]\n\n" before "[[package]]\nname = \"semilla-s1\"\n"
+            insert " \"semilla-report\",\n" after "dependencies = [\n \"anyhow\",\n \"semilla-core\",\n"
+        }
+    }
+}
+
+step "The documents follow the moves. In the README, the table of crates gets a row for `semilla-report`, and the row of `semilla-verify` names the views no more. The registry of the name lists has a row for each list of names in the code, and the test `crates/semilla/tests/names.rs` compares the two. So the rows of `REMOVED_ENV` and `text_report_lists` get the new paths of `linediff.rs` and `views.rs`, and the new list `RESULT_WORDS` of `words.rs` gets a row. The design gets rule R160-6 at the end of section 160: it says which parts are in `semilla-report`, which crates depend on it, and that a test compares the two counts of the changed lines of a step. Rule R160-3 said that the build check of the program names one item of `semilla-normal`, the path of the driver. The search for the driver is in `semilla_host::cargo` now, so the last sentence of the rule says that." {
+    file "README.md" changed {
+        insert "| `semilla-report` | The parts of the result of a check that need no compiled code: the line diff of a step, the organization checks, the text of a report, and the net map |\n" before "| `semilla-transform` | The tree intent file"
+        replace "The verifier (the trusted core) and the views |" => "The verifier (the trusted core) |"
+    }
+    file "docs/name-lists.md" changed {
+        replace "crates/semilla-verify/src/linediff.rs" => "crates/semilla-report/src/linediff.rs"
+        replace "crates/semilla-verify/src/views.rs" => "crates/semilla-report/src/views.rs"
+        insert "| `crates/semilla-report/src/words.rs` | `const RESULT_WORDS` | tool | the result words of a check of Semilla (its own data) |\n" before "| `crates/semilla/src/background.rs` | `const OLD`"
+    }
+    file "docs/design.md" changed {
+        replace ", except the path of the driver for the key of a stored result." => ": the search for the driver, which the key of a stored result needs, is in `semilla_host::cargo` too (R160-6)."
+        insert "6. [R160-6] **The parts of the result of a check that need no compiled code are in `semilla-report`.** The crate holds the organization checks (`organize`) with the options of a check of a change set (`Options`), the text of a report and the net map (`views`), the result words of the text (`words`), and the line diff of a step (`linediff`); they were modules and items of `semilla-verify`, and the search for the driver binary (`find_driver`) moved from `semilla_normal::cargo` to `semilla_host::cargo`. The program needs these parts for each language: of the crates of the workspace, `semilla-report` depends on `semilla-core` and `semilla-syntax` only, and `semilla-verify` and the program depend on it. The count of the changed lines of a step is the count of the lines of its hunks (`StepLines::changed_lines`); a test holds that the check of a step writes the same count into its report.\n" at end
+    }
+}
+
+step "Register the reviewed intent of pull request 402, which merged as `de8a29e9af0cdbca7ec67628b4fef576a860b839`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "402\t.\t4bbd2ae428bc436ebe61c409d835529434157cd2\tde8a29e9af0cdbca7ec67628b4fef576a860b839\t402.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 403 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/403.intent"
+}

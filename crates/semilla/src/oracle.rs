@@ -846,7 +846,7 @@ impl NormalOracle {
     ) -> Result<(std::path::PathBuf, std::path::PathBuf, bool, String)> {
         let (root, marked) = self.root(tree)?;
         let base = root.join("build");
-        let settings = semilla_host::cargo::settings_key(&base, semilla_normal::cargo::find_driver().ok().as_deref());
+        let settings = semilla_host::cargo::settings_key(&base, semilla_host::cargo::find_driver().ok().as_deref());
         let name = format!("{level}{}", config.suffix());
         let cache = root.join("mir").join(tree).join(format!("{name}-s{settings}"));
         Ok((root, cache, marked, name))

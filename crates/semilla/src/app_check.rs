@@ -116,7 +116,7 @@ impl App {
             .values()
             .flat_map(|ws| ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()))
             .collect();
-        semilla_verify::organize::check_test_groups(set, &test_items, &mut report);
+        semilla_report::organize::check_test_groups(set, &test_items, &mut report);
         // Each step with a tree intent file shows its form, and no map of Semilla.
         self.put_tree_forms(set, report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)))?;
         report.phase = if self.no_bodies { "syntax".into() } else { "full".into() };
@@ -177,7 +177,7 @@ impl App {
 
     fn check_output(set: &ChangeSet, report: Report) -> CheckResult {
         let _text_span = semilla_core::tasks::span("the text and the change tree of a check");
-        let text = format!("{}{}", semilla_verify::views::text_report(&report.steps), summary_line(&report));
+        let text = format!("{}{}", semilla_report::views::text_report(&report.steps), summary_line(&report));
         // The change tree of a change set is the tree of the tree intent files of
         // its steps: no syntax diff of Semilla. Each stored step has a file.
         let forms: Vec<(usize, &semilla_core::treeform::TreeForm)> = report

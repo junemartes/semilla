@@ -1,6 +1,7 @@
 //! Tests of design 90: the map of the diff (batch 15a).
 
 use semilla_core::{AstEntry, AstMap, AstState, Category, EntryKind, Fact, StepReport};
+use semilla_report::views;
 
 use super::*;
 
