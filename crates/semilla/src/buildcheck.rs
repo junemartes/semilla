@@ -134,7 +134,7 @@ fn result_lines(record: &BuildCheck, base_failed: &[String], time: &str) -> Vec<
 
 /// The folder of the build check in the Semilla cache: the build folder, the target folder of
 /// cargo, and the results by tree. Only a command that records a step uses it.
-fn check_folder_of(repo: &crate::git::Repo) -> std::path::PathBuf {
+fn check_folder_of(repo: &semilla_repo::git::Repo) -> std::path::PathBuf {
     repo.cache_dir().join("check")
 }
 
@@ -142,7 +142,7 @@ fn check_folder_of(repo: &crate::git::Repo) -> std::path::PathBuf {
 /// the author in this tree. The file `rust-toolchain` or `rust-toolchain.toml` at the root of
 /// the tree names it (rustup reads `rust-toolchain` first). Else it is the default of the
 /// machine.
-fn check_toolchain_of(repo: &crate::git::Repo, tree: &str) -> Result<CheckToolchain> {
+fn check_toolchain_of(repo: &semilla_repo::git::Repo, tree: &str) -> Result<CheckToolchain> {
     for file in ["rust-toolchain", "rust-toolchain.toml"] {
         if let Ok(text) = repo.git(&["show", &format!("{tree}:{file}")]) {
             return semilla_host::cargo::check_toolchain(Some((&toolchain_request(file, &text)?, file)));
@@ -154,7 +154,7 @@ fn check_toolchain_of(repo: &crate::git::Repo, tree: &str) -> Result<CheckToolch
 /// The file of the stored result of the build check of a tree, by the tree and the build
 /// settings (the key has the identity of the tool chain: a different tool chain runs the check
 /// again).
-fn result_file(repo: &crate::git::Repo, tree: &str) -> Result<(std::path::PathBuf, CheckToolchain)> {
+fn result_file(repo: &semilla_repo::git::Repo, tree: &str) -> Result<(std::path::PathBuf, CheckToolchain)> {
     let folder = check_folder_of(repo);
     let results = folder.join("results");
     std::fs::create_dir_all(&results).with_context(|| format!("cannot create the folder {}", results.display()))?;
@@ -168,7 +168,7 @@ fn result_file(repo: &crate::git::Repo, tree: &str) -> Result<(std::path::PathBu
 /// and the check runs again. The second value is true for a stored result. [R96.8-1] With
 /// `write` false, a new result does not go to the cache: the caller writes it when it uses it
 /// ([`write_result`]).
-fn tree_build_in(repo: &crate::git::Repo, tree: &str, reuse_failure: bool, write: bool) -> Result<(BuildRun, bool)> {
+fn tree_build_in(repo: &semilla_repo::git::Repo, tree: &str, reuse_failure: bool, write: bool) -> Result<(BuildRun, bool)> {
     let folder = check_folder_of(repo);
     let (file, toolchain) = result_file(repo, tree)?;
     let stored = || {
@@ -205,7 +205,7 @@ fn tree_build_in(repo: &crate::git::Repo, tree: &str, reuse_failure: bool, write
 
 /// [R96.8-1] Writes the result of the build check of a tree to the cache. A failed write only
 /// costs time: the next check of this tree runs cargo again.
-fn write_result(repo: &crate::git::Repo, tree: &str, run: &BuildRun) {
+fn write_result(repo: &semilla_repo::git::Repo, tree: &str, run: &BuildRun) {
     if let (Ok((file, _)), Ok(text)) = (result_file(repo, tree), serde_json::to_string(run)) {
         let _ = std::fs::write(&file, text);
     }
@@ -221,7 +221,7 @@ const COMPILED_LINE: &str = "build check: passes (the build of the compiled chec
 /// [R127-6] The key has the tool chain of the build check of the tree too (the key of a stored
 /// result of `cargo check`): a command with another tool chain of the check does not read the
 /// file, and a command that cannot find the tool chain of the check has no file.
-fn compiled_file(repo: &crate::git::Repo, tree: &str) -> Option<std::path::PathBuf> {
+fn compiled_file(repo: &semilla_repo::git::Repo, tree: &str) -> Option<std::path::PathBuf> {
     let folder = repo.cache_dir().join("compiled");
     let driver = semilla_normal::cargo::find_driver().ok()?;
     let toolchain = check_toolchain_of(repo, tree).ok()?;
@@ -234,12 +234,12 @@ fn compiled_file(repo: &crate::git::Repo, tree: &str) -> Option<std::path::PathB
 }
 
 /// [R127-2] True if the cache says that the compiled check of `dev` built the tree.
-fn compiled_pass(repo: &crate::git::Repo, tree: &str) -> bool {
+fn compiled_pass(repo: &semilla_repo::git::Repo, tree: &str) -> bool {
     compiled_file(repo, tree).is_some_and(|file| file.is_file())
 }
 
 /// [R127-2] Writes the file of [`compiled_file`]. A failed write only costs time.
-fn write_compiled_pass(repo: &crate::git::Repo, tree: &str) {
+fn write_compiled_pass(repo: &semilla_repo::git::Repo, tree: &str) {
     if let Some(file) = compiled_file(repo, tree)
         && file.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok())
     {

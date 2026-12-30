@@ -15,29 +15,12 @@
 
 use std::collections::BTreeMap;
 
-use sha2::{Digest, Sha256};
+use semilla_host::digest::sha;
 
 use crate::paths::replace_functions;
 
 /// The input of the hash: the text and the local callees of a body, by name.
 pub type HashInput = BTreeMap<String, (String, Vec<String>)>;
-
-/// The SHA-256 digest of a text, in hexadecimal digits.
-#[must_use]
-pub fn sha(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    hex(&digest)
-}
-
-/// The bytes as lowercase hexadecimal text, two digits for each byte.
-#[must_use]
-pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(2 * bytes.len()), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
-}
 
 /// Returns the content hash of each body, as the token `#h:<hex>`.
 #[must_use]

@@ -293,7 +293,7 @@ pub(crate) fn state_digest(side: &Side, host: &HostInfo) -> String {
         }
         let _ = writeln!(text, "{path}\0{}\0{}", entry.mode, entry.hash);
     }
-    semilla_normal::hash::sha(&text)[..32].to_string()
+    semilla_host::digest::sha(&text)[..32].to_string()
 }
 
 /// The key of the folder set of a tree with changed build code (design 28.9, batch 5v). Two
@@ -325,7 +325,7 @@ pub(crate) fn marked_key(
     for path in files.keys().filter(|path| is_manifest_or_lock(path)) {
         let _ = writeln!(text, "{path}\0{}", entry(path));
     }
-    semilla_normal::hash::sha(&text)[..32].to_string()
+    semilla_host::digest::sha(&text)[..32].to_string()
 }
 
 fn first_line(error: &anyhow::Error) -> String {

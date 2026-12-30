@@ -85,7 +85,7 @@ fn review_data_file(app: &App, key: &str) -> PathBuf {
 
 /// The hash of the decisions of the reviewer (empty for no file).
 fn review_hash(app: &App) -> String {
-    std::fs::read(app.review_file()).map_or_default(|bytes| format!("{:016x}", crate::store::stable_hash(&bytes)))
+    std::fs::read(app.review_file()).map_or_default(|bytes| format!("{:016x}", semilla_repo::store::stable_hash(&bytes)))
 }
 
 /// The tree that a result of a key belongs to: empty for the session.
@@ -335,7 +335,7 @@ pub(crate) fn store(app: &App, stored: &StoredReport) -> Result<()> {
 /// The file of the content record of a commit result (batch 6a, B3). The key has only content:
 /// the commit, the hash of the change set of the note, and the tools. It has no folder path.
 fn content_file(app: &App, commit: &str, hash: &str, tools: &str, marked: bool) -> Option<PathBuf> {
-    let key = crate::store::stable_hash(content_head(commit, hash, tools).as_bytes());
+    let key = semilla_repo::store::stable_hash(content_head(commit, hash, tools).as_bytes());
     let mark = if marked { ".build-code" } else { "" };
     Some(app.repo.store.content_dir("commit-results")?.join(format!("{key:016x}{mark}")))
 }

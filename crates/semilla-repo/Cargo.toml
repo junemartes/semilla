@@ -1,0 +1,17 @@
+[package]
+name = "semilla-repo"
+description = "The repository of a Semilla session: git access, the cache folder of the repository, and the database of the store."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+libmdbx = { version = "=0.9.0", default-features = false }
+semilla-core = { path = "../semilla-core" }
+semilla-host = { path = "../semilla-host" }
+semilla-syntax = { path = "../semilla-syntax" }
+
+[dev-dependencies]
+tempfile = "3"

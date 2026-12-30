@@ -1,0 +1,346 @@
+step "The git commands, the cache folder of a repository, and the database of the store get their own crate, `semilla-repo`. They were modules of the program, so no library crate could use them. Design 160 puts the compiled level behind one boundary in its own crates, and that code needs git, the cache folder, and the database from a library crate below it. The digest functions that name a stored value move from `semilla-normal` to `semilla-host`, so the new crate depends on no crate of the compiled level. This is the fourth step of design 160. No behavior changes. The moved code changes only in visibility, attributes, docs, and paths. The names of the phases in the timing lines, the format keys, and the key texts of the database stay. Some tests change in what they check, and the parts below say how: the test of rule R88.1-1, and the three tests of the program that use the helper `index_entries`." {
+    step "The new crate has three modules: `git`, `store`, and `db`. It depends on `anyhow`, `libmdbx`, `semilla-core`, `semilla-host`, and `semilla-syntax`, and on `tempfile` for its tests. The program gives each line that it prints to the escape of `semilla_core::text`, by its own `eprintln!` macro. Two moved notes print a path and an error text (a cache folder that cannot be used, a database that cannot be opened). So `lib.rs` of the new crate has the same macro, and these two lines keep the escape." {
+        add file "crates/semilla-repo/Cargo.toml"
+        add file "crates/semilla-repo/src/lib.rs" unlike macro eprintln: "The macro is the same as the macro of the program on purpose. A macro of the program is not visible in a library crate, and the two moved notes must keep the escape."
+    }
+    step "The modules `git` and `store` of the program become modules of the new crate. The code of their functions does not change, except the paths to the database (the first part of this step) and the paths to the digest functions in `digest_text` (the step of the digests)." {
+        step "The two files move, and the program declares the two modules no more. A moved function named the database by the path of the record store of the program. The database is the module `db` of the same crate now. The paths are at four places: the count of a written tree at two places in `git.rs`, and the open of the database at two places in `store.rs`." {
+            file "crates/semilla/src/git.rs" => "crates/semilla-repo/src/git.rs" {
+                rewrite { crate::recstore::$x:ident } => { crate::db::$x }
+            }
+            file "crates/semilla/src/store.rs" => "crates/semilla-repo/src/store.rs" {
+                rewrite { crate::recstore::$x:ident } => { crate::db::$x }
+            }
+            file "crates/semilla/src/main.rs" {
+                remove { mod git; }
+                remove { mod store; }
+            }
+        }
+        step "The program is a different crate now, so the items of the two modules become public. Three constants of `git.rs` (`EMPTY_TREES`, `SAFE_CONFIG`, `SAFE_ENV`) and two functions of `store.rs` (`user_cache`, `Store::open`) stay visible in the crate only, because only the crate uses them." {
+            file "crates/semilla/src/git.rs" {
+                rewrite { pub(crate) } => { pub } except in const EMPTY_TREES, in const SAFE_CONFIG, in const SAFE_ENV
+            }
+            file "crates/semilla/src/store.rs" {
+                rewrite { pub(crate) } => { pub } except in fn user_cache, in fn open
+            }
+        }
+        step "The style check runs clippy with its pedantic rules, and these rules ask more of a public function than of a function of the crate. Four functions of `git.rs` and five functions of `store.rs` get `#[must_use]`." {
+            file "crates/semilla/src/git.rs" {
+                in fn is_empty_tree { add { #[must_use] } }
+                in fn state_dir { add { #[must_use] } }
+                in fn cache_dir { add { #[must_use] } }
+                in fn build_base { add { #[must_use] } }
+            }
+            file "crates/semilla/src/store.rs" {
+                in fn stable_hash { add { #[must_use] } }
+                in fn digest_text { add { #[must_use] } }
+                in fn is_inside { add { #[must_use] } }
+                in fn is_temporary { add { #[must_use] } }
+                in fn content_dir { add { #[must_use] } }
+            }
+        }
+        step "For the same rules, the doc of a public function that gives a `Result` gets a section `# Errors`. These are the 15 methods of `Repo` that give a `Result`. The field `root` of `Repo` gets a doc line." {
+            file "crates/semilla/src/git.rs" {
+                doc field root
+                doc fn discover
+                doc fn git
+                doc fn write_tree
+                doc fn commit_tree
+                doc fn parent
+                doc fn materialize
+                doc fn checkout_build
+                doc fn tree_with
+                doc fn has_manifest
+                doc fn need_manifest
+                doc fn tree_entries
+                doc fn changed_files
+                doc fn write_note
+                doc fn read_note
+                doc fn keep_tree
+            }
+        }
+    }
+    step "The database of the store moves from the record store of the program (`recstore.rs`) to the new module `semilla_repo::db`. The moved items are the kinds of the entries (`Kind`), the database (`Db`) with its open, read, write, and remove, its steady point, the release of the pages of a read value, the entries by content (`ContentStore`), the store of the syntax data of a file (`FileSyntaxDb`), and the list of the open databases (`open_database`, `database_for`). The record store (`RecordStore`, `FileStore`), the clean of the database, the store of the phase results (`PhaseDb`), and the body records stay in the program." {
+        step "The new file gets the doc of the module, three imports, and the declaration of the test module `tests` in the file `db_tests.rs`. Rule R88.1-1 (one database holds each stored entry, and only this module opens it) goes from the doc of the record store to the doc of the new module. The comment line that started the part of the database in `recstore.rs` goes." {
+            add file "crates/semilla-repo/src/db.rs"
+            file "crates/semilla/src/recstore.rs" {
+                doc file "crates/semilla/src/recstore.rs"
+                comment "----- the database (design 88) -----" => ""
+            }
+        }
+        step "These items move with no change. They are private, or visible in the crate only, or the implementation of a trait, as before: only the new crate names them." {
+            file "crates/semilla/src/recstore.rs" {
+                move { pub(crate) const DATABASE … } to file "crates/semilla-repo/src/db.rs"
+                move { impl Kind … } to file "crates/semilla-repo/src/db.rs"
+                move { const MOST_BYTES … } to file "crates/semilla-repo/src/db.rs"
+                move { const GROWTH … } to file "crates/semilla-repo/src/db.rs"
+                move { pub(crate) const NO_BACKGROUND_SYNC … } to file "crates/semilla-repo/src/db.rs"
+                move { pub(crate) const SYNC_PHASE … } to file "crates/semilla-repo/src/db.rs"
+                move { impl Db { … fn steady_point … } } to file "crates/semilla-repo/src/db.rs"
+                move { fn release_pages … } to file "crates/semilla-repo/src/db.rs"
+                move { fn join_value … } to file "crates/semilla-repo/src/db.rs"
+                move { type ValueParts … } to file "crates/semilla-repo/src/db.rs"
+                move { fn split_value … } to file "crates/semilla-repo/src/db.rs"
+                move { pub(crate) const DB_WAIT_PHASE … } to file "crates/semilla-repo/src/db.rs"
+                move { pub(crate) const DB_COMMIT_PHASE … } to file "crates/semilla-repo/src/db.rs"
+                move { impl semilla_syntax::load::FileSyntaxStore for FileSyntaxDb … } to file "crates/semilla-repo/src/db.rs"
+                move { static DATABASES … } to file "crates/semilla-repo/src/db.rs"
+            }
+        }
+        step "These items become public, because the program still names them. The private constant `MOST_WAITING` becomes public too: the write of the new body records in the program uses the same limit of bytes for one write transaction. In `Db`, the field `cache` and the function `key_texts` become public, and the field `env` stays private." {
+            file "crates/semilla/src/recstore.rs" {
+                move { pub(crate) enum Kind … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) type Put … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) const DB_PHASE … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) const WORK_PHASE … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) const FILE_PHASE … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) struct FileSyntaxDb … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) fn open_database … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) fn database_for … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) struct Db … } to file "crates/semilla-repo/src/db.rs" {
+                    rewrite { pub(crate) } => { pub }
+                }
+                move { impl Db { … fn key_texts … } } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { const MOST_WAITING … } to file "crates/semilla-repo/src/db.rs" {
+                    add { pub } before { const MOST_WAITING … }
+                }
+            }
+        }
+        step "These items become public too, and the pedantic rules of clippy ask more of them. The docs of `Db::put`, `Db::remove_where`, and `ContentStore::put_content` get a section `# Errors`. The functions `hex_digest`, `FileSyntaxDb::of`, and `FileSyntaxDb::key` get `#[must_use]`. `Db::get` and `FileSyntaxDb::finish` only become public, and `Db::open` stays private. The key of an entry in `Db` and `hex_digest` also get the new path of the digest functions (the step of the digests)." {
+            file "crates/semilla/src/recstore.rs" {
+                move { impl Db { fn open … } } to file "crates/semilla-repo/src/db.rs" {
+                    rewrite { pub(crate) } => { pub }
+                    doc fn put
+                }
+                move { impl Db { … fn remove_where … } } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                    doc fn remove_where
+                }
+                move { pub(crate) trait ContentStore … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { pub }
+                    doc fn put_content
+                }
+                move { pub(crate) fn hex_digest … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { pub(crate) } => { #[must_use] pub }
+                }
+                move { impl FileSyntaxDb … } to file "crates/semilla-repo/src/db.rs" {
+                    rewrite { pub(crate) } => { pub }
+                    in fn of { add { #[must_use] } }
+                    in fn key { add { #[must_use] } }
+                }
+            }
+        }
+        step "The record store imports the ten items of the database that it still names." {
+            file "crates/semilla/src/recstore.rs" {
+                add { use semilla_repo::db::{ContentStore, DB_PHASE, Db, FILE_PHASE, Kind, MOST_WAITING, Put, WORK_PHASE, database_for, hex_digest}; } after { use anyhow::Result; }
+            }
+        }
+    }
+    step "The test module of the record store had the tests of the database too. The 22 tests of the database and the helpers that they use move to the new file `db_tests.rs`, the test module of `db`. The other 24 tests stay in the program." {
+        step "The new file gets a doc line and the import of the items of `db`. Seventeen tests and nine helpers move with no change. The two environment variables of the child processes keep their names (`SEMILLA_RECSTORE_TEST_CHILD`, `SEMILLA_RECSTORE_TEST_DIR`)." {
+            add file "crates/semilla-repo/src/db_tests.rs"
+            file "crates/semilla/src/recstore.rs" {
+                in mod tests {
+                    move { const CHILD … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { pub(super) fn stop_point … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn child … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn entries … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn kind_of … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn read … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn file_pages … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { static PAGES … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn large_entry … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn the_database_gives_the_entry_of_a_key … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn another_key_or_another_kind_gives_no_entry … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn an_entry_of_this_format_is_read … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn an_entry_of_another_format_is_not_read … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn child_stop_in_the_middle_of_a_write … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn child_of_two_processes … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_process_that_opens_the_database_again_gets_the_one_database … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn child_stop_in_the_middle_of_a_remove … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn the_key_of_a_file_part_has_the_text_the_context_and_the_binary … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn another_text_another_context_or_another_format_gives_no_stored_result … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_read_of_the_database_keeps_no_pages_of_the_value … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_read_with_no_release_keeps_the_pages_of_the_value … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn child_of_the_steady_point … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_process_makes_a_steady_point_in_a_thread_of_its_own … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn with_no_background_sync_the_process_makes_no_steady_point … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_large_batch_of_file_parts_goes_into_the_store_at_once … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_small_part_waits_for_the_end_of_the_load … } to file "crates/semilla-repo/src/db_tests.rs"
+                }
+            }
+        }
+        step "Four tests and the helper `steady_points` start the test binary again as a child process, and give it the full name of one test. The tests are in the module `db::tests` of the test binary of the new crate. So the six names start with `db::tests::` and not with `recstore::tests::`. A child with the old name finds no test, so it does not do its part of the test." {
+            file "crates/semilla/src/recstore.rs" {
+                in mod tests {
+                    move { fn a_stop_in_the_middle_of_a_write_leaves_the_old_state … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_write_that_completes_has_each_entry … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn two_processes_write_and_read_one_database … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn a_stop_in_the_middle_of_a_remove_leaves_each_entry … } to file "crates/semilla-repo/src/db_tests.rs"
+                    move { fn steady_points … } to file "crates/semilla-repo/src/db_tests.rs"
+                    text "recstore::tests::" => "db::tests::"
+                }
+            }
+        }
+        step "The test of rule R88.1-1 reads each file in the `src` folder of its crate, and makes sure that only one file names the crate `libmdbx`. The test is in `semilla-repo` now, so it reads the files of `semilla-repo`, and the one file is `db.rs`. The program depends on `libmdbx` no more, so no file of the program can name it." {
+            file "crates/semilla/src/recstore.rs" {
+                in mod tests {
+                    move { fn only_the_store_names_the_database_crate … } to file "crates/semilla-repo/src/db_tests.rs" {
+                        replace { "recstore.rs" } => { "db.rs" }
+                    }
+                }
+            }
+        }
+        step "The helper `index_entries` counts the index entries whose key text starts with a text. Tests on the two sides use it. The tests of the database get a copy with no change. The helper that stays in the program cannot read the private field `env` of `Db` from a different crate, so it counts the texts that `Db::key_texts` gives. The count is the same when the read of the database is good. When the read fails, the old helper stopped the test, and the new helper gives 0. The test module of the program imports `FileSyntaxDb` and `open_database`: its tests use them, and the record store does not import them." {
+            file "crates/semilla/src/recstore.rs" {
+                in mod tests {
+                    copy fn index_entries to index_entries in file "crates/semilla-repo/src/db_tests.rs"
+                    in fn index_entries {
+                        replace {
+                            let txn = db.env.begin_ro_txn().unwrap();
+                            let table = txn.open_table(None).unwrap();
+                            let mut cursor = txn.cursor(&table).unwrap();
+                            cursor
+                                .iter_from::<std::borrow::Cow<'_, [u8]>, std::borrow::Cow<'_, [u8]>>(&[Kind::Index.byte()])
+                                .map(|entry| entry.unwrap())
+                                .take_while(|(key, _)| key.first() == Some(&Kind::Index.byte()))
+                                .filter(|(_, value)| split_value(value).is_some_and(|((_, text), _)| text.starts_with(start.as_bytes())))
+                                .count()
+                        } => {
+                            db.key_texts(Kind::Index).iter().filter(|text| text.starts_with(start)).count()
+                        }
+                    }
+                    add { use semilla_repo::db::{FileSyntaxDb, open_database}; } after { use super::*; }
+                }
+            }
+        }
+    }
+    step "The digest functions move from `semilla-normal` to the new module `semilla_host::digest`: `Digest`, `digest`, and `digest_bytes` from `index.rs`, and `sha` and `hex` from `hash.rs`. The database makes the key of each entry with them, and `store.rs` makes the digest text of a content with them. With the functions in `semilla-normal`, the new crate would depend on a crate of the compiled level. Their code does not change, so each digest keeps its value." {
+        step "The new module gets its doc, `lib.rs` declares it, and the doc of the crate names it. The five items and the import of `sha2` move with no change." {
+            add file "crates/semilla-host/src/digest.rs"
+            file "crates/semilla-host/src/lib.rs" {
+                add { pub mod digest; } before { pub mod sandbox; }
+                doc file "crates/semilla-host/src/lib.rs"
+            }
+            file "crates/semilla-normal/src/index.rs" {
+                move { use sha2::{Digest as _, Sha256}; } to file "crates/semilla-host/src/digest.rs"
+                move { pub type Digest … } to file "crates/semilla-host/src/digest.rs"
+                move { pub fn digest … } to file "crates/semilla-host/src/digest.rs"
+                move { pub fn digest_bytes … } to file "crates/semilla-host/src/digest.rs"
+            }
+            file "crates/semilla-normal/src/hash.rs" {
+                move { pub fn sha … } to file "crates/semilla-host/src/digest.rs"
+                move { pub fn hex … } to file "crates/semilla-host/src/digest.rs"
+            }
+        }
+        step "The two files of `semilla-normal` import the items that they still name from `semilla-host`: `Digest` and `digest` in `index.rs`, and `sha` in `hash.rs`. `hash.rs` names `sha2` no more." {
+            file "crates/semilla-normal/src/index.rs" {
+                add { use semilla_host::digest::{Digest, digest}; } after { use std::sync::{Arc, OnceLock}; }
+            }
+            file "crates/semilla-normal/src/hash.rs" {
+                replace { use sha2::{Digest, Sha256}; } => { use semilla_host::digest::sha; }
+            }
+        }
+        step "Each user names the new module. A full path changes only in its first two parts. The sites are in the program (`buildcode.rs`, `oracle.rs`, `recstore.rs`), in the moved code of the database (the key of an entry and `hex_digest`), and in the moved function `digest_text` of `store.rs`. In `semilla-normal`, `lib.rs` named the items by its module `index`, and a test named `hex` by the module `hash` of the crate. They name the full path of the new module." {
+            rewrite { semilla_normal::hash::$x:ident } => { semilla_host::digest::$x }
+            rewrite { semilla_normal::index::$x:ident } => { semilla_host::digest::$x } where $x in { Digest, digest, digest_bytes }
+            file "crates/semilla-normal/src/lib.rs" {
+                rewrite { index::Digest } => { semilla_host::digest::Digest }
+                replace { index::digest } => { semilla_host::digest::digest }
+            }
+            file "crates/semilla-normal/src/tests.rs" {
+                replace { crate::hash::hex } => { semilla_host::digest::hex }
+            }
+        }
+    }
+    step "Each user in the program names the new crate." {
+        step "A path to an item of `git` or `store` starts with `semilla_repo` and not with `crate`. `main.rs` named `store` with no `crate`, because it declared the module. The moved code of the database keeps `crate::store`, because `store` is in its crate. In `app.rs` the import of `Repo` also goes one line down, to its place in the sorted list. A doc link in `place.rs` changes in the same way." {
+            rewrite { crate::git::$x:ident } => { semilla_repo::git::$x }
+            file "crates/semilla/src/app.rs", "crates/semilla/src/background.rs", "crates/semilla/src/graph_page/session.rs", "crates/semilla/src/recstore.rs" {
+                rewrite { crate::store::$x:ident } => { semilla_repo::store::$x } except in impl { FileSyntaxDb }, in fn the_key_of_a_file_part_has_the_text_the_context_and_the_binary
+            }
+            file "crates/semilla/src/main.rs" {
+                rewrite { store::$x:ident } => { semilla_repo::store::$x }
+            }
+            file "crates/semilla/src/app.rs" {
+                move { use crate::git::Repo; } to after { use crate::oracle::NormalOracle; }
+            }
+            file "crates/semilla/src/place.rs" {
+                text "crate::git::Repo::checkout_build" => "semilla_repo::git::Repo::checkout_build"
+            }
+        }
+        step "A path to a moved item of the database names `semilla_repo::db` and not `crate::recstore`. The paths to the items that stay in the record store do not change. `recstore_resolve.rs`, a part of the record store, took `Db` and `Kind` from the record store, and imports them from the new crate." {
+            file "crates/semilla/src/app.rs", "crates/semilla/src/oracle.rs" {
+                rewrite { crate::recstore::$x:ident } => { semilla_repo::db::$x } where $x in { Db, ContentStore, WORK_PHASE, hex_digest, database_for, open_database }
+                rewrite { crate::recstore::Kind::$x:ident } => { semilla_repo::db::Kind::$x }
+                rewrite { crate::recstore::FileSyntaxDb::$x:ident } => { semilla_repo::db::FileSyntaxDb::$x }
+            }
+            file "crates/semilla/src/recstore_resolve.rs" {
+                in use super { remove { Db } remove { Kind } }
+                add { use semilla_repo::db::{Db, Kind}; } after { use anyhow::Result; }
+            }
+        }
+    }
+    step "The manifests follow. The program depends on `semilla-repo`, and no more on `libmdbx`. `semilla-host` depends on `sha2`, and `semilla-normal` depends on it no more. The lock file gets the package `semilla-repo` and the same changes in the lists of the three packages." {
+        file "crates/semilla/Cargo.toml" changed {
+            delete "libmdbx = { version = \"=0.9.0\", default-features = false }\n"
+            insert "semilla-repo = { path = \"../semilla-repo\" }\n" after "semilla-normal = { path = \"../semilla-normal\" }\n"
+        }
+        file "crates/semilla-host/Cargo.toml" changed {
+            insert "sha2 = \"0.10\"\n" after "serde_json = \"1\"\n"
+        }
+        file "crates/semilla-normal/Cargo.toml" changed {
+            delete "sha2 = \"0.10\"\n"
+        }
+        file "Cargo.lock" changed {
+            delete " \"libmdbx\",\n"
+            insert " \"semilla-repo\",\n" after " \"semilla-host\",\n \"semilla-normal\",\n"
+            insert " \"sha2\",\n" after " \"libc\",\n \"serde\",\n \"serde_json\",\n"
+            delete " \"sha2\",\n" after " \"semilla-host\",\n \"serde\",\n \"serde_json\",\n"
+            insert "[[package]]\nname = \"semilla-repo\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"libmdbx\",\n \"semilla-core\",\n \"semilla-host\",\n \"semilla-syntax\",\n \"tempfile\",\n]\n\n" before "[[package]]\nname = \"semilla-s1\"\n"
+        }
+    }
+}
+
+step "The documents follow: the table of crates in the README gets a row for `semilla-repo`, the name lists give the new path of `git.rs` in its four rows, and the design gets rule R160-4." {
+    file "README.md" changed {
+        insert "| `semilla-repo` | The repository of a session: the git commands, the cache folder of the repository, and the database of the store |\n" after "| `semilla-host` | The sandbox of each program that Semilla starts, and the toolchain and the environment of a build command |\n"
+    }
+    file "docs/name-lists.md" changed {
+        replace "crates/semilla/src/git.rs" => "crates/semilla-repo/src/git.rs" before "` | `const EMPTY_TREES`"
+        replace "crates/semilla/src/git.rs" => "crates/semilla-repo/src/git.rs" before "` | `const REMOVED_ENV`"
+        replace "crates/semilla/src/git.rs" => "crates/semilla-repo/src/git.rs" before "` | `const SAFE_CONFIG`"
+        replace "crates/semilla/src/git.rs" => "crates/semilla-repo/src/git.rs" before "` | `fn tree_entries \"100644\"`"
+    }
+    file "docs/design.md" changed {
+        insert "4. [R160-4] **The git commands, the cache folder, and the database of the store are in `semilla-repo`.** The modules `git` and `store` of the program moved to `semilla_repo::git` and `semilla_repo::store`, and the database of the store (`Db`, `Kind`, `ContentStore`, `FileSyntaxDb`, `open_database`) moved from the record store of the program to `semilla_repo::db`. The record store, the clean of the database, and the store of the phase results stay in the program and read the database from the new crate. `semilla-repo` depends on no crate of the compiled level (`semilla-mir`, `semilla-normal`, `semilla-verify`). The digests that name a stored value (`Digest`, `digest`, `digest_bytes`, `sha`, `hex`) were in `semilla-normal`. They are in `semilla_host::digest`, so the store and the records read one definition.\n" at end
+    }
+}
+
+step "Register the reviewed intent of pull request 400, which merged as `0418c355b5affd7d28222debb67b88dd624288b8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "400\t.\t56f625fd8bd9aab9c79c4341a3c307aee81a97c6\t0418c355b5affd7d28222debb67b88dd624288b8\t400.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 401 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/401.intent"
+}

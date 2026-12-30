@@ -267,6 +267,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, loop-free body terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
 | `semilla-host` | The sandbox of each program that Semilla starts, and the toolchain and the environment of a build command |
+| `semilla-repo` | The repository of a session: the git commands, the cache folder of the repository, and the database of the store |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
 | `semilla-tools` | The compilers and the type checkers of the languages other than Rust: how to find them, their settings, and the type check of a step |

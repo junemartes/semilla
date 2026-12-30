@@ -579,7 +579,7 @@ fn an_ignored_test_changes_the_test_descriptor() {
 fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     // The `TestName` string follows the rename map, so the rename of a test stays neutral after
     // the T5 fix (the descriptor is compared now).
-    let hex = |text: &str| crate::hash::hex(text.as_bytes());
+    let hex = |text: &str| semilla_host::digest::hex(text.as_bytes());
     let desc = |name: &str| {
         format!(
             "fn _() -> test::types::TestDescAndFn {{\n_1 = adt test::types::TestName variant test::types::TestName::StaticTestName fields {{test::types::TestName::StaticTestName.0: const &str = [0000 @0=memory [{}] align 1 Not] align 8 Mut}};\n{}\n}}",

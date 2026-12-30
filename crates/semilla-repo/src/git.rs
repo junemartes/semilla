@@ -31,7 +31,8 @@ pub(crate) const EMPTY_TREES: [&str; 2] = [
 ];
 
 /// True for the empty tree (the tree before a root commit).
-pub(crate) fn is_empty_tree(tree: &str) -> bool {
+#[must_use]
+pub fn is_empty_tree(tree: &str) -> bool {
     EMPTY_TREES.contains(&tree)
 }
 
@@ -112,7 +113,8 @@ fn git_command() -> Command {
 
 /// A git repository with a working tree.
 #[derive(Clone, Debug)]
-pub(crate) struct Repo {
+pub struct Repo {
+    /// The top folder of the working tree.
     pub root: PathBuf,
     /// The cache folder of this repository. It is outside the repository folder (I5).
     pub store: Arc<Store>,
@@ -120,7 +122,11 @@ pub(crate) struct Repo {
 
 impl Repo {
     /// Finds the repository that contains `dir`.
-    pub(crate) fn discover(dir: &Path) -> Result<Repo> {
+    ///
+    /// # Errors
+    /// Returns an error when git does not start, when `dir` is not in a git repository, or when
+    /// the path of the repository is not UTF-8.
+    pub fn discover(dir: &Path) -> Result<Repo> {
         let output = git_command()
             .arg("-C")
             .arg(dir)
@@ -137,12 +143,14 @@ impl Repo {
 
     /// The `.semilla` folder of the repository. It holds only the session of the agent: claims,
     /// never a datum of a result (I5).
-    pub(crate) fn state_dir(&self) -> PathBuf {
+    #[must_use]
+    pub fn state_dir(&self) -> PathBuf {
         self.root.join(".semilla")
     }
 
     /// The cache folder of this repository, outside the repository folder.
-    pub(crate) fn cache_dir(&self) -> PathBuf {
+    #[must_use]
+    pub fn cache_dir(&self) -> PathBuf {
         self.store.dir.clone()
     }
 
@@ -150,12 +158,17 @@ impl Repo {
     /// `.cargo/config` of the parent folders of the build, so a build inside the repository reads
     /// the cargo configuration of the working tree. Then a new `.cargo/config` in a step changes
     /// the builds of both trees, and the change is not visible (C5).
-    pub(crate) fn build_base(&self) -> PathBuf {
+    #[must_use]
+    pub fn build_base(&self) -> PathBuf {
         self.store.dir.join("build")
     }
 
     /// Runs git and returns its standard output.
-    pub(crate) fn git(&self, args: &[&str]) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns an error when git does not start, when the command fails (the error has the text that
+    /// git prints), or when the output is not UTF-8.
+    pub fn git(&self, args: &[&str]) -> Result<String> {
         self.git_env(args, &[])
     }
 
@@ -179,7 +192,10 @@ impl Repo {
     /// (with the clean filters of the repository), so the tree of a step is the tree that the
     /// commit gets. This command is for the agent (`step`). Each check reads the tree as raw
     /// blobs, so a filter cannot hide a change from a result.
-    pub(crate) fn write_tree(&self) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns the error of the git command that fails ([`Repo::git`]).
+    pub fn write_tree(&self) -> Result<String> {
         let _span = semilla_core::tasks::span("the tree of the working files");
         let index = self.private_path("index");
         let _ = std::fs::remove_file(&index);
@@ -194,7 +210,11 @@ impl Repo {
     }
 
     /// The tree of a commit. `COMMIT^` is the first parent from the raw commit object.
-    pub(crate) fn commit_tree(&self, commit: &str) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns an error when git does not know the commit, or when `COMMIT^` names a commit with no
+    /// parent.
+    pub fn commit_tree(&self, commit: &str) -> Result<String> {
         if let Some(child) = commit.strip_suffix('^') {
             let parent = self.parent(child)?.with_context(|| format!("commit {child} has no parent"))?;
             return self.git(&["rev-parse", "--verify", &format!("{parent}^{{tree}}")]);
@@ -204,7 +224,10 @@ impl Repo {
 
     /// The first parent of a commit, from the raw commit object. A shallow file or a graft in the
     /// repository folder cannot hide the parent.
-    pub(crate) fn parent(&self, commit: &str) -> Result<Option<String>> {
+    ///
+    /// # Errors
+    /// Returns an error when git does not know the commit ([`Repo::git`]).
+    pub fn parent(&self, commit: &str) -> Result<Option<String>> {
         let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
         let text = self.git(&["cat-file", "commit", &hash])?;
         Ok(text
@@ -225,7 +248,11 @@ impl Repo {
     /// a private folder first, then a rename puts it in place. The rename is atomic, so a cache
     /// folder that exists is complete, also when other processes write the same tree at the same
     /// time.
-    pub(crate) fn materialize(&self, tree: &str) -> Result<PathBuf> {
+    ///
+    /// # Errors
+    /// Returns an error when Semilla cannot write the cache folder, when the tree has an entry that
+    /// Semilla does not read ([`Repo::tree_entries`]), or when git does not give a blob of the tree.
+    pub fn materialize(&self, tree: &str) -> Result<PathBuf> {
         let base = self.store.dir.join("snapshots");
         let dir = base.join(tree);
         if dir.exists() {
@@ -236,7 +263,7 @@ impl Repo {
         std::fs::create_dir_all(&temp)?;
         let entries = self.tree_entries(tree)?;
         let all: Vec<(&String, &FileEntry)> = entries.iter().collect();
-        semilla_core::timing::count(crate::recstore::WORK_PHASE, "trees written", 1);
+        semilla_core::timing::count(crate::db::WORK_PHASE, "trees written", 1);
         self.write_files(&temp, &all)?;
         if std::fs::rename(&temp, &dir).is_err() {
             // Another process put the same tree in place first.
@@ -333,7 +360,12 @@ impl Repo {
     /// A build can write its build folder (a build script, a proc macro). So Semilla does not
     /// trust the folder: a file that the tree does not have is removed, and a file whose state
     /// (size, change time, kind) is not the state that Semilla recorded is written again.
-    pub(crate) fn checkout_build(&self, dir: &Path, tree: &str) -> Result<()> {
+    ///
+    /// # Errors
+    /// Returns an error when the tree has an entry that Semilla does not read
+    /// ([`Repo::tree_entries`]), when Semilla cannot write the folder, or when git does not give a
+    /// blob of the tree.
+    pub fn checkout_build(&self, dir: &Path, tree: &str) -> Result<()> {
         let entries = self.tree_entries(tree)?;
         let record = dir.with_extension("files");
         let known: BTreeMap<String, String> = std::fs::read_to_string(&record)
@@ -353,7 +385,7 @@ impl Repo {
                     .is_none_or(|state| file_state(&dir.join(path.as_str()), entry).as_deref() != Some(state))
             })
             .collect();
-        semilla_core::timing::count(crate::recstore::WORK_PHASE, "trees written", 1);
+        semilla_core::timing::count(crate::db::WORK_PHASE, "trees written", 1);
         self.write_files(dir, &stale_entries)?;
         let mut text = String::new();
         for (path, entry) in &entries {
@@ -366,7 +398,11 @@ impl Repo {
 
     /// A new tree: `base` with some files replaced (`Some`) or removed (`None`). The working tree
     /// and the user's index do not change.
-    pub(crate) fn tree_with(&self, base: &str, files: &BTreeMap<String, Option<String>>) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns an error when Semilla cannot write the private file of a new content, or when a git
+    /// command fails ([`Repo::git`]).
+    pub fn tree_with(&self, base: &str, files: &BTreeMap<String, Option<String>>) -> Result<String> {
         let index = self.private_path("index");
         let blob = self.private_path("blob");
         let env = [("GIT_INDEX_FILE", index.as_path())];
@@ -392,13 +428,20 @@ impl Repo {
     }
 
     /// True if a tree has a `Cargo.toml` at its root: cargo can give its packages.
-    pub(crate) fn has_manifest(&self, tree: &str) -> Result<bool> {
+    ///
+    /// # Errors
+    /// Returns an error when git cannot read the tree ([`Repo::git`]).
+    pub fn has_manifest(&self, tree: &str) -> Result<bool> {
         Ok(!self.git(&["ls-tree", "--name-only", tree, "Cargo.toml"])?.is_empty())
     }
 
     /// An error with the cause when a tree has nothing to compile, for a command that reads the
     /// compiled code.
-    pub(crate) fn need_manifest(&self, tree: &str, command: &str) -> Result<()> {
+    ///
+    /// # Errors
+    /// Returns an error when the tree has no `Cargo.toml` at its root, or when git cannot read the
+    /// tree ([`Repo::git`]).
+    pub fn need_manifest(&self, tree: &str, command: &str) -> Result<()> {
         if self.has_manifest(tree)? {
             return Ok(());
         }
@@ -411,7 +454,12 @@ impl Repo {
     /// The agent can write a tree object by hand. So a path that can leave the folder of the tree
     /// (`..`, an absolute path, `.git`), a path that occurs two times, and a path below an entry
     /// that is not a folder are errors.
-    pub(crate) fn tree_entries(&self, tree: &str) -> Result<BTreeMap<String, FileEntry>> {
+    ///
+    /// # Errors
+    /// Returns an error when git cannot read the tree, when the tree has a path that the paragraph
+    /// above names, or when an entry has a mode that is not the mode of a file, a symbolic link,
+    /// or a submodule.
+    pub fn tree_entries(&self, tree: &str) -> Result<BTreeMap<String, FileEntry>> {
         let text = self.git(&["ls-tree", "-r", "-l", "-z", "--full-tree", tree])?;
         let mut entries = BTreeMap::new();
         for record in text.split('\0').filter(|record| !record.is_empty()) {
@@ -455,7 +503,10 @@ impl Repo {
     }
 
     /// The files that differ between two trees.
-    pub(crate) fn changed_files(&self, from: &str, to: &str) -> Result<Vec<String>> {
+    ///
+    /// # Errors
+    /// Returns an error when git cannot compare the two trees ([`Repo::git`]).
+    pub fn changed_files(&self, from: &str, to: &str) -> Result<Vec<String>> {
         Ok(self
             .git(&["diff-tree", "-r", "--name-only", "--no-renames", from, to])?
             .lines()
@@ -464,7 +515,11 @@ impl Repo {
     }
 
     /// Stores a note on a commit, under `refs/notes/semilla`.
-    pub(crate) fn write_note(&self, commit: &str, text: &str) -> Result<()> {
+    ///
+    /// # Errors
+    /// Returns an error when Semilla cannot write the private file of the text, or when git cannot
+    /// add the note ([`Repo::git`]).
+    pub fn write_note(&self, commit: &str, text: &str) -> Result<()> {
         let file = self.private_path("note");
         std::fs::write(&file, text)?;
         let result = self.git(&["notes", "--ref=semilla", "add", "-f", "-F", &file.to_string_lossy(), commit]);
@@ -473,12 +528,19 @@ impl Repo {
     }
 
     /// Reads the note of a commit.
-    pub(crate) fn read_note(&self, commit: &str) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns an error when the commit has no note, or when git fails ([`Repo::git`]).
+    pub fn read_note(&self, commit: &str) -> Result<String> {
         self.git(&["notes", "--ref=semilla", "show", commit])
     }
 
     /// Keeps a tree reachable with a ref, so that `git gc` does not remove it.
-    pub(crate) fn keep_tree(&self, reference: &str, tree: &str, message: &str) -> Result<()> {
+    ///
+    /// # Errors
+    /// Returns an error when git cannot make the commit of the tree or cannot write the ref
+    /// ([`Repo::git`]).
+    pub fn keep_tree(&self, reference: &str, tree: &str, message: &str) -> Result<()> {
         let commit = self.git(&["commit-tree", "--no-gpg-sign", tree, "-m", message])?;
         self.git(&["update-ref", reference, &commit])?;
         Ok(())

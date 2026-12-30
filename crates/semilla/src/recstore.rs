@@ -9,11 +9,9 @@
 //! [R86.1-1] The store reads each part of a folder one time in a process: a second read gives
 //! the value in memory, with no copy (R86.3-2). The key of a value is the folder and the time
 //! of its `.complete` file: a build that makes the folder again gives a new key.
-//!
-//! [R88.1-1] One database (libmdbx) in the cache folder of a repository holds each stored entry
-//! that Semilla makes. Only this module opens it.
 
 use anyhow::Result;
+use semilla_repo::db::{ContentStore, DB_PHASE, Db, FILE_PHASE, Kind, MOST_WAITING, Put, WORK_PHASE, database_for, hex_digest};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -218,254 +216,8 @@ impl RecordStore for FileStore {
     }
 }
 
-// ----- the database (design 88) -----
-
-/// The name of the folder of the database in the cache folder of a repository.
-pub(crate) const DATABASE: &str = "store";
-
 /// The phase name of the index of a record folder in the timing lines.
 pub(crate) const INDEX_PHASE: &str = "the index of a record folder";
-
-/// The kind of an entry of the database: the first byte of its key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// The index of a record file (R88.2-1).
-    Index,
-    /// The syntax data of a tree (R88.5-1).
-    Syntax,
-    /// The output of `cargo metadata` for a tree (R88.5-1).
-    Metadata,
-    /// [R89.1-1] A construction of the opaque inputs of two trees (design 89).
-    Opaque,
-    /// [R91.1-1] The stored result of one item of a phase (design 91): the key text starts
-    /// with the name of the phase.
-    Item,
-    /// [R93.1-1] The stored result of a step check (design 93.1).
-    Step,
-    /// [R93.3-1] The record of one body by its key (design 93.3).
-    Body,
-}
-
-impl Kind {
-    fn byte(self) -> u8 {
-        match self {
-            Kind::Index => b'i',
-            Kind::Syntax => b's',
-            Kind::Metadata => b'm',
-            Kind::Opaque => b'o',
-            Kind::Item => b'r',
-            Kind::Step => b't',
-            Kind::Body => b'b',
-        }
-    }
-}
-
-/// One entry for a write: the kind, the key text, the format key, and the payload.
-pub(crate) type Put = (Kind, String, &'static str, Vec<u8>);
-
-/// [R88.1-1] The database of the store: one libmdbx database in the cache folder of a
-/// repository. A value has the format key, the full key text, and the payload: a read checks the
-/// two (R88.4-1). A write of a list of entries is one transaction (R88.4-2): a stop in the
-/// middle leaves the old state or the new state. libmdbx serves two processes on one database
-/// with its lock file (R88.4-3).
-pub(crate) struct Db {
-    env: libmdbx::Database<libmdbx::NoWriteMap>,
-    /// The cache folder of the repository: the parent of the folder of the database.
-    pub(crate) cache: PathBuf,
-}
-
-/// The largest size of the database file (a map of the address space, not of the disk).
-const MOST_BYTES: isize = 1 << 40;
-
-/// The step by which the database file grows.
-const GROWTH: isize = 1 << 26;
-
-impl Db {
-    fn open(cache: &Path) -> Result<Db> {
-        let dir = cache.join(DATABASE);
-        std::fs::create_dir_all(&dir)?;
-        // A commit writes no sync to the disk: a stop of the system can lose the last
-        // transactions, but the database stays whole (the entries are data that Semilla can
-        // make again). A stop of a process loses no committed transaction.
-        let options = libmdbx::DatabaseOptions {
-            mode: libmdbx::Mode::ReadWrite(libmdbx::ReadWriteOptions {
-                sync_mode: libmdbx::SyncMode::SafeNoSync,
-                max_size: Some(MOST_BYTES),
-                growth_step: Some(GROWTH),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let env = libmdbx::Database::open_with_options(&dir, options)?;
-        Ok(Db {
-            env,
-            cache: cache.to_path_buf(),
-        })
-    }
-
-    /// The key of an entry in the database: the kind, then a digest of the key text (a key of
-    /// the database has a limit of size). The value has the full key text.
-    fn key(kind: Kind, key: &str) -> Vec<u8> {
-        let mut out = vec![kind.byte()];
-        out.extend_from_slice(&semilla_normal::index::digest(key));
-        out
-    }
-
-    /// Reads the payload of an entry with `read`, in one read transaction. `None` if the entry
-    /// is not there, has another format key or another key text, or `read` does not accept it.
-    pub(crate) fn get<R>(&self, kind: Kind, key: &str, format: &str, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-        let started = std::time::Instant::now();
-        let result = (|| {
-            let txn = self.env.begin_ro_txn().ok()?;
-            let table = txn.open_table(None).ok()?;
-            let value: std::borrow::Cow<'_, [u8]> = txn.get(&table, Db::key(kind, key)).ok()??;
-            let (head, payload) = split_value(&value)?;
-            if head.0 != format.as_bytes() {
-                semilla_core::timing::count(DB_PHASE, "entries of another format", 1);
-                return None;
-            }
-            if head.1 != key.as_bytes() {
-                return None;
-            }
-            let result = read(payload);
-            // [R89.7-1] The pages of the value leave the memory of the process after the read.
-            if let std::borrow::Cow::Borrowed(bytes) = &value {
-                release_pages(bytes);
-            }
-            result
-        })();
-        semilla_core::timing::add(DB_PHASE, started);
-        result
-    }
-
-    /// Writes each entry in one write transaction.
-    pub(crate) fn put(&self, entries: &[Put]) -> Result<()> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let started = std::time::Instant::now();
-        let result = (|| -> Result<()> {
-            let txn = self.env.begin_rw_txn()?;
-            semilla_core::timing::add(DB_WAIT_PHASE, started);
-            let table = txn.open_table(None)?;
-            for (at, (kind, key, format, payload)) in entries.iter().enumerate() {
-                txn.put(&table, Db::key(*kind, key), join_value(format, key, payload), libmdbx::WriteFlags::UPSERT)?;
-                #[cfg(test)]
-                tests::stop_point(at);
-                #[cfg(not(test))]
-                let _ = at;
-            }
-            let commit = std::time::Instant::now();
-            txn.commit()?;
-            semilla_core::timing::add(DB_COMMIT_PHASE, commit);
-            Ok(())
-        })();
-        semilla_core::timing::add(DB_PHASE, started);
-        semilla_core::timing::count(DB_PHASE, "entries written", entries.len() as u64);
-        semilla_core::timing::count(DB_PHASE, "write transactions", 1);
-        semilla_core::timing::count(
-            DB_PHASE,
-            "bytes written",
-            entries
-                .iter()
-                .map(|(_, key, format, payload)| (key.len() + format.len() + payload.len()) as u64)
-                .sum(),
-        );
-        result
-    }
-}
-
-/// [R93.2-1] A variable for the tests only: with it, a process makes no steady point in the
-/// background (the test of the wait before the file grows).
-pub(crate) const NO_BACKGROUND_SYNC: &str = "SEMILLA_TEST_NO_BACKGROUND_SYNC";
-
-/// [R93.2-1] The phase name of the steady points of the database in the timing lines.
-pub(crate) const SYNC_PHASE: &str = "the steady point of the database (a thread of its own)";
-
-impl Db {
-    /// [R93.2-1] Makes a steady point: the data of the earlier commands goes to the disk, and the
-    /// pages that they freed can serve the writes of this command. A commit does not sync
-    /// (`SafeNoSync`), and libmdbx makes a steady point before its file grows: then the write
-    /// waits for the sync of each page that is not on the disk yet. libmdbx writes the pages
-    /// first with no lock (a pre-sync), so a write of this command does not wait for them. An
-    /// error changes nothing: the next steady point syncs the data.
-    pub(crate) fn steady_point(&self) {
-        let started = std::time::Instant::now();
-        let synced = self.env.sync(true).is_ok();
-        semilla_core::timing::add(SYNC_PHASE, started);
-        semilla_core::timing::count(SYNC_PHASE, if synced { "steady points" } else { "failed steady points" }, 1);
-    }
-}
-
-impl Db {
-    /// [R93.3-1] The key texts of each entry of a kind, in one read transaction.
-    pub(crate) fn key_texts(&self, kind: Kind) -> Vec<String> {
-        let started = std::time::Instant::now();
-        let found = (|| -> Result<Vec<String>> {
-            let txn = self.env.begin_ro_txn()?;
-            let table = txn.open_table(None)?;
-            let mut found = Vec::new();
-            let mut cursor = txn.cursor(&table)?;
-            for entry in cursor.iter_from::<std::borrow::Cow<'_, [u8]>, std::borrow::Cow<'_, [u8]>>(&[kind.byte()]) {
-                let (key, value) = entry?;
-                if key.first() != Some(&kind.byte()) {
-                    break;
-                }
-                if let Some(((_, text), _)) = split_value(&value)
-                    && let Ok(text) = std::str::from_utf8(text)
-                {
-                    found.push(text.to_string());
-                }
-            }
-            Ok(found)
-        })()
-        .unwrap_or_default();
-        semilla_core::timing::add(DB_PHASE, started);
-        found
-    }
-}
-
-impl Db {
-    /// [R89.4-1, R89.4-2] Removes each entry of a kind whose key text `remove` accepts, in one write
-    /// transaction (a stop in the middle leaves each entry). The result is the count of the
-    /// removed entries.
-    pub(crate) fn remove_where(&self, kind: Kind, remove: impl Fn(&str) -> bool) -> Result<usize> {
-        let started = std::time::Instant::now();
-        let result = (|| -> Result<usize> {
-            let txn = self.env.begin_rw_txn()?;
-            let table = txn.open_table(None)?;
-            let mut gone: Vec<Vec<u8>> = Vec::new();
-            {
-                let mut cursor = txn.cursor(&table)?;
-                for entry in cursor.iter_from::<std::borrow::Cow<'_, [u8]>, std::borrow::Cow<'_, [u8]>>(&[kind.byte()]) {
-                    let (key, value) = entry?;
-                    if key.first() != Some(&kind.byte()) {
-                        break;
-                    }
-                    // A value of another form has no key text: it stays.
-                    let Some(((_, text), _)) = split_value(&value) else { continue };
-                    if std::str::from_utf8(text).is_ok_and(&remove) {
-                        gone.push(key.to_vec());
-                    }
-                }
-            }
-            for (at, key) in gone.iter().enumerate() {
-                txn.del(&table, key, None)?;
-                #[cfg(test)]
-                tests::stop_point(at);
-                #[cfg(not(test))]
-                let _ = at;
-            }
-            txn.commit()?;
-            Ok(gone.len())
-        })();
-        semilla_core::timing::add(DB_PHASE, started);
-        if let Ok(count) = &result {
-            semilla_core::timing::count(DB_PHASE, "entries removed", *count as u64);
-        }
-        result
-    }
-}
 
 /// [R89.4-1] The key texts of the index entries of the files of a folder start with this text.
 fn folder_prefix(db: &Db, folder: &Path) -> String {
@@ -498,7 +250,7 @@ pub(crate) fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     let Some(db) = database_for(cache) else { return Ok(0) };
     let root = db.cache.clone();
     let mut count = db.remove_where(Kind::Index, |key| key.strip_prefix("index ").is_none_or(|rel| !root.join(rel).is_file()))?;
-    let identity = crate::store::binary_identity();
+    let identity = semilla_repo::store::binary_identity();
     count += db.remove_where(Kind::Syntax, |key| !key.ends_with(&format!(" {identity}")))?;
     count += db.remove_where(Kind::Opaque, |key| !keeps(key, &identity, live))?;
     count += db.remove_where(Kind::Item, |key| !keeps(key, &identity, live))?;
@@ -529,65 +281,6 @@ fn keeps(key: &str, identity: &str, live: &Live) -> bool {
     }
 }
 
-/// [R89.7-1] Gives the whole pages of a value of the map of the database back to the system
-/// (`madvise` with `MADV_DONTNEED`). The map is a read-only map of the file: the pages stay in
-/// the cache of the file system, and a later read of the value maps them again. So a read of
-/// the index of each record file does not keep the bytes of the index in the memory of the
-/// process (the peak memory of a step of design 88 had them).
-fn release_pages(bytes: &[u8]) {
-    const PAGE: usize = 4096;
-    const MADV_DONTNEED: i32 = 4;
-    unsafe extern "C" {
-        fn madvise(addr: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
-    }
-    let start = (bytes.as_ptr() as usize).div_ceil(PAGE) * PAGE;
-    let end = (bytes.as_ptr() as usize + bytes.len()) / PAGE * PAGE;
-    if end > start {
-        // SAFETY: the range is inside the map of the database, and the map is not written in
-        // this process (`NoWriteMap`, a read transaction). The call only drops the pages from
-        // the page table of the process; each later read faults them in from the file.
-        unsafe {
-            madvise(start as *mut std::ffi::c_void, end - start, MADV_DONTNEED);
-        }
-    }
-}
-
-/// The value of an entry: the format key, a line end, the key text, a line end, the payload.
-fn join_value(format: &str, key: &str, payload: &[u8]) -> Vec<u8> {
-    let mut value = Vec::with_capacity(format.len() + key.len() + payload.len() + 2);
-    value.extend_from_slice(format.as_bytes());
-    value.push(b'\n');
-    value.extend_from_slice(key.as_bytes());
-    value.push(b'\n');
-    value.extend_from_slice(payload);
-    value
-}
-
-/// The parts of a stored value: the format and the key, and the payload.
-type ValueParts<'a> = Option<((&'a [u8], &'a [u8]), &'a [u8])>;
-
-/// The format key and the key text of a value, and its payload.
-fn split_value(value: &[u8]) -> ValueParts<'_> {
-    let first = value.iter().position(|byte| *byte == b'\n')?;
-    let rest = &value[first + 1..];
-    let second = rest.iter().position(|byte| *byte == b'\n')?;
-    Some(((&value[..first], &rest[..second]), &rest[second + 1..]))
-}
-
-/// The phase name of the database in the timing lines.
-pub(crate) const DB_PHASE: &str = "the database of the store";
-
-/// The phase name of the wait for the start of a write transaction (one writer at a time).
-pub(crate) const DB_WAIT_PHASE: &str = "the database of the store: the start of a write transaction";
-
-/// The phase name of the commits of the write transactions.
-pub(crate) const DB_COMMIT_PHASE: &str = "the database of the store: the commits";
-
-/// [R88.6-1] The phase name of the counts of the new work of a command in the timing lines:
-/// the bodies from the index and the bodies decoded, the files from the store and the files
-/// parsed, the trees written, and the cargo commands run.
-pub(crate) const WORK_PHASE: &str = semilla_core::timing::WORK_PHASE;
-
 /// [R88.6-1] Adds the counts of the new work since the last timing lines: each of the six counts
 /// has a value, also 0.
 pub(crate) fn count_work() {
@@ -603,15 +296,6 @@ pub(crate) fn count_work() {
     for name in [semilla_verify::OPAQUE_FROM_STORE, semilla_verify::OPAQUE_COMPUTED] {
         semilla_core::timing::count(WORK_PHASE, name, 0);
     }
-}
-
-/// [R88.1-1] The entries by content next to the record folders (design 88, F5): the syntax data
-/// and the cargo metadata of a tree. The cache folder names the database.
-pub(crate) trait ContentStore {
-    /// The payload of an entry with this format key, or `None`.
-    fn content(&self, cache: &Path, kind: Kind, key: &str, format: &str) -> Option<Vec<u8>>;
-    /// Writes one entry (one transaction).
-    fn put_content(&self, cache: &Path, kind: Kind, key: &str, format: &'static str, payload: Vec<u8>) -> Result<()>;
 }
 
 impl ContentStore for FileStore {
@@ -671,8 +355,13 @@ impl semilla_verify::PhaseStore for PhaseDb {
             all.extend_from_slice(&(input.len() as u64).to_le_bytes());
             all.extend_from_slice(input);
         }
-        let digest: String = semilla_normal::hash::hex(&semilla_normal::index::digest_bytes(&all));
-        format!("{} {digest} {} {}", PhaseDb::kind(kind).1, crate::store::binary_identity(), self.pair)
+        let digest: String = semilla_host::digest::hex(&semilla_host::digest::digest_bytes(&all));
+        format!(
+            "{} {digest} {} {}",
+            PhaseDb::kind(kind).1,
+            semilla_repo::store::binary_identity(),
+            self.pair
+        )
     }
 
     fn get(&self, kind: semilla_verify::PhaseKind, key: &str) -> Option<Vec<u8>> {
@@ -684,12 +373,6 @@ impl semilla_verify::PhaseStore for PhaseDb {
         let (kind, _, format) = PhaseDb::kind(kind);
         let _ = self.db.put(&[(kind, key.to_string(), format, payload)]);
     }
-}
-
-/// [R91.1-1] The text of a digest of the stored results of design 91: the first 16 bytes of
-/// SHA-256, as hexadecimal.
-pub(crate) fn hex_digest(bytes: &[u8]) -> String {
-    semilla_normal::hash::hex(&semilla_normal::index::digest_bytes(bytes))
 }
 
 /// [R93.1-1] The name of the kind of a stored step result in its key text.
@@ -705,7 +388,7 @@ pub(crate) fn step_key(before: &str, after: &str, inputs: &str) -> String {
     format!(
         "{STEP_PHASE} {before}:{after} {} {}",
         hex_digest(inputs.as_bytes()),
-        crate::store::binary_identity()
+        semilla_repo::store::binary_identity()
     )
 }
 
@@ -987,127 +670,6 @@ pub(crate) fn index_for_copy(from: &Path, to: &Path) {
 fn take_copy_index(file: &Path, size: u64) -> Option<Option<semilla_normal::index::UnitIndex>> {
     let (known, index) = COPY_INDEX.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(file)?;
     (known == size).then_some(index)
-}
-
-/// [R91.2-1] The name of the phase of the stored syntax data of one file.
-pub(crate) const FILE_PHASE: &str = "file-syntax";
-
-/// [R91.2-1] The store of the syntax data of each file in the database of a cache folder. A read
-/// is one read transaction; the parts of the parsed files of one load are written in batches of
-/// at most [`MOST_WAITING`] bytes, each one write transaction (R93.7-1), and the last batch at
-/// [`FileSyntaxDb::finish`].
-pub(crate) struct FileSyntaxDb {
-    db: Arc<Db>,
-    puts: std::cell::RefCell<Vec<Put>>,
-    /// [R93.7-1] The bytes of the parts that wait for a write.
-    waiting: std::cell::Cell<usize>,
-    counts: std::cell::Cell<(u64, u64)>,
-}
-
-/// [R93.7-1] The most bytes of the parts of the files that wait for a write: a larger batch is
-/// one write transaction now, so the memory of a cold load does not hold the parts of each file.
-const MOST_WAITING: usize = 4 << 20;
-
-impl FileSyntaxDb {
-    /// The store of the database of a cache folder, or `None` (no database).
-    pub(crate) fn of(cache: &Path) -> Option<FileSyntaxDb> {
-        Some(FileSyntaxDb {
-            db: database_for(cache)?,
-            puts: std::cell::RefCell::default(),
-            waiting: std::cell::Cell::default(),
-            counts: std::cell::Cell::default(),
-        })
-    }
-
-    /// [R91.2-1] The key text of the part of a file: the name of the phase, the digest of the
-    /// content of the file, the digest of its context (the path, the module path, the test
-    /// state, the folder of the child modules, the edition, and the crate), and the identity of
-    /// the Semilla binary (the version of the parser and of the loader).
-    pub(crate) fn key(context: &str, text: &str) -> String {
-        format!(
-            "{FILE_PHASE} {} {} {}",
-            hex_digest(text.as_bytes()),
-            hex_digest(context.as_bytes()),
-            crate::store::binary_identity()
-        )
-    }
-
-    /// Writes the parts of the parsed files (one transaction), and gives the count of the files
-    /// from the store and of the files parsed.
-    pub(crate) fn finish(self) -> (u64, u64) {
-        let _ = self.db.put(&self.puts.take());
-        self.counts.get()
-    }
-}
-
-impl semilla_syntax::load::FileSyntaxStore for FileSyntaxDb {
-    fn get(&self, context: &str, text: &str) -> Option<Vec<u8>> {
-        self.db.get(
-            Kind::Item,
-            &FileSyntaxDb::key(context, text),
-            semilla_syntax::stored::FILE_FORMAT,
-            |payload| Some(payload.to_vec()),
-        )
-    }
-
-    fn put(&self, context: &str, text: &str, bytes: Vec<u8>) {
-        self.waiting.set(self.waiting.get() + bytes.len());
-        self.puts
-            .borrow_mut()
-            .push((Kind::Item, FileSyntaxDb::key(context, text), semilla_syntax::stored::FILE_FORMAT, bytes));
-        if self.waiting.get() > MOST_WAITING {
-            self.waiting.set(0);
-            let _ = self.db.put(&self.puts.take());
-        }
-    }
-
-    fn count(&self, from_store: bool) {
-        let (stored, parsed) = self.counts.get();
-        self.counts.set(if from_store { (stored + 1, parsed) } else { (stored, parsed + 1) });
-    }
-}
-
-/// The databases of this process, by cache folder (`None`: the database does not open).
-static DATABASES: Mutex<Vec<(PathBuf, Option<Arc<Db>>)>> = Mutex::new(Vec::new());
-
-/// Opens the database of the cache folder of a repository, one time in a process. A database
-/// that does not open gives one note, and the store works with the files only.
-pub(crate) fn open_database(cache: &Path) -> Option<Arc<Db>> {
-    let mut all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, db)) = all.iter().find(|(dir, _)| dir == cache) {
-        return db.clone();
-    }
-    let db = match Db::open(cache) {
-        Ok(db) => {
-            let db = Arc::new(db);
-            // [R93.2-1] The steady point of the data of the earlier commands runs in a thread of
-            // its own, while this command does its other work.
-            if std::env::var_os(NO_BACKGROUND_SYNC).is_none() {
-                let background = Arc::clone(&db);
-                std::thread::spawn(move || background.steady_point());
-            }
-            Some(db)
-        }
-        Err(error) => {
-            eprintln!(
-                "note: Semilla cannot open the database of the store in {} ({error:#}); it reads the record files with no index",
-                cache.display()
-            );
-            None
-        }
-    };
-    all.push((cache.to_path_buf(), db.clone()));
-    db
-}
-
-/// The database of the cache folder that has the path (the longest cache folder that is a
-/// start of the path), or `None`.
-pub(crate) fn database_for(path: &Path) -> Option<Arc<Db>> {
-    let all = DATABASES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    all.iter()
-        .filter(|(dir, _)| path.starts_with(dir))
-        .max_by_key(|(dir, _)| dir.as_os_str().len())
-        .and_then(|(_, db)| db.clone())
 }
 
 /// The data that says if an index is the index of a record file now: the size and the time of
@@ -1480,235 +1042,7 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The variable that makes a run of the test binary a child process of a test.
-    const CHILD: &str = "SEMILLA_RECSTORE_TEST_CHILD";
-
-    /// The place of a stop in the middle of a write in this process: the child of the stop
-    /// test sets it, and the process ends after that entry, with the transaction open.
-    pub(super) fn stop_point(at: usize) {
-        if std::env::var(CHILD).is_ok_and(|role| role == format!("stop-after-{at}")) {
-            std::process::exit(0);
-        }
-    }
-
-    /// Runs one test of this binary as a child process with a role.
-    fn child(test: &str, role: &str, dir: &Path) -> std::process::Child {
-        std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test, "--nocapture", "--test-threads", "1"])
-            .env(CHILD, role)
-            .env("SEMILLA_RECSTORE_TEST_DIR", dir)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap()
-    }
-
-    fn entries(prefix: &str, count: usize) -> Vec<Put> {
-        (0..count)
-            .map(|at| {
-                (
-                    kind_of(at),
-                    format!("{prefix} {at}"),
-                    "test-format-1",
-                    format!("{prefix} payload {at}").repeat(50).into_bytes(),
-                )
-            })
-            .collect()
-    }
-
-    /// [R89.1-1] The kind of the test entry with this number: the kinds of the tree entries in
-    /// turn, so that the tests of R88.4-2 and R88.4-3 write and read each kind ([R91.1-1] also
-    /// the stored results of the items).
-    fn kind_of(at: usize) -> Kind {
-        [Kind::Syntax, Kind::Opaque, Kind::Item][at % 3]
-    }
-
-    fn read(db: &Db, key: &str) -> Option<Vec<u8>> {
-        let at: usize = key.rsplit(' ').next().and_then(|number| number.parse().ok()).unwrap_or(0);
-        db.get(kind_of(at), key, "test-format-1", |payload| Some(payload.to_vec()))
-    }
-
-    // [R88.1-1] The database keeps an entry by its key; another key text or another kind gives
-    // no entry.
-    // rule+ R88.1-1
-    #[test]
-    fn the_database_gives_the_entry_of_a_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = open_database(dir.path()).unwrap();
-        db.put(&entries("a", 3)).unwrap();
-        assert_eq!(read(&db, "a 1").unwrap(), "a payload 1".repeat(50).into_bytes());
-        assert!(database_for(&dir.path().join("shared/x/mir")).is_some_and(|found| Arc::ptr_eq(&found, &db)));
-    }
-
-    // rule- R88.1-1
-    #[test]
-    fn another_key_or_another_kind_gives_no_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = open_database(dir.path()).unwrap();
-        db.put(&entries("a", 1)).unwrap();
-        assert!(read(&db, "a 2").is_none());
-        assert!(db.get(Kind::Index, "a 0", "test-format-1", |payload| Some(payload.to_vec())).is_none());
-        // A folder outside each cache folder has no database.
-        assert!(database_for(Path::new("/no/cache/folder")).is_none());
-    }
-
-    // [R88.1-1] Only this module opens the database: no other source file names the crate.
-    // rule+ R88.1-1
-    #[test]
-    fn only_the_store_names_the_database_crate() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut found = Vec::new();
-        for entry in std::fs::read_dir(&src).unwrap().flatten() {
-            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            if text.contains(concat!("lib", "mdbx::")) && entry.file_name() != "recstore.rs" {
-                found.push(entry.file_name());
-            }
-        }
-        assert!(found.is_empty(), "{found:?}");
-    }
-
-    // [R88.4-1] An entry with another format key is not read: the caller builds it again.
-    // rule+ R88.4-1
-    #[test]
-    fn an_entry_of_this_format_is_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = open_database(dir.path()).unwrap();
-        db.put(&[(Kind::Syntax, "k".to_string(), "test-format-1", b"one".to_vec())]).unwrap();
-        assert_eq!(read(&db, "k").as_deref(), Some(&b"one"[..]));
-    }
-
-    // rule- R88.4-1
-    #[test]
-    fn an_entry_of_another_format_is_not_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = open_database(dir.path()).unwrap();
-        db.put(&[(Kind::Syntax, "k".to_string(), "test-format-0", b"old".to_vec())]).unwrap();
-        let before = semilla_core::timing::total(DB_PHASE)
-            .counts
-            .get("entries of another format")
-            .copied()
-            .unwrap_or(0);
-        assert!(read(&db, "k").is_none());
-        assert!(
-            semilla_core::timing::total(DB_PHASE)
-                .counts
-                .get("entries of another format")
-                .copied()
-                .unwrap_or(0)
-                > before
-        );
-    }
-
-    /// The child of the stop test: a write of 5 entries that stops after the third one.
-    #[test]
-    fn child_stop_in_the_middle_of_a_write() {
-        let Ok(dir) = std::env::var("SEMILLA_RECSTORE_TEST_DIR") else { return };
-        if !std::env::var(CHILD).is_ok_and(|role| role.starts_with("stop-after-")) {
-            return;
-        }
-        let db = open_database(Path::new(&dir)).unwrap();
-        let _ = db.put(&entries("new", 5));
-        // The stop point ends the process before this line.
-        std::process::exit(3);
-    }
-
-    // [R88.4-2] A write is one transaction: a process that stops in the middle of a write
-    // leaves the old state, and the next run reads it and writes again.
-    // rule+ R88.4-2
-    #[test]
-    fn a_stop_in_the_middle_of_a_write_leaves_the_old_state() {
-        let dir = tempfile::tempdir().unwrap();
-        {
-            let db = Db::open(dir.path()).unwrap();
-            db.put(&entries("old", 2)).unwrap();
-        }
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-2", dir.path())
-            .wait()
-            .unwrap();
-        assert_eq!(status.code(), Some(0), "the child stops at its stop point");
-        let db = open_database(dir.path()).unwrap();
-        for at in 0..5 {
-            assert!(read(&db, &format!("new {at}")).is_none(), "entry {at} of the stopped write");
-        }
-        assert!(read(&db, "old 1").is_some());
-        db.put(&entries("new", 5)).unwrap();
-        assert_eq!(read(&db, "new 4").unwrap(), "new payload 4".repeat(50).into_bytes());
-    }
-
-    // rule- R88.4-2
-    #[test]
-    fn a_write_that_completes_has_each_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_write", "stop-after-9", dir.path())
-            .wait()
-            .unwrap();
-        // No stop point: the child completes its write.
-        assert_eq!(status.code(), Some(3));
-        let db = open_database(dir.path()).unwrap();
-        for at in 0..5 {
-            assert!(read(&db, &format!("new {at}")).is_some(), "entry {at}");
-        }
-    }
-
-    /// The child of the test of two processes: it writes its entries and reads each entry of
-    /// the other child that is there.
-    #[test]
-    fn child_of_two_processes() {
-        let (Ok(dir), Ok(role)) = (std::env::var("SEMILLA_RECSTORE_TEST_DIR"), std::env::var(CHILD)) else {
-            return;
-        };
-        let Some(me) = role.strip_prefix("writer-") else { return };
-        let db = open_database(Path::new(&dir)).unwrap();
-        let other = if me == "a" { "b" } else { "a" };
-        for round in 0..40 {
-            db.put(&entries(&format!("{me} {round}"), 5)).unwrap();
-            for at in 0..5 {
-                if let Some(found) = read(&db, &format!("{other} {round} {at}"))
-                    && found != format!("{other} {round} payload {at}").repeat(50).into_bytes()
-                {
-                    std::process::exit(4);
-                }
-            }
-        }
-        std::process::exit(0);
-    }
-
-    // [R88.4-3] Two processes on one database: each one writes and reads, and each entry is
-    // whole after the two.
-    // rule+ R88.4-3
-    #[test]
-    fn two_processes_write_and_read_one_database() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut children = vec![
-            child("recstore::tests::child_of_two_processes", "writer-a", dir.path()),
-            child("recstore::tests::child_of_two_processes", "writer-b", dir.path()),
-        ];
-        for child in &mut children {
-            assert_eq!(child.wait().unwrap().code(), Some(0));
-        }
-        let db = open_database(dir.path()).unwrap();
-        for me in ["a", "b"] {
-            for round in 0..40 {
-                for at in 0..5 {
-                    assert_eq!(
-                        read(&db, &format!("{me} {round} {at}")).unwrap(),
-                        format!("{me} {round} payload {at}").repeat(50).into_bytes()
-                    );
-                }
-            }
-        }
-    }
-
-    // rule- R88.4-3
-    #[test]
-    fn a_process_that_opens_the_database_again_gets_the_one_database() {
-        // In one process a database opens one time: a second open gives the same value, so
-        // two handles of one process never use one file in two ways.
-        let dir = tempfile::tempdir().unwrap();
-        let (one, two) = (open_database(dir.path()).unwrap(), open_database(dir.path()).unwrap());
-        assert!(Arc::ptr_eq(&one, &two));
-    }
+    use semilla_repo::db::{FileSyntaxDb, open_database};
 
     fn indexed_folder(dir: &Path, text: &str) -> PathBuf {
         let folder = dir.join("shared/k/mir/tree/n0-s1");
@@ -1742,7 +1076,7 @@ mod tests {
             record
                 .known
                 .from_index()
-                .is_some_and(|facts| facts.text == semilla_normal::index::digest(&record.text))
+                .is_some_and(|facts| facts.text == semilla_host::digest::digest(&record.text))
         }));
         assert_eq!(FileStore::default().records(&folder).unwrap()[1].name, "k::g");
     }
@@ -1894,15 +1228,7 @@ mod tests {
 
     /// The count of the index entries of the database whose key text starts with a text.
     fn index_entries(db: &Db, start: &str) -> usize {
-        let txn = db.env.begin_ro_txn().unwrap();
-        let table = txn.open_table(None).unwrap();
-        let mut cursor = txn.cursor(&table).unwrap();
-        cursor
-            .iter_from::<std::borrow::Cow<'_, [u8]>, std::borrow::Cow<'_, [u8]>>(&[Kind::Index.byte()])
-            .map(|entry| entry.unwrap())
-            .take_while(|(key, _)| key.first() == Some(&Kind::Index.byte()))
-            .filter(|(_, value)| split_value(value).is_some_and(|((_, text), _)| text.starts_with(start.as_bytes())))
-            .count()
+        db.key_texts(Kind::Index).iter().filter(|text| text.starts_with(start)).count()
     }
 
     /// [R89.4-1] The remove of a folder removes the index entries of its files in one write
@@ -1926,40 +1252,6 @@ mod tests {
             1,
             "the entry of the other folder stays"
         );
-    }
-
-    /// The child of the stop test of a remove: it stops after the first removed entry.
-    #[test]
-    fn child_stop_in_the_middle_of_a_remove() {
-        let Ok(dir) = std::env::var("SEMILLA_RECSTORE_TEST_DIR") else { return };
-        if !std::env::var(CHILD).is_ok_and(|role| role.starts_with("stop-after-")) {
-            return;
-        }
-        let db = open_database(Path::new(&dir)).unwrap();
-        let _ = db.remove_where(Kind::Index, |_| true);
-        std::process::exit(3);
-    }
-
-    /// [R89.4-1] The negative case: a process that stops in the middle of a remove leaves
-    /// each entry (one transaction), and a remove of a folder with no entry removes nothing.
-    // rule- R89.4-1
-    #[test]
-    fn a_stop_in_the_middle_of_a_remove_leaves_each_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        {
-            let db = Db::open(dir.path()).unwrap();
-            let puts: Vec<_> = (0..3)
-                .map(|at| (Kind::Index, format!("index shared/x/{at}.jsonl"), "test-format-1", b"p".to_vec()))
-                .collect();
-            db.put(&puts).unwrap();
-            assert_eq!(db.remove_where(Kind::Index, |key| key.starts_with("index shared/y/")).unwrap(), 0);
-        }
-        let status = child("recstore::tests::child_stop_in_the_middle_of_a_remove", "stop-after-0", dir.path())
-            .wait()
-            .unwrap();
-        assert_eq!(status.code(), Some(0), "the child stops at its stop point");
-        let db = open_database(dir.path()).unwrap();
-        assert_eq!(index_entries(&db, "index shared/x/"), 3);
     }
 
     /// [R89.4-2] `semilla cache --clean` removes the index of a record file that is not there
@@ -1993,7 +1285,7 @@ mod tests {
         // A construction of this binary for the pair of a stored step, with its slot (the key
         // of R89.1-1; the test of batch 14g had no slot, and the clean of 14g removed each real
         // construction).
-        let own = format!("opaque 00 {} a:b 0", crate::store::binary_identity());
+        let own = format!("opaque 00 {} a:b 0", semilla_repo::store::binary_identity());
         db.put(&[(Kind::Opaque, own.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
         let live = Live {
             pairs: ["a:b".to_string()].into_iter().collect(),
@@ -2022,7 +1314,7 @@ mod tests {
     fn the_clean_removes_the_results_of_a_pair_that_no_stored_step_has() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        let identity = crate::store::binary_identity();
+        let identity = semilla_repo::store::binary_identity();
         let gone = format!("opaque 00 {identity} old:new 0");
         let other = "opaque 00 other-binary a:b 0".to_string();
         db.put(&[
@@ -2053,7 +1345,7 @@ mod tests {
     fn the_clean_keeps_the_results_that_a_stored_step_can_use() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        let kept = format!("opaque 00 {} a:b 3", crate::store::binary_identity());
+        let kept = format!("opaque 00 {} a:b 3", semilla_repo::store::binary_identity());
         db.put(&[(Kind::Opaque, kept.clone(), OPAQUE_FORMAT, b"x".to_vec())]).unwrap();
         let file = file_entry(&db, "pub fn kept() {}\n");
         let live = Live {
@@ -2080,7 +1372,7 @@ mod tests {
             pair: "a:b".to_string(),
         };
         let key = store.key(semilla_verify::PhaseKind::Opaque, &[b"ab", b"c"]);
-        assert!(key.starts_with("opaque ") && key.ends_with(&format!(" {} a:b", crate::store::binary_identity())));
+        assert!(key.starts_with("opaque ") && key.ends_with(&format!(" {} a:b", semilla_repo::store::binary_identity())));
         // [R91.4-1] Another pair of trees gives another key.
         assert_ne!(
             key,
@@ -2096,114 +1388,6 @@ mod tests {
         assert_eq!(store.get(semilla_verify::PhaseKind::Opaque, &key).as_deref(), Some(&b"payload"[..]));
         db.put(&[(Kind::Opaque, key.clone(), "semilla-opaque-0", b"old".to_vec())]).unwrap();
         assert!(store.get(semilla_verify::PhaseKind::Opaque, &key).is_none());
-    }
-
-    /// [R91.1-1] The key of the stored result of one item (here the part of one file, R91.2-1)
-    /// has the name of the phase, the digest of each input (the text and the context), and the
-    /// identity of the binary; the entry is read with its format key.
-    // rule+ R91.1-1
-    #[test]
-    fn the_key_of_a_file_part_has_the_text_the_context_and_the_binary() {
-        use semilla_syntax::load::FileSyntaxStore as _;
-        let dir = tempfile::tempdir().unwrap();
-        let _db = open_database(dir.path()).unwrap();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        let key = FileSyntaxDb::key("context", "text");
-        let words: Vec<&str> = key.split(' ').collect();
-        assert_eq!(
-            words,
-            [
-                FILE_PHASE,
-                &hex_digest(b"text"),
-                &hex_digest(b"context"),
-                &crate::store::binary_identity()
-            ]
-        );
-        store.put("context", "text", b"part".to_vec());
-        assert_eq!(store.get("context", "text"), None, "a part is written at the end of the load");
-        store.finish();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        assert_eq!(store.get("context", "text").as_deref(), Some(&b"part"[..]));
-    }
-
-    /// [R91.1-1] The negative case: another text, another context, or another format gives no
-    /// stored result.
-    // rule- R91.1-1
-    #[test]
-    fn another_text_another_context_or_another_format_gives_no_stored_result() {
-        use semilla_syntax::load::FileSyntaxStore as _;
-        let dir = tempfile::tempdir().unwrap();
-        let db = open_database(dir.path()).unwrap();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        store.put("context", "text", b"part".to_vec());
-        store.finish();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        assert_eq!(store.get("context", "text 2"), None);
-        assert_eq!(store.get("context 2", "text"), None);
-        assert_ne!(FileSyntaxDb::key("a", "bc"), FileSyntaxDb::key("ab", "c"));
-        db.put(&[(Kind::Item, FileSyntaxDb::key("context", "text"), "semilla-file-syntax-0", b"old".to_vec())])
-            .unwrap();
-        assert_eq!(store.get("context", "text"), None, "an entry of another format is not read");
-    }
-
-    /// The resident pages of the files that the process maps, in kB.
-    fn file_pages() -> u64 {
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix("RssFile:"))
-            .and_then(|rest| rest.trim().trim_end_matches(" kB").trim().parse().ok())
-            .unwrap_or(0)
-    }
-
-    /// The two tests of the resident pages run one at a time: the measure is of the process.
-    static PAGES: Mutex<()> = Mutex::new(());
-
-    /// A database with one entry of 48 MB, and the sum of its bytes.
-    fn large_entry(dir: &Path) -> (Arc<Db>, u64) {
-        let db = open_database(dir).unwrap();
-        let payload: Vec<u8> = (0..48u32 << 20).map(|at| (at % 251) as u8).collect();
-        let sum = payload.iter().map(|byte| u64::from(*byte)).sum();
-        db.put(&[(Kind::Syntax, "large".to_string(), "test-format-1", payload)]).unwrap();
-        (db, sum)
-    }
-
-    /// [R89.7-1] A read of a value gives its pages back after the read: the resident pages of
-    /// the map do not grow by the size of the value, and a second read gives the same bytes.
-    // rule+ R89.7-1
-    #[test]
-    fn a_read_of_the_database_keeps_no_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dir = tempfile::tempdir().unwrap();
-        let (db, sum) = large_entry(dir.path());
-        let before = file_pages();
-        let read = || {
-            db.get(Kind::Syntax, "large", "test-format-1", |payload| {
-                Some(payload.iter().map(|byte| u64::from(*byte)).sum::<u64>())
-            })
-        };
-        assert_eq!(read(), Some(sum));
-        let grown = file_pages().saturating_sub(before);
-        assert!(grown < 16 << 10, "the map keeps {grown} kB");
-        assert_eq!(read(), Some(sum));
-    }
-
-    /// [R89.7-1] The negative case: a read of the map with no release keeps the pages of the
-    /// value (the measure of the positive case sees them).
-    // rule- R89.7-1
-    #[test]
-    fn a_read_with_no_release_keeps_the_pages_of_the_value() {
-        let _one = PAGES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dir = tempfile::tempdir().unwrap();
-        let (db, sum) = large_entry(dir.path());
-        let before = file_pages();
-        let txn = db.env.begin_ro_txn().unwrap();
-        let table = txn.open_table(None).unwrap();
-        let value: std::borrow::Cow<'_, [u8]> = txn.get(&table, Db::key(Kind::Syntax, "large")).unwrap().unwrap();
-        let (_, payload) = split_value(&value).unwrap();
-        assert_eq!(payload.iter().map(|byte| u64::from(*byte)).sum::<u64>(), sum);
-        let grown = file_pages().saturating_sub(before);
-        assert!(grown > 32 << 10, "the map keeps only {grown} kB");
     }
 
     /// [R99.8-1] The payload of a stored record with no place: the empty item list, then the
@@ -2384,7 +1568,7 @@ mod tests {
     fn the_clean_removes_the_step_results_and_the_body_records_that_no_stored_step_uses() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_database(dir.path()).unwrap();
-        let identity = crate::store::binary_identity();
+        let identity = semilla_repo::store::binary_identity();
         let steps = [format!("{STEP_PHASE} old:new 00 {identity}"), format!("{STEP_PHASE} a:b 00 other-binary")];
         for key in &steps {
             db.put(&[(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
@@ -2434,7 +1618,7 @@ mod tests {
         let db = open_database(dir.path()).unwrap();
         let key = step_key("a", "b", "inputs");
         assert!(
-            key.starts_with(&format!("{STEP_PHASE} a:b ")) && key.ends_with(&crate::store::binary_identity()),
+            key.starts_with(&format!("{STEP_PHASE} a:b ")) && key.ends_with(&semilla_repo::store::binary_identity()),
             "{key}"
         );
         db.put(&[(Kind::Step, key.clone(), STEP_FORMAT, b"{}".to_vec())]).unwrap();
@@ -2453,89 +1637,5 @@ mod tests {
             assert!(db.get(Kind::Step, &other, STEP_FORMAT, |_| Some(())).is_none(), "{other}");
         }
         assert!(db.get(Kind::Step, &key, "semilla-step-0", |_| Some(())).is_none());
-    }
-
-    /// The child of the test of the steady point: it opens a database, waits, and ends with the
-    /// count of its steady points as its exit code.
-    #[test]
-    fn child_of_the_steady_point() {
-        let Ok(dir) = std::env::var("SEMILLA_RECSTORE_TEST_DIR") else { return };
-        if !std::env::var(CHILD).is_ok_and(|role| role == "steady") {
-            return;
-        }
-        let _db = open_database(Path::new(&dir)).unwrap();
-        let mut count = 0;
-        for _ in 0..100 {
-            count = semilla_core::timing::total(SYNC_PHASE).counts.get("steady points").copied().unwrap_or(0);
-            if count > 0 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        std::process::exit(i32::try_from(count).expect("the count of the child is small"));
-    }
-
-    fn steady_points(no_sync: bool) -> i32 {
-        let dir = tempfile::tempdir().unwrap();
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args([
-                "--exact",
-                "recstore::tests::child_of_the_steady_point",
-                "--nocapture",
-                "--test-threads",
-                "1",
-            ])
-            .env(CHILD, "steady")
-            .env("SEMILLA_RECSTORE_TEST_DIR", dir.path());
-        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        if no_sync {
-            command.env(NO_BACKGROUND_SYNC, "1");
-        } else {
-            command.env_remove(NO_BACKGROUND_SYNC);
-        }
-        command.status().unwrap().code().unwrap()
-    }
-
-    // [R93.2-1] A process that opens the database makes a steady point in a thread of its own:
-    // the write of the command does not wait for the sync of the data of earlier commands.
-    // rule+ R93.2-1
-    #[test]
-    fn a_process_makes_a_steady_point_in_a_thread_of_its_own() {
-        assert_eq!(steady_points(false), 1);
-    }
-
-    // rule- R93.2-1
-    #[test]
-    fn with_no_background_sync_the_process_makes_no_steady_point() {
-        assert_eq!(steady_points(true), 0);
-    }
-
-    // [R93.7-1] The parts of the files of a load wait for a write only up to a limit of bytes:
-    // a larger batch goes into the store at once, so a cold load does not hold each part.
-    // rule+ R93.7-1
-    #[test]
-    fn a_large_batch_of_file_parts_goes_into_the_store_at_once() {
-        use semilla_syntax::load::FileSyntaxStore as _;
-        let dir = tempfile::tempdir().unwrap();
-        let _db = open_database(dir.path()).unwrap();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        store.put("context", "fn a() {}", vec![7; MOST_WAITING + 1]);
-        assert!(store.get("context", "fn a() {}").is_some());
-        assert!(store.puts.borrow().is_empty());
-    }
-
-    // rule- R93.7-1
-    #[test]
-    fn a_small_part_waits_for_the_end_of_the_load() {
-        use semilla_syntax::load::FileSyntaxStore as _;
-        let dir = tempfile::tempdir().unwrap();
-        let _db = open_database(dir.path()).unwrap();
-        let store = FileSyntaxDb::of(dir.path()).unwrap();
-        store.put("context", "fn b() {}", vec![7; 16]);
-        assert!(store.get("context", "fn b() {}").is_none());
-        store.finish();
-        let again = FileSyntaxDb::of(dir.path()).unwrap();
-        assert!(again.get("context", "fn b() {}").is_some());
     }
 }

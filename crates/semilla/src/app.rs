@@ -17,8 +17,8 @@ use semilla_verify::{Options, StepOutcome};
 use serde::{Deserialize, Serialize};
 
 use crate::buildcode::{BuildCode, Mode};
-use crate::git::Repo;
 use crate::oracle::NormalOracle;
+use semilla_repo::git::Repo;
 
 #[path = "app_confignote.rs"]
 mod confignote;
@@ -641,7 +641,7 @@ struct StepMemo {
 
 /// [R93.1-1] The stored step results of the database of the cache folder.
 struct StoredSteps {
-    db: std::sync::Arc<crate::recstore::Db>,
+    db: std::sync::Arc<semilla_repo::db::Db>,
     /// The inputs of the check of each step (by its index) that the step does not have: the
     /// mode, the phase, the build code state of its two trees, the tools, and the settings.
     inputs: BTreeMap<usize, String>,
@@ -686,14 +686,14 @@ impl StoredSteps {
     fn has(&self, step: &Step) -> bool {
         let Some(key) = self.key(step) else { return false };
         self.db
-            .get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |_| Some(()))
+            .get(semilla_repo::db::Kind::Step, &key, crate::recstore::STEP_FORMAT, |_| Some(()))
             .is_some()
     }
 
     fn get(&mut self, step: &Step) -> Option<StepOutcome> {
         let key = self.key(step)?;
         let started = std::time::Instant::now();
-        let found = self.db.get(crate::recstore::Kind::Step, &key, crate::recstore::STEP_FORMAT, |payload| {
+        let found = self.db.get(semilla_repo::db::Kind::Step, &key, crate::recstore::STEP_FORMAT, |payload| {
             serde_json::from_slice::<StoredStep>(payload).ok()
         });
         semilla_core::timing::add(STEP_STORE_PHASE, started);
@@ -728,7 +728,7 @@ impl StoredSteps {
         let started = std::time::Instant::now();
         if let Ok(payload) = semilla_core::stored::lossless(|| serde_json::to_vec(&stored)) {
             semilla_core::timing::count(STEP_STORE_PHASE, "bytes written", payload.len() as u64);
-            let _ = self.db.put(&[(crate::recstore::Kind::Step, key, crate::recstore::STEP_FORMAT, payload)]);
+            let _ = self.db.put(&[(semilla_repo::db::Kind::Step, key, crate::recstore::STEP_FORMAT, payload)]);
         }
         semilla_core::timing::add(STEP_STORE_PHASE, started);
     }
@@ -788,7 +788,7 @@ pub(crate) const FILES_PHASE: &str = "the load of the files of a tree";
 /// [R88.5-1] The key of the stored syntax data of a tree: the tree, the digest of the output of
 /// `cargo metadata`, and the identity of the Semilla binary (the version of the parser).
 fn syntax_key(tree: &str, metadata: &[u8], binary: &str) -> String {
-    format!("syntax {tree} {} {binary}", crate::store::digest_text(metadata))
+    format!("syntax {tree} {} {binary}", semilla_repo::store::digest_text(metadata))
 }
 
 /// The key of a stored output of `cargo metadata` for a tree (design 115): the digest of what
@@ -797,7 +797,7 @@ fn syntax_key(tree: &str, metadata: &[u8], binary: &str) -> String {
 /// the settings of the folder of the snapshots (the cargo configuration outside the tree, the
 /// tool chain, the cargo home). A step that changes only the content of a source file has the
 /// key of its base.
-fn metadata_key(repo: &crate::git::Repo, tree: &str, run: &str) -> Result<String> {
+fn metadata_key(repo: &semilla_repo::git::Repo, tree: &str, run: &str) -> Result<String> {
     let mut text = String::new();
     for (path, entry) in repo.tree_entries(tree)? {
         let name = path.rsplit('/').next().unwrap_or(&path);
@@ -811,7 +811,7 @@ fn metadata_key(repo: &crate::git::Repo, tree: &str, run: &str) -> Result<String
     }
     Ok(format!(
         "metadata {} {run} {}",
-        crate::store::digest_text(text.as_bytes()),
+        semilla_repo::store::digest_text(text.as_bytes()),
         semilla_host::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
     ))
 }
@@ -838,8 +838,8 @@ pub(crate) enum Selected {
 /// [R88.5-1] A run of `cargo metadata` for a tree from the store, else from cargo in the
 /// snapshot of the tree; a result goes to the store. `graph`: the dependency graph for the
 /// selection `features`; else `--no-deps`.
-fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_host::cargo::Features>) -> Result<StoredRun> {
-    use crate::recstore::ContentStore as _;
+fn metadata_run(repo: &semilla_repo::git::Repo, tree: &str, graph: Option<&semilla_host::cargo::Features>) -> Result<StoredRun> {
+    use semilla_repo::db::ContentStore as _;
     let run = graph.map_or_else(
         || "--no-deps".to_string(),
         |features| format!("graph {}", features.cargo_args().join(" ")),
@@ -848,7 +848,7 @@ fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_host
     let cache = repo.cache_dir();
     let store = crate::recstore::store();
     if let Some(found) = store
-        .content(&cache, crate::recstore::Kind::Metadata, &key, METADATA_FORMAT)
+        .content(&cache, semilla_repo::db::Kind::Metadata, &key, METADATA_FORMAT)
         .and_then(|bytes| serde_json::from_slice::<StoredRun>(&bytes).ok())
     {
         return Ok(found);
@@ -867,7 +867,7 @@ fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_host
     };
     let _ = store.put_content(
         &cache,
-        crate::recstore::Kind::Metadata,
+        semilla_repo::db::Kind::Metadata,
         &key,
         METADATA_FORMAT,
         serde_json::to_vec(&found)?,
@@ -877,7 +877,7 @@ fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_host
 
 /// [R88.5-1] The `cargo metadata` output of a tree with the dependency graph for a feature
 /// selection (design 115).
-pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: &semilla_host::cargo::Features) -> Selected {
+pub(crate) fn selection_metadata(repo: &semilla_repo::git::Repo, tree: &str, features: &semilla_host::cargo::Features) -> Selected {
     match metadata_run(repo, tree, Some(features)) {
         Ok(StoredRun::Output(metadata)) => Selected::Graph(std::sync::Arc::new(metadata)),
         Ok(StoredRun::Missing(names)) => Selected::Missing(names),
@@ -892,7 +892,7 @@ pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: 
 /// `--no-deps` gives the members: the build of the step then stops with the cause. A tree whose
 /// manifests cargo cannot read gives the error of cargo. A tree with no manifest at its root (a
 /// repository of Python or JavaScript) has no package.
-pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
+pub(crate) fn tree_metadata(repo: &semilla_repo::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
     if !repo.has_manifest(tree)? {
         return Ok(semilla_syntax::metadata::CargoMetadata::default());
     }
@@ -960,7 +960,7 @@ impl App {
         let driver = semilla_normal::cargo::find_driver().ok();
         let settings = semilla_host::cargo::settings_key(&self.repo.build_base(), driver.as_deref());
         let text = format!("{}|{}|{settings}", file(std::env::current_exe().ok()), file(driver));
-        format!("{:016x}", crate::store::stable_hash(text.as_bytes()))
+        format!("{:016x}", semilla_repo::store::stable_hash(text.as_bytes()))
     }
 
     /// One warning for each tool of the check that is in the repository folder. The agent controls
@@ -981,7 +981,7 @@ impl App {
         tools
             .into_iter()
             .filter_map(|(name, path)| {
-                path.filter(|path| crate::store::is_inside(path, &self.repo.root)).map(|path| {
+                path.filter(|path| semilla_repo::store::is_inside(path, &self.repo.root)).map(|path| {
                     format!(
                         "{name} ({}) is in the repository folder: the agent can change it, so this is not a result for a reviewer",
                         path.display()
@@ -1019,13 +1019,13 @@ impl App {
     pub(crate) fn shared_workspace(&mut self, tree: &str) -> Result<std::sync::Arc<Workspace>> {
         // [R88.5-1, R88.5-2] The syntax data of the tree and the output of `cargo metadata` from
         // the database of the store: then no tree is written and no cargo command runs.
-        use crate::recstore::ContentStore as _;
+        use semilla_repo::db::ContentStore as _;
         if let Some(ws) = self.workspaces.get(tree) {
             return Ok(ws.clone());
         }
         // Design 62: the tree before a root commit is the empty tree. A tree with no entry is
         // the empty workspace: it has no package and no file.
-        if crate::git::is_empty_tree(tree) {
+        if semilla_repo::git::is_empty_tree(tree) {
             let ws = std::sync::Arc::new(Workspace::default());
             self.workspaces.insert(tree.to_string(), ws.clone());
             return Ok(ws);
@@ -1038,17 +1038,17 @@ impl App {
         let metadata = tree_metadata(&self.repo, tree).with_context(|| format!("read the cargo targets of tree {tree}"))?;
         let metadata_bytes = serde_json::to_vec(&metadata)?;
         crate::timing("cargo metadata", started);
-        let syntax_key = |metadata: &[u8]| syntax_key(tree, metadata, &crate::store::binary_identity());
+        let syntax_key = |metadata: &[u8]| syntax_key(tree, metadata, &semilla_repo::store::binary_identity());
         if let Some(ws) = store
             .content(
                 &cache,
-                crate::recstore::Kind::Syntax,
+                semilla_repo::db::Kind::Syntax,
                 &syntax_key(&metadata_bytes),
                 semilla_syntax::stored::FORMAT,
             )
             .and_then(|bytes| semilla_syntax::stored::decode(&bytes))
         {
-            semilla_core::timing::count(crate::recstore::WORK_PHASE, "files from the store", ws.parsed_files.len() as u64);
+            semilla_core::timing::count(semilla_repo::db::WORK_PHASE, "files from the store", ws.parsed_files.len() as u64);
             crate::timing("load the syntax workspace (from the store)", started);
             let ws = std::sync::Arc::new(ws);
             self.workspaces.insert(tree.to_string(), ws.clone());
@@ -1058,9 +1058,9 @@ impl App {
         crate::timing("materialize a tree", started);
         // [R91.2-1] The syntax data of each file with a stored part comes from the store: only
         // the files with a new content or a new context are parsed.
-        let files = crate::recstore::FileSyntaxDb::of(&cache);
+        let files = semilla_repo::db::FileSyntaxDb::of(&cache);
         let loaded = semilla_core::timing::phase(FILES_PHASE, || Workspace::load_with_store(&dir, &metadata, files.as_ref()));
-        let (from_store, parsed) = files.map_or((0, 0), crate::recstore::FileSyntaxDb::finish);
+        let (from_store, parsed) = files.map_or((0, 0), semilla_repo::db::FileSyntaxDb::finish);
         let mut ws = loaded.with_context(|| format!("load the workspace of tree {tree}"))?;
         // The git tree has each entry, also a submodule and a file in an ignored folder. Its
         // modes and hashes are exact, so the diff compares them instead of the folder.
@@ -1070,12 +1070,12 @@ impl App {
         } else {
             parsed
         };
-        semilla_core::timing::count(crate::recstore::WORK_PHASE, "files from the store", from_store);
-        semilla_core::timing::count(crate::recstore::WORK_PHASE, "files parsed", parsed);
+        semilla_core::timing::count(semilla_repo::db::WORK_PHASE, "files from the store", from_store);
+        semilla_core::timing::count(semilla_repo::db::WORK_PHASE, "files parsed", parsed);
         let _ = semilla_core::timing::phase("the write of the syntax data of a tree", || {
             store.put_content(
                 &cache,
-                crate::recstore::Kind::Syntax,
+                semilla_repo::db::Kind::Syntax,
                 &syntax_key(&metadata_bytes),
                 semilla_syntax::stored::FORMAT,
                 semilla_syntax::stored::encode(&ws),
@@ -1236,7 +1236,7 @@ impl App {
         for tree in trees {
             if let Ok(ws) = self.workspace(&tree) {
                 live.texts
-                    .extend(ws.rust_files.values().map(|text| crate::recstore::hex_digest(text.as_bytes())));
+                    .extend(ws.rust_files.values().map(|text| semilla_repo::db::hex_digest(text.as_bytes())));
             }
             // [R93.4-1] The pointer lists of the records folders of the tree, in each folder set.
             for set in ["shared", "build-code"] {
@@ -1353,7 +1353,7 @@ impl App {
         let mut full = |dir: &std::path::Path| -> Result<crate::buildcode::HostInfo> {
             // Design 62: the empty tree (the base of a root commit) has no package. A tree with no
             // manifest at its root has none too.
-            if names.get(dir).is_some_and(|name| crate::git::is_empty_tree(name)) || !dir.join("Cargo.toml").exists() {
+            if names.get(dir).is_some_and(|name| semilla_repo::git::is_empty_tree(name)) || !dir.join("Cargo.toml").exists() {
                 return Ok(crate::buildcode::HostInfo::default());
             }
             let cached = names.get(dir).map(|name| folder.join(format!("{name}-{key}.graph.json")));
@@ -1656,7 +1656,7 @@ impl App {
         if let Some(accepted) = crate::background::content_result(self, commit, &crate::background::changeset_hash(&set)) {
             return if accepted { CommitCheck::Accepted } else { CommitCheck::Rejected };
         }
-        let key = crate::store::stable_hash(format!("{commit}\0{note}\0{}", self.tools_key()).as_bytes());
+        let key = semilla_repo::store::stable_hash(format!("{commit}\0{note}\0{}", self.tools_key()).as_bytes());
         let file = self.repo.cache_dir().join("commit-check").join(format!("{key:016x}"));
         match std::fs::read_to_string(&file).as_deref() {
             Ok("rejected") => return CommitCheck::Rejected,
@@ -2034,7 +2034,7 @@ impl App {
             .store
             .dir
             .join("printed")
-            .join(format!("{:016x}.json", crate::store::stable_hash(text.as_bytes())))
+            .join(format!("{:016x}.json", semilla_repo::store::stable_hash(text.as_bytes())))
     }
 
     /// The record of the text that a command printed for a step, if this machine has it.
@@ -2338,7 +2338,7 @@ impl App {
         if self.no_bodies {
             return None;
         }
-        let db = crate::recstore::database_for(&self.repo.cache_dir()).or_else(|| crate::recstore::open_database(&self.repo.cache_dir()))?;
+        let db = semilla_repo::db::database_for(&self.repo.cache_dir()).or_else(|| semilla_repo::db::open_database(&self.repo.cache_dir()))?;
         let oracle = NormalOracle {
             repo: self.repo.clone(),
             code: code.clone(),
@@ -2879,12 +2879,12 @@ mod store_tests {
         assert_ne!(one, super::syntax_key("abc", b"{}", "binary-2"));
         assert_ne!(one, super::syntax_key("abc", b"{\"a\":1}", "binary-1"));
         assert_ne!(one, super::syntax_key("abd", b"{}", "binary-1"));
-        assert_eq!(crate::store::binary_identity().len(), 16);
+        assert_eq!(semilla_repo::store::binary_identity().len(), 16);
     }
 
     fn stored(inputs: &str) -> super::StoredSteps {
         let dir = tempfile::tempdir().unwrap().keep();
-        let db = crate::recstore::open_database(&dir).unwrap();
+        let db = semilla_repo::db::open_database(&dir).unwrap();
         super::StoredSteps {
             db,
             inputs: [(0, inputs.to_string())].into_iter().collect(),
