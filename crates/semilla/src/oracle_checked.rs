@@ -4,7 +4,7 @@
 use std::ops::ControlFlow;
 
 use semilla_core::Step;
-use semilla_normal::cargo::{Configuration, Features};
+use semilla_host::cargo::{Configuration, Features};
 
 use super::{HINT_FILE, NormalOracle, StepConfigs, parse_hint};
 

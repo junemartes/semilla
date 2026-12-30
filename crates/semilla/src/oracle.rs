@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use anyhow::Result;
 use semilla_core::Step;
-use semilla_normal::cargo::{Configuration, Features};
+use semilla_host::cargo::{Configuration, Features};
 use semilla_verify::{BodyComparison, BodyOracle, BodyStatus};
 
 use crate::git::Repo;
@@ -351,7 +351,7 @@ const FAILED_FILE: &str = ".failed";
 /// a full disk, and a write that the sandbox stops are not compile errors.
 fn is_compile_error(text: &str) -> bool {
     text.contains("cargo check failed")
-        && !semilla_normal::cargo::missing_dependency(text)
+        && !semilla_host::cargo::missing_dependency(text)
         && !text.contains("No space left on device")
         && !text.contains("Permission denied")
 }
@@ -884,7 +884,7 @@ impl NormalOracle {
     ) -> Result<(std::path::PathBuf, std::path::PathBuf, bool, String)> {
         let (root, marked) = self.root(tree)?;
         let base = root.join("build");
-        let settings = semilla_normal::cargo::settings_key(&base, semilla_normal::cargo::find_driver().ok().as_deref());
+        let settings = semilla_host::cargo::settings_key(&base, semilla_normal::cargo::find_driver().ok().as_deref());
         let name = format!("{level}{}", config.suffix());
         let cache = root.join("mir").join(tree).join(format!("{name}-s{settings}"));
         Ok((root, cache, marked, name))
@@ -902,7 +902,7 @@ impl NormalOracle {
     fn target(&self, tree: &str, config: &Configuration) -> String {
         self.units(tree, config)
             .and_then(|units| units.iter().map(|unit| unit.triple.clone()).find(|triple| !triple.is_empty()))
-            .unwrap_or_else(semilla_normal::cargo::host_target)
+            .unwrap_or_else(semilla_host::cargo::host_target)
     }
 
     /// The true settings of a checked configuration in a tree.

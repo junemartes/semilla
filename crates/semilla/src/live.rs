@@ -146,7 +146,7 @@ fn crate_of(unit: &str) -> &str {
 impl Live {
     /// The live file of a build of the records folder `<base>/<name>-records`: only in the
     /// background check, and only at the level `n0` (the records of the names).
-    pub(crate) fn start(base: &Path, name: &str, tree: &str, config: &semilla_normal::cargo::Configuration, level: &str) -> Option<Live> {
+    pub(crate) fn start(base: &Path, name: &str, tree: &str, config: &semilla_host::cargo::Configuration, level: &str) -> Option<Live> {
         if !ON.load(Ordering::Relaxed) || level != "n0" {
             return None;
         }
@@ -166,7 +166,7 @@ impl Live {
 
     /// Takes the units of the build from the unit graph of cargo. With no graph, the records of
     /// the build count only at its end.
-    pub(crate) fn plan(&self, workspace: &Path, records: &Path, target: &Path, config: &semilla_normal::cargo::Configuration) {
+    pub(crate) fn plan(&self, workspace: &Path, records: &Path, target: &Path, config: &semilla_host::cargo::Configuration) {
         let Ok(units) = semilla_normal::cargo::units::record_units(workspace, records, target, config) else {
             return;
         };

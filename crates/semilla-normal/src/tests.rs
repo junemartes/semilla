@@ -520,7 +520,7 @@ fn the_settings_key_follows_the_outer_cargo_configuration() {
     let dir = tempfile::tempdir().unwrap();
     let build = dir.path().join("repo/.semilla/cache/build");
     std::fs::create_dir_all(&build).unwrap();
-    let before = cargo::settings_key(&build, None);
+    let before = semilla_host::cargo::settings_key(&build, None);
     std::fs::create_dir_all(dir.path().join("repo/.cargo")).unwrap();
     std::fs::write(
         dir.path().join("repo/.cargo/config.toml"),
@@ -528,7 +528,7 @@ fn the_settings_key_follows_the_outer_cargo_configuration() {
     )
     .unwrap();
     assert_ne!(
-        cargo::settings_key(&build, None),
+        semilla_host::cargo::settings_key(&build, None),
         before,
         "a parent cargo configuration is a build setting"
     );

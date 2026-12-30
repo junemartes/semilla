@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use semilla_normal::cargo::{Configuration, Features};
+use semilla_host::cargo::{Configuration, Features};
 use semilla_syntax::metadata::CargoMetadata;
 
 use crate::app::Selected;
@@ -26,7 +26,7 @@ pub(super) fn candidates(features: &[String], sets: Vec<Vec<String>>, checked: &
         candidates.extend([false, true].map(|release| Configuration::new(release, Features::Listed(set.clone()))));
     }
     candidates.extend([false, true].map(|release| Configuration::new(release, Features::All)));
-    let names: Vec<String> = checked.iter().map(semilla_normal::Configuration::name).collect();
+    let names: Vec<String> = checked.iter().map(semilla_host::cargo::Configuration::name).collect();
     candidates.retain(|config| !names.contains(&config.name()));
     candidates.dedup();
     candidates
