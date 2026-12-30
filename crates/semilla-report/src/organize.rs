@@ -91,6 +91,31 @@ pub fn suggest(set: &ChangeSet, group_id: &str, steps: &[StepReport], test_items
     subgroups
 }
 
+/// The chain of the trees of a change set: each step starts at the tree where the step before it
+/// ends (the first one at the base tree), and the last step ends at the head tree. A step that
+/// breaks the chain is an error of the organization.
+pub fn chain(set: &ChangeSet, report: &mut Report, options: Options) {
+    let mut previous_tree = set.base_tree.clone();
+    for step in &set.steps {
+        if step.tree_before != previous_tree {
+            report
+                .organization
+                .push(format!("step {} does not start at the tree where the previous step ends", step.index));
+        }
+        previous_tree.clone_from(&step.tree_after);
+    }
+    if !set.steps.is_empty() && previous_tree != set.head_tree && !set.head_tree.is_empty() {
+        // [R146-1] A difference in formatting only is allowed.
+        if options.head_formatting_only {
+            report
+                .warnings
+                .push("the head tree differs from the last step only in formatting".to_string());
+        } else {
+            report.organization.push("the last step does not end at the head tree".to_string());
+        }
+    }
+}
+
 /// Checks the groups and the subgroups. Errors go to `report.organization`.
 pub fn check(set: &ChangeSet, steps: &[StepReport], report: &mut Report, options: Options) {
     let _ = steps;

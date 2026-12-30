@@ -1,6 +1,6 @@
 //! The commands of `semilla` on a repository of JavaScript, TypeScript, and Python: a tree with no
 //! `Cargo.toml` has no compiled level, and each output says so. A repository with Rust code too
-//! keeps the compiled level for that code.
+//! keeps the compiled level for that code, when the program has one (the feature `compiled`).
 
 mod common;
 
@@ -231,6 +231,7 @@ fn an_edit_of_the_layout_after_the_step_is_equal_and_an_edit_of_the_code_differs
     );
 }
 
+#[cfg(feature = "compiled")]
 #[test]
 fn the_rust_code_of_a_mixed_repository_keeps_its_compiled_level() {
     let manifest = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
@@ -259,6 +260,32 @@ fn the_rust_code_of_a_mixed_repository_keeps_its_compiled_level() {
             "[2] no code: no pair of the statement is in Rust code",
         ],
     );
+}
+
+/// [R160-9] A program that is built with no `compiled` feature has no compiled level: the Rust
+/// code of a step gets its build check and no judgment, and the result says so.
+// rule+ R160-9
+#[cfg(not(feature = "compiled"))]
+#[test]
+fn a_program_with_no_compiled_level_gives_the_rust_code_no_judgment() {
+    let manifest = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let (rust, script) = ("pub fn fee(n: u32) -> u32 {\n    n + 1\n}\n", "export const fee = (n) => n + 1\n");
+    let repo = Repo::new(&[("Cargo.toml", manifest), ("src/lib.rs", rust), ("web/fee.js", script)]);
+    repo.write(&[("src/lib.rs", &rust.replace('1', "2")), ("web/fee.js", &script.replace('1', "2"))]);
+    repo.intent(
+        "step \"Raise the fee.\" {\n    in fn fee { replace { 1 } => { 2 } }\n    file \"web/fee.js\" { replace { n + 1 } => { n + 2 } }\n}\n",
+    );
+    let step = repo.run(&["step", "raise the fee"], 0);
+    holds(
+        &step,
+        &[
+            "build check: passes",
+            "not compiled: 1 file (JavaScript): only its syntax trees are compared",
+        ],
+    );
+    let status = repo.run(&["status", "--wait", "--verbose"], 0);
+    holds(&status, &["this result has no compiled level"]);
+    assert!(!status.contains("with a compiled difference"), "{status}");
 }
 
 /// The result of each type check is in the step output, in the stored step, and in the check of the

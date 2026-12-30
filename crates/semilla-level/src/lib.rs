@@ -3,6 +3,9 @@
 //! the result of each step that comes from them. The program asks the compiled level only
 //! through the trait [`Level`], and each question and each answer is plain data of the crates
 //! below. So the program names no item of the crates that make the answers.
+//!
+//! [R160-9] [`NoLevel`] is the implementation of a program with no compiled level. The
+//! implementation of the compiled level is in the crate `semilla-compiled`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -19,6 +22,10 @@ use semilla_repo::buildcode::{BuildCode, Mode};
 use semilla_repo::git::Repo;
 use semilla_report::{Options, Sides, TargetHidden};
 use semilla_syntax::Workspace;
+
+mod nolevel;
+
+pub use nolevel::NoLevel;
 
 /// The loaded workspaces of a check, by the name of their tree.
 pub type Workspaces = BTreeMap<String, Arc<Workspace>>;
@@ -132,7 +139,7 @@ pub trait Level: Default {
     ///
     /// # Errors
     /// Returns an error when a list of build configurations names a feature that no tree has,
-    /// and the error of `load`.
+    /// and the error of `load`. An implementation with no build gives only the error of `load`.
     fn check<F: FnOnce() -> Result<Workspaces>>(&mut self, ask: Ask<'_>, load: F) -> Result<Checked>;
 
     /// True if a check of this process built each target of the new tree of a step in the
@@ -143,7 +150,8 @@ pub trait Level: Default {
     /// of the step.
     ///
     /// # Errors
-    /// Returns an error when the list names a feature that no tree of the step has.
+    /// Returns an error when the list names a feature that no tree of the step has. An
+    /// implementation with no build accepts each list.
     fn check_list(at: At<'_>, code: &BuildCode, step: &Step) -> Result<()>;
 
     /// The text of `semilla expand PLACE`: the expanded code of the macro calls at a place of
@@ -172,7 +180,8 @@ pub trait Level: Default {
     /// The content hash of each body of a tree, by the name of the body.
     ///
     /// # Errors
-    /// Returns an error when the build of the tree gives no records.
+    /// Returns an error when the build of the tree gives no records. An implementation with no
+    /// build gives no hash and no error.
     fn body_hashes(at: At<'_>, code: BuildCode, tree: &str) -> Result<BTreeMap<String, String>>;
 
     /// Replaces the guessed external calls of the graph of a tree with the calls that the

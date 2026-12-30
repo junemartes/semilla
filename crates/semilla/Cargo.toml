@@ -10,10 +10,58 @@ license.workspace = true
 name = "semilla"
 path = "src/main.rs"
 
+# [R160-9] These tests check results of the compiled level. A build with no `compiled` feature does
+# not run them.
+[[test]]
+name = "cases"
+path = "tests/cases.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "configurations"
+path = "tests/configurations.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "e2e"
+path = "tests/e2e.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "one_mode"
+path = "tests/one_mode.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "pipeline96"
+path = "tests/pipeline96.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "pipeline99"
+path = "tests/pipeline99.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "store88"
+path = "tests/store88.rs"
+required-features = ["compiled"]
+
+[[test]]
+name = "trait_table"
+path = "tests/trait_table.rs"
+required-features = ["compiled"]
+
+[features]
+# [R160-9] The compiled level of the program. With no `compiled` feature the program has no build,
+# no record of the driver, and no judgment of a statement: `cargo build -p semilla --no-default-features`.
+default = ["compiled"]
+compiled = ["dep:semilla-compiled"]
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-semilla-compiled = { path = "../semilla-compiled" }
+semilla-compiled = { path = "../semilla-compiled", optional = true }
 semilla-core = { path = "../semilla-core" }
 semilla-graph = { path = "../semilla-graph" }
 semilla-host = { path = "../semilla-host" }

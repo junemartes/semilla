@@ -36,9 +36,15 @@ use semilla_level::Level as _;
 
 use crate::app::App;
 
-/// [R160-8] The compiled level of this program. Only this line names the crate that implements
-/// the trait `semilla_level::Level`: each other line of the program asks the trait.
+/// [R160-8] The compiled level of this program. Only the two aliases `ActiveLevel` name an
+/// implementation of the trait `semilla_level::Level`: each other line of the program asks the
+/// trait.
+#[cfg(feature = "compiled")]
 pub(crate) type ActiveLevel = semilla_compiled::level::Compiled;
+
+/// [R160-9] A program that is built with no `compiled` feature has no compiled level.
+#[cfg(not(feature = "compiled"))]
+pub(crate) type ActiveLevel = semilla_level::NoLevel;
 
 #[derive(Parser)]
 #[command(

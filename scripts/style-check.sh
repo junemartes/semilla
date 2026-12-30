@@ -130,10 +130,14 @@ if [ "${1:-}" = "--list" ]; then
     fmt_list
     # Each forbidden pattern as `forbidden FILE: CODE LINE`.
     forbidden | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/forbidden \1: /'
+    # Each dependency that crosses the boundary of the compiled level as `boundary FILE: TEXT`.
+    scripts/level-boundary.py | sed 's/^/boundary /'
     exit 0
 fi
 
 step "forbidden patterns (debug_assert!, .max(1), dyn, allow(too_many_arguments), a language by name)" forbidden
+# [R160-9] No crate outside the group of the compiled level depends on a crate of the group.
+step "the boundary of the compiled level (a dependency on its crates from a crate outside)" scripts/level-boundary.py
 
 if [ "$failed" -ne 0 ]; then
     echo "style check failed. See docs/STYLE.md." >&2
