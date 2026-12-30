@@ -1,0 +1,296 @@
+step "Design 160 puts the compiled level of the program (the oracle, the record store, and the live records) behind one boundary, so that it can move to its own crates. A file can move to a library crate only when it names no item of the program. The files of the compiled level name items of the program that are not a part of the compiled level: the list of the build configurations of a step, the test of the changed build code, the cargo metadata of a tree, the timing lines, the number conversions, and the entries by content of the database. This step moves these items to the library crate `semilla-repo`. The moved test of the build code calls functions of `semilla-verify` about files that are not source code, and `semilla-repo` depends on no crate of the compiled level (rule R160-4). So these functions move to `semilla-syntax`. This is the fifth step of design 160, and rule R160-5 states its result. No behavior changes. Each printed line, each format key, each key of the store, and each phase name of the timing lines stays. The moved code changes only in visibility, attributes, docs, and paths. The parts below name each exception. Three private methods of `Selected` become public. One doc link becomes plain text. rustfmt puts the body of one closure in braces. Two functions take the entries by content from a new unit struct, and not from the record store of the process." {
+    step "The modules `configs` (the list of the build configurations of a step), `buildcode` (the test of the changed build code, with its part files `buildcode_scan.rs` and `buildcode_host.rs`), and `num` (the number conversions of the output) of the program become modules of `semilla-repo`. The body of each function stays, and each message text stays. The unit tests of `configs` and `buildcode` are in the moved files and do not change. They run in the test binary of `semilla-repo` now." {
+        step "The five files move from `crates/semilla/src` to `crates/semilla-repo/src`. `main.rs` of the program declares the modules `buildcode`, `configs`, and `num` no more. `lib.rs` of `semilla-repo` declares them as public modules. The doc of that crate names each module that this pull request adds: `configs`, `buildcode`, `metadata`, `timing`, and `num`. `buildcode.rs` still declares its two part files with `#[path]`. In `buildcode.rs`, rustfmt puts the head of `marked_key` on one line, because `pub` is shorter than `pub(crate)`. That is a change of layout only, and it has no statement." {
+            file "crates/semilla/src/configs.rs" => "crates/semilla-repo/src/configs.rs"
+            file "crates/semilla/src/buildcode.rs" => "crates/semilla-repo/src/buildcode.rs"
+            file "crates/semilla/src/buildcode_scan.rs" => "crates/semilla-repo/src/buildcode_scan.rs"
+            file "crates/semilla/src/buildcode_host.rs" => "crates/semilla-repo/src/buildcode_host.rs"
+            file "crates/semilla/src/num.rs" => "crates/semilla-repo/src/num.rs"
+            file "crates/semilla/src/main.rs" {
+                rewrite { mod $m:ident; } => { } where $m in { buildcode, configs, num }
+            }
+            file "crates/semilla-repo/src/lib.rs" {
+                add { pub mod buildcode; pub mod configs; }
+                add { pub mod num; }
+                doc file "crates/semilla-repo/src/lib.rs"
+            }
+        }
+        step "The program is a different crate now, so each moved item that it names becomes public: 10 items of `configs.rs`, 20 items of `buildcode.rs`, and the three functions of `num.rs`. Ten items stay visible in the crate only, because only the moved code names them. They are `FULL`, `Options::is_empty`, `parse_name`, and `quote` in `configs.rs`, and `HOST_FILE`, `Part::label`, `labels`, `ANYWAY_OPTION`, `sandbox_guard`, and `BuildCode::uses` in `buildcode.rs`." {
+            file "crates/semilla/src/configs.rs" {
+                rewrite { pub(crate) } => { pub } except in const FULL, in fn is_empty, in fn parse_name, in fn quote
+            }
+            file "crates/semilla/src/buildcode.rs" {
+                rewrite { pub(crate) } => { pub } except in const HOST_FILE, in fn label, in fn labels, in const ANYWAY_OPTION, in fn sandbox_guard, in fn uses
+            }
+            file "crates/semilla/src/num.rs" {
+                rewrite { pub(crate) } => { pub }
+            }
+        }
+        step "The style check runs clippy with its pedantic rules. These rules ask for `#[must_use]` on a public function that only gives a value. Fifteen functions that became public get the attribute. Four are in `configs.rs`: `listed`, `overrides`, `form_error`, and `option_of`. Eight are in `buildcode.rs`: `marked_key`, `Mode::runs_build_code`, `Mode::suffix`, `base_code_line`, `reviewer_mode`, `BuildCode::host_files`, `BuildCode::change_paths`, and `BuildCode::note`. Three are in `num.rs`: `count_i64`, `time_u64`, and `in_unit`. The one statement adds each new `#[must_use]` of the three files. The attribute changes no compiled code." {
+            file "crates/semilla/src/configs.rs", "crates/semilla/src/buildcode.rs", "crates/semilla/src/num.rs" {
+                add { #[must_use] }
+            }
+        }
+        step "The pedantic rules of clippy also ask for a section `# Errors` in the doc of a public function that gives a `Result`, and for a section `# Panics` when a public function can panic. `Options::list`, `setting`, and `resolve` of `configs.rs`, and `HostInfo::from_metadata` and `changed_build_code` of `buildcode.rs` get `# Errors`. `count_i64` of `num.rs` gets `# Panics`. `Part::other` and `Mode::runs_build_code` had no doc, and each gets one line. Eleven public fields get a doc line: the five fields of `Options`, `path` and `why` of `Part`, `dir` and `ws` of `Side`, `index` of `StepCode`, and `steps` of `BuildCode`. Only doc text changes." {
+            file "crates/semilla/src/configs.rs" {
+                in struct Options {
+                    doc field release
+                    doc field features
+                    doc field all_features
+                    doc field no_default_features
+                    doc field configurations
+                }
+                doc fn list
+                doc fn setting
+                doc fn resolve
+            }
+            file "crates/semilla/src/buildcode.rs" {
+                in struct Part {
+                    doc field path
+                    doc field why
+                }
+                doc fn other
+                in struct Side {
+                    doc field dir
+                    doc field ws
+                }
+                doc fn from_metadata
+                doc fn changed_build_code
+                doc fn runs_build_code
+                in struct StepCode { doc field index }
+                in struct BuildCode { doc field steps }
+            }
+            file "crates/semilla/src/num.rs" {
+                doc fn count_i64
+            }
+        }
+    }
+    step "The timing lines of a command move from `main.rs` of the program to the new module `semilla_repo::timing`. They are the function `timing` (the line of one phase) and the struct `TimeTotal` (the total of a phase that runs many times). A line goes to stderr only when `SEMILLA_TIMING` is set, as before, and its text does not change. `lib.rs` of `semilla-repo` has the same `eprintln!` macro as the program, so each line keeps the escape of `semilla_core::text`." {
+        step "The new file gets the doc of its module, and `lib.rs` declares the public module. The function `timing`, the struct `TimeTotal`, and `impl Default for TimeTotal` move with no change. They were public in `main.rs`, so their visibility stays." {
+            add file "crates/semilla-repo/src/timing.rs"
+            file "crates/semilla-repo/src/lib.rs" {
+                add { pub mod timing; }
+            }
+            file "crates/semilla/src/main.rs" {
+                move { pub fn timing … } to file "crates/semilla-repo/src/timing.rs"
+                move { pub struct TimeTotal … } to file "crates/semilla-repo/src/timing.rs"
+                move { impl Default for TimeTotal … } to file "crates/semilla-repo/src/timing.rs"
+            }
+        }
+        step "The methods of `TimeTotal` (`new`, `add`, `print`) move in their `impl` block. `new` had no doc and gets one line. The code does not change: `add` and `print` still name `crate::num`, and the module `num` is in the same crate again." {
+            file "crates/semilla/src/main.rs" {
+                move { impl TimeTotal … } to file "crates/semilla-repo/src/timing.rs" {
+                    doc fn new
+                }
+            }
+        }
+    }
+    step "The trait `ContentStore` of `semilla_repo::db` reads and writes an entry of the database by the key of its content. Its one implementation was on `FileStore`, the record store of the program. The two methods did not use the record store: each opens the database of the cache folder that the caller gives. The cargo metadata must read these entries from a library crate. So the implementation goes to a new unit struct, `Contents`, in `semilla_repo::db`." {
+        step "`db.rs` gets the public unit struct `Contents`. The `impl` block of `ContentStore` moves from `recstore.rs` to `db.rs`, and its type changes from `FileStore` to `Contents`. The bodies of `content` and `put_content` do not change. `recstore.rs` imports `ContentStore` no more, and its doc says where the entries by content are." {
+            file "crates/semilla-repo/src/db.rs" {
+                add { pub struct Contents; }
+            }
+            file "crates/semilla/src/recstore.rs" {
+                move { impl ContentStore for FileStore … } to file "crates/semilla-repo/src/db.rs" {
+                    replace { FileStore } => { Contents }
+                }
+                in use semilla_repo::db { remove { ContentStore } }
+                doc file "crates/semilla/src/recstore.rs"
+            }
+        }
+        step "`App::shared_workspace` reads and writes the stored syntax workspace of a tree. It takes the entries from the value `Contents`, and not from `crate::recstore::store()`. The database, the key, and the format of the entry are the same. One side effect goes: `store()` makes the record store of the process at its first call, and this function does not call it now. The record store starts empty, and the next call of `store()` makes it. So no result changes." {
+            file "crates/semilla/src/app.rs" {
+                in fn shared_workspace { replace { crate::recstore::store() } => { semilla_repo::db::Contents } }
+            }
+        }
+    }
+    step "The cargo metadata of a tree moves from `app.rs` of the program to the new module `semilla_repo::metadata`. The parts are the run of `cargo metadata` for the packages and the targets of a tree (`tree_metadata`), the run with the dependency graph for one feature selection (`selection_metadata` and its result `Selected`), and the store of a run (`metadata_run`, `StoredRun`, `metadata_key`, `METADATA_FORMAT`). The key text, the format key `semilla-metadata-2`, the kind `Metadata`, and the timing line `cargo metadata` stay. So the store still gives each run that an earlier binary wrote." {
+        step "The new file gets the doc of its module and the imports of `BTreeMap`, `Context`, and `Result`. `lib.rs` declares the public module. The private constant `METADATA_FORMAT` and the private enum `StoredRun` move with no change." {
+            add file "crates/semilla-repo/src/metadata.rs"
+            file "crates/semilla-repo/src/lib.rs" {
+                add { pub mod metadata; }
+            }
+            file "crates/semilla/src/app.rs" {
+                move { const METADATA_FORMAT … } to file "crates/semilla-repo/src/metadata.rs"
+                move { enum StoredRun … } to file "crates/semilla-repo/src/metadata.rs"
+            }
+        }
+        step "`metadata_key` moves and stays private. `Selected`, `selection_metadata`, and `tree_metadata` move and become public, because the oracle and `App` in the program name them. For the pedantic rules of clippy, `selection_metadata` gets `#[must_use]`, and the doc of `tree_metadata` gets a section `# Errors`. The bodies change only in the paths of the next part." {
+            file "crates/semilla/src/app.rs" {
+                move { fn metadata_key … } to file "crates/semilla-repo/src/metadata.rs"
+                move { pub(crate) enum Selected … } to file "crates/semilla-repo/src/metadata.rs" {
+                    replace { pub(crate) } => { pub }
+                }
+                move { pub(crate) fn selection_metadata … } to file "crates/semilla-repo/src/metadata.rs" {
+                    replace { pub(crate) } => { #[must_use] pub }
+                }
+                move { pub(crate) fn tree_metadata … } to file "crates/semilla-repo/src/metadata.rs" {
+                    replace { pub(crate) } => { pub }
+                    doc fn tree_metadata
+                }
+            }
+        }
+        step "`metadata_run` moves and stays private. In each moved function, a path to `git`, `store`, or `db` names the same crate now, so it starts with `crate` and not with `semilla_repo` (eight sites in the new file, one of them in the input of `format!`). `metadata_run` calls the timing function by its new path, `crate::timing::timing`. It takes the entries by content from `crate::db::Contents`, and not from the record store of the program: the same database, the same key, and the same format. As `App::shared_workspace`, it does not make the record store of the process now. rustfmt puts the call of `put_content` on one line: a change of layout only." {
+            file "crates/semilla-repo/src/metadata.rs" {
+                rewrite { semilla_repo::$m:ident::$x:ident } => { crate::$m::$x }
+            }
+            file "crates/semilla/src/app.rs" {
+                move { fn metadata_run … } to file "crates/semilla-repo/src/metadata.rs" {
+                    replace { crate::recstore::store() } => { crate::db::Contents }
+                    replace { crate::timing } => { crate::timing::timing }
+                }
+            }
+        }
+        step "The methods `by_folder`, `state`, and `missing` of `Selected` were in `oracle.rs`, in an `impl` block for the type of `app.rs`. A crate can have such a block only for its own type, so the block moves with the type. The oracle calls the three methods from a different crate now, so each changes from private to public and gets `#[must_use]`. One statement adds the three `pub`, and one adds the three attributes. The block names the type `Selected`, and not `crate::app::Selected`. The doc of `by_folder` had a link to `semilla_verify::Unit::package`. `semilla-repo` does not depend on `semilla-verify`, so the link becomes plain code text. The bodies do not change." {
+            file "crates/semilla/src/oracle.rs" {
+                move { impl crate::app::Selected … } to file "crates/semilla-repo/src/metadata.rs" {
+                    rewrite { crate::app::Selected } => { Selected }
+                    add { #[must_use] }
+                    add { pub }
+                    text "[`semilla_verify::Unit::package`]" => "`semilla_verify::Unit::package`"
+                }
+            }
+        }
+    }
+    step "Semilla has functions that tell what a file with no source code is: `is_manifest`, `is_tool_config`, `is_inert_file`, the text of a content change for the reviewer (`content_change`), and the changed keys of a TOML manifest (`key_changes`, with the struct `KeyChange`). They were in `semilla_verify::files`. The moved test of the build code calls three of them, and `semilla-repo` must not depend on `semilla-verify`. So they move to the new module `semilla_syntax::datafiles`: `semilla-repo`, `semilla-verify`, and the program already depend on `semilla-syntax`. Each function reads only its arguments, and no body changes. The other items of `semilla_verify::files` stay there, for example `DESCRIPTIVE`, `is_build_key`, and `is_mode_fact`." {
+        step "The new file gets the doc of its module and the import of `BTreeMap` and `BTreeSet`. `lib.rs` of `semilla-syntax` declares the public module, and the list of modules in its doc gets a line for it. Ten items move with no change, each with its visibility: the public struct `KeyChange`, the five public functions, and the private helpers `parse_table`, `is_set_array`, `flatten`, and `lock_changes`." {
+            add file "crates/semilla-syntax/src/datafiles.rs"
+            file "crates/semilla-syntax/src/lib.rs" {
+                add { pub mod datafiles; }
+                doc file "crates/semilla-syntax/src/lib.rs"
+            }
+            file "crates/semilla-verify/src/files.rs" {
+                move { pub struct KeyChange … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { pub fn is_manifest … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { pub fn is_tool_config … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { pub fn is_inert_file … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { fn parse_table … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { pub fn content_change … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { fn is_set_array … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { fn flatten … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { pub fn key_changes … } to file "crates/semilla-syntax/src/datafiles.rs"
+                move { fn lock_changes … } to file "crates/semilla-syntax/src/datafiles.rs"
+            }
+        }
+        step "In `files.rs` of `semilla-verify`, `is_mode_fact` still calls `is_manifest` and `key_changes`. It names them by their full path in `semilla_syntax::datafiles`. The line is longer, so rustfmt breaks it at each `||`: a change of layout only. The file imports `BTreeMap` no more, because only the moved code used it." {
+            file "crates/semilla-verify/src/files.rs" {
+                in use std::collections { remove { BTreeMap } }
+                in fn is_mode_fact {
+                    replace { is_manifest } => { semilla_syntax::datafiles::is_manifest }
+                    replace { key_changes } => { semilla_syntax::datafiles::key_changes }
+                }
+            }
+        }
+        step "Each other user names the new module. In `semilla-verify`, the path `crate::files::is_manifest` changes at five sites (`causes.rs`, `owners.rs`, `owners/assign/causes.rs`). The other paths to `crate::files` stay, because their items stay. `coreclaims.rs` and `corefacts.rs` named the module by the import `files` of `super`. They use the full path now, and the import goes, because they name no other item of `files`. The path `semilla_verify::files` changes at five sites: four in the moved `buildcode_scan.rs`, and one in `app_check.rs` of the program." {
+            rewrite { crate::files::$x:ident } => { semilla_syntax::datafiles::$x } where $x == { is_manifest }
+            file "crates/semilla/src/buildcode_scan.rs", "crates/semilla/src/app_check.rs" {
+                rewrite { semilla_verify::files } => { semilla_syntax::datafiles }
+            }
+            file "crates/semilla-verify/src/coreclaims.rs" {
+                in use super { remove { files } }
+                replace { files::content_change } => { semilla_syntax::datafiles::content_change }
+            }
+            file "crates/semilla-verify/src/corefacts.rs" {
+                in use super { remove { files } }
+                replace { files::is_manifest } => { semilla_syntax::datafiles::is_manifest }
+            }
+        }
+        step "In `Causes::manifest_changes` of `causes.rs`, the new path makes the line too long. So rustfmt puts the body of the closure in a block with braces. The closure gives the same value. The path change of that line is in the part before this one." {
+            file "crates/semilla-verify/src/causes.rs" {
+                in fn manifest_changes {
+                    wrap { ws.files.iter().filter(|(path, _)| crate::files::is_manifest(path)).collect::<Vec<_>>() } => { { … } }
+                }
+            }
+        }
+    }
+    step "Each user in the program names the new place of a moved item. Only paths, imports, and one doc link change. No call gets a different argument." {
+        step "A full path to an item of `configs`, `buildcode`, or `num` starts with `semilla_repo` and not with `crate`. The sites are in nine files of the program. Three sites are in the input of a macro (`format!`, `vec!`, `anyhow::bail!`): each is an expression there, and the macro reads it as before. rustfmt breaks two longer lines again, in `App::shared_key` of `app.rs` and in `changeset_hash` of `background.rs`: a change of layout only. The doc link to `BASE_WALK` in `app.rs` changes in the same way." {
+            file "crates/semilla/src/app.rs", "crates/semilla/src/app_check.rs", "crates/semilla/src/app_status.rs", "crates/semilla/src/background.rs", "crates/semilla/src/mcp.rs", "crates/semilla/src/onestep_tree.rs", "crates/semilla/src/oracle.rs", "crates/semilla/src/recstore.rs", "crates/semilla/src/relocate.rs" {
+                rewrite { crate::$m:ident::$x:ident } => { semilla_repo::$m::$x } where $m in { configs, buildcode, num }
+            }
+            file "crates/semilla/src/app.rs" {
+                text "[`crate::buildcode::BASE_WALK`]" => "[`semilla_repo::buildcode::BASE_WALK`]"
+            }
+        }
+        step "A call of the timing function was `crate::timing(…)`, and is `semilla_repo::timing::timing(…)`. The type `crate::TimeTotal` is `semilla_repo::timing::TimeTotal`, at the five totals of `oracle.rs`. The sites are in `app.rs`, `app_check.rs`, `buildcheck.rs`, and `oracle.rs`. The call in `metadata_run` is not here, because that function moves: see its part." {
+            file "crates/semilla/src/app.rs", "crates/semilla/src/app_check.rs", "crates/semilla/src/buildcheck.rs", "crates/semilla/src/oracle.rs" {
+                rewrite { crate::timing } => { semilla_repo::timing::timing } except in fn metadata_run
+                rewrite { crate::TimeTotal } => { semilla_repo::timing::TimeTotal }
+            }
+        }
+        step "The oracle names `Selected`, `tree_metadata`, and `selection_metadata` by `semilla_repo::metadata` and not by `crate::app`. The moved `impl` block of `Selected` is not here: see its part. `oracle_predict.rs` imports `Selected` from the new module. `App::shared_workspace` called `tree_metadata` with no path, because the function was in the same file. It uses the full path now." {
+            file "crates/semilla/src/oracle.rs" {
+                rewrite { crate::app::$x:ident } => { semilla_repo::metadata::$x } where $x in { Selected, tree_metadata, selection_metadata } except in impl { crate::app::Selected }
+            }
+            file "crates/semilla/src/oracle_predict.rs" {
+                replace { use crate::app::Selected; } => { use semilla_repo::metadata::Selected; }
+            }
+            file "crates/semilla/src/app.rs" {
+                in fn shared_workspace { replace { tree_metadata } => { semilla_repo::metadata::tree_metadata } }
+            }
+        }
+        step "Four files named a moved item by a short name. `main.rs` declared the modules `buildcode` and `configs`. It imports them from `semilla_repo`, so its short paths stay. `commands.rs` imported `timing` from the root of the program, and `commands_result.rs` imported `configs` from there. Each imports its item from `semilla_repo` now. In `app.rs`, the import of `BuildCode` and `Mode` gets the new path and goes one line down, to its place in the sorted list." {
+            file "crates/semilla/src/main.rs" {
+                add { use semilla_repo::buildcode; use semilla_repo::configs; }
+            }
+            file "crates/semilla/src/commands.rs" {
+                in use crate { remove { timing } }
+                add { use semilla_repo::timing::timing; }
+            }
+            file "crates/semilla/src/commands_result.rs" {
+                in use crate { remove { configs } }
+                add { use semilla_repo::configs; }
+            }
+            file "crates/semilla/src/app.rs" {
+                move { use crate::buildcode::{BuildCode, Mode}; } to after { use crate::oracle::NormalOracle; } {
+                    replace { crate::buildcode } => { semilla_repo::buildcode }
+                }
+            }
+        }
+    }
+    step "The manifests follow. `semilla-syntax` depends on `toml`, which `datafiles` uses to read the keys of a manifest. `semilla-repo` depends on `serde` and `serde_json` (the stored forms of the build code and of the cargo metadata) and on `toml` (the setting `configurations` of a manifest), and its description names the new parts. The lock file gets these three entries in the list of `semilla-repo`, and `toml` in the list of `semilla-syntax`. No version changes, and no package comes or goes." {
+        file "crates/semilla-syntax/Cargo.toml" changed {
+            insert "toml = \"0.8\"\n" after "serde_json = \"1\"\n"
+        }
+        file "crates/semilla-repo/Cargo.toml" changed {
+            replace "the cache folder of the repository, and the database of the store." => "the cache folder of the repository, the database of the store, the build configurations of a step, the test of the changed build code, and the cargo metadata of a tree."
+            insert "serde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\ntoml = \"0.8\"\n" after "semilla-syntax = { path = \"../semilla-syntax\" }\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"serde\",\n \"serde_json\",\n" after " \"libmdbx\",\n \"semilla-core\",\n \"semilla-host\",\n \"semilla-syntax\",\n"
+            insert " \"toml\",\n" before "]\n\n[[package]]\nname = \"semilla-s1\"\n"
+            insert " \"toml\",\n" before " \"tree-sitter\",\n"
+        }
+    }
+}
+
+step "The documents follow the moves. They say where each moved item is, and the design gets the rule of this step." {
+    step "The row of `semilla-repo` in the table of crates of the README names the new parts of the crate. The design gets rule R160-5 at the end of section 160: it says which items moved, where they are, and that `Contents` is the one implementation of `ContentStore`." {
+        file "README.md" changed {
+            replace "and the database of the store |" => "and the database of the store. Also the list of the build configurations of a step, the test of the changed build code, the cargo metadata of a tree, the timing lines, and the number conversions of the output |"
+        }
+        file "docs/design.md" changed {
+            insert "5. [R160-5] **The neutral items that the compiled level uses are in library crates below the program.** The crate `semilla-repo` holds the list of the build configurations (`configs`), the test of the changed build code (`buildcode`), the cargo metadata of a tree (`metadata`), the number conversions of the output (`num`), and the timing lines (`timing`); they were modules and items of the program. The functions that tell what a file with no source code is (`is_manifest`, `is_tool_config`, `is_inert_file`, `content_change`, `key_changes`) moved from `semilla_verify::files` to `semilla_syntax::datafiles`, and `semilla-syntax` depends on `toml` for the keys of a manifest. The unit struct `semilla_repo::db::Contents` is the one implementation of `ContentStore`: the record store of the program has no entry by content. The files of the compiled level in the program use no neutral item of the program: they name only each other, and `App` where they are a part of its implementation.\n" at end
+        }
+    }
+    step "The name lists and the list of the hand-made code name a file by its path. In `name-lists.md`, the rows of `is_inert_file` and `is_set_array` get the path of `datafiles.rs` and go up to the rows of `semilla-syntax`, and the row of `is_plain_manifest_key` gets the new path of `buildcode.rs`. In `hand-made.md`, the rows F4, F8, F9, F10, and F11 get the new paths of `is_inert_file`, `buildcode.rs`, `configs.rs`, and `metadata_key`, and the second row F4 (the list of the callers) names the module `datafiles`. The other text of each row does not change." {
+        file "docs/name-lists.md" changed {
+            delete "| `crates/semilla-verify/src/files.rs` | `fn is_inert_file \"md\"` | default mode | the kinds of files that no tool reads to build or to test (docs, texts, images), unless the code reads the file (R65.3-4, a scan of the text); the compiled mode: the files that the compiler reads (R63.9-6, R65.1-2) |\n"
+            delete "| `crates/semilla-verify/src/files.rs` | `fn is_set_array \"workspace.members\"` | tool | the array keys of cargo whose order has no meaning |\n"
+            insert "| `crates/semilla-syntax/src/datafiles.rs` | `fn is_inert_file \"md\"` | default mode | the kinds of files that no tool reads to build or to test (docs, texts, images), unless the code reads the file (R65.3-4, a scan of the text); the compiled mode: the files that the compiler reads (R63.9-6, R65.1-2) |\n| `crates/semilla-syntax/src/datafiles.rs` | `fn is_set_array \"workspace.members\"` | tool | the array keys of cargo whose order has no meaning |\n" before "| `crates/semilla-syntax/src/load.rs` | `fn load_packages"
+            replace "crates/semilla/src/buildcode.rs" => "crates/semilla-repo/src/buildcode.rs" before "` | `fn is_plain_manifest_key"
+        }
+        file "docs/hand-made.md" changed {
+            replace "`semilla-verify/src/files.rs` (`is_inert_file`, `DESCRIPTIVE`, `spotlight`)" => "`semilla-syntax/src/datafiles.rs` (`is_inert_file`) and `semilla-verify/src/files.rs` (`DESCRIPTIVE`, `spotlight`)"
+            replace "semilla/src/buildcode.rs" => "semilla-repo/src/buildcode.rs" before "` (`is_plain_manifest_key`"
+            replace "semilla/src/app.rs` (`metadata_key`)" => "semilla-repo/src/metadata.rs` (`metadata_key`)"
+            replace "semilla/src/buildcode.rs" => "semilla-repo/src/buildcode.rs" before "` (`HostInfo::from_metadata`"
+            replace "and `configs.rs` (`setting`)" => "and `semilla-repo/src/configs.rs` (`setting`)"
+            replace "`files::is_inert_file`" => "`datafiles::is_inert_file`"
+        }
+    }
+}
+
+step "Add the reviewed intent of pull request 402 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/402.intent"
+}
