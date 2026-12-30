@@ -237,6 +237,12 @@ step "The documents follow the moves. In the README, the table of crates gets a 
     }
 }
 
+step "Register the reviewed intent of pull request 402, which merged as `de8a29e9af0cdbca7ec67628b4fef576a860b839`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "402\t.\t4bbd2ae428bc436ebe61c409d835529434157cd2\tde8a29e9af0cdbca7ec67628b4fef576a860b839\t402.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 403 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/403.intent"
 }

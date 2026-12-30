@@ -73,6 +73,12 @@ step "Design 160 records the plan for the boundary of the compiled level: the st
     }
 }
 
+step "Register the reviewed intent of pull request 397, which merged as `8f26c99761a1a8158cb0e5adaa7d7ea620323f0e`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "397\t.\t41a4213b1290716bfe02dcbcfb13a811f6d1ae84\t8f26c99761a1a8158cb0e5adaa7d7ea620323f0e\t397.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 398 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/398.intent"
 }

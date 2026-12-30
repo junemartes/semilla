@@ -443,6 +443,12 @@ step "The documents follow the new boundary. In the README, the table of crates 
     }
 }
 
+step "Register the reviewed intent of pull request 404, which merged as `1b193ec479ac12373a98a0cd9e96e4aca7ea0538`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "404\t.\td677c4a1cb7c86a938d59f7531616723c307709c\t1b193ec479ac12373a98a0cd9e96e4aca7ea0538\t404.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 405 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/405.intent"
 }
