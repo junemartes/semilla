@@ -568,7 +568,7 @@ fn check_missing_dependency(scratch: &Path, target: &Path) {
     );
     let error = run_cargo_check(&v3, "n0", &scratch.join("out-v3"), target).expect_err("cargo cannot get the dependency");
     let text = format!("{error:#}");
-    assert!(text.contains(semilla_normal::cargo::MISSING_DEPENDENCY), "{text}");
+    assert!(text.contains(semilla_host::cargo::MISSING_DEPENDENCY), "{text}");
     assert!(text.contains("zzz-not-in-the-cache"), "{text}");
     assert!(!text.contains("cargo check failed"), "{text}");
 }

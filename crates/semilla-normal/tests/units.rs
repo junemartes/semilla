@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use semilla_normal::cargo::Configuration;
+use semilla_host::cargo::Configuration;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().expect("a file has a folder")).expect("the folder is made");

@@ -8,7 +8,7 @@
 //! `configurations = ["dev", "release, all features"]` in `[workspace.metadata.semilla]` or
 //! `[package.metadata.semilla]`. An option replaces the setting.
 
-use semilla_normal::cargo::{Configuration, Features};
+use semilla_host::cargo::{Configuration, Features};
 
 /// The entry of the full list of design 8.12.
 pub(crate) const FULL: &str = "full";

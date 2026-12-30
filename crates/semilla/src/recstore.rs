@@ -598,7 +598,7 @@ pub(crate) fn count_work() {
     semilla_core::timing::count(WORK_PHASE, "files from the store", 0);
     semilla_core::timing::count(WORK_PHASE, "files parsed", 0);
     semilla_core::timing::count(WORK_PHASE, "trees written", 0);
-    semilla_core::timing::count(WORK_PHASE, "cargo commands run", semilla_normal::cargo::CARGO_RUNS.swap(0, Relaxed));
+    semilla_core::timing::count(WORK_PHASE, "cargo commands run", semilla_host::cargo::CARGO_RUNS.swap(0, Relaxed));
     // [R89.5-1] The counts of each stored kind of design 89: from the store, and computed.
     for name in [semilla_verify::OPAQUE_FROM_STORE, semilla_verify::OPAQUE_COMPUTED] {
         semilla_core::timing::count(WORK_PHASE, name, 0);

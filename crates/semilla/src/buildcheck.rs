@@ -9,7 +9,7 @@
 
 use anyhow::{Context, Result};
 use semilla_core::BuildCheck;
-use semilla_normal::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState};
+use semilla_host::cargo::{BuildRun, CheckToolchain, NO_UNIT, TreeToolchain, UnitState};
 use std::fmt::Write as _;
 
 use crate::app::App;
@@ -145,10 +145,10 @@ fn check_folder_of(repo: &crate::git::Repo) -> std::path::PathBuf {
 fn check_toolchain_of(repo: &crate::git::Repo, tree: &str) -> Result<CheckToolchain> {
     for file in ["rust-toolchain", "rust-toolchain.toml"] {
         if let Ok(text) = repo.git(&["show", &format!("{tree}:{file}")]) {
-            return semilla_normal::cargo::check_toolchain(Some((&toolchain_request(file, &text)?, file)));
+            return semilla_host::cargo::check_toolchain(Some((&toolchain_request(file, &text)?, file)));
         }
     }
-    semilla_normal::cargo::check_toolchain(None)
+    semilla_host::cargo::check_toolchain(None)
 }
 
 /// The file of the stored result of the build check of a tree, by the tree and the build
@@ -159,7 +159,7 @@ fn result_file(repo: &crate::git::Repo, tree: &str) -> Result<(std::path::PathBu
     let results = folder.join("results");
     std::fs::create_dir_all(&results).with_context(|| format!("cannot create the folder {}", results.display()))?;
     let toolchain = check_toolchain_of(repo, tree)?;
-    let key = semilla_normal::cargo::check_settings_key(&folder, &toolchain);
+    let key = semilla_host::cargo::check_settings_key(&folder, &toolchain);
     Ok((results.join(format!("{tree}-{key}.json")), toolchain))
 }
 
@@ -194,7 +194,7 @@ fn tree_build_in(repo: &crate::git::Repo, tree: &str, reuse_failure: bool, write
     let run = {
         let _building = semilla_core::tasks::Building::start();
         let _span = semilla_core::tasks::span("the build check");
-        semilla_normal::cargo::build_check(&build, &target, &toolchain)?
+        semilla_host::cargo::build_check(&build, &target, &toolchain)?
     };
     crate::timing("build check", started);
     if write {
@@ -227,8 +227,8 @@ fn compiled_file(repo: &crate::git::Repo, tree: &str) -> Option<std::path::PathB
     let toolchain = check_toolchain_of(repo, tree).ok()?;
     let key = format!(
         "{}-{}",
-        semilla_normal::cargo::settings_key(&folder, Some(&driver)),
-        semilla_normal::cargo::check_settings_key(&folder, &toolchain)
+        semilla_host::cargo::settings_key(&folder, Some(&driver)),
+        semilla_host::cargo::check_settings_key(&folder, &toolchain)
     );
     Some(folder.join(format!("{tree}-{key}")))
 }
@@ -412,7 +412,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use semilla_normal::cargo::BuildError;
+    use semilla_host::cargo::BuildError;
 
     #[test]
     fn the_toolchain_file_of_a_tree_names_a_channel_or_a_path() {

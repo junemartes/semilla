@@ -812,7 +812,7 @@ fn metadata_key(repo: &crate::git::Repo, tree: &str, run: &str) -> Result<String
     Ok(format!(
         "metadata {} {run} {}",
         crate::store::digest_text(text.as_bytes()),
-        semilla_normal::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
+        semilla_host::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
     ))
 }
 
@@ -838,7 +838,7 @@ pub(crate) enum Selected {
 /// [R88.5-1] A run of `cargo metadata` for a tree from the store, else from cargo in the
 /// snapshot of the tree; a result goes to the store. `graph`: the dependency graph for the
 /// selection `features`; else `--no-deps`.
-fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_normal::cargo::Features>) -> Result<StoredRun> {
+fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_host::cargo::Features>) -> Result<StoredRun> {
     use crate::recstore::ContentStore as _;
     let run = graph.map_or_else(
         || "--no-deps".to_string(),
@@ -856,14 +856,14 @@ fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_norm
     let dir = repo.materialize(tree)?;
     let started = std::time::Instant::now();
     let output = match graph {
-        Some(features) => semilla_normal::cargo::cargo_metadata_full(&dir, &repo.store.private_path("metadata"), features),
-        None => semilla_normal::cargo::cargo_metadata(&dir),
+        Some(features) => semilla_host::cargo::cargo_metadata_full(&dir, &repo.store.private_path("metadata"), features),
+        None => semilla_host::cargo::cargo_metadata(&dir),
     };
     crate::timing("cargo metadata", started);
     let found = match output {
         Ok(value) => StoredRun::Output(serde_json::from_value(value).context("the output of `cargo metadata` has a different form")?),
         // A different error of cargo is not stored.
-        Err(error) => StoredRun::Missing(error.downcast::<semilla_normal::cargo::MissingFeatures>()?.names),
+        Err(error) => StoredRun::Missing(error.downcast::<semilla_host::cargo::MissingFeatures>()?.names),
     };
     let _ = store.put_content(
         &cache,
@@ -877,7 +877,7 @@ fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_norm
 
 /// [R88.5-1] The `cargo metadata` output of a tree with the dependency graph for a feature
 /// selection (design 115).
-pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: &semilla_normal::cargo::Features) -> Selected {
+pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: &semilla_host::cargo::Features) -> Selected {
     match metadata_run(repo, tree, Some(features)) {
         Ok(StoredRun::Output(metadata)) => Selected::Graph(std::sync::Arc::new(metadata)),
         Ok(StoredRun::Missing(names)) => Selected::Missing(names),
@@ -896,7 +896,7 @@ pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semil
     if !repo.has_manifest(tree)? {
         return Ok(semilla_syntax::metadata::CargoMetadata::default());
     }
-    if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_normal::cargo::Features::Default)) {
+    if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_host::cargo::Features::Default)) {
         return Ok(metadata);
     }
     match metadata_run(repo, tree, None)? {
@@ -958,7 +958,7 @@ impl App {
             None => "none".to_string(),
         };
         let driver = semilla_normal::cargo::find_driver().ok();
-        let settings = semilla_normal::cargo::settings_key(&self.repo.build_base(), driver.as_deref());
+        let settings = semilla_host::cargo::settings_key(&self.repo.build_base(), driver.as_deref());
         let text = format!("{}|{}|{settings}", file(std::env::current_exe().ok()), file(driver));
         format!("{:016x}", crate::store::stable_hash(text.as_bytes()))
     }
@@ -1299,7 +1299,7 @@ impl App {
             } else {
                 let host = if dir.join("Cargo.toml").exists() {
                     let private = self.repo.store.private_path("metadata");
-                    let metadata = semilla_normal::cargo::cargo_metadata_full(&dir, &private, &semilla_normal::cargo::Features::Default)?;
+                    let metadata = semilla_host::cargo::cargo_metadata_full(&dir, &private, &semilla_host::cargo::Features::Default)?;
                     crate::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?
                 } else {
                     crate::buildcode::HostInfo::default()
@@ -1364,13 +1364,12 @@ impl App {
             {
                 return Ok(host);
             }
-            let metadata =
-                semilla_normal::cargo::cargo_metadata_full(dir, &store.private_path("metadata"), &semilla_normal::cargo::Features::Default)
-                    .inspect_err(|error| {
-                        if error.is::<semilla_normal::cargo::StaleLock>() {
-                            stale.borrow_mut().get_or_insert(dir == base_dir);
-                        }
-                    })?;
+            let metadata = semilla_host::cargo::cargo_metadata_full(dir, &store.private_path("metadata"), &semilla_host::cargo::Features::Default)
+                .inspect_err(|error| {
+                    if error.is::<semilla_host::cargo::StaleLock>() {
+                        stale.borrow_mut().get_or_insert(dir == base_dir);
+                    }
+                })?;
             let lock = std::fs::read_to_string(dir.join("Cargo.lock")).ok();
             let host = crate::buildcode::HostInfo::from_metadata(&metadata, lock.as_deref())?;
             if let Some(file) = &cached {
@@ -2363,7 +2362,7 @@ impl App {
                 Ok((root, marked)) => format!(
                     "{} {marked} {}",
                     root.display(),
-                    semilla_normal::cargo::settings_key(&root.join("build"), driver.as_deref())
+                    semilla_host::cargo::settings_key(&root.join("build"), driver.as_deref())
                 ),
                 Err(error) => format!("no folder set: {error:#}"),
             };
@@ -2485,7 +2484,7 @@ impl App {
         .root(tree) else {
             return;
         };
-        let settings = semilla_normal::cargo::settings_key(&root.join("build"), semilla_normal::cargo::find_driver().ok().as_deref());
+        let settings = semilla_host::cargo::settings_key(&root.join("build"), semilla_normal::cargo::find_driver().ok().as_deref());
         let cache = root.join("mir").join(tree).join(format!("n0-s{settings}"));
         if !cache.join(".complete").exists() || (!marked && cache.join(crate::oracle::BUILD_CODE_FILE).exists()) {
             return;
