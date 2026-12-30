@@ -94,6 +94,12 @@ step "The documents state the result: the README for a user of the program, the 
     }
 }
 
+step "Register the reviewed intent of pull request 405, which merged as `9a9a68d3e04a4ac9212e419260368ce2f7ca6bf6`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "405\t.\t1b193ec479ac12373a98a0cd9e96e4aca7ea0538\t9a9a68d3e04a4ac9212e419260368ce2f7ca6bf6\t405.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 406 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/406.intent"
 }
