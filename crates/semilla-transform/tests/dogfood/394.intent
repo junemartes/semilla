@@ -7079,6 +7079,12 @@ step "Add 304 pull requests that change C++ code, from 46 projects." {
     }
 }
 
+step "Register the reviewed intent of pull request 393, which merged as `5adc86546bf012095cc074de9901a8a5a90a4c0e`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "393\t.\tace0fab161f64b1c68272dd345d522c22b7baec8\t5adc86546bf012095cc074de9901a8a5a90a4c0e\t393.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 394 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/394.intent"
 }
