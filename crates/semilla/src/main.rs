@@ -20,13 +20,8 @@ mod buildcheck;
 mod commands;
 mod graph_page;
 mod intent_review;
-mod live;
 mod mcp;
 mod onestep;
-mod oracle;
-mod place;
-mod recstore;
-mod relocate;
 mod typecheck;
 
 use std::path::PathBuf;
@@ -289,13 +284,13 @@ enum Command {
 fn main() -> ExitCode {
     // [R96.7-1] The time line of the tasks starts with the process.
     semilla_core::tasks::start_line();
-    recstore::async_writes();
+    semilla_compiled::recstore::async_writes();
     let cli = Cli::parse();
     let result = run(cli);
     // [R99.7-1] The end of a command is on the time line (design 99).
     let end_span = semilla_core::tasks::span("the end of the command");
     // [R96.9-2] The end of a command waits for the writes of the store in their own threads.
-    recstore::join_writes();
+    semilla_compiled::recstore::join_writes();
     drop(end_span);
     semilla_core::tasks::print_line();
     match result {

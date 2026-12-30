@@ -35,7 +35,7 @@ impl App {
             }),
         };
         // [R127-7] The outcome of the check of the step is in the store by the digest of its inputs.
-        let store = crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &one.base_tree, &one.head_tree);
+        let store = semilla_compiled::recstore::PhaseDb::of(&self.repo.cache_dir(), &one.base_tree, &one.head_tree);
         Ok(semilla_verify::macros::Outcome::of_store(&versions, store.as_deref()).text())
     }
 }

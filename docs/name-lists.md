@@ -120,7 +120,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-repo/src/git.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-repo/src/git.rs` | `const SAFE_CONFIG` | tool | the git configuration that each command of Semilla sets |
 | `crates/semilla-repo/src/git.rs` | `fn tree_entries "100644"` | tool | the file modes of git |
-| `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
+| `crates/semilla-compiled/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
 | `crates/semilla-transform/src/bulk.rs` | `fn new ""` | tool | An empty component, `.`, or `..` would make the selector directory ambiguous or reach outside its named subtree. |
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
 | `crates/semilla-transform/src/convert.rs` | `const REFUSALS` | tool | the words of the answers of the own check that refuse a statement or the file |

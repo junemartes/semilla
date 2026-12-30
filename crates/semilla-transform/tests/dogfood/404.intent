@@ -1,0 +1,288 @@
+step "Design 160 puts the compiled level of the program behind one boundary in its own crates, so that a later step can extend it or remove it at one place. The compiled level is the code that builds a tree with the driver and reads its records: the oracle, the record store, the live records of a running build, and the step results of the store. The earlier steps of design 160 moved each neutral item that this code names to a library crate. This step moves the code itself to the new crate `semilla-compiled`. It is the seventh step of design 160, and rule R160-7 states its result. The program keeps each call site and names the items by the new crate. The trait of the next step covers these calls. No behavior changes. The body of each moved function stays, and each printed line, each stored format, each key of the store, and each phase name of the timing lines stays. The moved code changes only in visibility, attributes, docs, and paths. The parts below name each exception. Seven fields of `StepConfigs` are visible in the new crate only. The doc of `StepMemo` loses a link. A test helper names `BTreeMap` by a different path. rustfmt adds a `;` after one `return` in `app.rs`. The unit tests of the moved code check the same conditions. They run in the test binary of `semilla-compiled`, and not in the test binary of the program." {
+    step "The new crate `semilla-compiled` is a library crate. It holds eight modules: `confignote`, `guard`, `live`, `oracle`, `recstore`, and `stepmemo` are public, and `place` and `relocate` are private. Only the program depends on it." {
+        step "The manifest names ten dependencies (`anyhow`, `semilla-core`, `semilla-host`, `semilla-normal`, `semilla-repo`, `semilla-syntax`, `semilla-verify`, `serde`, `serde_json`, `toml`), and `tempfile` for the tests. `lib.rs` gets the doc of the crate and the declarations of the two new modules `guard` and `stepmemo`. The oracle prints two timing lines with `eprintln!` when `SEMILLA_TIMING` is set: the parts of the time of the driver of a build, and the split of the time of a build. In the program, a macro of `main.rs` with that name gives each line to the escape of `semilla_core::text`, so that a control character of the repository never gets to the terminal. A macro of the program is not visible in a library crate. So `lib.rs` gets a copy of the macro, with a comment that gives this reason, and the two lines keep the escape. The macro of the program stays, and `semilla-repo` has the same copy. The macros `println!` and `print!` of the program get no copy, because the moved code does not use them." {
+            add file "crates/semilla-compiled/Cargo.toml"
+            add file "crates/semilla-compiled/src/lib.rs"
+            file "crates/semilla/src/main.rs" {
+                copy macro eprintln in file "crates/semilla/src/main.rs" to eprintln in file "crates/semilla-compiled/src/lib.rs" {
+                    add comment "// Each line that this crate prints goes through the escape of `semilla_core::text`, as each line\n// of the program does: a control character of the repository never gets to the terminal." before { macro_rules! eprintln … }
+                }
+            }
+        }
+        step "The declarations of the moved modules go to `lib.rs`. `main.rs` of the program declared `live`, `oracle`, `place`, `recstore`, and `relocate`. `live`, `oracle`, and `recstore` become public modules, because the program names their items. `place` and `relocate` stay private: only the oracle and the record store name them. `app.rs` declared `confignote` as its child module, with a `#[path]` attribute for the file `app_confignote.rs`. That declaration goes to `lib.rs` too. The file has the name of the module now, so the attribute goes, and the module becomes public." {
+            file "crates/semilla/src/main.rs" {
+                move { mod place; } to file "crates/semilla-compiled/src/lib.rs"
+                move { mod relocate; } to file "crates/semilla-compiled/src/lib.rs"
+                move { mod live; } to file "crates/semilla-compiled/src/lib.rs" { add { pub } before { mod live; } }
+                move { mod oracle; } to file "crates/semilla-compiled/src/lib.rs" { add { pub } before { mod oracle; } }
+                move { mod recstore; } to file "crates/semilla-compiled/src/lib.rs" { add { pub } before { mod recstore; } }
+            }
+            file "crates/semilla/src/app.rs" {
+                move { #[path = "app_confignote.rs"] mod confignote; } to file "crates/semilla-compiled/src/lib.rs" {
+                    remove { #[path = "app_confignote.rs"] }
+                    add { pub } before { mod confignote; }
+                }
+            }
+        }
+    }
+    step "Nineteen files move from `crates/semilla/src` to `crates/semilla-compiled/src`. Eighteen keep their names. `app_confignote.rs` gets the name `confignote.rs`, because it is a module of the crate now, and not a part file of `app.rs`. A file names the other files by `super`, or by `crate::oracle`, `crate::recstore`, `crate::live`, `crate::place`, and `crate::relocate`. These paths name the same modules in the new crate, so no path in a moved file changes. The 52 unit tests in these files do not change." {
+        step "Fourteen files move with no change. Ten are parts of the oracle: `oracle.rs` declares `oracle_checked.rs`, `oracle_instances.rs`, `oracle_merge.rs`, `oracle_predict.rs`, `oracle_records.rs`, `oracle_refs.rs`, `reach.rs`, and `suggest.rs` with `#[path]`, and `oracle_refs.rs` and `reach.rs` declare their test files `oracle_refs_tests.rs` and `reach_tests.rs`. `recstore_resolve.rs` is a part of the record store. `relocate.rs` is the move of a stored body record to the places of a new tree. `place.rs`, with its test file `place_tests.rs`, is the one place of the builds of the records." {
+            file "crates/semilla/src/oracle_checked.rs" => "crates/semilla-compiled/src/oracle_checked.rs"
+            file "crates/semilla/src/oracle_instances.rs" => "crates/semilla-compiled/src/oracle_instances.rs"
+            file "crates/semilla/src/oracle_merge.rs" => "crates/semilla-compiled/src/oracle_merge.rs"
+            file "crates/semilla/src/oracle_predict.rs" => "crates/semilla-compiled/src/oracle_predict.rs"
+            file "crates/semilla/src/oracle_records.rs" => "crates/semilla-compiled/src/oracle_records.rs"
+            file "crates/semilla/src/oracle_refs.rs" => "crates/semilla-compiled/src/oracle_refs.rs"
+            file "crates/semilla/src/oracle_refs_tests.rs" => "crates/semilla-compiled/src/oracle_refs_tests.rs"
+            file "crates/semilla/src/reach.rs" => "crates/semilla-compiled/src/reach.rs"
+            file "crates/semilla/src/reach_tests.rs" => "crates/semilla-compiled/src/reach_tests.rs"
+            file "crates/semilla/src/suggest.rs" => "crates/semilla-compiled/src/suggest.rs"
+            file "crates/semilla/src/recstore_resolve.rs" => "crates/semilla-compiled/src/recstore_resolve.rs"
+            file "crates/semilla/src/relocate.rs" => "crates/semilla-compiled/src/relocate.rs"
+            file "crates/semilla/src/place.rs" => "crates/semilla-compiled/src/place.rs"
+            file "crates/semilla/src/place_tests.rs" => "crates/semilla-compiled/src/place_tests.rs"
+        }
+        step "Five files move and get the edits of the parts below: `oracle.rs` (the oracle of the records of the driver), its part `oracle_tree.rs` (the pairs of a tree intent file), `recstore.rs` (the record store), `live.rs` (the live records of a running build), and `app_confignote.rs` (the note of the build configurations of a report). The edits are in the visibility of an item, in a doc, and in the attribute `#[must_use]`. No function body changes." {
+            file "crates/semilla/src/oracle.rs" => "crates/semilla-compiled/src/oracle.rs"
+            file "crates/semilla/src/oracle_tree.rs" => "crates/semilla-compiled/src/oracle_tree.rs"
+            file "crates/semilla/src/recstore.rs" => "crates/semilla-compiled/src/recstore.rs"
+            file "crates/semilla/src/live.rs" => "crates/semilla-compiled/src/live.rs"
+            file "crates/semilla/src/app_confignote.rs" => "crates/semilla-compiled/src/confignote.rs"
+        }
+    }
+    step "The program is a different crate now, so each moved item that it names becomes public: 34 items of the moved files change from `pub(crate)` or `pub(super)` to `pub`. Each other item of these files keeps its visibility, so it is visible in the new crate only. The one exception is the seven fields of `StepConfigs` in the second part. The parts name the items by module, and say where the program uses them." {
+        step "Module `oracle`, the types. The program builds the oracle: it makes a `NormalOracle` by its five fields at eight places (`app.rs`, `app_check.rs`, `onestep_tree.rs`). So the struct becomes public; its fields were public before. `Added` is the type in the field `added`, so it becomes public. Its fields stay private, and the program makes it with `Default`. `ConfigLog` is the type of the field `log`, of the field `config_log` of `App`, and of a parameter of `App::check_normal` and `App::stored_steps`. `StepConfigs` is the value type of `ConfigLog`, and `App::compiled_build` reads its field `checked`." {
+            file "crates/semilla/src/oracle.rs" {
+                rewrite { pub(crate) struct $n:ident } => { pub struct $n } where $n in { NormalOracle, Added, StepConfigs }
+                in type ConfigLog { replace { pub(crate) } => { pub } }
+            }
+        }
+        step "Seven fields of `StepConfigs` change from `pub` to `pub(crate)`: `not_checked`, `truth`, `target`, `added`, `same`, `partial`, and `features`. This is the one place where the visibility gets smaller. In the program, the struct was `pub(crate)`, so each field was visible in the full program. Only the moved code reads these seven fields (the oracle and `confignote`), and rule R8 of the code style allows no `pub` field that nothing outside needs. The field `checked` stays `pub`. The stored form of `StepConfigs` in a step result does not change: the visibility of a field is not a part of it." {
+            file "crates/semilla/src/oracle.rs" {
+                in struct StepConfigs {
+                    rewrite { pub $f:ident: $t:ty } => { pub(crate) $f: $t } where $f in { not_checked, truth, target, added, same, partial, features }
+                }
+            }
+        }
+        step "Module `oracle`, the methods of `NormalOracle` that the program calls. `check_list` checks the configuration list of a step against the manifests before the builds (`App::check_lists`, and `App::check_step_list` of `onestep_tree.rs`). `root` gives the folder set of a tree (`App::stored_steps`, `App::add_external_calls`). `records` gives the records of a tree at a level (`App::index` reads the N0 records for the body hashes). `start_step` starts the builds of a step (`CheckRun::start_steps` of `app_check.rs`). `put_tree_pairs`, in `oracle_tree.rs`, takes the pairs of the tree intent file of a step (`App::put_tree_pairs`)." {
+            file "crates/semilla/src/oracle.rs" {
+                rewrite { pub(crate) fn $n:ident } => { pub fn $n } where $n in { check_list, root, records, start_step }
+            }
+            file "crates/semilla/src/oracle_tree.rs" {
+                in fn put_tree_pairs { replace { pub(crate) } => { pub } }
+            }
+        }
+        step "Module `oracle`, the items for the output of a check. `App::check_set_with` puts the warnings of the builds (`build_warnings`) in the report. `App::check_timings` prints the totals of five phases, the statics `N0_TIME`, `MARK_TIME`, `FORM_TIME`, `STD_FORM_TIME`, and `SOLVE_TIME`. `App::add_external_calls` reads the name of the file that marks the records of a tree with changed build code (`BUILD_CODE_FILE`)." {
+            file "crates/semilla/src/oracle.rs" {
+                in fn build_warnings { replace { pub(crate) } => { pub } }
+                rewrite { pub(crate) static $n:ident } => { pub static $n } where $n in { N0_TIME, MARK_TIME, FORM_TIME, STD_FORM_TIME, SOLVE_TIME }
+                in const BUILD_CODE_FILE { replace { pub(crate) } => { pub } }
+            }
+        }
+        step "Module `recstore`, the store of the process. `App::add_external_calls` reads the records of a folder: it calls `store`, which gives the `FileStore` of the process, and the method `records` of the trait `RecordStore`. So the function, the struct, and the trait become public; the fields of `FileStore` stay private. `main.rs` calls `async_writes` at the start of each command and `join_writes` at its end. `App::check_timings` counts the forms that loaded on need under the phase name `READ_PHASE`, and calls `count_work` for the counts of the new work." {
+            file "crates/semilla/src/recstore.rs" {
+                in trait RecordStore { replace { pub(crate) } => { pub } }
+                rewrite { pub(crate) struct $n:ident } => { pub struct $n } where $n == { FileStore }
+                rewrite { pub(crate) fn $n:ident } => { pub fn $n } where $n in { store, count_work, async_writes, join_writes }
+                rewrite { pub(crate) const $n:ident } => { pub const $n } where $n == { READ_PHASE }
+            }
+        }
+        step "Module `recstore`, the clean of the database (`semilla cache --clean`). `App::store_live` makes a `recstore::Live` value and fills its three fields `pairs`, `texts`, and `bodies`; it reads the pointer list of each records folder by the file name `BODIES_FILE`. `App::cache_clean` gives the value to `clean_database`. So the struct with its three fields, the constant, and the function become public." {
+            file "crates/semilla/src/recstore.rs" {
+                in struct Live { rewrite { pub(crate) } => { pub } }
+                in fn clean_database { replace { pub(crate) } => { pub } }
+                in const BODIES_FILE { replace { pub(crate) } => { pub } }
+            }
+        }
+        step "Module `recstore`, the store of the phase results of the verifier. `PhaseDb` is the type `Store` of the two implementations of `semilla_verify::BodyOracle` (for `NormalOracle` and for `Guard`), and the program uses these implementations. `App::expand_macros` calls `PhaseDb::of` for the stored outcome of the check of the expanded code. So the struct and `of` become public. The fields of `PhaseDb` stay private." {
+            file "crates/semilla/src/recstore.rs" {
+                in struct PhaseDb { replace { pub(crate) } => { pub } }
+                in fn of in impl { PhaseDb } { replace { pub(crate) } => { pub } }
+            }
+        }
+        step "Modules `live` and `confignote`. The worker of the background check calls `live::turn_on`, so that its builds write the live file (`background.rs`). `app_status.rs` calls `live::progress_lines` at two places: `App::status` prints the lines of the live builds, and `App::phase1_rejects` reads them to see if the records of a live build changed. `config_note` was `pub(super)`, visible in `app.rs` and its part files only. `App::check_set_with` calls it for the note of the build configurations of the report." {
+            file "crates/semilla/src/live.rs" {
+                rewrite { pub(crate) fn $n:ident } => { pub fn $n } where $n in { turn_on, progress_lines }
+            }
+            file "crates/semilla/src/app_confignote.rs" {
+                replace { pub(super) } => { pub }
+            }
+        }
+    }
+    step "The style check runs clippy with its pedantic rules, and these rules ask more of a public item than of an item of the crate. The items that became public get the attribute and the docs that the rules ask for. An item with no doc gets one. Only attributes and doc text change: no compiled code changes." {
+        step "Three functions that became public and only give a value get `#[must_use]`: `build_warnings` in `oracle.rs`, `PhaseDb::of` in `recstore.rs`, and `progress_lines` in `live.rs`. The one statement adds each new `#[must_use]` of the three files. Each caller in the program already uses the value." {
+            file "crates/semilla/src/oracle.rs", "crates/semilla/src/recstore.rs", "crates/semilla/src/live.rs" {
+                add { #[must_use] }
+            }
+        }
+        step "The doc of a public function that gives a `Result` gets a section `# Errors`. There are nine: `check_list`, `root`, and `records` of `NormalOracle`; the five methods `records`, `set_mark`, `create`, `put_file`, and `complete` of the trait `RecordStore`; and `clean_database`. Each section says when the function gives an error. The text before the section does not change." {
+            file "crates/semilla/src/oracle.rs" {
+                doc fn check_list
+                doc fn root
+                doc fn records in impl { NormalOracle }
+            }
+            file "crates/semilla/src/recstore.rs" {
+                in trait RecordStore {
+                    doc fn records
+                    doc fn set_mark
+                    doc fn create
+                    doc fn put_file
+                    doc fn complete
+                }
+                doc fn clean_database
+            }
+        }
+        step "Seven public items had no doc, and each gets one line that says what it holds: the fields `repo` and `mode` of `NormalOracle`, the statics `MARK_TIME`, `STD_FORM_TIME`, and `SOLVE_TIME`, and the fields `pairs` and `texts` of `Live`." {
+            file "crates/semilla/src/oracle.rs" {
+                in struct NormalOracle {
+                    doc field repo
+                    doc field mode
+                }
+                doc static MARK_TIME
+                doc static STD_FORM_TIME
+                doc static SOLVE_TIME
+            }
+            file "crates/semilla/src/recstore.rs" {
+                in struct Live {
+                    doc field pairs
+                    doc field texts
+                }
+            }
+        }
+    }
+    step "`Guard` is the oracle that a check gives to the verifier. For a step that the command builds, it gives the answers of the normal oracle. For a step that the command does not check, for a syntax-only step, and for a command with no normal oracle, it gives the default answers, or the records that the store has from an earlier build. It implements `semilla_verify::BodyOracle` by calls to `NormalOracle`, so it is a part of the compiled level. It was a private struct of `app.rs`, and moves to the new module `semilla_compiled::guard`. Each answer stays." {
+        step "The new file `guard.rs` gets the doc of its module and five imports. The struct moves. `App::check_set_with` builds the guard by its four fields (`inner`, `stored`, `skip`, `code`), so the struct and the four fields change from private to public: the one statement adds the five `pub`. `inner`, `skip`, and `code` had no doc, and each gets one line." {
+            add file "crates/semilla-compiled/src/guard.rs"
+            file "crates/semilla/src/app.rs" {
+                move { struct Guard<'a> … } to file "crates/semilla-compiled/src/guard.rs" {
+                    add { pub }
+                    doc field inner
+                    doc field skip
+                    doc field code
+                }
+            }
+        }
+        step "The two `impl` blocks move with no change. The private method `on` gives the normal oracle of a step that gets body data. The block for `semilla_verify::BodyOracle` has the type `Store` and 26 methods, each with the same body. Its paths `crate::recstore::PhaseDb` name the same type in the new crate." {
+            file "crates/semilla/src/app.rs" {
+                move { impl<'a> Guard<'a> … } to file "crates/semilla-compiled/src/guard.rs"
+                move { impl semilla_verify::BodyOracle for Guard<'_> … } to file "crates/semilla-compiled/src/guard.rs"
+            }
+        }
+    }
+    step "The step results that a check keeps move from `app.rs` to the new module `semilla_compiled::stepmemo`. `StepMemo` holds the results of one process, and `StoredSteps` reads and writes the results in the database of the cache folder: a second check of an equal step with equal inputs reads its result and does no compare. This code names the record store and the log of the oracle, so it is a part of the compiled level. The key text of a stored step, its kind, its format, its JSON form, and the phase name of its timing lines stay. So the store still gives each result that an earlier binary wrote." {
+        step "The new file `stepmemo.rs` gets the doc of its module, three imports (`BTreeMap`, `Step`, `StepOutcome`), and the test module `store_tests`. `StepMemo` and `StoredSteps` were private structs. `App::check_set_with` builds a `StepMemo` by its three fields (`results`, `inputs`, `stored`) and takes `results` back after the check. `App::stored_steps` builds a `StoredSteps` by its four fields (`db`, `inputs`, `log`, `noted`). So the two structs and the seven fields become public: one statement in each struct adds its `pub`. `results` and `db` had no doc, and each gets one line. The doc of `StepMemo` had a link to the field `App::step_memo`. `App` is not in the new crate, so the link goes, and the doc is `The step results of one process.`" {
+            add file "crates/semilla-compiled/src/stepmemo.rs"
+            file "crates/semilla/src/app.rs" {
+                move { struct StepMemo … } to file "crates/semilla-compiled/src/stepmemo.rs" {
+                    add { pub }
+                    doc field results
+                    text " ([`App::step_memo`])" => ""
+                }
+                move { struct StoredSteps … } to file "crates/semilla-compiled/src/stepmemo.rs" {
+                    add { pub }
+                    doc field db
+                }
+            }
+        }
+        step "Five items move with no change, each with its visibility: the stored form of a step result (`StoredStep`) and its write form (`StoredStepRef`), the phase name `STEP_STORE_PHASE`, the methods of `StoredSteps` (`key`, `has`, `get`, `put`), and the implementation of `semilla_verify::StepCache` for `StepMemo`. Their paths `crate::recstore` and `crate::oracle` name the same modules in the new crate." {
+            file "crates/semilla/src/app.rs" {
+                move { struct StoredStep … } to file "crates/semilla-compiled/src/stepmemo.rs"
+                move { struct StoredStepRef<'a> … } to file "crates/semilla-compiled/src/stepmemo.rs"
+                move { pub(crate) const STEP_STORE_PHASE … } to file "crates/semilla-compiled/src/stepmemo.rs"
+                move { impl StoredSteps … } to file "crates/semilla-compiled/src/stepmemo.rs"
+                move { impl semilla_verify::StepCache for StepMemo … } to file "crates/semilla-compiled/src/stepmemo.rs"
+            }
+        }
+        step "The `impl` block of `StepMemo` moves with its two methods. `key` stays private. `has` is true if the memo or the store has the result of a step. `App::check_set_with` calls it to find the steps that need a build, so it changes from private to public. For the pedantic rules of clippy, it gets `#[must_use]`. Its body does not change." {
+            file "crates/semilla/src/app.rs" {
+                move { impl StepMemo … } to file "crates/semilla-compiled/src/stepmemo.rs" {
+                    in fn has {
+                        add { #[must_use] }
+                        add { pub }
+                    }
+                }
+            }
+        }
+        step "The test module `store_tests` of `app.rs` had the two tests of the key of a stored step result (rule R93.1-2): `an_equal_step_with_equal_inputs_has_the_same_key` and `a_change_of_an_input_gives_another_key`. They call the private method `StoredSteps::key`, so they move with it, with their helpers `stored` and `step`, to the test module `store_tests` of `stepmemo.rs`. The other tests of the module stay in the program. The helper `step` named the map type by `crate::app::BTreeMap`. It names it by `super::BTreeMap`, the import of `stepmemo.rs`: the same type `std::collections::BTreeMap`. The two tests check the same conditions as before." {
+            file "crates/semilla/src/app.rs" {
+                in mod store_tests {
+                    move fn stored to mod store_tests in file "crates/semilla-compiled/src/stepmemo.rs"
+                    move fn step to mod store_tests in file "crates/semilla-compiled/src/stepmemo.rs" {
+                        replace { crate::app::BTreeMap } => { super::BTreeMap }
+                    }
+                    move fn an_equal_step_with_equal_inputs_has_the_same_key to mod store_tests in file "crates/semilla-compiled/src/stepmemo.rs"
+                    move fn a_change_of_an_input_gives_another_key to mod store_tests in file "crates/semilla-compiled/src/stepmemo.rs"
+                }
+            }
+        }
+    }
+    step "Each user in the program names the new crate. Only paths and imports change, and rustfmt puts two longer lines of `app.rs` on more lines. No call gets a different argument." {
+        step "A full path to an item of `oracle`, `recstore`, or `live` starts with `semilla_compiled` and not with `crate`. The sites are in eight files of the program: nine in `app.rs`, nine in `app_check.rs`, two in `app_status.rs`, and one each in `app_macros.rs`, `app_treeform.rs`, `background.rs`, `commands.rs`, and `onestep_tree.rs`. Two of them are the imports of `NormalOracle` in `app.rs` and `app_treeform.rs`. The code of `Guard` and of the step results is not here: it moves, and it keeps `crate`, because these modules are in its crate. `main.rs` named `recstore` with no `crate`, because it declared the module. Its two calls (`async_writes`, `join_writes`) get the full path. The head of `App::stored_steps` is longer with the new path of `ConfigLog`, so rustfmt puts each parameter on its own line: a change of layout only, and it has no statement." {
+            file "crates/semilla/src/app.rs" {
+                rewrite { crate::$m:ident::$x:ident } => { semilla_compiled::$m::$x } where $m in { oracle, recstore } except in struct StoredSteps, in struct StoredStep, in struct StoredStepRef, in impl { StoredSteps }, in impl { semilla_verify::BodyOracle for Guard<'_> }
+            }
+            file "crates/semilla/src/app_check.rs", "crates/semilla/src/app_macros.rs", "crates/semilla/src/app_status.rs", "crates/semilla/src/app_treeform.rs", "crates/semilla/src/background.rs", "crates/semilla/src/commands.rs", "crates/semilla/src/onestep_tree.rs" {
+                rewrite { crate::$m:ident::$x:ident } => { semilla_compiled::$m::$x } where $m in { oracle, recstore, live }
+            }
+            file "crates/semilla/src/main.rs" {
+                rewrite { recstore::$x:ident } => { semilla_compiled::recstore::$x }
+            }
+        }
+        step "Two files named a moved item by a short name. `app.rs` imports `StoredSteps` from the new crate, because `App::stored_steps` builds it. `app.rs` had the import `use confignote::config_note;` for its part file `app_check.rs`. The import goes with the module. `app_check.rs` took `Guard`, `StepMemo`, and `config_note` from `app.rs` by its `use super::{…}`. It imports the three items from the new crate. rustfmt puts the shorter list of `use super::{…}` on its lines again: a change of layout only." {
+            file "crates/semilla/src/app.rs" {
+                add { use semilla_compiled::stepmemo::StoredSteps; }
+                remove { use confignote::config_note; }
+            }
+            file "crates/semilla/src/app_check.rs" {
+                in use super { remove { Guard } remove { StepMemo } remove { config_note } }
+                add { use semilla_compiled::confignote::config_note; use semilla_compiled::guard::Guard; use semilla_compiled::stepmemo::StepMemo; }
+            }
+        }
+        step "In `App::add_external_calls`, the new path of `store` makes the line of the read of the records too long. rustfmt puts the `else` block on its own lines, and writes `return;` there, and not `return`. The `;` is a new token, so it has this statement. The function returns at the same condition: the store cannot give the records of the folder." {
+            file "crates/semilla/src/app.rs" {
+                in fn add_external_calls {
+                    in let { Ok(records) } { replace { return } => { return; } }
+                }
+            }
+        }
+    }
+    step "The manifests follow. The program depends on `semilla-compiled`, and it keeps each other dependency. The lock file gets the package `semilla-compiled` with its eleven dependencies, and the name of the package in the list of the program. No version changes, and no other package comes or goes." {
+        file "crates/semilla/Cargo.toml" changed {
+            insert "semilla-compiled = { path = \"../semilla-compiled\" }\n" before "semilla-core = { path = \"../semilla-core\" }\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"semilla-compiled\",\n" after " \"anyhow\",\n \"clap\",\n"
+            insert "[[package]]\nname = \"semilla-compiled\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-core\",\n \"semilla-host\",\n \"semilla-normal\",\n \"semilla-repo\",\n \"semilla-syntax\",\n \"semilla-verify\",\n \"serde\",\n \"serde_json\",\n \"tempfile\",\n \"toml\",\n]\n\n" before "[[package]]\nname = \"semilla-core\"\n"
+        }
+    }
+}
+
+step "The documents follow the move. They name the new crate, and they give the new path of each moved file that they name by its path." {
+    step "The table of crates in the README gets a row for `semilla-compiled`, between the rows of `semilla-verify` and `semilla-ui`. The design gets rule R160-7 at the end of section 160. The rule says which modules and items the crate holds, that the program holds only the call sites, why the crate has the `eprintln!` macro, and that only the program depends on the crate." {
+        file "README.md" changed {
+            insert "| `semilla-compiled` | The compiled level of a check in the program: the oracle of the records of the driver, the record store, the live records of a running build, and the step results that the store keeps |\n" after "| `semilla-verify` | The verifier (the trusted core) |\n"
+        }
+        file "docs/design.md" changed {
+            insert "7. [R160-7] **The compiled level of the program is the crate `semilla-compiled`.** The crate holds the oracle of the records of the driver (`oracle`), the record store (`recstore`), the live records of a running build (`live`), the place of a build (`place`), the move of a stored body record (`relocate`), the note of the build configurations (`confignote`), the oracle of a check that does not build each step (`guard::Guard`), and the step results of a process and of the store (`stepmemo::StepMemo`, `stepmemo::StoredSteps`); they were modules and items of the program. The program holds only the call sites of the compiled level: it builds the oracle, the guard, and the memo with their fields and calls the public items of the crate, and the trait of the next step covers these calls. The crate has the same `eprintln!` macro as the program, so each timing line of the oracle goes through the escape of `semilla_core::text`. Only the program depends on `semilla-compiled`.\n" at end
+        }
+    }
+    step "The name lists and the list of the hand-made code name a file by its path. In `name-lists.md`, the row of the constant `NO_PLACE` gets the new path of `relocate.rs`. In `hand-made.md`, the row C9 gets the new path of `oracle_predict.rs`, and the row F9 gets the new path of `oracle.rs`. The other text of each row does not change." {
+        file "docs/name-lists.md" changed {
+            replace "crates/semilla/src/relocate.rs" => "crates/semilla-compiled/src/relocate.rs"
+        }
+        file "docs/hand-made.md" changed {
+            replace "semilla/src/oracle_predict.rs" => "semilla-compiled/src/oracle_predict.rs"
+            replace "semilla/src/oracle.rs" => "semilla-compiled/src/oracle.rs"
+        }
+    }
+}
+
+step "Register the reviewed intent of pull request 403, which merged as `d677c4a1cb7c86a938d59f7531616723c307709c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "403\t.\tde8a29e9af0cdbca7ec67628b4fef576a860b839\td677c4a1cb7c86a938d59f7531616723c307709c\t403.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 404 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/404.intent"
+}

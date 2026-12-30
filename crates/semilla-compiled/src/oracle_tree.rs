@@ -22,7 +22,7 @@ pub(crate) type TreeKey = (String, String, String);
 impl NormalOracle {
     /// Keeps the pairs, the image map, and the origins of the tokens of the new tree of the checked
     /// tree intent file of a step for each compare of the step.
-    pub(crate) fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>, images: Arc<NodeImages>, origins: Arc<TokenOrigins>) {
+    pub fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>, images: Arc<NodeImages>, origins: Arc<TokenOrigins>) {
         let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         added.tree_pairs.insert(key.clone(), pairs);
         added.tree_images.insert(key.clone(), images);

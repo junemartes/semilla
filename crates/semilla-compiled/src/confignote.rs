@@ -30,7 +30,7 @@ struct NoteParts<'a> {
 /// `status --verbose` prints the facts.
 /// The build configurations of the body checks of a change set (design 8.12; batch 5s, B1),
 /// from the log of the oracle. `None` if no step has a body check.
-pub(super) fn config_note(
+pub fn config_note(
     set: &ChangeSet,
     log: &crate::oracle::ConfigLog,
     trees: &BTreeMap<String, std::sync::Arc<Workspace>>,

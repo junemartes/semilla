@@ -1018,6 +1018,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "semilla-compiled",
  "semilla-core",
  "semilla-graph",
  "semilla-host",
@@ -1034,6 +1035,23 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "toml",
+]
+
+[[package]]
+name = "semilla-compiled"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "semilla-core",
+ "semilla-host",
+ "semilla-normal",
+ "semilla-repo",
+ "semilla-syntax",
+ "semilla-verify",
+ "serde",
+ "serde_json",
+ "tempfile",
  "toml",
 ]
 

@@ -29,12 +29,15 @@ pub(crate) type FolderKey = (PathBuf, std::time::SystemTime);
 const COMPLETE: &str = ".complete";
 
 /// The read and the write of the record folders.
-pub(crate) trait RecordStore: Sync {
+pub trait RecordStore: Sync {
     /// True if the folder is complete: a build wrote each of its records.
     fn is_complete(&self, folder: &Path) -> bool;
     /// The key of a complete folder, or `None`.
     fn key(&self, folder: &Path) -> Option<FolderKey>;
     /// The body records of a complete folder, in the order of their units.
+    ///
+    /// # Errors
+    /// Returns an error when the store cannot read a record file of the folder.
     fn records(&self, folder: &Path) -> Result<semilla_normal::Records>;
     /// The unit records of a folder (`None`: a file has no unit record).
     fn units(&self, folder: &Path) -> Option<Arc<Vec<semilla_normal::UnitRecord>>>;
@@ -44,14 +47,26 @@ pub(crate) trait RecordStore: Sync {
     /// The text of a mark file of a folder (`.failed`, `.no-sandbox`), or `None`.
     fn mark(&self, folder: &Path, name: &str) -> Option<String>;
     /// Writes a mark file of a folder.
+    ///
+    /// # Errors
+    /// Returns an error when the store cannot write the file.
     fn set_mark(&self, folder: &Path, name: &str, text: &str) -> Result<()>;
     /// Removes a folder and each of its values in memory.
     fn remove(&self, folder: &Path);
     /// Makes an empty folder (after `remove`).
+    ///
+    /// # Errors
+    /// Returns an error when the store cannot make the folder.
     fn create(&self, folder: &Path) -> Result<()>;
     /// Copies one record file of a build into a folder.
+    ///
+    /// # Errors
+    /// Returns an error when the store cannot copy the file.
     fn put_file(&self, folder: &Path, name: &str, from: &Path) -> Result<()>;
     /// Marks a folder complete.
+    ///
+    /// # Errors
+    /// Returns an error when the store cannot write the mark file.
     fn complete(&self, folder: &Path) -> Result<()>;
 }
 
@@ -68,18 +83,18 @@ struct Memory {
 
 /// The store in the files of the cache folder, with the values of this process in memory.
 #[derive(Default)]
-pub(crate) struct FileStore {
+pub struct FileStore {
     memory: Mutex<Memory>,
 }
 
 /// The store of this process.
-pub(crate) fn store() -> &'static FileStore {
+pub fn store() -> &'static FileStore {
     static STORE: std::sync::OnceLock<FileStore> = std::sync::OnceLock::new();
     STORE.get_or_init(FileStore::default)
 }
 
 /// The phase name of the reads of the store in the timing lines.
-pub(crate) const READ_PHASE: &str = "read the records of a cache folder";
+pub const READ_PHASE: &str = "read the records of a cache folder";
 
 impl FileStore {
     fn memory(&self) -> std::sync::MutexGuard<'_, Memory> {
@@ -230,12 +245,14 @@ fn folder_prefix(db: &Db, folder: &Path) -> String {
 /// (`OLD:NEW`), and the digest of the content of each Rust file of the trees of the stored
 /// steps.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Live {
-    pub(crate) pairs: std::collections::BTreeSet<String>,
-    pub(crate) texts: std::collections::BTreeSet<String>,
+pub struct Live {
+    /// The pair of trees of each stored step, as `OLD:NEW`.
+    pub pairs: std::collections::BTreeSet<String>,
+    /// The digest of the content of each Rust file of the trees of the stored steps.
+    pub texts: std::collections::BTreeSet<String>,
     /// [R93.4-1] The keys of the body records of the records folders of the trees of the stored
     /// steps (the pointer lists, [`BODIES_FILE`]).
-    pub(crate) bodies: std::collections::BTreeSet<String>,
+    pub bodies: std::collections::BTreeSet<String>,
 }
 
 /// [R89.4-2] `semilla cache --clean`: removes each entry of the database that no folder of the
@@ -245,7 +262,10 @@ pub(crate) struct Live {
 /// no stored step has (a construction of the opaque inputs), and the syntax data of each file
 /// whose content no file of a tree of a stored step has. The result is the count of the
 /// removed entries.
-pub(crate) fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
+///
+/// # Errors
+/// Returns an error when the database does not remove the entries of a kind.
+pub fn clean_database(cache: &Path, live: &Live) -> Result<usize> {
     // [R99.8-1] The new body records of this process are in the store before the clean.
     join_body_writes();
     let Some(db) = database_for(cache) else { return Ok(0) };
@@ -284,7 +304,7 @@ fn keeps(key: &str, identity: &str, live: &Live) -> bool {
 
 /// [R88.6-1] Adds the counts of the new work since the last timing lines: each of the six counts
 /// has a value, also 0.
-pub(crate) fn count_work() {
+pub fn count_work() {
     use std::sync::atomic::Ordering::Relaxed;
     let decoded = semilla_core::timing::total(READ_PHASE).counts.get("records parsed").copied().unwrap_or(0);
     semilla_core::timing::count(WORK_PHASE, "bodies from the index", semilla_normal::FROM_INDEX.swap(0, Relaxed));
@@ -308,7 +328,7 @@ pub(crate) const OPAQUE_FORMAT: &str = "semilla-opaque-1";
 pub(crate) const MACROS_FORMAT: &str = "semilla-macros-1";
 
 /// [R89.1-1] The store of the phase results of the verifier in the database of a cache folder.
-pub(crate) struct PhaseDb {
+pub struct PhaseDb {
     db: Arc<Db>,
     /// [R91.4-1] The pair of trees of the step (`OLD:NEW`).
     pair: String,
@@ -317,7 +337,8 @@ pub(crate) struct PhaseDb {
 impl PhaseDb {
     /// The store of the database of a cache folder for the check of a step with these trees, or
     /// `None` (no database).
-    pub(crate) fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<PhaseDb>> {
+    #[must_use]
+    pub fn of(cache: &Path, before: &str, after: &str) -> Option<Arc<PhaseDb>> {
         let db = database_for(cache)?;
         Some(Arc::new(PhaseDb {
             db,
@@ -390,7 +411,7 @@ pub(crate) const BODY_FORMAT: &str = "semilla-body-2";
 
 /// [R93.4-1] The mark of a records folder with the keys of its body records (its pointer list),
 /// one key for each line.
-pub(crate) const BODIES_FILE: &str = ".bodies";
+pub const BODIES_FILE: &str = ".bodies";
 
 /// [R93.6-1] The phase name of the body records of the store in the timing lines.
 pub(crate) const BODY_STORE_PHASE: &str = "the body records of the store (design 93)";
@@ -750,7 +771,7 @@ fn index_folder(db: &Arc<Db>, folder: &Path, key: &FolderKey) {
 static ASYNC_WRITES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// [R96.9-2] Turns on the writes in their own threads (for a command that calls `join_writes`).
-pub(crate) fn async_writes() {
+pub fn async_writes() {
     ASYNC_WRITES.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -766,7 +787,7 @@ static WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 
 /// [R96.9-2, R127-10] Waits for each write of the writer thread and for each write of the index.
 /// The end of each command calls it.
-pub(crate) fn join_writes() {
+pub fn join_writes() {
     join_body_writes();
     let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for write in writes {

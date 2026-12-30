@@ -1,9 +1,12 @@
 use super::summary_line;
 use super::{
-    App, BTreeMap, BTreeSet, BuildCode, ChangeSet, CheckResult, Guard, NormalOracle, Options, Report, Step, StepMemo, StepOutcome, Workspace,
-    config_note, mark_not_checked, mark_tree, reuse,
+    App, BTreeMap, BTreeSet, BuildCode, ChangeSet, CheckResult, NormalOracle, Options, Report, Step, StepOutcome, Workspace, mark_not_checked,
+    mark_tree, reuse,
 };
 use anyhow::{Context, Result, bail};
+use semilla_compiled::confignote::config_note;
+use semilla_compiled::guard::Guard;
+use semilla_compiled::stepmemo::StepMemo;
 
 impl App {
     /// Checks a change set, or one step of it, with the build code state of the full change set.
@@ -123,7 +126,7 @@ impl App {
         report.finish();
         // A build with a limit of the sandbox missing comes first: code of the change set could
         // change the result. A file of the records folder that is not a record comes next.
-        for (index, warning) in crate::oracle::build_warnings().into_iter().enumerate() {
+        for (index, warning) in semilla_compiled::oracle::build_warnings().into_iter().enumerate() {
             report.warnings.insert(index, warning);
         }
         report.warnings.extend(self.tool_warnings());
@@ -161,17 +164,17 @@ impl App {
     fn check_timings(started: std::time::Instant) {
         semilla_repo::timing::timing("verify the change set (with the body checks)", started);
         // The parts of that time.
-        crate::oracle::MARK_TIME.print("give the records to the build configuration rules");
-        crate::oracle::N0_TIME.print("compare the bodies at N0");
-        crate::oracle::FORM_TIME.print("read the forms of the body checks");
-        crate::oracle::STD_FORM_TIME.print("read the forms of the callees of the body checks");
-        crate::oracle::SOLVE_TIME.print("run the body checks");
+        semilla_compiled::oracle::MARK_TIME.print("give the records to the build configuration rules");
+        semilla_compiled::oracle::N0_TIME.print("compare the bodies at N0");
+        semilla_compiled::oracle::FORM_TIME.print("read the forms of the body checks");
+        semilla_compiled::oracle::STD_FORM_TIME.print("read the forms of the callees of the body checks");
+        semilla_compiled::oracle::SOLVE_TIME.print("run the body checks");
         // The count of the forms that loaded on need.
         let loaded = semilla_normal::lazy::LOADED.swap(0, std::sync::atomic::Ordering::Relaxed);
         if loaded > 0 {
-            semilla_core::timing::count(crate::recstore::READ_PHASE, "forms loaded on need", loaded);
+            semilla_core::timing::count(semilla_compiled::recstore::READ_PHASE, "forms loaded on need", loaded);
         }
-        crate::recstore::count_work();
+        semilla_compiled::recstore::count_work();
         semilla_core::timing::print_all();
     }
 
@@ -196,7 +199,7 @@ impl App {
         }
         CheckResult { report, text, tree }
     }
-    fn check_normal(&mut self, code: &BuildCode, log: &crate::oracle::ConfigLog) -> Option<std::sync::Arc<NormalOracle>> {
+    fn check_normal(&mut self, code: &BuildCode, log: &semilla_compiled::oracle::ConfigLog) -> Option<std::sync::Arc<NormalOracle>> {
         let oracle_key = format!("{code:?} {:?}", self.mode);
         if self.no_bodies {
             None

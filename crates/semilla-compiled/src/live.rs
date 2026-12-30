@@ -28,7 +28,7 @@ use semilla_verify::expand::ExpansionUnit;
 static ON: AtomicBool = AtomicBool::new(false);
 
 /// The builds of this process write the live file (the background check).
-pub(crate) fn turn_on() {
+pub fn turn_on() {
     ON.store(true, Ordering::Relaxed);
 }
 
@@ -257,7 +257,8 @@ pub(crate) fn join(mut configs: impl Iterator<Item = Option<(Vec<ExpansionUnit>,
 
 /// [R112.2-9] The lines of `semilla status` for each live build of a tree of `trees` (each tree
 /// after a step, with its step number): the count of the units with each record.
-pub(crate) fn progress_lines(cache: &Path, trees: &[(usize, String)]) -> Vec<String> {
+#[must_use]
+pub fn progress_lines(cache: &Path, trees: &[(usize, String)]) -> Vec<String> {
     let list = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
     let mut lines: Vec<String> = ["shared", "build-code"]
         .into_iter()

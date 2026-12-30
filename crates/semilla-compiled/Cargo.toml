@@ -1,0 +1,22 @@
+[package]
+name = "semilla-compiled"
+description = "The compiled level of a check in the program: the oracle of the records of the driver, the record store, the live records of a running build, and the step results that the store keeps."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+semilla-core = { path = "../semilla-core" }
+semilla-host = { path = "../semilla-host" }
+semilla-normal = { path = "../semilla-normal" }
+semilla-repo = { path = "../semilla-repo" }
+semilla-syntax = { path = "../semilla-syntax" }
+semilla-verify = { path = "../semilla-verify" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
