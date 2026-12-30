@@ -65,6 +65,12 @@ step "The README states the two rules." {
     }
 }
 
+step "Register the reviewed intent of pull request 392, which merged as `ace0fab161f64b1c68272dd345d522c22b7baec8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "392\t.\t6d1a2c7f67140712b2dd154db0761fccfd78b55f\tace0fab161f64b1c68272dd345d522c22b7baec8\t392.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 393 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/393.intent"
 }
