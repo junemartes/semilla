@@ -112,3 +112,32 @@ fn an_empty_line_of_a_text_is_a_marker_with_no_space() {
     let (accepted, report) = Case::check((old, new), "text \"One\\n\\ntwo\" => \"Three\\n\\nfour\\n\\nfive\"");
     assert!(accepted, "{report}");
 }
+
+/// Each line of a comment is a line of the review: the lines after the first one too.
+#[test]
+fn the_review_of_a_new_file_shows_each_line_of_its_comments() {
+    let new_file = Case {
+        name: "a new file with a comment of three lines",
+        old: "=== b.py\nx = 1\n",
+        new: "=== b.py\nx = 1\n=== a.py\nimport b\n\n# ---\n# SAFE\n# ---\n\nf()\n",
+        intent: "add file \"a.py\"",
+    };
+    let (report, accepted, view) = new_file.run();
+    assert!(accepted, "{report}");
+    assert!(view.contains("+    4  # SAFE\n"), "{view}");
+}
+
+/// A line of a changed comment that is equal in the two files is no changed line.
+#[test]
+fn the_review_of_a_text_statement_shows_only_the_changed_lines_of_its_comment() {
+    let text = Case {
+        name: "a new line in a comment",
+        old: "=== a.js\nfunction f() {\n  // The first line\n  // goes to the end.\n  a()\n}\n",
+        new: "=== a.js\nfunction f() {\n  // The first line\n  // has more and\n  // goes to the end.\n  a()\n}\n",
+        intent: "text \"line\\ngoes\" => \"line\\nhas more and\\ngoes\"",
+    };
+    let (report, accepted, view) = text.run();
+    assert!(accepted, "{report}");
+    assert!(view.contains("+    3  // has more and\n"), "{view}");
+    assert!(view.contains("lines: new 0, removed 0, changed -0 +1,"), "{view}");
+}
