@@ -1,0 +1,570 @@
+step "A list with no brackets is a list in each language. So a statement can add, remove, or move one of its elements, and the `,` stays correct. Before, `remove { B }` in `interface A extends B, C {}` left the `,`, and an added initializer of a C++ constructor had no list to go to." {
+    step "The new method `clause` of the lowering writes the first word and then the elements between two `,` as one list. An element of more than one node, such as `public B`, is one type in the list." {
+        file "crates/semilla-syntax/src/lang/lower.rs" {
+            in use super { add { OTHER_TYPE } }
+            add fn clause
+            add fn part_of_list
+        }
+    }
+    step "Each grammar uses it for its own clauses." {
+        step "C++: the base classes of a class and the initializers of a constructor. The captures of a lambda are an argument list." {
+            file "crates/semilla-syntax/src/lang/c/expressions.rs" {
+                in fn kind {
+                    replace { "argument_list" => $kind } => { "argument_list" | "lambda_capture_specifier" => $kind }
+                    remove { "base_class_clause" => SyntaxKind::TYPE_BOUND_LIST }
+                }
+                in fn node { add { "base_class_clause" | "field_initializer_list" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)) } }
+            }
+        }
+        step "Java: `throws` uses `clause`. The grammar has a node `type_list` in the clauses `implements`, `extends`, and `permits`, and this node is the list." {
+            file "crates/semilla-syntax/src/lang/java/expressions.rs" {
+                in fn kind {
+                    replace { "type_bound" => $kind } => { "type_bound" | "type_list" => $kind }
+                    replace { $..names | "throws" => { OTHER_TYPE } } => { $..names => OTHER_TYPE, }
+                }
+                in fn node { add { "throws" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)) } }
+            }
+        }
+        step "TypeScript: the `implements` of a class and the `extends` of an interface." {
+            file "crates/semilla-syntax/src/lang/script/expressions.rs" {
+                in fn node { add { "implements_clause" | "extends_type_clause" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)) } }
+            }
+        }
+    }
+    step "The transform reads this list as a comma list with no brackets, as the names of `from a import b, c`. The search from a token to its list now asks `bare_list` alone, because the constant `LISTS` does not have this kind." {
+        file "crates/semilla-transform/src/layout.rs" {
+            in fn bare_list { add { SyntaxKind::TYPE_BOUND_LIST } }
+            in fn bare_ends {
+                replace { node.ancestors().find(|node| LISTS.contains(&node.kind())).filter(|list| self.bare_list(list))? } => { node.ancestors().find(|node| self.bare_list(node))? }
+            }
+            remove { use crate::nodes::LISTS; }
+        }
+    }
+}
+
+step "A list that takes no `,` after its last element loses the `,` when that element goes away. Before, `remove { 2 }` in `g(1, 2)` gave a result that does not parse in Java and C." {
+    step "Each language names its strict lists. Java, C, and C++ name the parameters, the arguments, and their generic forms." {
+        file "crates/semilla-syntax/src/lang/spec.rs" { add const STRICT_LISTS }
+        file "crates/semilla-syntax/src/lang/java.rs" {
+            add { use crate::rs::SyntaxKind; }
+            add const STRICT_LISTS
+        }
+        file "crates/semilla-syntax/src/lang/c.rs" { add const STRICT_LISTS }
+        file "crates/semilla-syntax/src/lang.rs" { add fn is_strict_list }
+    }
+    step "The code that writes the result now removes the `,`, because only it knows that nothing comes in the place of the element. A space takes the place of the `,`, so each byte after it keeps its place." {
+        file "crates/semilla-transform/src/edits.rs" {
+            add fn drop_sep after { fn render_edit … }
+            in fn render_edit {
+                add { let is_blank = rendered.iter().all(|(text, _, _)| text.trim().is_empty()); }
+                add { if is_blank && self.old.takes_sep((edit.start, edit.end)) { … } }
+            }
+        }
+    }
+    step "`takes_sep` says when: the bytes are the last elements of a token tree, of a list with no brackets, or of a strict list. It takes the place of `sep_before`, with which a `remove` took the `,` into its own range." {
+        file "crates/semilla-transform/src/nodes.rs" {
+            remove fn sep_before
+            add fn takes_sep unlike { toks.get(i) }: "each of the two functions looks for a `,` with one short closure, and the rule around it is new"
+        }
+        file "crates/semilla-transform/src/ops.rs" {
+            in fn elem_bytes {
+                remove { let cut = …; }
+                replace { (cut, src.trail(hi, comma)) } => { (start, src.trail(hi, comma)) }
+            }
+        }
+    }
+    step "The line of a moved node can change only because a `,` next to the node comes or goes. The review of a `move` now gives such a line a `+`, also when it shows only a part of a long node." {
+        file "crates/semilla-transform/src/viewmove.rs" {
+            in fn moved {
+                move { let file = &record.new[0].0; } to before { if new.len() <= SMALL { … } }
+                add { let mine = |line: usize| …; let code = |(line, text): (usize, String)| …; } before { if new.len() <= SMALL { … } }
+                replace { return new.into_iter().map(|(line, text)| Line::code(' ', file, line, text)).collect(); } => { return self.once(new.into_iter().map(code).collect()); }
+                replace {
+                    let Some((note, shown)) = self.new_parent(&record.new[0].0, &lines) else { return Vec::new(); };
+                    std::iter::once(Line::Note(note)).chain(new.into_iter().filter(|(line, _)| shown.contains(line)).map(|(line, text)| Line::code(' ', &record.new[0].0, line, text))).collect()
+                } => {
+                    let (note, shown) = self.new_parent(file, &lines).unzip();
+                    let shown = shown.unwrap_or_default();
+                    let lines = new.into_iter().filter(|(line, _)| shown.contains(line) || mine(*line)).map(code).collect();
+                    note.map(Line::Note).into_iter().chain(self.once(lines)).collect()
+                }
+            }
+        }
+    }
+}
+
+step "A statement can name a function together with its type, and `fn f` means the function with a body. Before, two methods with one name in a C++ or a Go file had no name that parts them, and a prototype in a header made `remove fn f` ambiguous." {
+    step "Each language says which type a function outside its type belongs to. C++ reads the names before the last `::`, with no template arguments. Go reads the type of the receiver, with no `*`." {
+        file "crates/semilla-syntax/src/lang/spec.rs" {
+            replace { use crate::rs::$kind; } => { use crate::rs::{$kind, SyntaxNode}; }
+            add fn owner in trait Syntax
+        }
+        file "crates/semilla-syntax/src/lang/c.rs" {
+            replace { use crate::rs::$kind; } => { use crate::rs::{$kind, SyntaxNode}; }
+            add fn owner
+        }
+        file "crates/semilla-syntax/src/lang/go.rs" {
+            replace { use crate::rs::$kind; } => { use crate::rs::{$kind, SyntaxNode}; }
+            add fn owner
+        }
+        file "crates/semilla-syntax/src/lang.rs" { add fn owner }
+    }
+    step "The parser of the intent file reads `A::f`, `A.f`, and `A::~A` as one name." {
+        file "crates/semilla-transform/src/intent.rs" {
+            add fn item_path
+            in fn target { replace { self.name(next) } => { self.item_path(next) } }
+        }
+    }
+    step "An item keeps its owner, and a wanted name fits the end of the path of owner and name. So `A::f` and `n::A::f` name the same function." {
+        file "crates/semilla-transform/src/scope.rs" {
+            in struct ItemScope { add field owner }
+            in fn of in impl { ItemScope } {
+                add { let owner = if kind == "fn" { src.lang.owner(&node) } else { Vec::new() }; }
+                replace { Some(ItemScope { kind, name, node }) } => { Some(ItemScope { kind, name, owner, node }) }
+            }
+            in fn named {
+                replace { return name == wanted; } => {
+                    // `A::f` and `A.f` name a function of the type `A`, and `n::A::f` its full path.
+                    let path: Vec<&str> = self.owner.iter().map(String::as_str).chain([name.as_str()]).collect();
+                    let wanted: Vec<&str> = if wanted.contains('[') { vec![wanted] } else { wanted.split("::").flat_map(|part| part.split('.')).collect() };
+                    return path.ends_with(&wanted);
+                }
+            }
+        }
+    }
+    step "`only_defined` keeps the one item with a body when a name finds more items, in each language other than Rust. Each statement that needs one item now asks it: for the old item, for the new item, and for a target." {
+        file "crates/semilla-transform/src/scope.rs" { add fn only_defined }
+        file "crates/semilla-transform/src/ops.rs" {
+            in use crate::scope { add { ItemScope } }
+            in fn one_item { add { let mut found = ItemScope::only_defined(…); } }
+        }
+        file "crates/semilla-transform/src/place.rs" {
+            in fn new_item { add { let found = ItemScope::only_defined(…); } }
+        }
+        file "crates/semilla-transform/src/into.rs" {
+            in use crate::scope { add { ItemScope } }
+            in fn new_in_path { replace { Eval::path_items(src, scope, &path) } => { ItemScope::only_defined(Eval::path_items(src, scope, &path), |item| Some((src, *item))) } }
+            in fn target_item { add { let found = ItemScope::only_defined(…); } }
+            in fn old_side {
+                add { let src = self.old_src(target); }
+                replace { Eval::path_items(self.old_src(target), Scope::file(self.old_src(target)), &path) } => { ItemScope::only_defined(Eval::path_items(src, Scope::file(src), &path), |item| Some((src, *item))) }
+            }
+        }
+    }
+    step "The partner of an item in the other tree has the same owner, and it has a body when the item has one. When two items still fit, the one with equal code is the partner. Before, two items with one name had no partner." {
+        file "crates/semilla-transform/src/eval.rs" { add fn like unlike { ScopeName::plain(item …) }: "the search by the kind and the name is the same, and the new function then compares the owner and the body" }
+        file "crates/semilla-transform/src/place.rs" {
+            in fn twin {
+                replace {
+                    let name = ScopeName::plain(item.kind, &item.name);
+                    let found = Eval::items(to, scope, &name);
+                    return (found.len() == 1).then(|| (found[0].lo, found[0].hi));
+                } => {
+                    let found = Eval::like(to, scope, &item);
+                    if let [one] = found[..] { return Some((one.lo, one.hi)); }
+                }
+            }
+            doc fn twin
+        }
+    }
+}
+
+step "More nodes have a name that a statement can use." {
+    step "`add field f` and `add variant A` take the node from the new tree, as `add fn f` does. Before, only `remove`, `rename`, and `doc` knew the two kinds." {
+        file "crates/semilla-transform/src/intent.rs" {
+            in fn op { replace { "add" => { let (name, next) = self.scoped(i)?; $..rest } } => { "add" => { let (name, next) = self.doc_target(i)?; $..rest } } }
+            doc const MEMBER_KINDS
+            doc fn doc_target
+        }
+        file "crates/semilla-transform/src/docs.rs" { add fn named_nodes }
+        file "crates/semilla-transform/src/place.rs" { in fn new_items_in { replace { Eval::items(src, &scope, name) } => { Eval::named_nodes(src, &scope, name) } } }
+    }
+    step "A property of an object literal whose value is a function is a `fn`, and a method name in brackets stays one name (`[Symbol.iterator]`)." {
+        file "crates/semilla-transform/src/scope.rs" {
+            add fn function_field
+            in fn of in impl { ItemScope } {
+                add { if let Some(name) = ItemScope::function_field(src, &node) { … } } before { let named = …; }
+                add comment "// The name of a method of JavaScript can be an expression in brackets (`[Symbol.iterator]`)." before { let named = …; }
+                replace { name.text().to_string() } => { name.syntax().text().to_string() }
+            }
+            in fn locals { replace { Some(ItemScope { kind, name, node }) } => { Some(ItemScope { kind, name, owner: Vec::new(), node }) } }
+        }
+        file "crates/semilla-transform/src/regions.rs" {
+            in fn script_name { add { if first.text == "[" { … } } }
+            doc fn script_name
+        }
+    }
+    step "Each two `$` in a pattern of JavaScript are one `$` of the name, so `$$$$it` is the name `$$it`. Before, only one `$` at the start of a name had a form." {
+        file "crates/semilla-transform/src/pattern.rs" {
+            step "The reader of a pattern counts the `$` in front of the name." {
+                in fn elem {
+                    replace {
+                        let name = toks.get(i + 2).filter(|_| letter && glued(i + 1) && word(i + 2));
+                        return Ok(match name {
+                            Some(name) => (Elem::Tok(format!("${}", name.text)), i + 3),
+                            None => (Elem::Tok("$".to_string()), i + 2),
+                        });
+                    } => {
+                        let end = (i + 1..toks.len()).find(|k| toks[*k].text != "$" || !glued(*k - 1)).unwrap_or(toks.len());
+                        let count = end - i;
+                        let is_name = letter && count.is_multiple_of(2) && glued(end - 1) && word(end);
+                        return Ok(if is_name {
+                            (Elem::Tok("$".repeat(count / 2) + &toks[end].text), end + 1)
+                        } else {
+                            (Elem::Tok("$".to_string()), i + 2)
+                        });
+                    }
+                    comment "is a letter of a JavaScript name" => "// A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`, and `$$$$scope`\n// is the name `$$scope`."
+                }
+            }
+            step "`spans` gives one place in the NEW text for each two `$`." {
+                in fn spans {
+                    add { let toks = &src.tokens.toks; let range = |lo: usize, hi: usize| (toks[lo].start, toks[hi - 1].end); }
+                    replace {
+                        .filter_map(|(elem, (lo, hi))| match elem {
+                            Elem::Hole(name, _) | Elem::Run(name) => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, name)),
+                            // The escape of `$$scope` is its first two characters.
+                            Elem::Tok(text) if hi - lo > 1 && text.starts_with('$') => {
+                                Some((src.tokens.toks[lo].start, src.tokens.toks[lo + 1].end, "$".to_string()))
+                            }
+                            Elem::Tok(_) => None,
+                        })
+                    } => {
+                        .flat_map(|(elem, (lo, hi))| match elem {
+                            Elem::Hole(name, _) | Elem::Run(name) => vec![(range(lo, hi), name)],
+                            // Each two `$` of `$$$$scope` are the escape of one `$` of the name.
+                            Elem::Tok(text) if hi - lo > 1 => {
+                                let escapes = text.chars().take_while(|ch| *ch == '$').count();
+                                (0..escapes).map(|k| (range(lo + 2 * k, lo + 2 * k + 2), "$".to_string())).collect()
+                            }
+                            Elem::Tok(_) => Vec::new(),
+                        })
+                    }
+                    add { let spans = spans.map(|((start, end), name)| (start, end, name)); }
+                }
+            }
+        }
+    }
+    step "`rename const a => b` now also changes a use directly after the `...` of a spread or of a variadic parameter. Before, it read the last `.` as the start of a member, and that use kept the old name." {
+        file "crates/semilla-transform/src/renames.rs" {
+            in fn name_use { replace { self.lang.is_lowered() && i > 0 && text(i - 1) == "." } => { self.lang.is_lowered() && i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) } }
+            text "names a field;\n- the name before `:`" => "names a field; a name after the `...` of a spread or of a variadic type is no member;\n- the name before `:`"
+        }
+    }
+}
+
+step "A new node goes to the side of a comment that the new tree says. An empty line can part a comment from the code below it, and then the comment belongs to no node. Before, `add` could put the node on the wrong side of such a comment." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        step "`texts_in` gives the comments and docs between a new node and its neighbor in the new tree. It leaves out a text that the file has two times, because such a text does not say which of the two it is." {
+            add fn texts_in
+            add { use semilla_syntax::lang::Docs; }
+        }
+        step "`past_texts` and `before_texts` go over these texts in the old tree, from the partner of the neighbor." {
+            add fn past_texts
+            add fn before_texts
+        }
+        step "`own_lead` is the start of a new element with its comments. In each language other than Rust, a doc over an empty line is not a part of it." {
+            add fn own_lead unlike { let toks = &self. }: "a short name for the tokens, as in most functions of this file"
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        step "The place next to a partner uses the texts between the two nodes. The insertion does not claim the partner as its neighbor when a doc parts them, because such a doc is an element of the list too." {
+            in fn neighbor_place {
+                add {
+                    let (start, end) = (new.own_lead(lo, hi), new.trail(hi, true));
+                    // A doc that no node owns is an element too: then the partner is not next to the node.
+                    let next_to = …;
+                } unlike { new.elem_key(elem. …) }: "the two equal calls below become this one, which gives no key next to a doc"
+                in let after {
+                    replace { let key = new.elem_key(elem.0, elem.1); } => {
+                        let between = new.texts_in(new.trail(elem.1, true), start);
+                        let key = next_to(elem, &between);
+                    }
+                    replace { old.trail(b, true) } => { old.past_texts(b, &between) }
+                }
+                in let before {
+                    replace { let key = new.elem_key(elem.0, elem.1); } => {
+                        let between = new.texts_in(end, new.own_lead(elem.0, elem.1));
+                        let key = next_to(elem, &between);
+                    }
+                    replace { partner(elem).map(|(a, b)| (Eval::gap_start(old, old.lead_of(a, b)), $key)) } => { partner(elem).map(|(a, b)| { (Eval::gap_start(old, old.before_texts((a, b), &between)), $key) }) }
+                }
+            }
+        }
+        step "`add comment … before { a }` looks for the new comment above the new place of `a`. The start of this place was the number of a byte, used as the number of a token. It is now the first token of `a` after its attributes." {
+            in fn comment_order { replace { new.tokens.bytes(new.lead_of(a, b), b) } => { new.tokens.bytes(new.past_attrs(a), b) } }
+        }
+        step "The text of an added node starts at its own lead in each place that reads it." {
+            in fn add_found { replace { src.lead_of(lo, hi) } => { src.own_lead(lo, hi) } }
+            rewrite { new.lead_of(lo, lo + 1) } => { new.own_lead(lo, lo + 1) }
+        }
+    }
+    step "An insertion directly after such a doc writes an empty line before the new text. Without it, the doc would become the doc of the new text." {
+        file "crates/semilla-transform/src/edits.rs" {
+            add fn after_parted_doc
+            in fn render_edit {
+                add { let own_line = out.0.trim_end_matches(' ').ends_with('\n'); } before { let line = …; }
+                replace { self.starts_doc(&rendered) } => { (self.starts_doc(&rendered) && !own_line) }
+                replace { if line { "\n" } else { " " } } => {
+                    match line {
+                        _ if self.after_parted_doc(edit) => "\n\n",
+                        true => "\n",
+                        false => " ",
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`add file` with no body keeps each comment between two elements when other statements write parts of the file. Before, the result of such a file had no comment there, for example no license comment over an empty line." {
+    file "crates/semilla-transform/src/addfile.rs" {
+        step "`rest_of_file` parts the docs that no element owns from the elements, and collects them with the plain comments. A text that an other statement writes is not one of them. The elements go in as before, and then the texts between them." {
+            in fn rest_of_file {
+                replace {
+                    let open: Vec<Added> = $elems.iter().filter(|elem| !taken.iter().any(|(lo, hi)| *lo < elem.hi && elem.lo < *hi)).map($added).collect();
+                    let ctx = [place];
+                    open.iter().map(|added| self.add_found(id, added, None, &ctx).map($edits)).collect::<Result<Vec<Vec<Edit>>, String>>().map(|parts| parts.concat())
+                } => {
+                    let is_open = |(lo, hi): (usize, usize)| !taken.iter().any(|(a, b)| *a < hi && lo < *b);
+                    let (docs, elems): (Vec<Elem>, Vec<Elem>) = $elems.into_iter().partition(|elem| new.attrs_only(elem.lo, elem.hi));
+                    let docs = docs.iter().filter(|doc| is_open((doc.lo, doc.hi)));
+                    let comments = new.tokens.comments.iter().map(|comment| (comment.start, comment.end));
+                    let mut texts: Vec<(usize, usize)> = docs.map(|doc| new.tokens.bytes(doc.lo, doc.hi)).chain(comments).collect();
+                    let written: Vec<(usize, usize)> = taken.iter().filter(|(lo, hi)| lo < hi).map(|(lo, hi)| new.tokens.bytes(*lo, *hi)).collect();
+                    let moved = self.texts_of_moves(path);
+                    texts.retain(|(start, end)| {
+                        let text = Pattern::normal(&new.tokens.text[*start..*end]);
+                        !written.iter().any(|(a, b)| a <= start && end <= b) && !moved.iter().any(|other| other.contains(&text))
+                    });
+                    texts.sort_unstable();
+                    let between = self.between(id, (&place, new), (&elems, &texts));
+                    let ctx = [place];
+                    let parts: Vec<Vec<Edit>> = elems.iter().filter(|elem| is_open((elem.lo, elem.hi))).map($added)
+                        .map(|added| self.add_found(id, &added, None, &ctx).map($edits)).collect::<Result<_, String>>()?;
+                    Ok(parts.into_iter().flatten().chain(between).collect())
+                }
+            }
+        }
+        step "`between` makes one insertion for each gap between two elements: from its first comment to its last one, with an empty line on each side. A gap where a different statement adds a comment gets none." {
+            add fn between
+        }
+        step "`texts_of_moves` gives the comments that statements write into the code that a `move` or a `copy` takes to this file. They come with that code, so they are not added again." {
+            add fn texts_of_moves
+        }
+    }
+    step "The other module reads the start of a gap too." {
+        file "crates/semilla-transform/src/place.rs" { replace { fn gap_start($..p) } => { pub(crate) fn gap_start($..p) } }
+    }
+    file "crates/semilla-transform/src/addfile.rs" {
+        step "The imports and the module doc follow." {
+            add { use std::collections::BTreeSet; }
+            replace { use crate::edits::$edit; } => { use crate::edits::{$edit, Part}; }
+            add { use crate::neighbors::Elem; } after { use crate::eval::{Eval, Outcome}; }
+            add { use crate::pattern::Pattern; } before { use crate::place::Added; }
+            add { use crate::scope::Place; } after { use crate::place::Added; }
+            add { use crate::source::Source; }
+            doc file "crates/semilla-transform/src/addfile.rs"
+        }
+    }
+}
+
+step "A statement keeps its one `;`, also when a hole, a call, or an added node leaves it out. Before, such a result had no `;` or two of them, or the check refused the statement." {
+    step "A run hole such as `$..b` holds the `;` of its last statement." {
+        step "A pattern that ends with a run now takes this `;` into the run. The mark of a line break stays outside, because the NEW text gets this mark by itself." {
+            file "crates/semilla-transform/src/pattern.rs" {
+                in fn trailing {
+                    add {
+                        // A run takes the `;` of its last statement with it, so NEW writes it again. NEW gets the mark
+                        // of a line break by itself.
+                        let after_run = …;
+                    } before { let tree_comma = …; }
+                    replace { self.src.lang.layout() == Layout::Ends } => { self.src.lang.layout() == Layout::Ends && !after_run }
+                }
+            }
+        }
+        step "A `;` that the NEW text writes directly after such a run is the same `;`, so it is not written two times." {
+            file "crates/semilla-transform/src/ops.rs" {
+                add fn text_after
+                in fn new_parts {
+                    replace { Part::Text(new.text[at..*start].to_string()) } => { Eval::text_after(src, parts.last(), &new.text[at..*start]) }
+                    replace { Part::Text(new.text[at..].to_string()) } => { Eval::text_after(src, parts.last(), &new.text[at..]) }
+                }
+            }
+        }
+    }
+    step "The call of an extract gets the end of the statements that it replaces. `own_end` holds this rule, and `replace` uses it too." {
+        file "crates/semilla-transform/src/layout.rs" {
+            add fn own_end unlike { || Part::Text }: "the rule of `replace` in a function of its own, with the range of the statements as its input"
+            replace { pub(crate) fn needs_end(…) -> bool { $..b } } => { fn needs_end(…) -> bool { $..b } }
+        }
+        file "crates/semilla-transform/src/extract.rs" {
+            add fn call_parts unlike { vec![Part:: …] }: "the two callers had this text alone, and now each one gets it with its end"
+            in fn extract { replace { vec![Part::Text(ex.call.text.clone())] } => { Eval::call_parts(src, &found.site, ex.call) } }
+            in fn extract_into_new {
+                replace { vec![Part::Text(call.text.clone())] } => { Eval::call_parts(self.old_src(place), site, call) }
+                replace { crate::pattern::Site } => { Site }
+            }
+            replace { use crate::pattern::{Accept, Holes, Pattern}; } => { use crate::pattern::{Accept, Holes, Pattern, Site}; }
+        }
+        file "crates/semilla-transform/src/ops.rs" {
+            replace { let unended = src.ends_with_no_mark(lo, site.hi) && !gone && Eval::needs_end(src, &new_parts); let ended = unended.then(|| Part::Text(marks::END.to_string())); } => { let ended = Eval::own_end(src, (lo, site.hi), &new_parts).filter(|_| !gone); }
+            replace { use semilla_syntax::lang::{Layout, marks}; } => { use semilla_syntax::lang::Layout; }
+        }
+    }
+    step "A `move` into a hole that stands for a whole statement also fills the `;` after the hole, when the moved code ends with one." {
+        file "crates/semilla-transform/src/into.rs" {
+            in fn move_to_hole {
+                add {
+                    // A hole binds a statement with no `;`, and the moved code goes with its own.
+                    let ends = …;
+                    …
+                    let hi = if ends(src, end - 1) && ends(new, hi) { hi + 1 } else { hi };
+                }
+            }
+            step "The module now imports `Source` for it, so two paths get shorter." {
+                add { use crate::source::Source; }
+                in fn declared { replace { let head = |src: &crate::source::Source, $n: $t| { $..b }; } => { let head = |src: &Source, $n: $t| { $..b }; } }
+                in fn path_items { replace { crate::source::Source } => { Source } }
+            }
+        }
+    }
+    step "`add { f(a) }` takes the `;` of its statement from the new tree, so the writer does not have to write it." {
+        file "crates/semilla-transform/src/place.rs" {
+            add fn with_end
+            in fn add_found { replace { src.snap_end(lo, added.hi) } => { Eval::with_end(src, (lo, src.snap_end(lo, added.hi))) } }
+        }
+    }
+}
+
+step "A pattern and an edit fit more places." {
+    step "The pattern `-1` fits the value `-1`, and not the end of `a - 1`. It still fits the operator when no value fits." {
+        file "crates/semilla-transform/src/nodes.rs" { add fn is_operator }
+        file "crates/semilla-transform/src/pattern.rs" {
+            in fn sites {
+                add {
+                    // `-1` is a value of its own: when it fits one, it does not fit the end of `a - 1`.
+                    let (ends, values): (Vec<Site>, Vec<Site>) = …;
+                    let is_value = …;
+                    let mut fits = if is_value { values } else { [values, ends].concat() };
+                    fits.sort_by_key(|fit| fit.lo);
+                }
+            }
+        }
+    }
+    step "An edit of the text of a template string between two values writes no space around the new text." {
+        file "crates/semilla-transform/src/edits.rs" {
+            replace { use semilla_syntax::lang::{Docs, ELEMENT, marks}; } => { use semilla_syntax::lang::{Docs, ELEMENT, TEMPLATE, marks}; }
+            add fn in_template
+            in fn in_comment { replace { ((first && last) || string) } => { ((first && last) || string || self.in_template(edit)) } }
+        }
+    }
+    step "A file that changes from JavaScript to TypeScript is read as TypeScript in the old tree too. So a statement can give it types." {
+        file "crates/semilla-transform/src/files.rs" {
+            add fn read_as_renamed
+            in fn build { add { trees.read_as_renamed(old); } }
+        }
+    }
+}
+
+step "The map of the tokens now gives a statement to a `,` or `;` at the end of a list that comes with a copy or with a second use of a hole. Such a separator does not count in the compare of the two trees, so the code for copies and for later uses did not look at it." {
+    step "A `copy` carries the separators that it keeps." {
+        file "crates/semilla-transform/src/holes.rs" {
+            in fn copied {
+                replace {
+                    let carried = |provs: &[crate::trace::Prov]| -> Vec<At> {
+                        let of_copy = provs.iter().filter_map(|prov| $by_copy);
+                        of_copy.collect()
+                    };
+                } => {
+                    let of_copy = |prov: &crate::trace::Prov| $by_copy;
+                    let carried = |provs: &[crate::trace::Prov]| -> Vec<At> { provs.iter().filter_map(of_copy).collect() };
+                    // The separators at the end of a list that the copy keeps, which do not count in the compare.
+                    let free = self.pairs.map.free.values().flat_map(|free| free.kept.values().filter_map(of_copy));
+                }
+                replace { toks: $flat.collect() } => { toks: $flat.chain(free).collect() }
+            }
+        }
+    }
+    step "The separator of a later use of a hole is a new text of the statement, as the other tokens of that use are." {
+        file "crates/semilla-transform/src/trace.rs" {
+            add fn separators_follow
+            in fn repeats_are_made {
+                add { self.separators_follow(&mut seen); } after { for repeat in repeats { … } }
+                replace { let mut seen = std::collections::BTreeSet::new(); } => { let mut seen: std::collections::BTreeSet<(String, usize, bool)> = std::collections::BTreeSet::new(); }
+                replace { seen.insert((file, *index, comment)) } => { seen.insert((file.clone(), *index, comment)) }
+            }
+        }
+    }
+}
+
+step "The cut of a part of a file no longer runs without an end at a `…`. A `…` got an empty token, so the loop took more and more memory. It is now a token of its own with its text." {
+    file "crates/semilla-syntax/src/lang/part.rs" {
+        in fn hole { add { RUN => (SyntaxKind::ERROR, RUN.len_utf8()) } }
+        doc fn hole
+    }
+    file "crates/semilla-syntax/src/lang/tests.rs" { add fn a_part_with_the_sign_of_a_run_keeps_its_text }
+}
+
+step "Each defect has a case in the tests. Each case runs the strict check and the seven properties, and the check must refuse wrong statements for the same files." {
+    step "C and C++: the end of a run, the lists, a prototype next to a definition, and methods of one name in two classes." {
+        file "crates/semilla-transform/src/tests_lang_c.rs" {
+            add { Case { name: "a run takes the end of its last statement", … } … Case { name: "change the captures of a lambda", … } } before { Case { name: "replace", … } }
+            add { Case { name: "remove fn with a prototype", … } … Case { name: "extract from a method with a twin", … } } before { Case { name: "remove fn", … } }
+        }
+    }
+    step "Go: a doc of more lines, a hole on its own line, a variadic parameter, and methods of one name on two receivers." {
+        file "crates/semilla-transform/src/tests_lang_go.rs" {
+            add { Case { name: "a doc of more lines", … } … Case { name: "move a statement to a hole on its own line", … } } before { Case { name: "replace", … } }
+            add { Case { name: "rename at a variadic parameter", … } … Case { name: "methods of one name", … } } before { Case { name: "move fn", … } }
+            add { Case { name: "a run whose last statement ends at a line break", … } } before { Case { name: "raw string", … } }
+        }
+    }
+    step "Java: the last parameter, each argument, and interfaces that come and go." {
+        file "crates/semilla-transform/src/tests_lang_java.rs" {
+            add { Case { name: "remove the last parameters", … } … Case { name: "remove the first interface", … } } before { Case { name: "replace", … } }
+            add { Case { name: "move a statement to a hole", … } } before { Case { name: "move to a variable", … } }
+        }
+    }
+    step "JavaScript and TypeScript: a template string, a negative number, the interfaces of a class, an extract of a statement with no `;`, and a spread." {
+        file "crates/semilla-transform/src/tests_lang_js.rs" {
+            add { Case { name: "change the text after a value of a template", … } … Case { name: "change the interfaces of a class", … } } before { Case { name: "replace", … } }
+            add { Case { name: "extract a statement with no end", … } … Case { name: "rename at a spread", … } } before { Case { name: "inline fn", … } }
+        }
+    }
+    step "`tests_lang_named.rs` has the nodes that a statement can name now. `tests_lang_parts.rs` has the new files in parts, in seven languages, and the place of a node next to a comment." {
+        add file "crates/semilla-transform/src/tests_lang_named.rs"
+        add file "crates/semilla-transform/src/tests_lang_parts.rs"
+        file "crates/semilla-transform/src/tests_lang.rs" { add { #[path = "tests_lang_named.rs"] mod named; #[path = "tests_lang_parts.rs"] mod parts; } before { #[path = "tests_lang_python.rs"] mod python; } }
+    }
+}
+
+step "The documents give the new rules. The design has one rule each for a list with no brackets, for a strict list, and for the owner of a function." {
+    file "docs/design.md" changed {
+            insert "9. [R157-9] **A list with no brackets is a list.** The types after `implements`, `extends`, `throws`, and the `:` of a C++ class, and the values of a C++ constructor before its body, are one list with an element between two `,`. So a statement adds, removes, or moves one of them, as in a list with brackets.\n10. [R157-10] **Some lists take no `,` after the last element.** `Syntax::STRICT_LISTS` names them for each language: the parameters, the arguments, and their generic forms in Java, C, and C++. An `add` at the end of such a list writes the `,` before the new element, and a `remove` of the last element takes the `,` before it.\n11. [R157-11] **A function can stand outside its type.** `Syntax::owner` gives the names of the type before the name of the function (`void n::A::f() {}`) or of the receiver (`func (a *A) f()`). So `in fn A::f` and `in fn A.f` name one function when two types have the name.\n" after "8. [R157-8] **The review flags a condition of the build.** This is a `cfg` attribute in Rust, and a line that starts with `#if` or `#elif` in C and C++ (`Syntax::condition`). The flag says that a condition changes, or that an item or a file that stays gets one or loses one. A new file has no such flag, so the guard of a new header is silent. The condition of Go is a comment (`//go:build`), and it has no flag.\n"
+    }
+    step "The guide says which nodes have a name, what an empty line under a comment means, and how to write a `$`." {
+        file "crates/semilla-transform/GUIDE.md" changed {
+            insert "    add field c   add variant A                  // the same, by name\n" after "    add { c: … }                                 // a new field, variant, arm, statement, parameter, attribute\n"
+            insert "  A property of an object with a function as its value is a `fn` (`in fn append { … }`), and a name in brackets stays as\n  it is (`in fn [Symbol.iterator] { … }`).\n" after "  is `const run`, and `rename field run => go` renames it and its uses. `field` is a property or an attribute of a class.\n"
+            replace "- **`$`.** In JavaScript, `$` can be in a name. `$$item` in a pattern is the name `$item`; `rename $item => $entry`\n  takes the names as they are.\n" => "  An empty line parts a comment from the code below it. `add fn f` does not write such a comment: write\n  `add { /** … */ function f() { … } }`, or `add file` for a new file. `remove fn f` and `move fn f` take a `/** … */`\n  above `f` with them, also over an empty line.\n- **`$`.** In JavaScript, `$` can be in a name. In a pattern, write each `$` of a name two times: `$$item` is the\n  name `$item`, and `$$$$item` is `$$item`. `rename $item => $entry` takes the names as they are.\n"
+            replace "  one name. `in fn f` and `replace fn f` mean the one with a body. For the others, write a pattern\n" => "  one name. `fn f` means the one with a body in each statement: a prototype in a class or in a header is a node to\n  write as a pattern (`add { void f(); }`). For the others, write a pattern\n"
+        }
+    }
+    step "It also says that `fn f` means the function with a body, and how to name one of two methods with one name." {
+        file "crates/semilla-transform/GUIDE.md" changed {
+            insert "- **One name in two types.** A function that stands outside its type takes the type before its name: `in fn A::f { … }`\n  and `in fn A::~A { … }` in C++, and `in fn A.f { … }` for `func (a *A) f()` in Go. `n::A::f` is the full path of `A::f`.\n" after "  (`replace { int f(char c) { … } } => { … }`) or a scope that holds one of them.\n"
+            replace "  `in fn Read { … }`. A group `const ( … )` or `import ( … )` is a list, so `add { \"errors\" }` puts an import into it.\n" => "  `in fn Read { … }`, or `in fn Reader.Read { … }` when a different type has a `Read` too. A group `const ( … )` or `import ( … )` is a list, so `add { \"errors\" }` puts an import into it.\n"
+        }
+    }
+}
+
+step "Register the reviewed intent of pull request 391, which merged as `6d1a2c7f67140712b2dd154db0761fccfd78b55f`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "391\t.\t698b362ac8b40d859dbd8e3f135b880f0e79ae1c\t6d1a2c7f67140712b2dd154db0761fccfd78b55f\t391.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 392 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/392.intent"
+}

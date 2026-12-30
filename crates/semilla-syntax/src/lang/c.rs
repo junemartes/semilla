@@ -16,7 +16,7 @@ use super::lower::Lower;
 use super::scan::{Quote, Scan};
 use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed, marks};
-use crate::rs::SyntaxKind;
+use crate::rs::{SyntaxKind, SyntaxNode};
 
 pub(super) struct Cpp;
 
@@ -109,6 +109,13 @@ impl Syntax for CFamily {
         stops: &[],
     };
 
+    const STRICT_LISTS: &'static [SyntaxKind] = &[
+        SyntaxKind::PARAM_LIST,
+        SyntaxKind::ARG_LIST,
+        SyntaxKind::GENERIC_PARAM_LIST,
+        SyntaxKind::GENERIC_ARG_LIST,
+    ];
+
     fn parse(lang: Lang, marked: &str) -> Parsed {
         let code = CFamily::with_no_macros(lang, marked, &marks::lines(marked));
         Lower::<CFamily>::file(lang, marked, &code)
@@ -165,6 +172,14 @@ impl Syntax for CFamily {
         }
         let inner = scan.after(prefix.len());
         inner.closed(&[Quote::line("\""), Quote::line("'")])
+    }
+
+    /// The classes and the namespaces before the name of a member, with no template arguments.
+    fn owner(function: &SyntaxNode) -> Vec<String> {
+        let path = function.children().filter(|child| child.kind() == SyntaxKind::PATH);
+        let segments = path.flat_map(|path| path.children().filter(|node| node.kind() == SyntaxKind::PATH_SEGMENT).collect::<Vec<_>>());
+        let names = segments.filter_map(|segment| segment.children().find(|child| child.kind() == SyntaxKind::NAME_REF));
+        names.map(|name| name.text().to_string()).collect()
     }
 
     /// `#include "a/b.h"` names a file from the directory of the file, and `<a.h>` one of a

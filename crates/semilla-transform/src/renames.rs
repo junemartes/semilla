@@ -5,7 +5,7 @@
 //! - a path segment before `::` (not `::<`) names a module or a type;
 //! - a token after `.` that a `(` or a `::` follows names a method: `rename fn x` renames it
 //!   only when the scope defines `fn x` in an impl or a trait; a token after `.` with no call
-//!   names a field;
+//!   names a field; a name after the `...` of a spread or of a variadic type is no member;
 //! - the name before `:` of a field of a struct expression or a struct pattern names a field;
 //!   a shorthand field (`S { x }`) names a field and a value;
 //! - a token before `!` names a macro;
@@ -148,7 +148,7 @@ impl Source {
             .any(|node| node.kind() == SyntaxKind::USE_TREE);
         if text(i + 1) == ":" && text(i + 2) == ":" && text(i + 3) != "<" {
             NameUse::PathHead
-        } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." {
+        } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
             NameUse::Attribute
         } else if i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
             if text(i + 1) == "(" || text(i + 1) == ":" {

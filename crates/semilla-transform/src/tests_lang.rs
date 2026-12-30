@@ -176,5 +176,9 @@ mod jsx;
 mod matrix;
 #[path = "tests_lang_mixed.rs"]
 mod mixed;
+#[path = "tests_lang_named.rs"]
+mod named;
+#[path = "tests_lang_parts.rs"]
+mod parts;
 #[path = "tests_lang_python.rs"]
 mod python;

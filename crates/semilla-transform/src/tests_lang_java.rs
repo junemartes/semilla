@@ -4,6 +4,30 @@ use super::Case;
 
 const CASES: &[Case] = &[
     Case {
+        name: "remove the last parameters",
+        old: "=== a.java\nclass A {\n  void f(int a, int b, int c) {}\n}\n",
+        new: "=== a.java\nclass A {\n  void f(int a) {}\n}\n",
+        intent: "rewrite { int b } => { } remove { int c }",
+    },
+    Case {
+        name: "remove each argument",
+        old: "=== a.java\nclass A {\n  void f() {\n    g(a, h(1));\n  }\n}\n",
+        new: "=== a.java\nclass A {\n  void f() {\n    g();\n  }\n}\n",
+        intent: "remove { a } remove { h(1) }",
+    },
+    Case {
+        name: "add and remove interfaces",
+        old: "=== a.java\nclass A implements B, C {\n  void f() throws D, E {}\n}\n",
+        new: "=== a.java\nclass A implements B, F {\n  void f() throws G, D {}\n}\n",
+        intent: "remove { C } add { F } after { B } remove { E } add { G } before { D }",
+    },
+    Case {
+        name: "remove the first interface",
+        old: "=== a.java\ninterface A extends B, C {}\n",
+        new: "=== a.java\ninterface A extends C {}\n",
+        intent: "remove { B }",
+    },
+    Case {
         name: "replace",
         old: "=== A.java\nclass A {\n  int f(int x) {\n    return g(x, 1);\n  }\n}\n",
         new: "=== A.java\nclass A {\n  int f(int x) {\n    return g(x, 2);\n  }\n}\n",
@@ -122,6 +146,12 @@ const CASES: &[Case] = &[
         old: "=== A.java\nclass A {\n  Runnable a = () -> b();\n}\n",
         new: "=== A.java\nclass A {\n  Runnable a = () -> c();\n}\n",
         intent: "replace { b() } => { c() }",
+    },
+    Case {
+        name: "move a statement to a hole",
+        old: "=== A.java\nclass A {\n  void f(boolean a) {\n    if (a) {\n      g();\n      b();\n    }\n    c();\n  }\n}\n",
+        new: "=== A.java\nclass A {\n  void f(boolean a) {\n    if (a) {\n      g();\n    }\n    c();\n    if (!a) b();\n  }\n}\n",
+        intent: "add { if (!a) $b } { move { b(); } to $b }",
     },
     Case {
         name: "move to a variable",

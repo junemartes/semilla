@@ -4,6 +4,18 @@ use super::Case;
 
 const CASES: &[Case] = &[
     Case {
+        name: "a doc of more lines",
+        old: "=== a.go\npackage a\n\n// A.\nfunc f() {}\n",
+        new: "=== a.go\npackage a\n\n// B.\n// C.\nfunc f() {}\n",
+        intent: "doc fn f",
+    },
+    Case {
+        name: "move a statement to a hole on its own line",
+        old: "=== a.go\npackage a\n\nfunc g() {\n\tif x() {\n\t\ty()\n\t}\n\tz()\n}\n",
+        new: "=== a.go\npackage a\n\nfunc g() {\n}\n\nfunc f() int {\n\tif x() {\n\t\ty()\n\t}\n\tz()\n\treturn 1\n}\n",
+        intent: "add { func f() int { $a\n$b\nreturn 1 } } { move { if x() { … } } to $a move { z() } to $b }",
+    },
+    Case {
         name: "replace",
         old: "=== a.go\npackage a\n\nfunc f(x int) int {\n\treturn g(x, 1)\n}\n",
         new: "=== a.go\npackage a\n\nfunc f(x int) int {\n\treturn g(x, 2)\n}\n",
@@ -38,6 +50,18 @@ const CASES: &[Case] = &[
         old: "=== a.go\npackage a\n\nfunc f() int { return 1 }\n\nvar x = f()\n",
         new: "=== a.go\npackage a\n\nfunc h() int { return 1 }\n\nvar x = h()\n",
         intent: "rename fn f => h",
+    },
+    Case {
+        name: "rename at a variadic parameter",
+        old: "=== a.go\npackage a\n\ntype A interface{}\n\nfunc f(b ...A) A { return b[0] }\n",
+        new: "=== a.go\npackage a\n\ntype B interface{}\n\nfunc f(b ...B) B { return b[0] }\n",
+        intent: "rename interface A => B",
+    },
+    Case {
+        name: "methods of one name",
+        old: "=== a.go\npackage a\n\nfunc (a *A) f() int {\n\treturn 1\n}\n\nfunc (b B[T]) f() int {\n\treturn 1\n}\n",
+        new: "=== a.go\npackage a\n\nfunc (a *A) f() int {\n\treturn 2\n}\n\nfunc (b B[T]) f() int {\n\treturn 3\n}\n\nfunc (c C) f() int {\n\treturn 4\n}\n",
+        intent: "in fn A.f { replace { 1 } => { 2 } } in fn B.f { replace { 1 } => { 3 } } add fn C.f",
     },
     Case {
         name: "move fn",
@@ -152,6 +176,12 @@ const CASES: &[Case] = &[
         old: "=== a.go\npackage a\n\nfunc f() {\n\t// one\n\ta()\n}\n",
         new: "=== a.go\npackage a\n\nfunc f() {\n\t// two\n\ta()\n}\n",
         intent: "comment \"one\" => \"// two\"",
+    },
+    Case {
+        name: "a run whose last statement ends at a line break",
+        old: "=== a.go\npackage a\n\nfunc f() {\n\tif a {\n\t\tb()\n\t\treturn\n\t}\n\tc()\n}\n",
+        new: "=== a.go\npackage a\n\nfunc f() {\n\tif d {\n\t\tif a {\n\t\t\tb()\n\t\t\treturn\n\t\t} else {\n\t\t\te()\n\t\t}\n\t}\n\tc()\n}\n",
+        intent: "replace { if a { $..b } } => { if d { if a { $..b } else { e() } } }",
     },
     Case {
         name: "raw string",

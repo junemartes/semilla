@@ -12,7 +12,7 @@ use tree_sitter::Node;
 use super::lower::Lower;
 use super::scan::Scan;
 use super::{Lang, Parsed, marks};
-use crate::rs::SyntaxKind;
+use crate::rs::{SyntaxKind, SyntaxNode};
 
 /// One language: its name, its files, and its grammar.
 pub(super) trait Language {
@@ -85,6 +85,14 @@ pub(super) trait Syntax: 'static {
     fn import_name(_text: &str) -> Option<Range<usize>> {
         None
     }
+
+    /// The names of the type of a function that stands outside its type, outermost first.
+    fn owner(_function: &SyntaxNode) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The kinds of list that take no `,` after their last element.
+    const STRICT_LISTS: &'static [SyntaxKind] = &[];
 
     /// True when two functions of one type can have one name and different parameters.
     const OVERLOADS: bool = false;

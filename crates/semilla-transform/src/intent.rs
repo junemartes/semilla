@@ -492,8 +492,8 @@ pub(crate) const KINDS: &[&str] = &[
     "namespace",
     "var",
 ];
-/// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
-/// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).
+/// The kinds of a member of an item: `add`, `remove`, `rename`, and `doc` name a variant or a field
+/// by its kind and name (`add field f`, `remove variant A`, `rename field f => g`, `doc field f`).
 pub(crate) const MEMBER_KINDS: &[&str] = &["variant", "field"];
 /// The kinds of a scope below an item, only after `in`: a `let` statement by its pattern
 /// (`let known`, `let { (a, b) }`), a statement by its first tokens (`stmt { self.check(…) }`),
@@ -633,6 +633,20 @@ impl Parser {
             Some(tok) if tok.class != Class::Punct => Ok((tok.text.clone(), i + 1)),
             _ => Err(format!("a name expected, found {}", self.found(i))),
         }
+    }
+
+    /// The name of an item from token `i`, with the type before it: `f`, `A::f`, `A.f`, or `A::~A`.
+    fn item_path(&self, i: usize) -> Parsed<String> {
+        let destructor = usize::from(self.is(i, "~"));
+        let (name, end) = self.name(i + destructor)?;
+        let name = format!("{}{name}", "~".repeat(destructor));
+        let sign = match (self.is(end, "."), self.is(end, ":") && self.is(end + 1, ":")) {
+            (true, _) => ".",
+            (_, true) => "::",
+            _ => return Ok((name, end)),
+        };
+        let (rest, end) = self.item_path(end + sign.len())?;
+        Ok((format!("{name}{sign}{rest}"), end))
     }
 
     /// The path of a `use` scope from token `i`: names joined by `::` (`crate::intent`). In a
@@ -943,7 +957,7 @@ impl Parser {
         let (name, end) = if kind == "impl" {
             self.block(next).map(|(block, end)| (block.text, end))?
         } else {
-            self.name(next)?
+            self.item_path(next)?
         };
         Ok((
             ScopeName {
@@ -964,8 +978,8 @@ impl Parser {
         self.within(target, (i, next))
     }
 
-    /// The target of a `doc`: an item, `variant NAME` or `field NAME` with scopes, or
-    /// `file "P"` for the inner docs (`//!`) at the top of a file.
+    /// The target of a `doc`, an `add`, or a `remove`: an item, `variant NAME` or `field NAME` with
+    /// scopes, or `file "P"` for the inner docs (`//!`) at the top of a file.
     fn doc_target(&self, i: usize) -> Parsed<ScopeName> {
         match self.intent.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
             Some(kind) if MEMBER_KINDS.contains(&kind) => {
@@ -1183,7 +1197,7 @@ impl Parser {
             }
             "add" if self.is(i, "{") => self.add(i),
             "add" => {
-                let (name, next) = self.scoped(i)?;
+                let (name, next) = self.doc_target(i)?;
                 if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
                     return self.anchor(next).map(|(at, end)| (Op::AddItem(name, Some(at)), end));
                 }

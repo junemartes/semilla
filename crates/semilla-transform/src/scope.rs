@@ -39,6 +39,8 @@ pub(crate) struct Place {
 pub(crate) struct ItemScope {
     pub(crate) kind: &'static str,
     pub(crate) name: String,
+    /// The type of a function that stands outside its type (see [`semilla_syntax::lang::Lang::owner`]).
+    pub(crate) owner: Vec<String>,
     pub(crate) node: SyntaxNode,
 }
 
@@ -97,7 +99,16 @@ impl ItemScope {
 
     /// The kind and the name of an item node, or `None` for a node that is no named item.
     pub(crate) fn of(src: &Source, node: SyntaxNode) -> Option<ItemScope> {
-        let named = |kind: &'static str, name: Option<ast::Name>| name.map(|name| (kind, name.text().to_string()));
+        if let Some(name) = ItemScope::function_field(src, &node) {
+            return Some(ItemScope {
+                kind: "fn",
+                name,
+                owner: Vec::new(),
+                node,
+            });
+        }
+        // The name of a method of JavaScript can be an expression in brackets (`[Symbol.iterator]`).
+        let named = |kind: &'static str, name: Option<ast::Name>| name.map(|name| (kind, name.syntax().text().to_string()));
         let (kind, name) = match ast::Item::cast(node.clone())? {
             ast::Item::Fn(item) => named("fn", ast::HasName::name(&item)),
             ast::Item::Struct(item) => named("struct", ast::HasName::name(&item)),
@@ -112,7 +123,16 @@ impl ItemScope {
             ast::Item::Impl(item) => Some(("impl", ItemScope::header(src, &item))),
             _ => None,
         }?;
-        Some(ItemScope { kind, name, node })
+        let owner = if kind == "fn" { src.lang.owner(&node) } else { Vec::new() };
+        Some(ItemScope { kind, name, owner, node })
+    }
+
+    /// The name of a property of an object literal whose value is a function
+    /// (`append: function () { … }`): the long form of the method `append() { … }`.
+    fn function_field(src: &Source, node: &SyntaxNode) -> Option<String> {
+        let field = ast::RecordExprField::cast(node.clone()).filter(|_| src.lang.is_lowered())?;
+        let is_function = matches!(field.expr(), Some(ast::Expr::ClosureExpr(_)));
+        field.name_ref().filter(|_| is_function).map(|name| name.syntax().text().to_string())
     }
 
     /// Each item of a kind in the tree of a source: the local scopes of a local kind, else
@@ -154,7 +174,12 @@ impl ItemScope {
             .descendants()
             .filter_map(|node| {
                 let name = show(&head(&node)?);
-                Some(ItemScope { kind, name, node })
+                Some(ItemScope {
+                    kind,
+                    name,
+                    owner: Vec::new(),
+                    node,
+                })
             })
             .collect()
     }
@@ -165,7 +190,14 @@ impl ItemScope {
     pub(crate) fn named(&self, wanted: &str) -> bool {
         let name = self.normal();
         if !crate::intent::LOCAL_KINDS.contains(&self.kind) {
-            return name == wanted;
+            // `A::f` and `A.f` name a function of the type `A`, and `n::A::f` its full path.
+            let path: Vec<&str> = self.owner.iter().map(String::as_str).chain([name.as_str()]).collect();
+            let wanted: Vec<&str> = if wanted.contains('[') {
+                vec![wanted]
+            } else {
+                wanted.split("::").flat_map(|part| part.split('.')).collect()
+            };
+            return path.ends_with(&wanted);
         }
         if self.kind == "use" || name.starts_with("use ") {
             // The braces of a `use` tree do not count: `a::B` names `use a::{B, C};`, so the
@@ -259,6 +291,18 @@ impl ItemScope {
     pub(crate) fn has_body(&self) -> bool {
         let bodies = [SyntaxKind::BLOCK_EXPR, SyntaxKind::ASSOC_ITEM_LIST, SyntaxKind::VARIANT_LIST];
         self.node.children().any(|child| bodies.contains(&child.kind()))
+    }
+
+    /// Of the items that a name finds, the only one with a body, because a declaration with no body
+    /// (a prototype in a header or in a class, an overload of TypeScript) only announces it. Each
+    /// item, when no item or more than one item has a body.
+    pub(crate) fn only_defined<'s, T: Clone>(found: Vec<T>, scope: impl Fn(&T) -> Option<(&'s Source, Scope)>) -> Vec<T> {
+        let defines = |(src, scope): (&Source, Scope)| {
+            let is = |item: &ItemScope| item.range(src) == (scope.lo, scope.hi) && item.has_body();
+            src.lang.is_lowered() && ItemScope::all(src).iter().any(is)
+        };
+        let bodies: Vec<T> = found.iter().filter(|one| scope(one).is_some_and(defines)).cloned().collect();
+        if bodies.len() == 1 { bodies } else { found }
     }
 
     /// The text that names this item in an intent file.

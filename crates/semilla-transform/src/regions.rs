@@ -251,11 +251,15 @@ impl Entry {
 }
 
 impl Parser {
-    /// A name of JavaScript with a `$` or a `#` in it (`$item`, `#count`), which is more than
-    /// one token of the intent file.
+    /// A name of JavaScript with a `$` or a `#` in it (`$item`, `#count`), or in brackets
+    /// (`[Symbol.iterator]`), which is more than one token of the intent file.
     pub(crate) fn script_name(&self, i: usize) -> Option<(String, usize)> {
         let toks = &self.intent.src.tokens.toks;
         let first = toks.get(i).filter(|tok| self.intent.list_lang(tok.start).words().dollar)?;
+        if first.text == "[" {
+            let end = self.intent.src.tokens.tree_end[i];
+            return Some((self.intent.src.tokens.text[first.start..toks[end - 1].end].to_string(), end));
+        }
         let part = |tok: &crate::lex::Tok| tok.class != Class::Punct || tok.text == "$";
         let glued = |k: usize| toks[k].start == toks[k - 1].end && part(&toks[k]);
         let end = (i + 1..toks.len()).find(|k| !glued(*k)).unwrap_or(toks.len());

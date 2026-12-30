@@ -8,7 +8,7 @@ use tree_sitter::Node;
 use super::part::Nodes;
 use super::scan::{Piece, Scan};
 use super::spec::{Docs, Grammar};
-use super::{Lang, Parsed, TEMPLATE, marks};
+use super::{Lang, OTHER_TYPE, Parsed, TEMPLATE, marks};
 use crate::rs::{SyntaxKind, SyntaxTreeBuilder};
 
 /// The places of a text that a grammar reads, in the marked text: the start in the one, the start
@@ -513,6 +513,34 @@ impl<L: Grammar> Lower<'_, L> {
             let rest = Self::children(node).into_iter().filter(|(field, _)| *field != Some("function"));
             rest.for_each(|(_, child)| me.any(child));
         });
+    }
+
+    /// Writes a clause with a list that has no brackets: its first word, such as `implements` or
+    /// `:`, and then the elements between two `,` as one list. An element of more than one node,
+    /// such as `public B`, is one type in the list.
+    pub(super) fn clause(&mut self, node: Node<'_>) {
+        let all = Self::children(node);
+        let Some(((_, word), elements)) = all.split_first() else { return };
+        self.any(*word);
+        let Some((_, first)) = elements.first() else { return };
+        self.wrap(SyntaxKind::TYPE_BOUND_LIST, self.start(*first), |me| {
+            elements
+                .split_inclusive(|(_, child)| child.kind() == ",")
+                .for_each(|part| me.part_of_list(part));
+        });
+    }
+
+    /// Writes the nodes of one element of a list, with the `,` after it.
+    fn part_of_list(&mut self, part: &[(Option<&str>, Node<'_>)]) {
+        let (comma, nodes): (Vec<_>, Vec<_>) = part.iter().map(|(_, node)| *node).partition(|node| node.kind() == ",");
+        match nodes.as_slice() {
+            [] => {}
+            [node] => self.any(*node),
+            [first, ..] => self.wrap(OTHER_TYPE, self.start(*first), |me| nodes.iter().for_each(|node| me.any(*node))),
+        }
+        for node in comma {
+            self.leaf(node);
+        }
     }
 
     /// The children of a node with no node around them.

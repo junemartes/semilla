@@ -9,7 +9,6 @@ use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::edits::Part;
 use crate::eval::Eval;
-use crate::nodes::LISTS;
 use crate::source::Source;
 
 /// The levels of the indent of some lines of code.
@@ -91,6 +90,7 @@ impl Source {
             SyntaxKind::TUPLE_PAT,
             SyntaxKind::PARAM_LIST,
             SyntaxKind::ARG_LIST,
+            SyntaxKind::TYPE_BOUND_LIST,
         ];
         let (lo, _) = self.tok_range(&NodeOrToken::Node(list.clone()));
         let bracket = self.tokens.toks.get(lo).is_some_and(|tok| matches!(tok.text.as_str(), "(" | "[" | "{"));
@@ -102,10 +102,7 @@ impl Source {
     pub(crate) fn bare_ends(&self, (before, after): (Option<usize>, usize)) -> (bool, bool) {
         let range_at = |at: usize| {
             let node = self.covering(at, at + 1);
-            let list = node
-                .ancestors()
-                .find(|node| LISTS.contains(&node.kind()))
-                .filter(|list| self.bare_list(list))?;
+            let list = node.ancestors().find(|node| self.bare_list(node))?;
             Some(self.tok_range(&NodeOrToken::Node(list)))
         };
         let outside = |range: Option<(usize, usize)>, at: usize| range.is_some_and(|(lo, hi)| at < lo || hi <= at);
@@ -129,10 +126,16 @@ impl Eval<'_> {
         }
     }
 
+    /// The mark after a NEW text in the place of the statements `lo..hi`, when they end with no
+    /// mark and the text needs its own.
+    pub(crate) fn own_end(src: &Source, (lo, hi): (usize, usize), parts: &[Part]) -> Option<Part> {
+        (src.ends_with_no_mark(lo, hi) && Eval::needs_end(src, parts)).then(|| Part::Text(marks::END.to_string()))
+    }
+
     /// True if a NEW text needs a mark at its end, and its last part does not give one. The last
     /// part can be code of the old tree that ends with a mark: the run of the statements of a
     /// Python block holds the end of its last statement.
-    pub(crate) fn needs_end(src: &Source, parts: &[Part]) -> bool {
+    fn needs_end(src: &Source, parts: &[Part]) -> bool {
         let text = parts.iter().map(|part| match part {
             Part::Text(text) => text.as_str(),
             Part::Old(lo, hi) | Part::Copy(lo, hi) => &src.tokens.text[*lo..*hi],

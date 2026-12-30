@@ -9,6 +9,7 @@
 //! - A comment on the line where a list element ends belongs to that element.
 //! - The `,` after an element of a comma list belongs to that element.
 
+use semilla_syntax::lang::Docs;
 use semilla_syntax::rs::{NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize};
 
 use crate::lex::Class;
@@ -159,6 +160,15 @@ impl Source {
         std::iter::successors(element.into_node(), SyntaxNode::parent)
             .take_while(|node| self.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi))
             .any(|node| op(&node).is_some_and(|own| node.parent().and_then(|parent| op(&parent)) == Some(own)))
+    }
+
+    /// True if token `at` is the operator between the operands of a binary expression.
+    pub(crate) fn is_operator(&self, at: usize) -> bool {
+        let NodeOrToken::Token(tok) = self.covering(at, at + 1) else {
+            return false;
+        };
+        let parent = tok.parent().filter(|node| node.kind() == SyntaxKind::BIN_EXPR);
+        parent.is_some_and(|node| self.tok_range(&NodeOrToken::Node(node)).0 < at)
     }
 
     /// The list node whose whole elements the run `lo..hi` is, if any.
@@ -409,11 +419,68 @@ impl Source {
         if first { self.tokens.toks[lo].start } else { self.lead(lo) }
     }
 
+    /// The comments and the docs that lie in the bytes `start..end`, in their order. A text that this
+    /// file has two times is not one of them: it does not say which of the two it is.
+    pub(crate) fn texts_in(&self, start: usize, end: usize) -> Vec<&str> {
+        let docs = self
+            .tokens
+            .toks
+            .iter()
+            .filter(|tok| tok.class == Class::Doc)
+            .map(|tok| (tok.start, tok.end));
+        let comments = self.tokens.comments.iter().map(|comment| (comment.start, comment.end));
+        let mut texts: Vec<(usize, usize)> = docs.chain(comments).collect();
+        texts.sort_unstable();
+        let text = |(a, b): &(usize, usize)| &self.tokens.text[*a..*b];
+        let once = |own: &&(usize, usize)| texts.iter().filter(|other| text(other) == text(own)).count() == 1;
+        texts.iter().filter(|(a, b)| start <= *a && *b <= end).filter(once).map(text).collect()
+    }
+
+    /// The byte after a node that ends at token `hi` and after the comments below it that are the
+    /// first ones of `texts`: an empty line parts them from each node, so the new tree says on
+    /// which side of an added node they lie.
+    pub(crate) fn past_texts(&self, hi: usize, texts: &[&str]) -> usize {
+        let start = self.trail(hi, true);
+        texts
+            .iter()
+            .fold((start, true), |(at, on), text| {
+                let next = at + self.tokens.text[at..].len() - self.tokens.text[at..].trim_start().len();
+                let fits = on && self.tokens.text[next..].starts_with(text);
+                if fits { (next + text.len(), true) } else { (at, false) }
+            })
+            .0
+    }
+
+    /// The byte where the element `lo..hi` starts with its comments, or where the comments above
+    /// them start that are the last ones of `texts` (see [`Source::past_texts`]).
+    pub(crate) fn before_texts(&self, (lo, hi): (usize, usize), texts: &[&str]) -> usize {
+        texts
+            .iter()
+            .rev()
+            .fold((self.lead_of(lo, hi), true), |(at, on), text| {
+                let above = self.tokens.text[..at].trim_end();
+                let fits = on && above.ends_with(text);
+                if fits { (above.len() - text.len(), true) } else { (at, false) }
+            })
+            .0
+    }
+
     /// The first token of the run of outer doc comments directly before token `lo`, or `lo`.
     pub(crate) fn docs_above(&self, lo: usize) -> usize {
         let toks = &self.tokens.toks;
         let outer_doc = |i: &usize| toks[*i].class == Class::Doc && !toks[*i].text.starts_with("//!") && !toks[*i].text.starts_with("/*!");
         (0..lo).rev().take_while(outer_doc).last().unwrap_or(lo)
+    }
+
+    /// The byte where the new element `lo..hi` starts with its comments: as [`Source::lead_of`], but
+    /// an empty line parts a doc from the element, so a statement that adds the element does not
+    /// write that doc. In Rust, a doc belongs to the next item also over an empty line.
+    pub(crate) fn own_lead(&self, lo: usize, hi: usize) -> usize {
+        let toks = &self.tokens.toks;
+        let parts = |i: &usize| self.tokens.text[toks[*i].end..toks[*i + 1].start].matches('\n').count() > 1;
+        let over_gaps = self.lang.comments().docs == Docs::Lines;
+        let parted = (self.docs_above(lo)..lo).rev().find(parts).filter(|_| !over_gaps);
+        parted.map_or_else(|| self.lead_of(lo, hi), |doc| self.comments_above(doc + 1))
     }
 
     /// The byte after a node that ends at token `hi`: after its `,` when `comma` holds and the
@@ -430,23 +497,16 @@ impl Source {
             .map_or(end, |comment| comment.end)
     }
 
-    /// The first byte of the `,` before the element `lo..hi` of a token tree (the input of a
-    /// macro or of an attribute, where a `,` at the end counts in the compare), when the element
-    /// is the last one: no `,` follows it, and the `,` before it is a separator of the list.
-    /// Only spaces lie between that `,` and `start`, the first byte of the element. In each other
-    /// list a `,` at the end does not count, so the element keeps it. A run that is only
-    /// attributes and doc comments is a part of the element after it, so it takes no `,`.
-    pub(crate) fn sep_before(&self, (lo, hi): (usize, usize), start: usize) -> Option<usize> {
-        let toks = &self.tokens.toks;
-        let comma = |i: usize| toks.get(i).is_some_and(|tok| tok.text == ",");
-        let list = self.list_of(lo, hi).filter(|list| {
-            (list.kind() == SyntaxKind::TOKEN_TREE || self.bare_list(list)) && !comma(hi) && !comma(hi - 1) && !self.attrs_only(lo, hi)
-        })?;
-        let k = toks.partition_point(|tok| tok.end <= start).checked_sub(1).filter(|k| comma(*k))?;
-        let sep = list
-            .children_with_tokens()
-            .any(|child| child.as_token().is_some_and(|tok| usize::from(tok.text_range().start()) == toks[k].start));
-        (sep && self.tokens.text[toks[k].end..start].trim().is_empty()).then_some(toks[k].start)
+    /// True when the bytes `start..end` are the last elements of a list where a `,` at the end
+    /// is an error or counts in the compare, and no `,` follows them: the input of a macro or of
+    /// an attribute (a token tree), a list with no brackets, and a list that its language keeps
+    /// strict. The `,` before such elements goes away with them. A run that is only attributes
+    /// and doc comments is a part of the element after it.
+    pub(crate) fn takes_sep(&self, (start, end): (usize, usize)) -> bool {
+        let (lo, hi) = self.tokens.range_of(start, end);
+        let comma = |i: usize| self.tokens.toks.get(i).is_some_and(|tok| tok.text == ",");
+        let strict = |list: &SyntaxNode| list.kind() == SyntaxKind::TOKEN_TREE || self.lang.is_strict_list(list.kind()) || self.bare_list(list);
+        hi > lo && !comma(hi) && !comma(hi - 1) && self.list_of(lo, hi).is_some_and(|list| strict(&list)) && !self.attrs_only(lo, hi)
     }
 
     /// The elements of a token tree: the token ranges of the runs of its children between two

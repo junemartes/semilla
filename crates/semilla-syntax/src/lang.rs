@@ -245,6 +245,21 @@ impl Lang {
         language!(self, L => <L as Language>::Syntax::import_name(text))
     }
 
+    /// The names of the type of a function that stands outside its type, outermost first: `n` and
+    /// `A` for `void n::A::f() {}` of C++, and `A` for `func (a *A) f()` of Go. Empty for each other
+    /// function.
+    #[must_use]
+    pub fn owner(self, function: &crate::rs::SyntaxNode) -> Vec<String> {
+        language!(self, L => <L as Language>::Syntax::owner(function))
+    }
+
+    /// True for a kind of list that takes no `,` after its last element, as the arguments of a call
+    /// in Java and in C.
+    #[must_use]
+    pub fn is_strict_list(self, kind: crate::rs::SyntaxKind) -> bool {
+        language!(self, L => <L as Language>::Syntax::STRICT_LISTS).contains(&kind)
+    }
+
     /// True when two functions of one type can have one name and different parameters.
     #[must_use]
     pub fn has_overloads(self) -> bool {

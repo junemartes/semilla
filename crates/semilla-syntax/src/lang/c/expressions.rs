@@ -27,13 +27,12 @@ impl Grammar for CFamily {
             "new_expression" => SyntaxKind::CALL_EXPR,
             "sizeof_expression" | "comma_expression" | "concatenated_string" | "fold_expression" | "preproc_defined" => OTHER_EXPR,
             "co_await_expression" => SyntaxKind::AWAIT_EXPR,
-            "argument_list" => SyntaxKind::ARG_LIST,
+            "argument_list" | "lambda_capture_specifier" => SyntaxKind::ARG_LIST,
             "initializer_pair" => SyntaxKind::RECORD_EXPR_FIELD,
             "parameter_list" => SyntaxKind::PARAM_LIST,
             "template_argument_list" => SyntaxKind::GENERIC_ARG_LIST,
             "template_parameter_list" => SyntaxKind::GENERIC_PARAM_LIST,
             "type_descriptor" | "decltype" | "placeholder_type_specifier" | "sized_type_specifier" | "dependent_type" => OTHER_TYPE,
-            "base_class_clause" => SyntaxKind::TYPE_BOUND_LIST,
             "attribute_declaration" | "attribute_specifier" => SyntaxKind::ATTR,
             _ => return None,
         })
@@ -59,6 +58,7 @@ impl Grammar for CFamily {
             }
             "call_expression" => low.call(node, ("field_expression", "argument_list"), Lower::inside),
             "conditional_expression" => low.ternary(node),
+            "base_class_clause" | "field_initializer_list" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)),
             "lambda_expression" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.lambda(node)),
             "compound_literal_expression" => low.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
                 me.each(

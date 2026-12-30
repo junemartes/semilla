@@ -389,6 +389,16 @@ impl<'a> Eval<'a> {
             .collect()
     }
 
+    /// The items of a source that have the kind and the name of `item`. When there is more than one
+    /// in a language that declares an item apart from its body or its type, only the ones of the
+    /// same type that have a body as `item` has one.
+    pub(crate) fn like(src: &Source, scope: &Scope, item: &ItemScope) -> Vec<Scope> {
+        let items = Eval::named(src, scope, &ScopeName::plain(item.kind, &item.name));
+        let twins = src.lang.is_lowered() && items.len() > 1;
+        let same = |other: &&ItemScope| !twins || (other.has_body(), &other.owner) == (item.has_body(), &item.owner);
+        items.iter().filter(same).map(|other| Scope::of_item(src, other)).collect()
+    }
+
     /// The items that a name means: the one definition with a body, and not the declarations with
     /// no body next to it (the prototypes of C, the overloads of TypeScript), else each item.
     fn definitions(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {

@@ -27,10 +27,8 @@ impl Grammar for Java {
             "array_type" => SyntaxKind::SLICE_TYPE,
             "type_arguments" => SyntaxKind::GENERIC_ARG_LIST,
             "type_parameters" => SyntaxKind::GENERIC_PARAM_LIST,
-            "type_bound" => SyntaxKind::TYPE_BOUND_LIST,
-            "wildcard" | "annotated_type" | "catch_type" | "superclass" | "super_interfaces" | "extends_interfaces" | "permits" | "throws" => {
-                OTHER_TYPE
-            }
+            "type_bound" | "type_list" => SyntaxKind::TYPE_BOUND_LIST,
+            "wildcard" | "annotated_type" | "catch_type" | "superclass" | "super_interfaces" | "extends_interfaces" | "permits" => OTHER_TYPE,
             _ => return None,
         })
     }
@@ -45,6 +43,7 @@ impl Grammar for Java {
                 low.path(SyntaxKind::PATH_TYPE, node, SyntaxKind::IDENT);
             }
             "scoped_identifier" => low.wrap(SyntaxKind::PATH_EXPR, at, |me| me.scoped(node)),
+            "throws" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)),
             "string_literal" => low.literal(node, SyntaxKind::STRING),
             "character_literal" => low.literal(node, SyntaxKind::CHAR),
             "true" => low.literal(node, SyntaxKind::TRUE_KW),

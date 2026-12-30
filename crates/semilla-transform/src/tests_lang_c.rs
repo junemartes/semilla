@@ -4,6 +4,54 @@ use super::Case;
 
 const CASES: &[Case] = &[
     Case {
+        name: "a run takes the end of its last statement",
+        old: "=== a.c\nint f(int a) {\n  if (a)\n    return 1;\n  return 0;\n}\n",
+        new: "=== a.c\nstatic int g(int a, int d) {\n  if (a)\n    return 1;\n  return 0;\n}\n",
+        intent: "replace { int f($..p) { $..b } } => { static int g($..p, int d) { $..b } }",
+    },
+    Case {
+        name: "a run that NEW writes two times",
+        old: "=== a.c\nvoid f(int a) {\n  if (a) {\n    x(a);\n  }\n}\n",
+        new: "=== a.c\nvoid f(int a) {\n  if (a) {\n    if (b) {\n      x(a);\n    } else {\n      x(a);\n    }\n  }\n}\n",
+        intent: "replace { if (a) { $..d } } => { if (a) { if (b) { $..d } else { $..d } } }",
+    },
+    Case {
+        name: "a run with its `;` in NEW",
+        old: "=== a.c\nvoid f(int a) {\n  if (a) {\n    x();\n  }\n}\n",
+        new: "=== a.c\nvoid f(int a) {\n  if (a) {\n    x();\n    y();\n  }\n}\n",
+        intent: "replace { if (a) { $..c } } => { if (a) { $..c; y(); } }",
+    },
+    Case {
+        name: "a run inside a copy",
+        old: "=== a.c\nvoid f(int a) {\n  if (a) {\n    x();\n  }\n}\n",
+        new: "=== a.c\nvoid f(int a) {\n  if (a) {\n    x();\n  }\n}\nvoid g(int a) {\n  y();\n  if (a) {\n    x();\n  }\n}\n",
+        intent: "copy fn f to g { replace { if (a) { $..c } } => { y(); if (a) { $..c } } }",
+    },
+    Case {
+        name: "remove the last parameter",
+        old: "=== a.c\nint f(int a, int b) {\n  return g(a, b);\n}\n",
+        new: "=== a.c\nint f(int a) {\n  return g(a);\n}\n",
+        intent: "remove { int b } remove { b }",
+    },
+    Case {
+        name: "change base classes",
+        old: "=== a.cc\nclass A : public B, public C {};\n",
+        new: "=== a.cc\nclass A : public B, private D {};\n",
+        intent: "remove { public C } add { private D } after { public B }",
+    },
+    Case {
+        name: "add an initializer",
+        old: "=== a.cc\nA::A() : a(1) {}\nB::B() : a(1), b(2) {}\n",
+        new: "=== a.cc\nA::A() : a(1), b(2) {}\nB::B() : a(1) {}\n",
+        intent: "in fn A::A { add { b(2) } after { a(1) } } in fn B::B { remove { b(2) } }",
+    },
+    Case {
+        name: "change the captures of a lambda",
+        old: "=== a.cc\nvoid f() {\n  auto g = [a, b](int c) { return c; };\n}\n",
+        new: "=== a.cc\nvoid f() {\n  auto g = [&d, a](int c) { return c; };\n}\n",
+        intent: "remove { b } add { &d } before { a }",
+    },
+    Case {
         name: "replace",
         old: "=== a.c\nint f(int x) {\n  return g(x, 1);\n}\n",
         new: "=== a.c\nint f(int x) {\n  return g(x, 2);\n}\n",
@@ -26,6 +74,42 @@ const CASES: &[Case] = &[
         old: "=== a.c\nint f(int a);\n\nint f(int a) {\n  return a;\n}\n",
         new: "=== a.c\nint f(int a);\n\nint f(int a) {\n  return a + 1;\n}\n",
         intent: "in fn f { replace { return a; } => { return a + 1; } }",
+    },
+    Case {
+        name: "remove fn with a prototype",
+        old: "=== a.h\nint f(int a);\n=== a.c\nint f(int a) {\n  return a;\n}\nint g;\n",
+        new: "=== a.h\nint f(int a);\n=== a.c\nint g;\n",
+        intent: "remove fn f",
+    },
+    Case {
+        name: "inline fn with a prototype in a class",
+        old: "=== a.cc\nclass A {\n  void f();\n  void g();\n};\nvoid A::f() {\n  a();\n  b();\n}\nvoid A::g() {\n  f();\n}\n",
+        new: "=== a.cc\nclass A {\n  void g();\n};\nvoid A::g() {\n  a();\n  b();\n}\n",
+        intent: "remove { void f(); } inline fn f into { f(); }",
+    },
+    Case {
+        name: "extract with a prototype in a class",
+        old: "=== a.cc\nclass A {\n  void g();\n};\nvoid A::g() {\n  a();\n  b();\n}\n",
+        new: "=== a.cc\nclass A {\n  void g();\n  void f();\n};\nvoid A::g() {\n  f();\n}\nvoid A::f() {\n  a();\n  b();\n}\n",
+        intent: "add { void f(); } move { a(); b(); } => { f(); } to fn f",
+    },
+    Case {
+        name: "move into a function with a prototype",
+        old: "=== a.h\nint f(int a);\nint g(int a);\n=== a.c\nint f(int a) {\n  b(a);\n  return a;\n}\nint g(int a) {\n  return a;\n}\n",
+        new: "=== a.h\nint f(int a);\nint g(int a);\n=== a.c\nint f(int a) {\n  return a;\n}\nint g(int a) {\n  b(a);\n  return a;\n}\n",
+        intent: "in fn f { move { b(a); } to fn g }",
+    },
+    Case {
+        name: "methods of one name",
+        old: "=== a.cc\nint A::f() {\n  return 1;\n}\nint n::B<T>::f() {\n  return 1;\n}\nint f() {\n  return 1;\n}\nA::~A() { a(); }\n",
+        new: "=== a.cc\nint A::f() {\n  return 2;\n}\nint n::B<T>::f() {\n  return 3;\n}\nint f() {\n  return 1;\n}\nA::~A() { b(); }\n",
+        intent: "in fn A::f { replace { 1 } => { 2 } } in fn n::B::f { replace { 1 } => { 3 } } in fn A::~A { replace { a() } => { b() } }",
+    },
+    Case {
+        name: "extract from a method with a twin",
+        old: "=== a.cc\nvoid A::f() {\n  x();\n}\nvoid B::f() {\n  a();\n  b();\n}\nvoid B::g() {}\n",
+        new: "=== a.cc\nvoid A::f() {\n  x();\n}\nvoid B::f() {\n  h();\n}\nvoid B::h() {\n  a();\n  b();\n}\nvoid B::g() {}\n",
+        intent: "move { a(); b(); } => { h(); } to fn B::h",
     },
     Case {
         name: "remove fn",

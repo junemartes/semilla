@@ -82,6 +82,15 @@ fn a_body_on_the_line_of_its_head_is_a_block() {
     );
 }
 
+/// A `…` is no hole of a tree: a part of a source can hold one, as code or in a statement side.
+#[test]
+fn a_part_with_the_sign_of_a_run_keeps_its_text() {
+    for (lang, text) in [(Lang::Cpp, "class A { … };"), (Lang::JavaScript, "f(…)"), (Lang::Go, "x = …")] {
+        let part = marks::mark_part(lang, text);
+        assert_eq!(super::part::parse(lang, &part).root.text().to_string(), part);
+    }
+}
+
 #[test]
 fn a_part_keeps_its_text_and_its_holes() {
     let kinds = |lang: Lang, text: &str| {
